@@ -9,30 +9,40 @@ from gamingcreator.ui import studio_local_picker as picker
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows drive paths")
-def test_video_browser_lists_supported_files_and_blocks_nonlocal_paths(tmp_path, monkeypatch):
-    path = tmp_path / "GameVideos"
-    (path / "样片").mkdir(parents=True)
-    video = path / "玩法演示.MP4"
-    video.touch()
-    (path / "notes.txt").touch()
+def test_native_picker_returns_verified_files_and_project_directories(tmp_path, monkeypatch):
+    samples = tmp_path / "GameVideos"
+    samples.mkdir()
+    path = samples / "玩法演示.MP4"
+    path.touch()
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
     drive = Path(path.anchor)
     monkeypatch.setattr(picker, "_local_drives", lambda: [drive])
 
-    response = picker.studio_local_picker(tmp_path, {"folder": ""})
-    assert response["folder"] == path.as_posix()
-    assert response["parent"] == tmp_path.as_posix()
-    assert response["folders"] == [{"name": "样片", "path": (path / "样片").as_posix()}]
-    assert response["videos"] == [{"name": video.name, "path": video.as_posix()}]
-    assert {"name": "GameVideos", "path": path.as_posix()} in response["locations"]
+    selections = [str(path)]
 
-    for folder in ("//remote/share", "//?/C:/", f"{path.as_posix()}/../", f"{path.as_posix()}:ads"):
-        with pytest.raises(AppError, match="无法读取"):
-            picker.studio_local_picker(tmp_path, {"folder": folder})
+    def choose(directory, *, folders, file_pattern):
+        assert directory == (artifacts if folders else samples)
+        assert "*.mp4" in file_pattern
+        return selections
+
+    monkeypatch.setattr(picker, "select_windows_paths", choose)
+    assert picker.studio_local_picker(tmp_path, {"kind": "videos"}) == {"paths": [path.as_posix()]}
+    selections[:] = [str(artifacts)]
+    assert picker.studio_local_picker(tmp_path, {"kind": "project"}) == {"paths": ["artifacts"]}
+    selections[:] = [str(samples)]
+    with pytest.raises(AppError, match="artifacts"):
+        picker.studio_local_picker(tmp_path, {"kind": "project"})
+    selections[:] = ["\\remote\share\video.mp4"]
+    with pytest.raises(AppError, match="本机视频"):
+        picker.studio_local_picker(tmp_path, {"kind": "videos"})
+    selections.clear()
+    assert picker.studio_local_picker(tmp_path, {"kind": "videos"}) == {"paths": []}
 
 
-def test_video_browser_rejects_extra_request_fields(tmp_path: Path):
-    with pytest.raises(ValueError, match="local video folder"):
-        picker.studio_local_picker(tmp_path, {"folder": "", "path": str(tmp_path)})
+def test_native_picker_rejects_extra_request_fields(tmp_path: Path):
+    with pytest.raises(ValueError, match="local picker kind"):
+        picker.studio_local_picker(tmp_path, {"kind": "videos", "path": str(tmp_path)})
 
 
 def test_browse_project_locations_and_reject_escaping_paths(tmp_path: Path):

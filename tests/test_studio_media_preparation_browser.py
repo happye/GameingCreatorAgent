@@ -16,7 +16,7 @@ def check_analysis_handoff(page, saved_batch, project, run):
     if not saved_batch.get_attribute("open"):
         saved_batch.locator("summary").click()
     row = saved_batch.locator(f'[data-run="{run}"]')
-    check = row.get_by_role("button", name="核对分析任务")
+    check = row.get_by_role("button", name="查看语义分析说明")
     command = row.get_by_label("分析命令（PowerShell）")
     with page.expect_response(lambda response: "/api/tasks?" in response.url) as checked:
         check.click()
@@ -61,8 +61,7 @@ def check_late_startup_cannot_override_open(page, open_dialog, dialog, project_s
     page.route("**/api/projects", delay_first)
     page.reload(wait_until="domcontentloaded")
     open_dialog.click()
-    dialog.get_by_role("button", name="series 浏览文件夹").click()
-    dialog.get_by_role("button", name=f"recordings {project}").click()
+    dialog.get_by_role("button", name="选择项目文件夹…").click()
     playwright.expect(project_select).to_have_value(project)
     assert len(held) == 1
     held[0].fulfill(json={"projects": [{"path": "artifacts/other", "name": "Other"}]})
@@ -98,21 +97,10 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                         return route.continue_()
                     if route.request.url == f"{base}/api/studio/local-picker":
                         picks.append(route.request.post_data_json)
-                        folder = route.request.post_data_json["folder"]
-                        second = "G:/GameVideos/实机"
-                        videos = [
-                            {"name": f"实机视频 {index}", "path": path}
-                            for index, path in enumerate(document["paths"], 1)
-                        ]
-                        assert folder in {"", second}
+                        kind = route.request.post_data_json["kind"]
+                        assert kind in {"project", "videos"}
                         route.fulfill(
-                            json={
-                                "folder": folder or "G:/GameVideos",
-                                "parent": "G:/GameVideos" if folder else "G:/",
-                                "locations": [],
-                                "folders": [] if folder else [{"name": "实机", "path": second}],
-                                "videos": videos[1:] if folder else videos[:1],
-                            }
+                            json={"paths": [project] if kind == "project" else document["paths"]}
                         )
                         return
                     posts.append(route.request.post_data_json)
@@ -127,62 +115,43 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             open_dialog = page.get_by_role("button", name="新建剪辑项目", exact=True)
             open_project = page.get_by_role("button", name="打开已有项目", exact=True)
             browser_dialog = page.get_by_role("dialog", name="打开已有项目")
-            dialog = page.get_by_role("dialog", name="新建剪辑项目")
-            open_dialog.click()
-            playwright.expect(dialog.get_by_role("button", name="选择视频")).to_have_count(0)
-            dialog.get_by_label("项目名称").fill("recordings")
-            held = []
-            directory = "**/api/studio/project-locations?folder=artifacts"
-            page.route(directory, lambda route: held.append(route))
-            with page.expect_request(directory):
-                dialog.get_by_role("button", name="更改工作目录").click()
-            playwright.expect(dialog.get_by_text("正在读取目录…", exact=True)).to_be_visible()
-            playwright.expect(dialog.get_by_role("button", name="关闭")).to_be_enabled()
-            playwright.expect(dialog.get_by_label("项目名称")).to_be_editable()
-            assert len(held) == 1
-            held[0].fulfill(response=held[0].fetch())
-            page.unroute(directory)
-            dialog.get_by_role("button", name="series 浏览文件夹").click()
-            dialog.get_by_role("button", name="使用这个目录").click()
-            playwright.expect(dialog.get_by_text(f"保存到 {project}", exact=True)).to_be_visible()
             with page.expect_response(f"{base}/api/studio/projects") as created:
-                dialog.get_by_role("button", name="创建项目").click()
+                open_dialog.click()
             assert created.value.status == 201
             playable_project = page.get_by_label("项目", exact=True)
             playwright.expect(playable_project).to_have_value(project)
             playwright.expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
                 "aria-selected", "true"
             )
-            assert not posts and not picks
-            page.get_by_role("button", name="添加素材", exact=True).click()
+            assert not posts and picks == [{"kind": "project"}]
+            with page.expect_response(f"{base}/api/prepare-media-batch") as accepted:
+                page.get_by_role("button", name="添加素材", exact=True).click()
+            assert accepted.value.status == 202
             dialog = page.get_by_role("dialog", name="添加素材")
             playwright.expect(dialog.get_by_text("高级选项", exact=True)).to_have_count(0)
-            dialog.get_by_role("checkbox", name="实机视频 1", exact=True).check()
-            dialog.get_by_role("button", name="实机 文件夹", exact=True).click()
-            for index in (2, 3):
-                dialog.get_by_role("checkbox", name=f"实机视频 {index}", exact=True).check()
-            playwright.expect(dialog.get_by_label("已选视频").locator("li")).to_have_count(3)
-            dialog.get_by_role("button", name="添加到此项目").click()
-            batch = dialog.locator("[data-batch]")
-            playwright.expect(batch).to_contain_text("部分准备完成", timeout=15000)
-            original = batch.locator("[data-run]").evaluate_all(
+            playwright.expect(dialog.get_by_text("部分准备完成", exact=False)).to_be_visible(
+                timeout=15000
+            )
+            playwright.expect(dialog.get_by_label("以前导入的素材")).to_have_count(0)
+            original = dialog.locator("[data-run]").evaluate_all(
                 "rows => rows.map(r => r.dataset.run)"
             )
             assert len(original) == 3 and len(posts) == 1
             assert posts[0]["paths"] == document["paths"]
-            batch_id = batch.get_attribute("data-batch")
+            batch_id = page.request.get(
+                f"{base}/api/media-batches", params={"project": project}
+            ).json()["batches"][0]["batchId"]
             dialog.get_by_role("button", name="关闭", exact=True).click()
             page.reload()
-            open_project.click()
-            browser_dialog.get_by_role("button", name="series 浏览文件夹").click()
-            browser_dialog.get_by_role("button", name="查看 recordings 的导入记录").click()
+            page.get_by_role("tab", name="素材", exact=True).click()
+            page.get_by_role("button", name="导入记录", exact=True).click()
             dialog = page.get_by_role("dialog", name="导入记录")
             batch = dialog.locator("[data-batch]")
             playwright.expect(batch).to_have_attribute("data-batch", batch_id)
             assert len(posts) == 1
 
             media.bad.remove(bad)
-            batch.get_by_role("button", name="继续本地准备").click()
+            batch.get_by_role("button", name="继续导入").click()
             playwright.expect(batch.locator('[data-preparation-state="prepared"]')).to_have_count(
                 3, timeout=15000
             )
@@ -200,24 +169,24 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             ).to_be_visible()
             playwright.expect(playable_project).to_have_value(project)
             playwright.expect(
-                page.get_by_text("正在预览原片。语义选段需要先完成分析。")
+                page.get_by_text(
+                    "原片可预览。点「本机分片」按镜头切出预览片段，免费。按内容搜索需要语义分析。"
+                )
             ).to_be_visible()
             page.reload()
             playwright.expect(playable_project).to_have_value(project)
             open_project.click()
-            browser_dialog.get_by_role("button", name="series 浏览文件夹").click()
-            browser_dialog.get_by_role("button", name=f"recordings {project}").click()
+            browser_dialog.get_by_role("button", name="选择项目文件夹…").click()
             playwright.expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
                 "aria-selected", "true"
             )
             check_late_startup_cannot_override_open(
                 page, open_project, browser_dialog, playable_project, project
             )
-            assert (
-                len(posts) == 2
-                and picks == [{"folder": ""}, {"folder": "G:/GameVideos/实机"}]
-                and not errors
-            ), (posts, errors)
+            assert len(posts) == 2 and picks.count({"kind": "videos"}) == 1 and not errors, (
+                posts,
+                errors,
+            )
             assert not inspections
         finally:
             browser.close()

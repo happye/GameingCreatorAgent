@@ -1060,7 +1060,7 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio Assets prepared actual Comic Stars footage in a new local project, then reopened the persisted batch after refresh without replaying the submission. Browser regression verifies explicit same-batch resume and nested project navigation.",
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
    ],
-   "done": "Studio 可新建或打开项目，页内多选本机视频并从导入记录预览对应原片；已分析录像可从检索、编辑走到成片和平台包",
+   "done": "Studio 用 Windows 窗口选项目目录和多选视频，显示素材状态并支持本机分片预览；已分析录像可经检索、编辑走到成片和平台包",
    "todo": "付费分析须单独授权后执行已核对的命令；其他游戏的创作质量待人评",
    "updated": "2026-11-28",
    "sprints": [
@@ -2489,7 +2489,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "Studio 可新建空项目、页内选择视频，导入记录可直接预览对应原片。下一段是手动选段、成片和平台包。\n\n漫画群星实测转入发布，跨项目无旧录像请求，B 站包在 Chromium 下载成功。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。",
+  "Studio 用 Windows 选择项目目录和视频。新素材可免费按镜头分片预览。下一段接手动选段和导出。\n\n漫画群星实测转入发布，跨项目无旧录像请求，B 站包在 Chromium 下载成功。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。",
   "[P035 平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)实测 Atom 同稿各自出包。[P029](docs/exec-plans/sprint-creation-subtitles.md)实测青色宋体。",
   "真实漫画群星已跑通 AI 旁白和文案、本机中文合成、成片及平台包。[持久队列](docs/exec-plans/sprint-package-batches.md)覆盖关页继续完成四个平台、停止后续与服务重启后恢复。",
   "[抖音短版](docs/exec-plans/sprint-platform-theme-ranking.md)支持关键词、拼接、画面文案和本机主题选段，实测出片、队列恢复与 B 站全长包复用。",
@@ -3364,7 +3364,7 @@ window.PROGRESS_DATA = {
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
    "date": "2026-11-28",
-   "bytes": 19527
+   "bytes": 20212
   },
   {
    "file": "sprint-timed-overlays",

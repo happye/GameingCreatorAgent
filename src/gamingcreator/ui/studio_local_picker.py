@@ -5,11 +5,13 @@ import ntpath
 import re
 import stat
 from pathlib import Path
+from threading import Lock
 
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.ui.media_preparation import preparation_project
+from gamingcreator.ui.windows_file_dialog import select_windows_paths
 
 _FROZEN_BATCH_FILES = ("source-input.json", "analysis-config.json", "plan.json", "receipt.json")
 _VIDEO_EXTENSIONS = frozenset(
@@ -74,67 +76,75 @@ def _available_folder(candidate: Path, drives: list[Path]) -> Path | None:
         return None
 
 
-def _location(path: Path, name: str | None = None) -> dict[str, str]:
-    return {"name": name or path.name or path.drive, "path": path.as_posix()}
+_PICKER_LOCK = Lock()
 
 
-def _read_video_folder(candidates: list[Path]) -> tuple[Path, list[Path]]:
-    for folder in candidates:
-        try:
-            return folder, sorted(
-                folder.iterdir(), key=lambda path: (path.name.casefold(), path.name)
-            )
-        except OSError:
-            continue
-    raise OSError("No readable local folder.")
+def _project_folder(repository: Path, selected: str) -> str:
+    root = resolve_existing(repository)
+    source = Path(selected)
+    if not source.is_absolute():
+        raise ValueError("Expected an absolute project folder.")
+    reference = source.relative_to(root).as_posix()
+    _, directory = _artifact_directory(root, reference)
+    if not directory.is_dir():
+        raise ValueError("Project folder does not exist.")
+    return reference
+
+
+def _selected_video(value: str, drives: list[Path]) -> str:
+    path = Path(value)
+    folder = _video_folder(path.parent.as_posix(), drives)
+    if ntpath.isreserved(path.name) or path.suffix.lower() not in _VIDEO_EXTENSIONS:
+        raise ValueError("Unsupported video path.")
+    path = folder / path.name
+    if _local_attributes(path) & stat.FILE_ATTRIBUTE_DIRECTORY:
+        raise ValueError("Expected a video file.")
+    return path.as_posix()
 
 
 def studio_local_picker(repository: Path, document: object) -> dict[str, object]:
-    if (
-        not isinstance(document, dict)
-        or set(document) != {"folder"}
-        or not isinstance(document["folder"], str)
-    ):
-        raise ValueError("Expected a local video folder.")
-    drives = _local_drives()
-    samples = _available_folder(repository / "GameVideos", drives)
-    home = _available_folder(Path.home(), drives)
-    selected = document["folder"]
-    try:
-        candidates = (
-            [_video_folder(selected, drives)]
-            if selected
-            else [path for path in (samples, home, *drives) if path is not None]
-        )
-        folder, children = _read_video_folder(candidates)
-    except (OSError, ValueError):
-        raise AppError(
-            "picker.videos", "无法读取这个本机目录，请选择可访问的磁盘或文件夹。", ExitCode.INPUT
-        ) from None
-    folders = []
-    videos = []
-    for child in children:
-        try:
-            attributes = _local_attributes(child)
-        except (OSError, ValueError):
-            continue
-        if attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
-            folders.append(_location(child))
-        elif child.suffix.lower() in _VIDEO_EXTENSIONS:
-            videos.append(_location(child))
+    if document == {"kind": "videos"}:
+        folders = False
+    elif document == {"kind": "project"}:
+        folders = True
+    else:
+        raise ValueError("Expected a local picker kind.")
 
-    locations = [_location(path) for path in drives]
-    if home is not None and home not in drives:
-        locations.insert(0, _location(home, "用户目录"))
-    if samples is not None and samples != home:
-        locations.insert(0, _location(samples, "GameVideos"))
-    return {
-        "folder": folder.as_posix(),
-        "parent": folder.parent.as_posix() if folder != folder.parent else None,
-        "locations": locations,
-        "folders": folders,
-        "videos": videos,
-    }
+    if not _PICKER_LOCK.acquire(blocking=False):
+        raise AppError("picker.busy", "请先完成或关闭已打开的选择窗口。", ExitCode.INPUT)
+    try:
+        drives = _local_drives()
+        initial = _available_folder(repository / ("artifacts" if folders else "GameVideos"), drives)
+        if initial is None:
+            initial = _available_folder(repository, drives)
+        pattern = ";".join(f"*{extension}" for extension in sorted(_VIDEO_EXTENSIONS))
+        try:
+            selected = select_windows_paths(initial, folders=folders, file_pattern=pattern)
+        except OSError:
+            raise AppError(
+                "picker.unavailable",
+                "无法在当前 Windows 桌面打开选择窗口。请先切回工作台再试。",
+                ExitCode.ENVIRONMENT,
+            ) from None
+        if not selected:
+            return {"paths": []}
+        try:
+            if folders and len(selected) == 1:
+                paths = [_project_folder(repository, selected[0])]
+            elif not folders:
+                paths = [_selected_video(path, drives) for path in selected]
+            else:
+                raise ValueError("Select one project folder.")
+        except (OSError, ValueError):
+            message = (
+                "请选择仓库 artifacts 下的项目目录。" if folders else "请选择支持的本机视频文件。"
+            )
+            raise AppError("picker.selection", message, ExitCode.INPUT) from None
+        return {"paths": paths}
+    except ValueError:
+        raise AppError("picker.selection", "一次最多选择 100 个视频。", ExitCode.INPUT) from None
+    finally:
+        _PICKER_LOCK.release()
 
 
 def _has_batch_history(project: Path) -> bool:

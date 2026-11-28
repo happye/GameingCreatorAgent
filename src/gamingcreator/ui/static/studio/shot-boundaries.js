@@ -52,9 +52,12 @@ export function useShotBoundaries(project, view) {
     return {...current, detect: () => void load(true)};
 }
 
-export function ShotStatus({status, report, error, seekReady}) {
+export function ShotStatus({status, report, error, seekReady, localOnly}) {
     const messages = {idle: "选择录像后可检测镜头切换和黑场。", loading: "正在读取保存的镜头报告…",
         empty: "尚无保存的镜头报告。", scanning: "正在本机检测镜头切换和黑场…"};
+    if (localOnly) return html`<p class="shot-status" role="status" data-shot-status=${status}>${error ||
+        (status === "scanning" ? "正在本机分片…" : report ? `已找到 ${report.shots?.length ?? 0} 个镜头片段。点下方片段播放。`
+            : "原片可预览。点「本机分片」按镜头切出预览片段，免费。按内容搜索需要语义分析。")}</p>`;
     const counts = report && `镜头切换 ${report.cuts.length} 处 · 黑场 ${report.blackIntervals.length} 段 · 本机启发式，未经人评。`;
     return html`<p class="shot-status" role="status" data-shot-status=${status}>${error || messages[status]}${counts ? html`<span>
         ${counts}${!seekReady && report.cuts.length + report.blackIntervals.length > 0 ? " 源时间校准后可定位。" : ""}</span>` : null}</p>`;
@@ -72,5 +75,20 @@ export function ShotMarkers({report, scale, timecode, seekReady, onSeek}) {
             style=${{left: `${startUs * scale}px`, width: `${(endUs - startUs) * scale}px`}} disabled=${!seekReady}
             aria-label=${`黑场 ${timecode(startUs)} 至 ${timecode(endUs)}`} title=${`黑场 ${timecode(startUs)} 至 ${timecode(endUs)}`}
             onClick=${() => onSeek(startUs)}></button>`)}
+    </div>`;
+}
+
+export function LocalShotSegments({report, duration, scale, timecode, seekReady, onPreview}) {
+    const ranges = Array.isArray(report.shots) ? report.shots.filter(range =>
+        Number.isSafeInteger(range?.startUs) && Number.isSafeInteger(range?.endUs)
+        && range.startUs >= 0 && range.startUs < range.endUs && range.endUs <= duration) : [];
+    if (!ranges.length) return html`<p class="hint">没有检测到可预览的镜头。</p>`;
+    return html`<div role="group" aria-label="本机片段">
+        ${ranges.map(({startUs: start, endUs: end}, index) => {
+            const label = `片段 ${index + 1}，${timecode(start)} 至 ${timecode(end)}`;
+            return html`<button class="clip local-shot-segment" type="button" key=${start} aria-label=${label} title=${label}
+                style=${{left: `${start * scale}px`, width: `${Math.max(3, (end - start) * scale - 1)}px`}}
+                disabled=${!seekReady} onClick=${() => onPreview(start, end)}>${index + 1}</button>`;
+        })}
     </div>`;
 }
