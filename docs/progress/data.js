@@ -3364,7 +3364,7 @@ window.PROGRESS_DATA = {
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
    "date": "2026-11-28",
-   "bytes": 18599
+   "bytes": 18927
   },
   {
    "file": "sprint-timed-overlays",

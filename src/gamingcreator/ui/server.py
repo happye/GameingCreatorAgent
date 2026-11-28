@@ -285,6 +285,7 @@ class WorkspaceServer(ThreadingHTTPServer):
 
 class InspectionHandler(BaseHTTPRequestHandler):
     runtime_identity: dict[str, str]
+    static_assets: dict[str, tuple[bytes, str]]
     knowledge_web: KnowledgeWeb
     # (source sha256, startUs, endUs, buckets) -> peaks; display only, bounded, per process.
     waveform_cache: ClassVar[dict[tuple[str, int, int, int], list[float] | None]] = {}
@@ -1377,9 +1378,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     raise ValueError("Unexpected query.")
                 self._json(200, reasoning_config())
                 return
-            if path in ASSETS:
-                name, mime = ASSETS[path]
-                self._send(200, (STATIC / name).read_bytes(), mime)
+            if path in self.static_assets:
+                content, mime = self.static_assets[path]
+                self._send(200, content, mime)
                 return
             if path in {"/api/proxy-space", "/api/proxy-space.json", "/api/proxy-space.csv"}:
                 if urlparse(self.path).query:
@@ -2010,6 +2011,11 @@ def create_server(host: str, port: int, repository: Path) -> ThreadingHTTPServer
         {
             "repository": repository.resolve(),
             "runtime_identity": runtime_identity(Path(__file__).resolve().parents[1]),
+            # An already-running backend must keep serving its own frontend after a source update.
+            "static_assets": {
+                route: ((STATIC / name).read_bytes(), mime)
+                for route, (name, mime) in ASSETS.items()
+            },
             "knowledge_web": KnowledgeWeb(KnowledgeStore(repository)),
             "media_cache": VerifiedMediaCache(),
             "creation_jobs": creations,

@@ -9,10 +9,11 @@ from urllib.request import urlopen
 
 import pytest
 
+from gamingcreator.ui import server as workspace_server
 from gamingcreator.ui.server import ASSETS, create_server
 
 STATIC = Path(__file__).resolve().parents[1] / "src/gamingcreator/ui/static"
-IMPORT_SPECIFIERS = re.compile(r'(?<![\w-])(?:from|import)\s*"([^"]+)"')
+IMPORT_SPECIFIERS = re.compile(r'(?<![\w"\x27\x60-])(?:from|import)\s*"([^"]+)"')
 
 
 def test_import_guard_catches_commented_remote_import_without_matching_api_route():
@@ -20,6 +21,7 @@ def test_import_guard_catches_commented_remote_import_without_matching_api_route
     assert IMPORT_SPECIFIERS.findall(f'import{{}}/*comment*/from"{remote}";') == [remote]
     assert IMPORT_SPECIFIERS.findall(f'import"{remote}";') == [remote]
     assert not IMPORT_SPECIFIERS.findall('client.api("/api/knowledge-import", {}, {body});')
+    assert not IMPORT_SPECIFIERS.findall('{kind: "import", path: project} : {kind: "new"}')
 
 
 def test_vendored_modules_match_their_recorded_hashes():
@@ -66,3 +68,23 @@ def test_studio_routes_are_served_with_module_types(server):
                 else ("text/css" if path.endswith(".css") else "text/javascript")
             )
             assert "script-src 'self'" in response.headers["Content-Security-Policy"]
+
+
+def test_running_workspace_serves_the_frontend_it_started_with(tmp_path, monkeypatch):
+    static_root = tmp_path / "static"
+    static_root.mkdir()
+    module = static_root / "sample.js"
+    module.write_bytes(b"export const version = 1;")
+    path = "/assets/studio/sample.js"
+    monkeypatch.setattr(workspace_server, "STATIC", static_root)
+    monkeypatch.setattr(workspace_server, "ASSETS", {path: (module.name, "text/javascript")})
+
+    with create_server("127.0.0.1", 0, tmp_path / "repository") as initial:
+        module.write_bytes(b"export const version = 2;")
+        with create_server("127.0.0.1", 0, tmp_path / "repository") as updated:
+            for instance, version in ((initial, 1), (updated, 2)):
+                handle = threading.Thread(target=instance.handle_request)
+                handle.start()
+                with urlopen(f"http://127.0.0.1:{instance.server_port}{path}", timeout=5) as res:
+                    assert res.read() == f"export const version = {version};".encode()
+                handle.join(timeout=5)
