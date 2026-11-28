@@ -156,6 +156,7 @@ export const preparationBatches = (project, limit, offset, signal) => api("/api/
 export const preparationJob = (project, job, signal) => api("/api/media-preparation", {project, job}, {signal});
 export const prepareMedia = (body, signal) => api("/api/prepare-media-batch", {}, {body, signal});
 export const pickLocalVideos = () => api("/api/studio/local-picker", {}, {body: {kind: "videos"}});
+export const createStudioProject = (project) => api("/api/studio/projects", {}, {body: {project}});
 export const projectLocations = (folder, signal) => api("/api/studio/project-locations", {folder}, {signal});
 export const cancelPreparation = (project, job, signal) => api("/api/cancel-media-preparation", {}, {body: {project, job}, signal});
 export const preparedAnalysisTask = (project, run, signal) => api("/api/tasks", {project, run, limit: 1, handoff: 1}, {signal});

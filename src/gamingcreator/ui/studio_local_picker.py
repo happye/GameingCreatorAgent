@@ -11,6 +11,7 @@ from threading import Lock
 
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
+from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.windows_ocr import powershell_executable
 from gamingcreator.ui.media_preparation import preparation_project
 
@@ -153,6 +154,31 @@ def registered_creation_project(repository: Path, project_id: str) -> Path:
     ):
         raise ValueError("Missing project database.")
     return project
+
+
+async def create_studio_project(repository: Path, document: object) -> dict[str, object]:
+    if (
+        not isinstance(document, dict)
+        or set(document) != {"project"}
+        or not isinstance(document["project"], str)
+    ):
+        raise ValueError("Expected a project path.")
+    project_id = document["project"]
+    try:
+        root, project = _artifact_directory(repository, project_id)
+        if project == root / "artifacts":
+            raise ValueError("Project must have a directory name.")
+    except (OSError, ValueError):
+        raise AppError(
+            "picker.folder", "请选择 artifacts 下的本机工作目录。", ExitCode.INPUT
+        ) from None
+    if project.exists() and not project.is_dir():
+        raise AppError(
+            "storage.project_exists", "该位置已有文件，请选择项目目录。", ExitCode.STORAGE
+        )
+    store = await SqliteTimelineStore.open(project, create_empty=True)
+    await store.close()
+    return {"project": project_id}
 
 
 def studio_project_locations(repository: Path, folder: str) -> dict[str, object]:

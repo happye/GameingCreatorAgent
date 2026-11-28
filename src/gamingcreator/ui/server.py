@@ -66,7 +66,11 @@ from gamingcreator.ui.service import (
     search_detail_payload,
 )
 from gamingcreator.ui.shots import cached_shots_payload, detect_shots_payload
-from gamingcreator.ui.studio_local_picker import studio_local_picker, studio_project_locations
+from gamingcreator.ui.studio_local_picker import (
+    create_studio_project,
+    studio_local_picker,
+    studio_project_locations,
+)
 
 STATIC = Path(__file__).with_name("static")
 # Largest rejected request body still read before replying, so the reply is not lost.
@@ -683,6 +687,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/prepare-media-batch",
                     "/api/cancel-media-preparation",
                     "/api/studio/local-picker",
+                    "/api/studio/projects",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
                     "/api/detect-shots",
@@ -1053,13 +1058,16 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 )
                 self._json(201 if path == "/api/benchmark-workflows" else 202, payload)
                 return
-            if path == "/api/studio/local-picker":
+            if path in {"/api/studio/local-picker", "/api/studio/projects"}:
                 if self.headers.get("Origin") is None:
                     self._json(
                         403, {"code": "input.origin", "message": "请从本机工作台打开选择窗口。"}
                     )
                     return
-                self._json(200, studio_local_picker(self.repository, value))
+                if path == "/api/studio/projects":
+                    self._json(201, asyncio.run(create_studio_project(self.repository, value)))
+                else:
+                    self._json(200, studio_local_picker(self.repository, value))
                 return
             if path == "/api/prepare-media-batch":
                 if type(value) is not dict:

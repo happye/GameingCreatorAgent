@@ -7,7 +7,7 @@ import * as client from "./api.js";
 import "../source-clock.js";
 import "../preview-preference.js";
 import {BasketList, ClipSearch, useBasket} from "./basket.js";
-import {ImportRecordings, OpenStudioProject} from "./media-preparation.js";
+import {ImportRecordings, NewStudioProject, OpenStudioProject} from "./media-preparation.js";
 import {ShotMarkers, ShotStatus, useShotBoundaries} from "./shot-boundaries.js";
 import {FrameText} from "./frame-text.js";
 import {PublishWorkspace} from "./publish.js";
@@ -19,6 +19,7 @@ const html = htm.bind(h);
 const STORE = "studio-v1";
 const WORKSPACES = [["assets", "素材"], ["edit", "剪辑"], ["deliver", "发布"]];
 const KIND = {render: "成片", plan: "方案", revision: "剪辑版本", publication: "封面与文案", package: "平台预览包", narration: "旁白"};
+const canPreviewRun = run => run.completedEligible || run.preparedPreview;
 const canOpenWork = (job) => job.status === "completed" && ["plan", "revision", "render", "publication", "package"].includes(job.kind);
 
 function readJobLink() {
@@ -282,18 +283,30 @@ function App() {
             if (!result.ok) return setStatus(result.error.message);
             const list = result.value.runs;
             setRuns(list); setRunsLoaded(true);
-            const usable = list.filter((r) => r.completedEligible);
+            const usable = list.filter(canPreviewRun);
             setRunId((previous) => (usable.find((r) => r.id === previous)
-                || usable.find((r) => project === prefs.project && r.id === prefs.runId) || usable[0])?.id || "");
+                || usable.find((r) => project === prefs.project && r.id === prefs.runId)
+                || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
             setStatus(usable.length ? "" : "这个项目还没有分析完成的录像。");
         });
         reloadWorks();
     }, [project, runsRefreshAt]);
 
+    const currentRun = runs.find((r) => r.id === runId);
     useEffect(() => {
         setView(null); setSelected(null); setTime(0);
         pendingSeek.current?.();
-        if (!project || !runId) return;
+        if (!project || !currentRun) return;
+        if (currentRun.preparedPreview) {
+            const {mediaId, sourceName, durationUs, sourceHasAudio, sourceClock, sourceSha256, videoUrl} = currentRun;
+            setView({runId, timeline: [], evidence: [], media: {
+                id: mediaId, name: sourceName, durationUs, sourceHasAudio, sourceClock,
+                sha256: sourceSha256, videoUrl,
+            }});
+            setStatus("");
+            return;
+        }
+        if (!currentRun.completedEligible) return;
         setStatus("正在读取时间线…");
         const controller = new AbortController();
         client.inspect(project, runId, controller.signal).then((result) => {
@@ -304,7 +317,7 @@ function App() {
             if (!controller.signal.aborted) setStatus(`时间线读取失败：${error.message}`);
         });
         return () => controller.abort();
-    }, [project, runId, runsRefreshAt]);
+    }, [project, runId, runsRefreshAt, currentRun]);
 
     const changeProject = (target) => {
         clearTranscript(); setPendingEvent(null);
@@ -363,9 +376,9 @@ function App() {
         const image = (view?.evidence || []).find((e) => e.id === event?.evidenceIds?.[0] && e.kind === "image");
         return image ? client.sameOrigin(image.url, "/api/evidence") : null;
     };
-    const currentRun = runs.find((r) => r.id === runId);
-    const sourceView = currentRun && client.matchesInspection(view, project, currentRun) ? view : null;
-    const toggleBasket = (event) => { if (event && currentRun) basket.toggle(event, currentRun, thumbOf(event)); };
+    const analysisView = currentRun?.completedEligible ? view : null;
+    const sourceView = analysisView && client.matchesInspection(analysisView, project, currentRun) ? analysisView : null;
+    const toggleBasket = (event) => { if (event && currentRun?.completedEligible) basket.toggle(event, currentRun, thumbOf(event)); };
 
     // A number, not the list: passing the list re-rendered the edit page on every list refresh.
     const secondsPerSecond = useMemo(() => (worksProject === project ? renderRate(works) : null), [works, worksProject, project]);
@@ -462,7 +475,7 @@ function App() {
         const onKey = (event) => {
             if (projectDialog || event.target.closest("input, textarea, select") || workspace !== "assets") return;
             if (event.key === " " && event.target.closest(".shot-boundaries button, .shot-detect, .frame-text button")) return;
-            const el = video.current, events = view?.timeline || [];
+            const el = video.current, events = analysisView?.timeline || [];
             if (event.key === " " && el && (!transcript || transcriptPlayable)) { event.preventDefault(); el.paused ? void el.play().catch(() => {}) : el.pause(); }
             else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && el) {
                 event.preventDefault(); const step = (event.shiftKey ? 5 : 1) * (event.key === "ArrowLeft" ? -1 : 1);
@@ -477,9 +490,10 @@ function App() {
             }
         };
         addEventListener("keydown", onKey); return () => removeEventListener("keydown", onKey);
-    }, [view, selected, workspace, selectEvent, basket, currentRun, clock, seek, transcript, transcriptPlayable, projectDialog]);
+    }, [analysisView, selected, workspace, selectEvent, basket, currentRun, clock, seek, transcript, transcriptPlayable, projectDialog]);
 
     const work = `work${layout.bin ? "" : " no-bin"}${layout.insp ? "" : " no-insp"}`;
+    const addMedia = () => setProjectDialog(project ? {kind: "import", path: project} : {kind: "new"});
     const catalog = workCatalog.project === project ? workCatalog.works : [];
     const filterControls = html`<label class="field form-row">按作品查看
         <select class="select" aria-label="按作品查看" value=${workId} disabled=${!project} onChange=${e => {
@@ -496,27 +510,30 @@ function App() {
         <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: () => setProjectDialog({kind: "new"}), onOpenProject: () => setProjectDialog({kind: "open"})}} />
         ${workspace === "assets"
             ? html`<div class=${work}>
-                <${Bin} runs=${runs} runsLoaded=${runsLoaded} runId=${runId} setRunId=${(id) => { clearTranscript(); setRunId(id); }} works=${visibleJobs} onOpen=${openWork} onImport=${() => setProjectDialog({kind: "new"})} hidden=${!layout.bin} filterControls=${filterControls}
+                <${Bin} project=${project} runs=${runs} runsLoaded=${runsLoaded} runId=${runId} setRunId=${(id) => { clearTranscript(); setRunId(id); }} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`<${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${searchSeed} onShow=${(run, event) => showEvent(run.id, event.eventId)} onShowTranscript=${showTranscript} />
                         <${FrameText} project=${project} view=${sourceView} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <${BasketList} basket=${basket} onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
                     <${Viewer} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); }} />
-                    <${Timeline} project=${project} view=${view} sourceView=${sourceView} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
+                    ${currentRun?.preparedPreview && html`<div class="note" role="status">正在预览原片。语义选段需要先完成分析。</div>`}
+                    <${Timeline} project=${project} view=${analysisView} sourceView=${sourceView} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
                         time=${time} selected=${selected} onSelect=${selectEvent} inBasket=${basket.ids} />
                 </div>
-                <${Inspector} view=${view} selected=${selected} run=${currentRun} hidden=${!layout.insp} inBasket=${!!selected && basket.ids.has(selected.eventId)} onBasket=${() => toggleBasket(selected)} onRange=${changeRange} />
+                <${Inspector} view=${analysisView} selected=${selected} run=${currentRun} hidden=${!layout.insp} inBasket=${!!selected && basket.ids.has(selected.eventId)} onBasket=${() => toggleBasket(selected)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
-                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${basket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
+                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${basket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
                 : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
                     onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
         ${workspace === "assets" && html`<div class="dock"><strong>提示</strong><span>左上角“搜索片段”按描述找画面，“+”或 B 键加入片段篮，再点“用片段篮生成方案”。一句话修改镜头在剪辑区底部。</span></div>`}
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
                 onHistory=${path => setProjectDialog({kind: "history", path})} />`
-            : projectDialog && html`<${ImportRecordings} historyProject=${projectDialog.path}
+            : projectDialog?.kind === "new"
+                ? html`<${NewStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`
+                : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
                 onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`}
     </div>`;
 }
@@ -619,17 +636,18 @@ function videoFacts({width, height, durationSeconds, sizeBytes}) {
     return [`${shape} ${width}×${height}`, clock, sizeBytes ? `${(sizeBytes / 1048576).toFixed(1)} MB` : null].filter(Boolean).join(" · ");
 }
 
-function Bin({runs, runsLoaded = false, runId, setRunId, works, onOpen, onImport, hidden, top, filterControls}) {
+function Bin({project, runs, runsLoaded = false, runId, setRunId, works, onOpen, onImport, hidden, top, filterControls}) {
     const groups = Object.keys(KIND).map((kind) => [kind, works.filter((job) => job.kind === kind)]).filter(([, list]) => list.length);
     return html`<aside class="panel" hidden=${hidden} aria-label="素材箱">
         <div class="panel-head">素材箱</div>
         <div class="panel-body">
             ${top}
             <div class="section-label">原始录像（${groupRecordings(runs).length} 个文件）</div>
+            ${project && html`<button class="btn ghost" type="button" onClick=${onImport}>添加素材</button>`}
             ${groupRecordings(runs).map((group) => html`<${Recording} group=${group} runId=${runId} onSelect=${setRunId} />`)}
             ${!runs.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
                 <strong>第一次使用：三步出片</strong>
-                <ol><li><button class="btn ghost" type="button" onClick=${onImport}>导入录像</button>完成本地准备，再到<a class="link" href="/">旧版素材工作台</a>核对分析任务和费用。</li>
+                <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}需要语义选段时，可在导入记录核对分析任务。</li>
                 <li>回到这里，在左上角“搜索片段”挑画面放进片段篮。</li><li>到“剪辑”填需求、生成方案，再导出成片和发布包。</li></ol>
             </div>` : html`<p class="note">这里会列出项目里的录像。</p>`)}
             <div class="section-label">我的作品</div>
@@ -651,13 +669,13 @@ function Bin({runs, runsLoaded = false, runId, setRunId, works, onOpen, onImport
 }
 
 function Recording({group, runId, onSelect}) {
-    const run = group.runs.find((r) => r.id === runId) || group.runs.find((r) => r.completedEligible) || group.runs[0];
+    const run = group.runs.find((r) => r.id === runId) || group.runs.find((r) => r.completedEligible) || group.runs.find(canPreviewRun) || group.runs[0];
     return html`<div class="recording">
-        <button class="row" aria-current=${group.runs.some((r) => r.id === runId)} disabled=${!run.completedEligible} title=${run.sourceName}
-            onClick=${() => onSelect(run.id)}><span class=${`dot ${run.completedEligible ? "ok" : "bad"}`}></span><span class="name">${run.sourceName || run.id.slice(0, 8)}</span><span class="meta">${timecode(run.durationUs || 0).slice(0, 5)}</span></button>
+        <button class="row" aria-current=${group.runs.some((r) => r.id === runId)} disabled=${!canPreviewRun(run)} title=${run.sourceName}
+            onClick=${() => onSelect(run.id)}><span class=${`dot ${run.completedEligible ? "ok" : run.preparedPreview ? "warn" : "bad"}`}></span><span class="name">${run.sourceName || run.id.slice(0, 8)}</span><span class="meta">${timecode(run.durationUs || 0).slice(0, 5)}</span></button>
         <details class="group"><summary>分析记录（${group.runs.length}）</summary>
-            ${group.runs.map((version, i) => html`<button class="row" disabled=${!version.completedEligible} aria-current=${version.id === runId}
-                onClick=${() => onSelect(version.id)}><span class="name">${version.analysisProfile || "分析"} · ${i + 1}</span><span class="meta">${version.completedEligible ? "查看" : version.status === "failed" ? "分析失败" : "未完成"}</span></button>`)}
+            ${group.runs.map((version, i) => html`<button class="row" disabled=${!canPreviewRun(version)} aria-current=${version.id === runId}
+                onClick=${() => onSelect(version.id)}><span class="name">${version.analysisProfile || "分析"} · ${i + 1}</span><span class="meta">${version.completedEligible ? "查看" : version.preparedPreview ? "预览原片" : version.status === "failed" ? "分析失败" : "未完成"}</span></button>`)}
         </details>
     </div>`;
 }

@@ -64,8 +64,14 @@ def test_empty_project_shows_first_run_guide(tmp_path, recordings):
                 playwright.expect(guide).to_have_count(0)
             else:
                 playwright.expect(guide).to_be_visible()
-                guide.get_by_role("button", name="导入录像").click()
-                playwright.expect(page.get_by_role("dialog", name="新建剪辑项目")).to_be_visible()
+                if recordings is None:
+                    guide.get_by_role("button", name="新建项目", exact=True).click()
+                    playwright.expect(
+                        page.get_by_role("dialog", name="新建剪辑项目")
+                    ).to_be_visible()
+                else:
+                    page.get_by_role("button", name="添加素材", exact=True).click()
+                    playwright.expect(page.get_by_role("dialog", name="添加素材")).to_be_visible()
             assert not posts  # the guide never sends anything
             assert not errors
             browser.close()

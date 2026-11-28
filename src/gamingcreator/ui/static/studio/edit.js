@@ -93,7 +93,7 @@ function useOutputCanvas(stage, width, height) {
     return {width: width * scale, height: height * scale, scale};
 }
 
-export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -583,7 +583,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             <div class="panel-body">
                 ${workControls}
                 <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${runs} />
-                <${Brief} scope=${scope} runs=${runs} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} />
+                <${Brief} project=${project} onAddMedia=${onAddMedia} scope=${scope} runs=${runs} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} />
                 <div class="section-label">方案${planJob ? `（${planJob.plans.length}）` : ""}</div>
                 ${planJob && planJob.candidateCountReason ? html`<p class="note">${planJob.candidateCountReason}</p>` : null}
                 ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${onFindMaterial}
@@ -742,7 +742,7 @@ export function confirmLeave() {
 
 const distinctSeconds = (basket) => Math.max(1, Math.round(basket.uniqueUs / 1e6));
 
-function Brief({scope, runs, draft, update, busy, onGenerate, basket}) {
+function Brief({project, onAddMedia, scope, runs, draft, update, busy, onGenerate, basket}) {
     const usable = recordingRuns(runs, draft.runIds), basketSeconds = distinctSeconds(basket);
     const field = (name, label, props = {}) => html`<label class="form-row">${label}<input class="input" value=${draft[name]} onInput=${(e) => update({[name]: e.currentTarget.value})} ...${props} /></label>`;
     return html`<form class="brief" onSubmit=${(e) => { e.preventDefault(); void onGenerate(); }}>
@@ -753,7 +753,8 @@ function Brief({scope, runs, draft, update, busy, onGenerate, basket}) {
         <fieldset class="runs" disabled=${!!draft.useBasket && basket.items.length > 0}><legend>录像${draft.useBasket && basket.items.length ? "（按片段篮自动选择）" : ""}</legend>
             ${usable.map((run) => html`<label class="check"><input type="checkbox" checked=${draft.runIds.includes(run.id)}
                 onChange=${(e) => update({runIds: e.currentTarget.checked ? [...draft.runIds, run.id] : draft.runIds.filter((id) => id !== run.id)})} /><span>${run.sourceName}</span></label>`)}
-            ${!usable.length && html`<p class="note">这个项目还没有分析完成的录像。</p>`}
+            ${!usable.length && html`<p class="note">${runs.length ? "生成语义方案需要已分析的素材。" : "添加视频，开始准备项目素材。"}</p>`}
+            ${project && onAddMedia && html`<button class="btn ghost" type="button" onClick=${onAddMedia}>添加素材</button>`}
         </fieldset>
         ${field("game", "游戏", {placeholder: "例如：漫画群星：大集结", maxLength: 500})}
         <div class="pair">

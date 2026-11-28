@@ -324,10 +324,50 @@ export function OpenStudioProject({onClose, onOpenProject, onHistory}) {
     <//>`;
 }
 
-export function ImportRecordings({historyProject = "", onClose, onOpenProject}) {
+export function NewStudioProject({onClose, onOpenProject}) {
     const [name, setName] = useState("");
     const [folder, setFolder] = useState("artifacts");
     const [showFolders, setShowFolders] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [saved, setSaved] = useState("");
+    const [error, setError] = useState("");
+    const cleanName = name.trim();
+    const validName = !!cleanName && !/[\/:*?"<>|]/u.test(cleanName) && !cleanName.endsWith(".");
+    const target = validName ? `${folder}/${cleanName}` : "";
+    const submit = async (event) => {
+        event.preventDefault();
+        if (!target || busy) return;
+        setBusy(true); setError("");
+        try {
+            const project = saved || (await client.createStudioProject(target)).project;
+            if (project !== target) throw new Error("创建结果与选定目录不一致。");
+            setSaved(project);
+            if (await onOpenProject(project, "edit")) onClose();
+        } catch (e) { setError(e.message); }
+        finally { setBusy(false); }
+    };
+    return html`<${ProjectDialog} title="新建剪辑项目" onClose=${onClose} closeDisabled=${busy}>
+        <form class="project-form" onSubmit=${submit}>
+            <label class="form-row">项目名称<input class="input" autofocus maxLength="80" value=${name} disabled=${busy || !!saved}
+                placeholder="例如：蓝色星原玩法展示" onInput=${e => { setName(e.currentTarget.value); setError(""); }} /></label>
+            <div class="project-destination">
+                <span class="project-path">保存到 ${target || folder}</span>
+                <button class="btn ghost" type="button" disabled=${busy || !!saved} aria-expanded=${showFolders}
+                    onClick=${() => setShowFolders(!showFolders)}>${showFolders ? "收起目录" : "更改工作目录"}</button>
+            </div>
+            ${showFolders && html`<${ProjectLocations} start=${folder} busy=${busy || !!saved}
+                selectFolder=${path => { setFolder(path); setShowFolders(false); setError(""); }} />`}
+            ${name && !validName && html`<p class="hint">请输入一个有效的目录名称。</p>`}
+            ${saved && !busy && html`<p role="status">项目已创建。</p>`}
+            ${error && html`<p role="alert">${error}</p>`}
+            <div class="actions-row"><button class="btn" type="submit" disabled=${!target || busy}>
+                ${busy ? "正在打开…" : saved ? "打开项目" : "创建项目"}
+            </button></div>
+        </form>
+    <//>`;
+}
+
+export function ImportRecordings({project: scope, history = false, onClose, onOpenProject}) {
     const [paths, setPaths] = useState("");
     const [profile, setProfile] = useState("detailed");
     const [budget, setBudget] = useState("5");
@@ -335,9 +375,6 @@ export function ImportRecordings({historyProject = "", onClose, onOpenProject}) 
     const [error, setError] = useState("");
     const [opening, setOpening] = useState(false);
     const [picking, setPicking] = useState(false);
-    const cleanName = name.trim();
-    const validName = !!cleanName && !/[\\/:*?"<>|]/u.test(cleanName) && !cleanName.endsWith(".");
-    const scope = historyProject || (validName ? `${folder}/${cleanName}` : "");
     const {catalog, job, checking, writing, error: stateError, read, write} = usePreparation(scope);
     const active = isActive(job);
     const locked = !!writing || opening || active;
@@ -345,8 +382,7 @@ export function ImportRecordings({historyProject = "", onClose, onOpenProject}) 
     const items = job?.progress?.items || [];
     const hasPrepared = rows => rows.some(row => ["prepared", "analysis_started"].includes(row.status));
     const ready = hasPrepared(items) || catalog?.batches.some(batch => batch.readable && hasPrepared(batch.items));
-    const existing = catalog?.projectExists === true;
-    const canSubmit = !locked && !picking && !!catalog && (historyProject || !existing) && entries.length > 0;
+    const canSubmit = !locked && !picking && !!catalog && entries.length > 0;
 
     const submit = (resume = null) => {
         if (resume ? locked || !catalog : !canSubmit) return;
@@ -377,22 +413,9 @@ export function ImportRecordings({historyProject = "", onClose, onOpenProject}) 
         catch (e) { setError(`打开素材页失败。${e.message}`); }
         finally { setOpening(false); }
     };
-    return html`<${ProjectDialog} title=${historyProject ? "导入记录" : "新建剪辑项目"} onClose=${onClose} closeDisabled=${writing || opening}>
-        ${historyProject ? html`<p class="project-path">${historyProject}</p>`
-            : html`<p>给项目起个名字、添加视频，再点击「创建项目」。</p>`}
+    return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening}>
+        <p class="project-path">${scope}</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
-            ${!historyProject && html`
-                <label class="form-row">项目名称<input class="input" autofocus maxLength="80" value=${name} disabled=${locked}
-                    placeholder="例如：蓝色星原玩法展示" onInput=${e => { setName(e.currentTarget.value); setError(""); }} /></label>
-                <div class="project-destination">
-                    <span class="project-path">保存到 ${scope || folder}</span>
-                    <button class="btn ghost" type="button" disabled=${locked} aria-expanded=${showFolders}
-                        onClick=${() => setShowFolders(!showFolders)}>${showFolders ? "收起目录" : "更改工作目录"}</button>
-                </div>
-                ${showFolders && html`<${ProjectLocations} start=${folder} busy=${locked} selectFolder=${path => { setFolder(path); setShowFolders(false); }} />`}
-                ${name && !validName && html`<p class="hint">请输入一个有效的目录名称。</p>`}
-                ${existing && !job && html`<p class="hint">这个目录已有项目。请换个名字，或从顶栏打开已有项目。</p>`}
-            `}
             <div class="actions-row">
                 <button class="btn ghost" type="button" disabled=${locked || picking} onClick=${() => void pick()}>${picking ? "等待 Windows 选择…" : "选择视频"}</button>
                 <span class="hint">${entries.length ? `已选 ${entries.length} 段` : "可以一次选择多段视频"}</span>
@@ -417,7 +440,7 @@ export function ImportRecordings({historyProject = "", onClose, onOpenProject}) 
             </details>
             <p class="hint">${ready ? "视频已准备，可打开素材页。也可在下方核对分析任务。" : "视频先在本机准备，之后可以核对素材分析任务。"}</p>
             <div class="actions-row">
-                ${(historyProject || !ready) && html`<button class="btn" type="submit" disabled=${!canSubmit}>${historyProject ? "添加到此项目" : "创建项目"}</button>`}
+                <button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}
                     onClick=${() => void write(signal => client.cancelPreparation(scope, job.jobId, signal), job.jobId, job.batchId)}>停止本地准备</button>`}
                 ${ready && html`<button class="btn ghost" type="button" disabled=${locked} onClick=${() => void open()}>打开素材页</button>`}
@@ -429,7 +452,7 @@ export function ImportRecordings({historyProject = "", onClose, onOpenProject}) 
         ${stateError && html`<button class="btn ghost" type="button" disabled=${checking || writing}
             onClick=${() => void read(catalog?.offset || 0)}>重新读取</button>`}
         ${items.length ? html`<${ProgressRows} project=${scope} items=${items} />` : null}
-        ${(historyProject || catalog?.total > 0) && html`<${PreparationHistory} catalog=${catalog} job=${job}
+        ${(history || catalog?.total > 0) && html`<${PreparationHistory} catalog=${catalog} job=${job}
             disabled=${locked || checking} onResume=${submit} read=${read} />`}
     <//>`;
 }

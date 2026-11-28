@@ -81,12 +81,18 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
         browser = runtime.chromium.launch(headless=True)
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 950})
-            errors, posts = [], []
+            errors, posts, picks, inspections = [], [], [], []
             page.on("pageerror", lambda error: errors.append(str(error)))
 
             def allow_local_preparation(route):
+                if urlsplit(route.request.url).path == "/api/inspect":
+                    inspections.append(route.request.url)
                 if route.request.method == "POST":
+                    if route.request.url == f"{base}/api/studio/projects":
+                        assert route.request.post_data_json == {"project": project}
+                        return route.continue_()
                     if route.request.url == f"{base}/api/studio/local-picker":
+                        picks.append(route.request.post_data_json)
                         assert route.request.post_data_json == {"kind": "videos"}
                         route.fulfill(json={"paths": document["paths"]})
                         return
@@ -104,7 +110,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             browser_dialog = page.get_by_role("dialog", name="打开已有项目")
             dialog = page.get_by_role("dialog", name="新建剪辑项目")
             open_dialog.click()
-            playwright.expect(dialog.get_by_label("以后每段分析上限（元）")).to_be_hidden()
+            playwright.expect(dialog.get_by_role("button", name="选择视频")).to_have_count(0)
             dialog.get_by_label("项目名称").fill("recordings")
             held = []
             directory = "**/api/studio/project-locations?folder=artifacts"
@@ -120,12 +126,23 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             dialog.get_by_role("button", name="series 浏览文件夹").click()
             dialog.get_by_role("button", name="使用这个目录").click()
             playwright.expect(dialog.get_by_text(f"保存到 {project}", exact=True)).to_be_visible()
+            with page.expect_response(f"{base}/api/studio/projects") as created:
+                dialog.get_by_role("button", name="创建项目").click()
+            assert created.value.status == 201
+            playable_project = page.get_by_label("项目", exact=True)
+            playwright.expect(playable_project).to_have_value(project)
+            playwright.expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
+                "aria-selected", "true"
+            )
+            assert not posts and not picks
+            page.get_by_role("button", name="添加素材", exact=True).click()
+            dialog = page.get_by_role("dialog", name="添加素材")
             dialog.get_by_role("button", name="选择视频").click()
             playwright.expect(dialog.get_by_label("已选视频").locator("li")).to_have_count(3)
             dialog.get_by_text("高级选项", exact=True).click()
             dialog.get_by_label("准备方案").select_option("frames")
             dialog.get_by_label("以后每段分析上限（元）").fill("1.25")
-            dialog.get_by_role("button", name="创建项目").click()
+            dialog.get_by_role("button", name="添加到此项目").click()
             batch = dialog.locator("[data-batch]")
             playwright.expect(batch).to_contain_text("部分准备完成", timeout=15000)
             original = batch.locator("[data-run]").evaluate_all(
@@ -153,16 +170,10 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             )
             assert posts[1] == {"project": project, "resume": batch_id, "timeoutSeconds": 3600}
             check_analysis_handoff(page, batch, project, original[0])
-            with page.expect_response(
-                lambda res: urlsplit(res.url).path == "/api/creation/works"
-                and parse_qs(urlsplit(res.url).query).get("projectId") == [project]
-            ) as works:
-                dialog.get_by_role("button", name="打开素材页").click()
-            assert works.value.ok
-            playable_project = page.get_by_label("项目", exact=True)
+            dialog.get_by_role("button", name="打开素材页").click()
             playwright.expect(playable_project).to_have_value(project)
             playwright.expect(
-                page.get_by_text("这个项目还没有分析完成的录像。", exact=True)
+                page.get_by_text("正在预览原片。语义选段需要先完成分析。")
             ).to_be_visible()
             page.reload()
             playwright.expect(playable_project).to_have_value(project)
@@ -175,6 +186,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             check_late_startup_cannot_override_open(
                 page, open_project, browser_dialog, playable_project, project
             )
-            assert len(posts) == 2 and not errors, (posts, errors)
+            assert len(posts) == 2 and picks == [{"kind": "videos"}] and not errors, (posts, errors)
+            assert not inspections
         finally:
             browser.close()

@@ -22,7 +22,13 @@ from gamingcreator.application.observation_text import FACTS_PROJECTION_VERSION,
 from gamingcreator.application.retrieval import RETRIEVAL_VERSION, CandidateClip, RetrievalMode
 from gamingcreator.application.retrieval_diagnostics import retrieval_diagnostics
 from gamingcreator.application.search_detail_query import search_snapshot_sha256
-from gamingcreator.application.storage import RunStatus, StoredInvocation, StoredRun, StoredTimeline
+from gamingcreator.application.storage import (
+    RunStatus,
+    StageStatus,
+    StoredInvocation,
+    StoredRun,
+    StoredTimeline,
+)
 from gamingcreator.application.tasks import all_tasks_payload, tasks_payload
 from gamingcreator.cli.main import (
     execute_project_detail_match,
@@ -279,6 +285,11 @@ async def project_runs_payload(
                 "errorCode": run.error_code,
                 "searchEligible": status == RunStatus.COMPLETED.value,
                 "completedEligible": status == RunStatus.COMPLETED.value,
+                "preparedPreview": status == RunStatus.PENDING.value
+                and any(
+                    stage.stage_id == "media" and stage.status == StageStatus.COMPLETED
+                    for stage in await store.load_checkpoints(run_id)
+                ),
                 "analysisKind": "temporal"
                 if profile in ("temporal", "detailed")
                 else "frame_observations",

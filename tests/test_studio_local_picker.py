@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 
@@ -82,3 +83,59 @@ def test_frozen_batch_discovered_without_database(tmp_path: Path):
     (project / "timeline.sqlite3").unlink()
     (batch / "receipt.json").unlink()
     assert picker.studio_project_locations(tmp_path, "artifacts")["histories"] == []
+
+
+def test_create_empty_project_preserves_existing_batches_and_rejects_conflicts(tmp_path: Path):
+    project = "artifacts/目录/空项目"
+    path = tmp_path / project
+    path.mkdir(parents=True)
+
+    async def create_twice():
+        return await asyncio.gather(
+            picker.create_studio_project(tmp_path, {"project": project}),
+            picker.create_studio_project(tmp_path, {"project": project}),
+            return_exceptions=True,
+        )
+
+    results = asyncio.run(create_twice())
+    assert {"project": project} in results
+    errors = [error for error in results if isinstance(error, AppError)]
+    assert len(errors) == 1
+    assert errors[0].code in {"storage.project_exists", "storage.writer_busy"}
+    assert picker.registered_creation_project(tmp_path, project) == path
+    assert (path / "timeline.sqlite3").read_bytes().startswith(b"SQLite format 3\0")
+    with pytest.raises(AppError, match="已有项目"):
+        asyncio.run(picker.create_studio_project(tmp_path, {"project": project}))
+
+    batch = tmp_path / "artifacts/frozen/media-batches" / ("a" * 32)
+    batch.mkdir(parents=True)
+    receipt = batch / "receipt.json"
+    receipt.write_bytes(b"frozen batch")
+    with pytest.raises(AppError, match="已有项目"):
+        asyncio.run(picker.create_studio_project(tmp_path, {"project": "artifacts/frozen"}))
+    assert receipt.read_bytes() == b"frozen batch"
+    assert not ((tmp_path / "artifacts/frozen") / "timeline.sqlite3").exists()
+
+
+def test_empty_project_initialization_failure_can_retry(tmp_path, monkeypatch):
+    import sqlite3
+
+    from gamingcreator.infrastructure import sqlite_store
+
+    project = "artifacts/重试"
+    root = tmp_path / project
+
+    def fail_migration(connection):
+        connection.execute("CREATE TABLE partial (id INTEGER)")
+        raise sqlite3.OperationalError("injected migration failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite_store, "migrate", fail_migration)
+        with pytest.raises(AppError):
+            asyncio.run(picker.create_studio_project(tmp_path, {"project": project}))
+
+    assert not (root / "timeline.sqlite3").exists()
+    assert not list(root.parent.glob(".studio-project-*"))
+    assert asyncio.run(picker.create_studio_project(tmp_path, {"project": project})) == {
+        "project": project
+    }

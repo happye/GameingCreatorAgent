@@ -9,12 +9,13 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
 from gamingcreator.application.inputs import AnalysisConfig
@@ -50,6 +51,7 @@ from gamingcreator.domain.models import (
     TranscriptSegment,
 )
 from gamingcreator.domain.time import SourceInstant, SourceRange
+from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.retrieval_persistence import (
     PersistedRetrievalHit,
     persist_embedding,
@@ -276,9 +278,10 @@ class SqliteTimelineStore:
     Read-only instances do not take that lock and never run migrations.
     """
 
-    def __init__(self, project: Path, *, read_only: bool) -> None:
+    def __init__(self, project: Path, *, read_only: bool, create_empty: bool = False) -> None:
         self.project = project.resolve()
         self.read_only = read_only
+        self._create_empty = create_empty
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="timeline-store")
         self._connection: sqlite3.Connection | None = None
         self._lock: ProjectWriterLock | None = None
@@ -287,8 +290,12 @@ class SqliteTimelineStore:
         self._close_future: asyncio.Future[None] | None = None
 
     @classmethod
-    async def open(cls, project: Path, *, read_only: bool = False) -> SqliteTimelineStore:
-        store = cls(project, read_only=read_only)
+    async def open(
+        cls, project: Path, *, read_only: bool = False, create_empty: bool = False
+    ) -> SqliteTimelineStore:
+        if read_only and create_empty:
+            raise ValueError("Creating a project requires a writable timeline.")
+        store = cls(project, read_only=read_only, create_empty=create_empty)
         try:
             await store._call(store._open)
         except BaseException:
@@ -317,12 +324,41 @@ class SqliteTimelineStore:
         except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError) as error:
             raise _error("storage.invalid") from error
 
+    def _require_empty_project(self) -> None:
+        if any(
+            entry.name != ".analysis-writer.lock" or is_link(entry) or not entry.is_file()
+            for entry in self.project.iterdir()
+        ):
+            raise AppError(
+                "storage.project_exists", "该目录已有项目或文件，请选择空目录。", ExitCode.STORAGE
+            )
+
+    def _initialize_empty_database(self, database: Path) -> None:
+        with NamedTemporaryFile(
+            prefix=".studio-project-", dir=self.project.parent, delete=False
+        ) as handle:
+            staging = Path(handle.name)
+        try:
+            # SQLite's default rollback journal keeps the finished database in one file.
+            with closing(sqlite3.connect(staging, autocommit=True)) as connection:
+                connection.execute("PRAGMA foreign_keys=ON")
+                migrate(connection)
+            self._require_empty_project()
+            staging.rename(database)
+        finally:
+            staging.unlink(missing_ok=True)
+
     def _open(self) -> None:
         database = self.project / "timeline.sqlite3"
         if not self.read_only:
             self.project.mkdir(parents=True, exist_ok=True)
+            if self._create_empty:
+                self._require_empty_project()
             self._lock = ProjectWriterLock(self.project)
             self._lock.acquire()
+            if self._create_empty:
+                self._require_empty_project()
+                self._initialize_empty_database(database)
         connection = sqlite3.connect(
             database.as_uri() + "?mode=ro" if self.read_only else str(database),
             uri=self.read_only,
@@ -339,7 +375,8 @@ class SqliteTimelineStore:
         else:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("PRAGMA synchronous=FULL")
-            migrate(connection)
+            if not self._create_empty:
+                migrate(connection)
 
     @property
     def _db(self) -> sqlite3.Connection:
