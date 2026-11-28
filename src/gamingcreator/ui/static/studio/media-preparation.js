@@ -91,6 +91,7 @@ function usePreparation(project) {
             if (signal.aborted) return;
             if (isActive(job)) { update({job}); watch(job, signal, offset); }
             else void read(offset, job);
+            return true;
         } catch (error) {
             if (!signal.aborted) update({catalog: null, job: null, error: `${error.message} 请先重新读取批次，确认任务状态。`});
         } finally {
@@ -196,18 +197,20 @@ function AnalysisHandoff({project, row}) {
     </div>`;
 }
 
-function ProgressRows({project, items, saved = false}) {
+function ProgressRows({project, items, saved = false, onPreview, disabled}) {
     return html`<ul>${items.map((row) => html`<li key=${row.id} data-run=${row.runId} data-preparation-state=${row.status}>
         <strong>${row.sourceName}</strong> · ${STATES[row.status]}
         ${Number.isSafeInteger(row.result?.imageCount) ? html`<span> · ${row.result.imageCount} 张画面 · ${row.result.audioAvailable ? "已保存音轨" : "没有音轨"}</span>` : null}
         ${row.message ? html`<p class="hint">${row.message}</p>` : null}
         ${!saved && !row.verifiedThisInvocation && !["pending", "running"].includes(row.status) ? html`<span class="hint"> · 本次尚未重新核对</span>` : null}
+        ${row.status === "prepared" && onPreview && html`<button class="btn ghost" type="button" disabled=${disabled}
+            onClick=${() => onPreview(row.runId)}>预览原片</button>`}
         ${row.status === "prepared" && row.result?.coverageFits === true && row.result.nextCommand
             ? html`<${AnalysisHandoff} key=${JSON.stringify([project, row.runId, row.sourceSha256, row.sourceName, row.result])} project=${project} row=${row} />` : null}
     </li>`)}</ul>`;
 }
 
-function PreparationHistory({catalog, job, disabled, onResume, read}) {
+function PreparationHistory({catalog, job, disabled, onResume, onPreview, read}) {
     if (!catalog) return null;
     const {batches, total, offset} = catalog;
     return html`<section aria-label="保存的准备批次">
@@ -216,7 +219,7 @@ function PreparationHistory({catalog, job, disabled, onResume, read}) {
         ${batches.map((batch) => html`<details class="group" key=${batch.batchId} data-batch=${batch.batchId} open=${batches.length === 1 && !job}>
             <summary>批次 ${batch.batchId.slice(0, 8)} · ${batch.readable ? `${batch.items.length} 段 · ${STATES[batch.status]}` : "无法读取"}</summary>
             ${batch.readable ? html`<p class="hint">原每段后续分析上限 ¥${batch.maxCostCnyPerTask}。</p>
-                <${ProgressRows} project=${catalog.project} items=${batch.items} saved=${true} />
+                <${ProgressRows} project=${catalog.project} items=${batch.items} saved=${true} disabled=${disabled} onPreview=${onPreview} />
                 <button class="btn ghost" type="button" disabled=${disabled} onClick=${() => onResume(batch.batchId)}>继续本地准备</button>`
                 : html`<p class="hint">${batch.message || "批次资料无法核对。"}</p>`}
         </details>`)}
@@ -367,77 +370,115 @@ export function NewStudioProject({onClose, onOpenProject}) {
     <//>`;
 }
 
+function VideoLocations({entries, toggle, disabled}) {
+    const [folder, setFolder] = useState("");
+    const [listing, setListing] = useState(null);
+    const previous = useRef(null);
+    const [error, setError] = useState("");
+    const [filter, setFilter] = useState("");
+    const [attempt, setAttempt] = useState(0);
+    const navigate = path => { setFolder(path); setFilter(""); };
+    useEffect(() => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+            controller.abort();
+            setError("读取目录超时。可以换个位置或重试。");
+        }, 10000);
+        setListing(null); setError("");
+        client.videoLocations(folder, controller.signal).then(data => {
+            if (!controller.signal.aborted) { previous.current = data; setListing(data); }
+        }).catch(e => {
+            if (!controller.signal.aborted) setError(e.message);
+        }).finally(() => clearTimeout(timeout));
+        return () => { clearTimeout(timeout); controller.abort(); };
+    }, [folder, attempt]);
+    const matches = row => row.name.toLowerCase().includes(filter.trim().toLowerCase());
+    const locations = (listing || previous.current)?.locations;
+    return html`<section class="project-locations" aria-label="本机视频">
+        <div class="actions-row">
+            ${locations?.length > 0 && html`<label>位置 <select class="select" aria-label="位置"
+                value=${locations.some(row => row.path === listing?.folder) ? listing.folder : ""}
+                disabled=${disabled} onChange=${e => navigate(e.currentTarget.value)}>
+                <option value="" hidden>当前目录</option>
+                ${locations.map(({path, name}) => html`<option key=${path} value=${path}>${name}</option>`)}
+            </select></label>`}
+            ${listing?.parent && html`<button class="btn ghost" type="button" disabled=${disabled}
+                onClick=${() => navigate(listing.parent)}>上一级</button>`}
+            <span class="project-path">${listing?.folder || folder}</span>
+        </div>
+        ${error ? html`<div role="alert">${error}
+            <button class="btn ghost" type="button" onClick=${() => setAttempt(attempt + 1)}>重试</button>
+            ${previous.current && previous.current.folder !== folder && html`<button class="btn ghost" type="button" onClick=${() => navigate(previous.current.folder)}>返回上一位置</button>`}
+            ${folder && html`<button class="btn ghost" type="button" onClick=${() => navigate("")}>回到默认位置</button>`}
+        </div>` : !listing ? html`<p role="status">正在读取本机目录…</p>` : html`
+            ${listing.folders.length + listing.videos.length > 12 && html`<label class="form-row">查找视频或文件夹
+                <input class="input" type="search" value=${filter} onInput=${e => setFilter(e.currentTarget.value)} />
+            </label>`}
+            <ul class="project-list video-picker-list">
+                ${listing.folders.filter(matches).map(({name, path}) => html`<li key=${path}>
+                    <button class="project-choice" type="button" disabled=${disabled} onClick=${() => navigate(path)}>
+                        <strong>${name}</strong><span>文件夹</span>
+                    </button>
+                </li>`)}
+                ${listing.videos.filter(matches).map((video) => html`<li key=${video.path}>
+                    <label class="check project-video-choice"><input type="checkbox" checked=${entries.some(row => row.path === video.path)}
+                        disabled=${disabled} onChange=${() => toggle(video)} /><span>${video.name}</span></label>
+                </li>`)}
+            </ul>
+            ${![...listing.folders, ...listing.videos].some(matches) && html`<p class="hint">这里没有匹配的视频或文件夹。</p>`}
+        `}
+    </section>`;
+}
+
 export function ImportRecordings({project: scope, history = false, onClose, onOpenProject}) {
-    const [paths, setPaths] = useState("");
-    const [profile, setProfile] = useState("detailed");
-    const [budget, setBudget] = useState("5");
-    const [timeout, setTimeoutSeconds] = useState("3600");
+    const [entries, setEntries] = useState([]);
+    const [showVideos, setShowVideos] = useState(!history);
     const [error, setError] = useState("");
     const [opening, setOpening] = useState(false);
-    const [picking, setPicking] = useState(false);
     const {catalog, job, checking, writing, error: stateError, read, write} = usePreparation(scope);
     const active = isActive(job);
     const locked = !!writing || opening || active;
-    const entries = paths.split(/\r?\n/).map((line) => line.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
     const items = job?.progress?.items || [];
     const hasPrepared = rows => rows.some(row => ["prepared", "analysis_started"].includes(row.status));
     const ready = hasPrepared(items) || catalog?.batches.some(batch => batch.readable && hasPrepared(batch.items));
-    const canSubmit = !locked && !picking && !!catalog && entries.length > 0;
+    const canSubmit = !locked && !!catalog && entries.length > 0;
 
     const submit = (resume = null) => {
         if (resume ? locked || !catalog : !canSubmit) return;
         setError("");
-        const timeoutSeconds = Number(timeout);
-        if (!timeout || !Number.isFinite(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 86400) {
-            setError("每段准备时间须为 1–86400 秒。"); return;
-        }
-        const maxCostCny = budget.trim();
-        if (!resume && (entries.length > 100 || !Number.isFinite(Number(maxCostCny)) || Number(maxCostCny) <= 0)) {
-            setError("每次最多添加 100 段视频，后续分析上限须大于零。"); return;
-        }
-        const body = resume ? {project: scope, resume, timeoutSeconds} : {project: scope, paths: entries, profile, maxCostCny, timeoutSeconds};
-        void write(signal => client.prepareMedia(body, signal), null, resume);
+        const base = {project: scope, timeoutSeconds: 3600};
+        const body = resume ? {...base, resume}
+            : {...base, paths: entries.map(row => row.path), profile: "detailed", maxCostCny: "5"};
+        void write(signal => client.prepareMedia(body, signal), null, resume).then(accepted => {
+            if (accepted && !resume) { setEntries([]); setShowVideos(false); }
+        });
     };
-    const pick = async () => {
-        setPicking(true); setError("");
-        try {
-            const {paths: selected} = await client.pickLocalVideos();
-            if (!Array.isArray(selected) || !selected.every(path => typeof path === "string")) throw new Error("无法读取所选视频。");
-            if (selected.length) setPaths(selected.join("\n"));
-        } catch (e) { setError(e.message); }
-        finally { setPicking(false); }
+    const toggle = (video) => {
+        setError("");
+        if (entries.some(row => row.path === video.path)) {
+            setEntries(entries.filter(row => row.path !== video.path));
+        } else if (entries.length < 100) {
+            setEntries([...entries, video]);
+        } else setError("每次最多添加 100 段视频。");
     };
-    const open = async () => {
+    const open = async (runId = null) => {
         setOpening(true); setError("");
-        try { if (await onOpenProject(scope, "assets")) onClose(); }
+        try { if (await onOpenProject(scope, "assets", undefined, runId)) onClose(); }
         catch (e) { setError(`打开素材页失败。${e.message}`); }
         finally { setOpening(false); }
     };
     return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening}>
         <p class="project-path">${scope}</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
-            <div class="actions-row">
-                <button class="btn ghost" type="button" disabled=${locked || picking} onClick=${() => void pick()}>${picking ? "等待 Windows 选择…" : "选择视频"}</button>
-                <span class="hint">${entries.length ? `已选 ${entries.length} 段` : "可以一次选择多段视频"}</span>
-            </div>
-            ${entries.length > 0 && html`<ul class="project-videos" aria-label="已选视频">
-                ${entries.map(path => html`<li title=${path}>${path.split(/[\\\\/]/).at(-1)}</li>`)}
+            ${showVideos ? html`<${VideoLocations} entries=${entries} toggle=${toggle} disabled=${locked} />`
+                : html`<div><button class="btn ghost" type="button" disabled=${locked} onClick=${() => setShowVideos(true)}>选择视频</button></div>`}
+            ${entries.length > 0 && html`<p role="status">已选 ${entries.length} 段视频</p>
+                <ul class="project-videos" aria-label="已选视频">
+                ${entries.map(video => html`<li key=${video.path} title=${video.path}>${video.name}
+                    <button class="btn ghost" type="button" disabled=${locked} aria-label=${`移除 ${video.name}`}
+                        onClick=${() => toggle(video)}>移除</button>
+                </li>`)}
             </ul>`}
-            <details>
-                <summary>高级选项</summary>
-                <label class="form-row">录像路径（每行一段）<textarea class="input" rows="3" value=${paths} disabled=${locked}
-                    onInput=${e => setPaths(e.currentTarget.value)} /></label>
-                <div class="pair even">
-                    <label class="form-row">准备方案<select class="select" value=${profile} disabled=${locked}
-                        onChange=${e => setProfile(e.currentTarget.value)}>
-                        <option value="frames">画面观察</option><option value="temporal">连续动作</option><option value="detailed">细节动作</option>
-                    </select></label>
-                    <label class="form-row">以后每段分析上限（元）<input class="input" type="number" min="0" step="any" value=${budget}
-                        disabled=${locked} onInput=${e => setBudget(e.currentTarget.value)} /></label>
-                </div>
-                <label class="form-row">每段最长准备时间（秒）<input class="input" type="number" min="1" max="86400" step="any" value=${timeout}
-                    disabled=${locked} onInput=${e => setTimeoutSeconds(e.currentTarget.value)} /></label>
-            </details>
             <p class="hint">${ready ? "视频已准备，可打开素材页。也可在下方核对分析任务。" : "视频先在本机准备，之后可以核对素材分析任务。"}</p>
             <div class="actions-row">
                 <button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>
@@ -451,8 +492,8 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
         ${error || stateError || job?.error?.message ? html`<p role="alert">${error || stateError || job.error.message}</p>` : null}
         ${stateError && html`<button class="btn ghost" type="button" disabled=${checking || writing}
             onClick=${() => void read(catalog?.offset || 0)}>重新读取</button>`}
-        ${items.length ? html`<${ProgressRows} project=${scope} items=${items} />` : null}
+        ${items.length ? html`<${ProgressRows} project=${scope} items=${items} disabled=${locked} onPreview=${open} />` : null}
         ${(history || catalog?.total > 0) && html`<${PreparationHistory} catalog=${catalog} job=${job}
-            disabled=${locked || checking} onResume=${submit} read=${read} />`}
+            disabled=${locked || checking} onResume=${submit} onPreview=${open} read=${read} />`}
     <//>`;
 }

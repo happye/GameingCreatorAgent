@@ -331,3 +331,5 @@ details.group[open] > summary::before { content: "▾ "; }
 .project-choice:is(:hover, :focus-visible) { background: var(--bg-2); }
 .project-choice span { color: var(--ink-2); font-size: var(--t-xs); }
 @media (max-width: 620px) { .project-actions { order: -1; } }
+.video-picker-list { max-height: min(280px, 38vh); overflow: auto; }
+.project-video-choice { flex: 1; min-width: 0; padding: var(--s-2); overflow-wrap: anywhere; cursor: pointer; }

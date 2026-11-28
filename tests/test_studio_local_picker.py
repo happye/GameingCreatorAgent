@@ -8,22 +8,31 @@ from gamingcreator.domain.errors import AppError
 from gamingcreator.ui import studio_local_picker as picker
 
 
-def test_native_selection_stays_local(tmp_path, monkeypatch):
-    video = tmp_path / "GameVideos" / "玩法演示.mp4"
-    selected = [str(video)]
-    monkeypatch.setattr(picker, "_windows_dialog", lambda repository: selected)
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive paths")
+def test_video_browser_lists_supported_files_and_blocks_nonlocal_paths(tmp_path, monkeypatch):
+    path = tmp_path / "GameVideos"
+    (path / "样片").mkdir(parents=True)
+    video = path / "玩法演示.MP4"
+    video.touch()
+    (path / "notes.txt").touch()
+    drive = Path(path.anchor)
+    monkeypatch.setattr(picker, "_local_drives", lambda: [drive])
 
-    assert picker.studio_local_picker(tmp_path, {"kind": "videos"}) == {"paths": [str(video)]}
+    response = picker.studio_local_picker(tmp_path, {"folder": ""})
+    assert response["folder"] == path.as_posix()
+    assert response["parent"] == tmp_path.as_posix()
+    assert response["folders"] == [{"name": "样片", "path": (path / "样片").as_posix()}]
+    assert response["videos"] == [{"name": video.name, "path": video.as_posix()}]
+    assert {"name": "GameVideos", "path": path.as_posix()} in response["locations"]
 
-    selected.clear()
-    assert picker.studio_local_picker(tmp_path, {"kind": "videos"}) == {"paths": []}
+    for folder in ("//remote/share", "//?/C:/", f"{path.as_posix()}/../", f"{path.as_posix()}:ads"):
+        with pytest.raises(AppError, match="无法读取"):
+            picker.studio_local_picker(tmp_path, {"folder": folder})
 
 
-def test_native_picker_rejects_extra_request_fields(tmp_path: Path):
-    with pytest.raises(ValueError, match="local picker kind"):
-        picker.studio_local_picker(tmp_path, {"kind": "videos", "path": str(tmp_path)})
-    with pytest.raises(ValueError, match="local picker kind"):
-        picker.studio_local_picker(tmp_path, {"kind": "project"})
+def test_video_browser_rejects_extra_request_fields(tmp_path: Path):
+    with pytest.raises(ValueError, match="local video folder"):
+        picker.studio_local_picker(tmp_path, {"folder": "", "path": str(tmp_path)})
 
 
 def test_browse_project_locations_and_reject_escaping_paths(tmp_path: Path):

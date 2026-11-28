@@ -87,6 +87,7 @@ function App() {
     const [projects, setProjects] = useState([]);
     const [project, setProject] = useState("");
     const projectNavigation = useRef(0);
+    const preparedPreviewIntent = useRef(null);
     const [projectDialog, setProjectDialog] = useState(null);
     const [runsRefreshAt, setRunsRefreshAt] = useState(0);
     const [runs, setRuns] = useState([]), [runsLoaded, setRunsLoaded] = useState(false);
@@ -158,6 +159,12 @@ function App() {
     const proxyHttpFailed = Boolean(view?.media?.id && httpFailed.current.has(view.media.id));
     const timeRef = useRef(0);
     const wantPlay = useRef(false);
+    const togglePlayback = el => {
+        if (!el) return;
+        wantPlay.current = el.paused;
+        if (wantPlay.current) void el.play().catch(() => {});
+        else el.pause();
+    };
     timeRef.current = time;
     useEffect(() => {
         let active = true; setClock(null);
@@ -284,7 +291,11 @@ function App() {
             const list = result.value.runs;
             setRuns(list); setRunsLoaded(true);
             const usable = list.filter(canPreviewRun);
-            setRunId((previous) => (usable.find((r) => r.id === previous)
+            const intent = preparedPreviewIntent.current;
+            const requestedRun = intent?.project === project ? intent.runId : null;
+            if (requestedRun) preparedPreviewIntent.current = null;
+            setRunId((previous) => (usable.find((r) => r.id === requestedRun)
+                || usable.find((r) => r.id === previous)
                 || usable.find((r) => project === prefs.project && r.id === prefs.runId)
                 || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
             setStatus(usable.length ? "" : "这个项目还没有分析完成的录像。");
@@ -320,11 +331,12 @@ function App() {
     }, [project, runId, runsRefreshAt, currentRun]);
 
     const changeProject = (target) => {
+        preparedPreviewIntent.current = null;
         clearTranscript(); setPendingEvent(null);
         setRunId(""); setProject(target);
     };
 
-    const openPreparedProject = async (target, destination = "assets", signal) => {
+    const openPreparedProject = async (target, destination = "assets", signal, runIdToPreview = null) => {
         const {projects: list} = await client.projects(signal);
         await includeExistingProject(list, target, signal);
         if (signal?.aborted) return false;
@@ -335,6 +347,7 @@ function App() {
                 clearTranscript(); setPendingEvent(null);
                 setRunsRefreshAt((n) => n + 1);
             } else changeProject(target);
+            preparedPreviewIntent.current = runIdToPreview ? {project: target, runId: runIdToPreview} : null;
             setWorkspace(destination);
         });
     };
@@ -476,7 +489,7 @@ function App() {
             if (projectDialog || event.target.closest("input, textarea, select") || workspace !== "assets") return;
             if (event.key === " " && event.target.closest(".shot-boundaries button, .shot-detect, .frame-text button")) return;
             const el = video.current, events = analysisView?.timeline || [];
-            if (event.key === " " && el && (!transcript || transcriptPlayable)) { event.preventDefault(); el.paused ? void el.play().catch(() => {}) : el.pause(); }
+            if (event.key === " " && el && (!transcript || transcriptPlayable)) { event.preventDefault(); togglePlayback(el); }
             else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && el) {
                 event.preventDefault(); const step = (event.shiftKey ? 5 : 1) * (event.key === "ArrowLeft" ? -1 : 1);
                 const source = SourceClock.playerToSourceUs(clock, el.currentTime);
@@ -516,7 +529,7 @@ function App() {
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <${BasketList} basket=${basket} onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
-                    <${Viewer} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); }} />
+                    <${Viewer} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); }} />
                     ${currentRun?.preparedPreview && html`<div class="note" role="status">正在预览原片。语义选段需要先完成分析。</div>`}
                     <${Timeline} project=${project} view=${analysisView} sourceView=${sourceView} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
                         time=${time} selected=${selected} onSelect=${selectEvent} inBasket=${basket.ids} />
@@ -680,7 +693,7 @@ function Recording({group, runId, onSelect}) {
     </div>`;
 }
 
-function Viewer({onClockInvalid, clock, media, preview, preferProxy, proxyHttpFailed, proxyFailReason, onPreferPreview, onProxyHttpError, videoRef, onPreviewMetadata, time, setTime, selected, transcript, onFullSource}) {
+function Viewer({togglePlayback, onClockInvalid, clock, media, preview, preferProxy, proxyHttpFailed, proxyFailReason, onPreferPreview, onProxyHttpError, videoRef, onPreviewMetadata, time, setTime, selected, transcript, onFullSource}) {
     const src = preview?.url || null;
     const [playing, setPlaying] = useState(false);
     const [originalError, setOriginalError] = useState("");
@@ -730,10 +743,10 @@ function Viewer({onClockInvalid, clock, media, preview, preferProxy, proxyHttpFa
                     if (preview?.source === "proxy") onProxyHttpError?.(el);
                     else setOriginalError(SourceClock.playbackErrorText(el.error));
                 }}
-                onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onClick=${(e) => { if (canPlay) e.currentTarget.paused ? void e.currentTarget.play().catch(() => {}) : e.currentTarget.pause(); }}></video>`
+                onPlay=${() => setPlaying(true)} onPause=${() => setPlaying(false)} onClick=${(e) => { if (canPlay) togglePlayback(e.currentTarget); }}></video>`
             : html`<div class="empty">从左侧素材箱选择一段已分析的录像</div>`}
         <div class="transport">
-            <button class="icon-btn" disabled=${!canPlay} onClick=${() => { const el = videoRef.current; if (el) el.paused ? void el.play().catch(() => {}) : el.pause(); }}>${playing ? "暂停" : "播放"}</button>
+            <button class="icon-btn" disabled=${!canPlay} onClick=${() => togglePlayback(videoRef.current)}>${playing ? "暂停" : "播放"}</button>
             <span class="tc">${clock ? timecode(time) : "源时间未校准"} / ${media ? timecode(media.durationUs) : "00:00.000"}</span>
             ${src ? html`<span class="preview-source" data-preview-source=${preview.source}>${preview.source === "proxy" ? "编辑代理（非原片）" : "原始素材"}</span>` : null}
             ${media?.sourceHasAudio === false ? html`<span class="hint" data-audio-status="silent">这段录像没有声音</span>` : null}

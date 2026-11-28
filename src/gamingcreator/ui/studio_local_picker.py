@@ -1,100 +1,140 @@
 """Local Studio project locations and Windows video selection."""
 
-import base64
-import json
-import os
+import ctypes
+import ntpath
 import re
 import stat
-import subprocess
 from pathlib import Path
-from threading import Lock
 
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
-from gamingcreator.infrastructure.windows_ocr import powershell_executable
 from gamingcreator.ui.media_preparation import preparation_project
 
-_PICKER_LOCK = Lock()
 _FROZEN_BATCH_FILES = ("source-input.json", "analysis-config.json", "plan.json", "receipt.json")
-_PICKER_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-Add-Type -AssemblyName System.Windows.Forms
-if (-not [Environment]::UserInteractive) { throw 'A Windows desktop is required.' }
-$owner = New-Object System.Windows.Forms.Form
-$owner.ShowInTaskbar = $false
-$owner.FormBorderStyle = 'None'
-$owner.Opacity = 0
-$owner.TopMost = $true
-$owner.Show()
-$selected = @()
-try {
-    $dialog = New-Object System.Windows.Forms.OpenFileDialog
-    $dialog.Title = 'Select local videos'
-    $dialog.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v;*.ts;*.mts;*.wmv;*.flv|All files|*.*'
-    $dialog.Multiselect = $true
-    $dialog.CheckFileExists = $true
-    $dialog.RestoreDirectory = $true
-    $videos = Join-Path $PWD.Path 'GameVideos'
-    if ([IO.Directory]::Exists($videos)) { $dialog.InitialDirectory = $videos }
-    if ($dialog.ShowDialog($owner) -eq 'OK') { $selected = @($dialog.FileNames) }
-    ConvertTo-Json -InputObject $selected -Compress
-} finally {
-    if ($null -ne $dialog) { $dialog.Dispose() }
-    $owner.Dispose()
-}
-"""
+_VIDEO_EXTENSIONS = frozenset(
+    {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ts", ".mts", ".wmv", ".flv"}
+)
 
 
-def _windows_dialog(repository: Path) -> list[str]:
-    if os.name != "nt":
-        raise AppError("picker.platform", "Windows 工作台支持本机选择器。", ExitCode.ENVIRONMENT)
-    if not _PICKER_LOCK.acquire(blocking=False):
-        raise AppError("picker.busy", "请先完成或关闭已打开的选择窗口。", ExitCode.INPUT)
+def _local_drives() -> list[Path]:
+    if not hasattr(ctypes, "windll"):
+        raise AppError("picker.platform", "请在 Windows 工作台选择本机视频。", ExitCode.ENVIRONMENT)
+    kernel = ctypes.windll.kernel32
+    available = kernel.GetLogicalDrives()
+    drives = []
+    for index, letter in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+        if not available & (1 << index):
+            continue
+        device = ctypes.create_unicode_buffer(32768)
+        name = ctypes.c_wchar_p(f"{letter}:")
+        # A SUBST alias can start in a redirected folder even if it reports a fixed drive.
+        if not kernel.QueryDosDeviceW(name, device, len(device)) or not device.value.startswith(
+            "\\Device\\"
+        ):
+            continue
+        path = f"{letter}:\\"
+        if kernel.GetDriveTypeW(ctypes.c_wchar_p(path)) in {2, 3}:
+            drives.append(Path(path))
+    return drives
+
+
+def _local_attributes(path: Path) -> int:
+    attributes: int = ctypes.windll.kernel32.GetFileAttributesW(ctypes.c_wchar_p(str(path)))
+    if attributes == -1:
+        raise ctypes.WinError()
+    if attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DEVICE):
+        raise ValueError("Linked locations are unavailable.")
+    return attributes
+
+
+def _video_folder(value: str, drives: list[Path]) -> Path:
+    value = value.replace("\\", "/")
+    if len(value) > 8192 or not re.match(r"^[A-Za-z]:/", value):
+        raise ValueError("Expected a local drive path.")
+    root = Path(value[:2].upper() + "/")
+    if root not in drives:
+        raise ValueError("Unavailable local drive.")
+    parts = value[3:].split("/") if value[3:] else []
+    if any(part in {"", ".", ".."} or ntpath.isreserved(part) for part in parts):
+        raise ValueError("Invalid path component.")
+    path = root
+    # Check each ancestor before touching its descendants. Reparse points can lead to a share.
+    for part in parts:
+        path /= part
+        if not _local_attributes(path) & stat.FILE_ATTRIBUTE_DIRECTORY:
+            raise ValueError("Expected a folder.")
+    return path
+
+
+def _available_folder(candidate: Path, drives: list[Path]) -> Path | None:
     try:
-        result = subprocess.run(
-            [
-                str(powershell_executable()),
-                "-NoProfile",
-                "-NonInteractive",
-                "-Sta",
-                "-EncodedCommand",
-                base64.b64encode(_PICKER_SCRIPT.encode("utf-16-le")).decode("ascii"),
-            ],
-            cwd=repository,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=180,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-            check=True,
-        )
-        paths = json.loads(result.stdout)
-        if not isinstance(paths, list) or any(type(path) is not str for path in paths):
-            raise ValueError("Expected selected paths.")
-        return paths
-    except subprocess.TimeoutExpired:
-        raise AppError("picker.timeout", "选择窗口已超时，请重新打开。", ExitCode.INPUT) from None
-    except (OSError, ValueError, subprocess.CalledProcessError):
-        raise AppError(
-            "picker.unavailable",
-            "无法打开 Windows 选择窗口，可手动填写路径。",
-            ExitCode.ENVIRONMENT,
-        ) from None
-    finally:
-        _PICKER_LOCK.release()
+        return _video_folder(candidate.as_posix(), drives)
+    except (OSError, ValueError):
+        return None
+
+
+def _location(path: Path, name: str | None = None) -> dict[str, str]:
+    return {"name": name or path.name or path.drive, "path": path.as_posix()}
+
+
+def _read_video_folder(candidates: list[Path]) -> tuple[Path, list[Path]]:
+    for folder in candidates:
+        try:
+            return folder, sorted(
+                folder.iterdir(), key=lambda path: (path.name.casefold(), path.name)
+            )
+        except OSError:
+            continue
+    raise OSError("No readable local folder.")
 
 
 def studio_local_picker(repository: Path, document: object) -> dict[str, object]:
-    if document != {"kind": "videos"}:
-        raise ValueError("Expected a local picker kind.")
-    paths = _windows_dialog(repository)
-    if len(paths) > 100 or any(
-        not Path(path).is_absolute() or Path(path).drive.startswith("\\\\") for path in paths
+    if (
+        not isinstance(document, dict)
+        or set(document) != {"folder"}
+        or not isinstance(document["folder"], str)
     ):
-        raise AppError("picker.videos", "请选择最多 100 段本机录像。", ExitCode.INPUT)
-    return {"paths": paths}
+        raise ValueError("Expected a local video folder.")
+    drives = _local_drives()
+    samples = _available_folder(repository / "GameVideos", drives)
+    home = _available_folder(Path.home(), drives)
+    selected = document["folder"]
+    try:
+        candidates = (
+            [_video_folder(selected, drives)]
+            if selected
+            else [path for path in (samples, home, *drives) if path is not None]
+        )
+        folder, children = _read_video_folder(candidates)
+    except (OSError, ValueError):
+        raise AppError(
+            "picker.videos", "无法读取这个本机目录，请选择可访问的磁盘或文件夹。", ExitCode.INPUT
+        ) from None
+    folders = []
+    videos = []
+    for child in children:
+        try:
+            attributes = _local_attributes(child)
+        except (OSError, ValueError):
+            continue
+        if attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+            folders.append(_location(child))
+        elif child.suffix.lower() in _VIDEO_EXTENSIONS:
+            videos.append(_location(child))
+
+    locations = [_location(path) for path in drives]
+    if home is not None and home not in drives:
+        locations.insert(0, _location(home, "用户目录"))
+    if samples is not None and samples != home:
+        locations.insert(0, _location(samples, "GameVideos"))
+    return {
+        "folder": folder.as_posix(),
+        "parent": folder.parent.as_posix() if folder != folder.parent else None,
+        "locations": locations,
+        "folders": folders,
+        "videos": videos,
+    }
 
 
 def _has_batch_history(project: Path) -> bool:

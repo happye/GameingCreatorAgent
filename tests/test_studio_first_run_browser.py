@@ -32,6 +32,17 @@ def test_empty_project_shows_first_run_guide(tmp_path, recordings):
 
     def answer(route):
         path = urlsplit(route.request.url).path
+        if path == "/api/studio/local-picker":
+            route.fulfill(
+                json={
+                    "folder": "G:/GameVideos",
+                    "parent": "G:/",
+                    "locations": [],
+                    "folders": [],
+                    "videos": [],
+                }
+            )
+            return
         if route.request.method == "POST":
             posts.append(path)
         if path == "/api/projects":

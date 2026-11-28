@@ -1,5 +1,6 @@
 """A new Studio project prepares real tasks and resumes only on a user action."""
 
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -75,6 +76,10 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
     jobs, document, media = preparation
     project = "artifacts/series/recordings"
     (jobs.repository / "artifacts/series").mkdir(parents=True, exist_ok=True)
+    detailed = "config.detailed-v6.example.json"
+    (jobs.repository / detailed).write_bytes(
+        (Path(__file__).resolve().parents[1] / detailed).read_bytes()
+    )
     bad = list(media.bundles)[1]
     media.bad.add(bad)
     with workspace(jobs.repository) as base, playwright.sync_playwright() as runtime:
@@ -93,8 +98,22 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                         return route.continue_()
                     if route.request.url == f"{base}/api/studio/local-picker":
                         picks.append(route.request.post_data_json)
-                        assert route.request.post_data_json == {"kind": "videos"}
-                        route.fulfill(json={"paths": document["paths"]})
+                        folder = route.request.post_data_json["folder"]
+                        second = "G:/GameVideos/实机"
+                        videos = [
+                            {"name": f"实机视频 {index}", "path": path}
+                            for index, path in enumerate(document["paths"], 1)
+                        ]
+                        assert folder in {"", second}
+                        route.fulfill(
+                            json={
+                                "folder": folder or "G:/GameVideos",
+                                "parent": "G:/GameVideos" if folder else "G:/",
+                                "locations": [],
+                                "folders": [] if folder else [{"name": "实机", "path": second}],
+                                "videos": videos[1:] if folder else videos[:1],
+                            }
+                        )
                         return
                     posts.append(route.request.post_data_json)
                     if route.request.url != f"{base}/api/prepare-media-batch":
@@ -137,11 +156,12 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             assert not posts and not picks
             page.get_by_role("button", name="添加素材", exact=True).click()
             dialog = page.get_by_role("dialog", name="添加素材")
-            dialog.get_by_role("button", name="选择视频").click()
+            playwright.expect(dialog.get_by_text("高级选项", exact=True)).to_have_count(0)
+            dialog.get_by_role("checkbox", name="实机视频 1", exact=True).check()
+            dialog.get_by_role("button", name="实机 文件夹", exact=True).click()
+            for index in (2, 3):
+                dialog.get_by_role("checkbox", name=f"实机视频 {index}", exact=True).check()
             playwright.expect(dialog.get_by_label("已选视频").locator("li")).to_have_count(3)
-            dialog.get_by_text("高级选项", exact=True).click()
-            dialog.get_by_label("准备方案").select_option("frames")
-            dialog.get_by_label("以后每段分析上限（元）").fill("1.25")
             dialog.get_by_role("button", name="添加到此项目").click()
             batch = dialog.locator("[data-batch]")
             playwright.expect(batch).to_contain_text("部分准备完成", timeout=15000)
@@ -149,6 +169,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                 "rows => rows.map(r => r.dataset.run)"
             )
             assert len(original) == 3 and len(posts) == 1
+            assert posts[0]["paths"] == document["paths"]
             batch_id = batch.get_attribute("data-batch")
             dialog.get_by_role("button", name="关闭", exact=True).click()
             page.reload()
@@ -170,7 +191,13 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             )
             assert posts[1] == {"project": project, "resume": batch_id, "timeoutSeconds": 3600}
             check_analysis_handoff(page, batch, project, original[0])
-            dialog.get_by_role("button", name="打开素材页").click()
+            target_run = original[-1]
+            batch.locator(f'[data-run="{target_run}"]').get_by_role(
+                "button", name="预览原片"
+            ).click()
+            playwright.expect(
+                page.locator(f'section.viewer video[src*="run={target_run}"]')
+            ).to_be_visible()
             playwright.expect(playable_project).to_have_value(project)
             playwright.expect(
                 page.get_by_text("正在预览原片。语义选段需要先完成分析。")
@@ -186,7 +213,11 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             check_late_startup_cannot_override_open(
                 page, open_project, browser_dialog, playable_project, project
             )
-            assert len(posts) == 2 and picks == [{"kind": "videos"}] and not errors, (posts, errors)
+            assert (
+                len(posts) == 2
+                and picks == [{"folder": ""}, {"folder": "G:/GameVideos/实机"}]
+                and not errors
+            ), (posts, errors)
             assert not inspections
         finally:
             browser.close()
