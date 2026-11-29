@@ -83,6 +83,14 @@ v2每个非空candidate增加`evidenceSummary`，纯投影已登记且属于同m
 
 页面生命周期／用户步骤见[准备指南](../references/media-preparation-workspace-guide.md)。准备结果和下载保持原`media-batch-result-v1`，只说明媒体已准备／等待另行分析，不证明F006质量。
 
+## 已确认的内容分析续跑
+
+`POST /api/analyze`只接受`{project,runId,confirmedMaxCny,consent:true}`。`consent`必须是JSON真值，`confirmedMaxCny`必须与该任务已保存的上限字符串完全一致。服务先只读核对任务：阶段为素材已保存或分析未完成、`nextAction`为analyze、没有continuationBlockers、不要求`--retry-uncertain`。通过后才在后台线程调用既有`analyze --resume`（`allow_reanalysis`为假），202返回`analysis-job-v1`。缺同意、上限不一致、任务还不能续跑或已完成，都不调用模型。同一项目同时只跑一个；再提交为409。视频路径取自已保存任务，请求体不能改路径、配置或上限。
+
+`GET /api/analyze?project=&job=`读这一次任务；`GET /api/analyze?project=&run=`读该录像最近一次页面任务，没有则404。响应含status（queued/running/cancelling/finished/failed/cancelled）、live、cancellationRequested、result、error，以及当时的只读task快照（进度、覆盖缺口摘要）。`POST /api/analyze-cancel`严格`{project,job}`，请求取消正在跑的任务，200不表示已经停稳。关掉页面不自动取消，也不会在读取时自动开始。完成后由页面刷新`/api/runs`，已完成运行变为可检索。覆盖缺口仍只展示原因，不代选保留、补窗或暂缓。
+
+`GET /api/asr-models`只读仓库里钉住的本机识别模型名称，并报告权重文件是否已经在磁盘上。不下载、不写模型目录。Studio用它配合既有`POST/GET /api/asr-words`和`POST /api/asr-words-cancel`；成功后才把这次结果的runId和resultHash填进逐词高亮，不从目录里挑最新文件。
+
 ## inspect 视图
 
 保留已有 `artifact,runId,runStatus,timeline,candidates,abstentionReason,ordering`。

@@ -160,6 +160,14 @@ export const createStudioProject = (project) => api("/api/studio/projects", {}, 
 export const projectLocations = (folder, signal) => api("/api/studio/project-locations", {folder}, {signal});
 export const cancelPreparation = (project, job, signal) => api("/api/cancel-media-preparation", {}, {body: {project, job}, signal});
 export const preparedAnalysisTask = (project, run, signal) => api("/api/tasks", {project, run, limit: 1, handoff: 1}, {signal});
+export const startAnalysis = (body, signal) => api("/api/analyze", {}, {body, signal});
+export const analysisJob = (project, job, signal) => api("/api/analyze", {project, job}, {signal});
+export const analysisRunJob = (project, run, signal) => api("/api/analyze", {project, run}, {signal});
+export const cancelAnalysis = (project, job, signal) => api("/api/analyze-cancel", {}, {body: {project, job}, signal});
+export const asrModels = (signal) => api("/api/asr-models", {}, {signal});
+export const startAsrWords = (body, signal) => api("/api/asr-words", {}, {body, signal});
+export const asrWordsJob = (projectId, taskId, signal) => api("/api/asr-words", {projectId, taskId}, {signal});
+export const cancelAsrWords = (projectId, taskId, signal) => api("/api/asr-words-cancel", {}, {body: {projectId, taskId}, signal});
 export const shotBoundaries = (project, run, signal) => api("/api/shot-boundaries", {project, run}, {signal});
 export const detectShots = (project, run, signal) => api("/api/detect-shots", {}, {body: {project, run}, signal});
 export const frameText = (project, run, signal) => api("/api/frame-text", {project, run}, {signal});

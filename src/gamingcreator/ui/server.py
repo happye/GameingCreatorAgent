@@ -18,6 +18,7 @@ from gamingcreator.application.detail_query_draft import draft_detail_query
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.retrieval import RetrievalMode
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.asr_models import pinned_asr_catalog
 from gamingcreator.infrastructure.asr_words import load_asr_words_projection
 from gamingcreator.infrastructure.audio_peaks import audio_peaks
 from gamingcreator.infrastructure.ffmpeg_fullres import FfmpegFullResolutionFrames
@@ -33,6 +34,7 @@ from gamingcreator.infrastructure.proxy_inventory import (
 from gamingcreator.infrastructure.proxy_lease import proxy_lease
 from gamingcreator.infrastructure.windows_ocr import WindowsOcrEngine
 from gamingcreator.ui import package_jobs
+from gamingcreator.ui.analysis_jobs import AnalysisJobs
 from gamingcreator.ui.asr_words_jobs import AsrWordsJobs
 from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
 from gamingcreator.ui.brand_templates import TEMPLATE_ROUTES, get_template, save_template
@@ -151,6 +153,13 @@ ASSETS = {
         "studio/media-preparation.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/studio/analysis.js": ("studio/analysis.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/analysis_flow.js": (
+        "studio/analysis_flow.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/studio/guidance.js": ("studio/guidance.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/asr_flow.js": ("studio/asr_flow.js", "text/javascript; charset=utf-8"),
     "/assets/studio/shot-boundaries.js": (
         "studio/shot-boundaries.js",
         "text/javascript; charset=utf-8",
@@ -241,6 +250,7 @@ def error_status(error: AppError) -> int:
         "asr.run_missing",
         "asr.words_not_found",
         "asr.task_not_found",
+        "analysis.job_not_found",
     }:
         return 404
     return {
@@ -260,6 +270,7 @@ class WorkspaceServer(ThreadingHTTPServer):
     creation_jobs: CreationJobs
     creation_reasoning: CreationReasoningService
     preparation_jobs: MediaPreparationJobs
+    analysis_jobs: AnalysisJobs
     asr_words_jobs: AsrWordsJobs
     benchmark_workflows: BenchmarkWorkflows
 
@@ -267,6 +278,9 @@ class WorkspaceServer(ThreadingHTTPServer):
         jobs = getattr(self, "preparation_jobs", None)
         if jobs is not None:
             jobs.close()
+        analyses = getattr(self, "analysis_jobs", None)
+        if analyses is not None:
+            analyses.close()
         words = getattr(self, "asr_words_jobs", None)
         if words is not None:
             words.close()
@@ -298,6 +312,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
     creation_jobs: CreationJobs
     creation_reasoning: CreationReasoningService
     preparation_jobs: MediaPreparationJobs
+    analysis_jobs: AnalysisJobs
     asr_words_jobs: AsrWordsJobs
     benchmark_workflows: BenchmarkWorkflows
 
@@ -703,6 +718,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/knowledge-import",
                     "/api/asr-words",
                     "/api/asr-words-cancel",
+                    "/api/analyze",
+                    "/api/analyze-cancel",
                 }
                 and batch_route is None
             ):
@@ -731,6 +748,20 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 ):
                     raise ValueError("Expected asr-words cancellation identity.")
                 self._json(200, self.asr_words_jobs.cancel(value["projectId"], value["taskId"]))
+                return
+            if path == "/api/analyze":
+                if type(value) is not dict:
+                    raise ValueError("Expected analysis fields.")
+                self._json(202, self.analysis_jobs.submit(value))
+                return
+            if path == "/api/analyze-cancel":
+                if (
+                    type(value) is not dict
+                    or set(value) != {"project", "job"}
+                    or any(type(item) is not str or not item for item in value.values())
+                ):
+                    raise ValueError("Expected exact analysis cancellation identity.")
+                self._json(200, self.analysis_jobs.cancel(value["project"], value["job"]))
                 return
             if path == "/api/creation/works":
                 if urlparse(self.path).query:
@@ -1434,6 +1465,20 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     ),
                 )
                 return
+            if path == "/api/analyze":
+                query = _query(self.path)
+                if set(query) == {"project", "job"}:
+                    self._json(200, self.analysis_jobs.get(query["project"], query["job"]))
+                    return
+                if set(query) == {"project", "run"}:
+                    self._json(200, self.analysis_jobs.get_for_run(query["project"], query["run"]))
+                    return
+                raise ValueError("Expected analysis identity.")
+            if path == "/api/asr-models":
+                if urlparse(self.path).query:
+                    raise ValueError("Unexpected query.")
+                self._json(200, pinned_asr_catalog(self.repository))
+                return
             if path == "/api/health":
                 self._json(
                     200,
@@ -1443,6 +1488,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         "capabilities": [
                             "creation-workspace-v1",
                             "media-preparation-v1",
+                            "analysis-resume-v1",
                             "benchmark-workflow-v1",
                             "benchmark-bind-options-v1",
                             "project-detail-query-v1",
@@ -2019,6 +2065,7 @@ def create_server(host: str, port: int, repository: Path) -> ThreadingHTTPServer
     creations = CreationJobs(repository)
     reasoning = CreationReasoningService(creations, price_snapshot=DEEPSEEK_FLASH_20261004)
     jobs = MediaPreparationJobs(repository)
+    analyses = AnalysisJobs(repository)
     words = AsrWordsJobs(repository)
     workflows = BenchmarkWorkflows(repository)
     handler = type(
@@ -2037,6 +2084,7 @@ def create_server(host: str, port: int, repository: Path) -> ThreadingHTTPServer
             "creation_jobs": creations,
             "creation_reasoning": reasoning,
             "preparation_jobs": jobs,
+            "analysis_jobs": analyses,
             "asr_words_jobs": words,
             "benchmark_workflows": workflows,
         },
@@ -2052,6 +2100,7 @@ def create_server(host: str, port: int, repository: Path) -> ThreadingHTTPServer
     server.creation_jobs = creations
     server.creation_reasoning = reasoning
     server.preparation_jobs = jobs
+    server.analysis_jobs = analyses
     server.asr_words_jobs = words
     server.benchmark_workflows = workflows
     return server

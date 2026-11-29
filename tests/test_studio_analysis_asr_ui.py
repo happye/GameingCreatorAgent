@@ -1,0 +1,92 @@
+"""Studio decisions that start analysis and fill a word-level result from the existing APIs."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+from test_inspection_http import get, workspace
+
+ROOT = Path(__file__).resolve().parents[1]
+STUDIO = ROOT / "src/gamingcreator/ui/static/studio"
+NODE = shutil.which("node")
+
+
+def _node(script: str):
+    assert NODE
+    completed = subprocess.run(
+        [NODE, "--input-type=module", "-e", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def test_analysis_and_asr_ui_decisions_match_the_http_contracts():
+    payload = _node(
+        f"""
+        import {{ analysisStartBody, analysisJumpRun }} from {json.dumps(str(STUDIO / "analysis_flow.js"))};
+        import {{ asrStartBody, asrDraftFromJob }} from {json.dumps(str(STUDIO / "asr_flow.js"))};
+        import {{ unanalyzedSearchNote, unanalyzedBasketNote }} from {json.dumps(str(STUDIO / "guidance.js"))};
+        const hash = "ab".repeat(32);
+        const finished = {{status: "finished", result: {{status: "completed", runId: "run-1", resultHash: hash, wordCount: 2}}}};
+        console.log(JSON.stringify({{
+            start: analysisStartBody("artifacts/demo", "run-1", "5", true),
+            refused: analysisStartBody("artifacts/demo", "run-1", "5", false),
+            jump: analysisJumpRun(finished),
+            noJump: analysisJumpRun({{status: "failed", result: null}}),
+            asr: asrStartBody("artifacts/demo", "run-1", "Systran/faster-whisper-tiny"),
+            draft: asrDraftFromJob({{status: "finished", result: {{runId: "run-1", resultHash: hash}}}}),
+            noDraft: asrDraftFromJob({{status: "failed", error: {{message: "停了"}}}}),
+            search: unanalyzedSearchNote(),
+            basket: unanalyzedBasketNote(),
+        }}));
+        """
+    )
+    assert payload["start"] == {
+        "project": "artifacts/demo",
+        "runId": "run-1",
+        "confirmedMaxCny": "5",
+        "consent": True,
+    }
+    assert payload["refused"]["consent"] is False
+    assert payload["jump"] == "run-1"
+    assert payload["noJump"] == ""
+    assert payload["asr"] == {
+        "projectId": "artifacts/demo",
+        "runId": "run-1",
+        "model": "Systran/faster-whisper-tiny",
+    }
+    assert payload["draft"] == {"enabled": True, "runId": "run-1", "resultHash": "ab" * 32}
+    assert payload["noDraft"] is None
+    assert "手动选段不用分析" in payload["search"]
+    assert "不能按描述加入片段篮" in payload["basket"]
+    assert "确认本次调用" in (STUDIO / "analysis.js").read_text(encoding="utf-8")
+    assert "开始本机识别" in (STUDIO / "word_highlights.js").read_text(encoding="utf-8")
+    assert "/api/asr-words" in (STUDIO / "api.js").read_text(encoding="utf-8")
+
+
+def test_asr_model_list_does_not_download(tmp_path):
+    pin = tmp_path / "docs/references"
+    pin.mkdir(parents=True)
+    source = ROOT / "docs/references/asr-models.json"
+    (pin / "asr-models.json").write_bytes(source.read_bytes())
+    with workspace(tmp_path) as base:
+        status, _, raw = get(base, "/api/asr-models")
+    payload = json.loads(raw)
+    assert status == 200
+    assert payload["schemaVersion"] == "asr-models-pin-v1"
+    assert payload["models"] == [
+        {
+            "name": "Systran/faster-whisper-tiny",
+            "revision": "d90ca5fe260221311c53c58e660288d3deb8d356",
+            "installed": False,
+        }
+    ]
+    assert not (tmp_path / ".cache" / "models").exists()
+    assert not (tmp_path / "models").exists()

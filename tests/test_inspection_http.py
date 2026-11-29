@@ -132,6 +132,7 @@ def test_health_identifies_repository_and_pid_without_model_or_storage(tmp_path)
             "capabilities": [
                 "creation-workspace-v1",
                 "media-preparation-v1",
+                "analysis-resume-v1",
                 "benchmark-workflow-v1",
                 "benchmark-bind-options-v1",
                 "project-detail-query-v1",

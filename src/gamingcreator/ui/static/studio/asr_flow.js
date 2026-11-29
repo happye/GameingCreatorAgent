@@ -1,0 +1,15 @@
+// Pure request body and result fill for the existing word-level ASR job. No model download.
+
+export function asrStartBody(projectId, runId, model) {
+    return {projectId, runId, model};
+}
+
+export function asrDraftFromJob(job) {
+    const result = job && job.status === "finished" ? job.result : null;
+    const runId = result ? result.runId : "";
+    const resultHash = result ? result.resultHash : "";
+    if (typeof runId !== "string" || !runId || typeof resultHash !== "string" || !/^[a-f0-9]{64}$/.test(resultHash)) {
+        return null;
+    }
+    return {enabled: true, runId, resultHash};
+}
