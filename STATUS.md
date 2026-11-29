@@ -22,18 +22,7 @@ Studio 新建、打开和视频多选均在页内完成。用 Edge 从新项目�
 
 已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。新导入素材可查看内容分析说明，仍待接入已有费用确认后的界面内续跑。下一段接入已授权内容分析的界面内启动、状态和结果回跳。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。
 
-1. [P035 平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)实测 Atom 同稿各自出包。[P029](docs/exec-plans/sprint-creation-subtitles.md)实测青色宋体。
-2. 真实漫画群星已跑通 AI 旁白和文案、本机中文合成、成片及平台包。[持久队列](docs/exec-plans/sprint-package-batches.md)覆盖关页继续完成四个平台、停止后续与服务重启后恢复。
-3. [抖音短版](docs/exec-plans/sprint-platform-theme-ranking.md)支持关键词、拼接、画面文案和本机主题选段，实测出片、队列恢复与 B 站全长包复用。
-4. 创作助手已实测换镜、删裁、变速、换序和[多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)。[旁白和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)实测重开、成片和 B 站包。
-5. [P042 方案结构偏好](docs/exec-plans/sprint-creator-structure-feedback.md)实测漫画群星改用倒序首推、导出成片及 B 站包。跨标签清除后恢复默认排序。
-6. [P042 发布成效](docs/exec-plans/sprint-outcome-structure-reference.md)支持登记、同平台对比和下一次策划参考。实拍素材包与示例指标已验证，真实数据待录入。
-7. 漫画群星 60 秒[主题旁白](docs/exec-plans/sprint-showcase-narration.md)已补齐[句级字幕](docs/exec-plans/sprint-narration-captions.md)，试听、移动音轨、SRT 和 B 站烧入版实测通过。
-8. P020/P044 已把示例活动规则接到竖屏成片、发布核对和抖音包。见[活动投稿](docs/exec-plans/sprint-campaign-submission.md)。
-9. [P045 攻略](docs/exec-plans/sprint-guide-evidence.md)和[P046 解说](docs/exec-plans/sprint-commentary-evidence.md)已实测画面引用、配音和出包。
-10. [J1 命名出包](docs/exec-plans/sprint-j1-trial-reopen.md)已实测保存到项目 `exports`。
-11. [配乐](docs/exec-plans/sprint-mode-music-recommendations.md)与[品牌资源](docs/exec-plans/sprint-enterprise-basics.md)已实拍出包。
-12. [分析额度](docs/exec-plans/sprint-creator-plans.md)实测拦截。[专业时间线](docs/exec-plans/sprint-premiere-narration-track.md)实测字幕、图层和混音。
+近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。
 
 ## 费用与授权
 

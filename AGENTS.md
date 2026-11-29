@@ -2,8 +2,8 @@
 
 ## User-owned roles and Git branches
 
-- The nine existing files in `.codex/agents/` are user-owned. Treat them as read-only in this and future chats. Never edit, replace, generate, copy, rename, or delete them. Exclude `muyun-` roles. Read existing role definitions when dispatching.
-- Work on the branch already checked out. Never create a branch, switch branches, or create a worktree to circumvent this rule. Branch cleanup requires the user to specify the branch to retain and which local or remote references to remove. Preserve unmerged commits and worktree changes.
+- Only Git-tracked project roles may be used. Both project `.codex/agents/` and `C:/Users/Crux/.codex/agents` are read-only. Report extra files. Never create, edit, copy, replace, rename or delete any role file. Exclude `muyun-`.
+- Stay on the checked-out branch. No new branches, switches or worktree bypasses. Cleanup requires the user's exact refs to retain and remove. Preserve changes and unmerged commits.
 
 ## Project and state
 
@@ -14,16 +14,16 @@ Read root `STATUS.md`, then `HANDOFF.md` (≤5KB overwrite snapshot). Update STA
 ## Delivery discipline
 
 - Delivery first: prioritize the agreed user outcome, not engineering activity or test counts.
-- Converge: define scope, acceptance and evidence before work. Justify scope growth; defer nonblocking improvements without stopping authorized work.
-- Reuse existing code, checks and records. Repeat analysis, reviews or documentation only when new evidence or changes require it.
-- Validate by risk: run cheap static/contract and affected behavior checks first; broaden for demonstrated risk. Keep the Testing and safety gates below. Diagnose failures before expanding fixes or tests.
-- Close the agreed verification, integration and delivery record within task scope before switching the main task. Independent parallel work remains allowed; blockers affect dependent work only. Stay autonomous within authorization; do not impose quotas on task splits, tests or time.
+- Agree scope, acceptance and evidence first. Justify scope growth and defer nonblocking work.
+- Reuse code, checks and records. Repeat analysis or review only when evidence changes.
+- Run cheap affected checks first and broaden only for demonstrated risk. Observe the gates below.
+- Close verification, integration and delivery records before switching the main task. Parallel work stays independent. Blockers affect dependent work only. No arbitrary quotas.
 
 ## Map
 
 - `src/gamingcreator/{cli,application,domain,infrastructure,ui}/`, `tests/test_*.py`
 - `docs/design-docs/`, `docs/product-specs/`, `docs/exec-plans/` (live plans), `docs/references/` (guides), `docs/archive/` (history)
-- Tool adapters `CLAUDE.md`, `CODEX.md`, `.grok/rules/project.md` hold only tool-specific notes.
+- Tool-specific notes live in `CLAUDE.md`, `CODEX.md` and `.grok/rules/project.md`.
 - Roles: one set per tool — `.claude/agents/*.md` (Claude), `.codex/agents/task_*.toml` + `harness_*.toml` (Codex). Never generate one tool's roles from another's; project rules live here, not copied into role files.
 
 ## Environment
@@ -55,7 +55,7 @@ Known failures: `xfail(strict=False, reason="TDxxx")` plus a tech-debt row. Top-
 
 ## Commits
 
-One commit = one user-visible capability or one fix, message says behavior + verification. Batch micro-edits before committing. Push at milestone end, session end or before long tasks; never force-push `main`. No docs commit just to record a SHA or push. Dashboard/node syncs ride in the feature commit; STATUS/HANDOFF once per batch end. Batch 2-4 small features, then one `test-affected -Base <batch start>` run. Parallel writers: `.worktrees/`, ≤3, one writer per tree. Never commit secrets, footage, generated media or databases.
+One commit per capability or fix, with behavior and verification. Push at milestone/session end or before long tasks. Never force-push `main`. Sync Dashboard with features and STATUS/HANDOFF per batch. Avoid docs commits for SHA or push bookkeeping. Batch 2–4 small features, then run `test-affected -Base <batch start>`. Parallel writers: ≤3, one per tree. Never commit secrets, footage, generated media or databases.
 
 ## Cache
 
@@ -65,7 +65,7 @@ One commit = one user-visible capability or one fix, message says behavior + ver
 
 - Primary metric: journeys in `docs/exec-plans/journeys.json`; counts from `python -B scripts/status.py`, never invented.
 - Dashboard `docs/progress/`: on a node change, edit its source or `nodes.json`, run `python -B scripts/progress_ui.py`, commit both (`docs/references/progress-dashboard.md`).
-- Normal progress reports require a primary metric change: ≤150 Chinese characters plus one openable artifact. Promptly report needed user decisions, additional authorization, or persistent blockers that cannot be resolved autonomously; state the impact and what is needed even when metrics are unchanged.
+- Progress reports require a primary metric change: ≤150 Chinese characters plus one openable artifact. Report authorization, decisions and unresolved blockers promptly, with impact and what is needed.
 - Prefer milestone delivery over polishing loops; hard issues go to `docs/exec-plans/tech-debt.md`.
 - Need user annotation or manual help: tell the user at once and add a row to `docs/exec-plans/human-inputs.md`. Pending items block only dependent work.
 - Delegation: `development-agent-pipeline.md`, routing guides in `docs/references/`. `agent-workflow.md` covers handoff, parallel and fee mechanics.

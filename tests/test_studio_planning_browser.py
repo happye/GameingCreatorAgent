@@ -186,7 +186,9 @@ def test_theme_preview_adoption_and_reload(studio):
     expect(coverage).to_contain_text("角色介绍")
     page.locator("button.clip").first.click()
     page.get_by_role("button", name="删除这段", exact=True).click()
-    expect(coverage.get_by_role("button", name="在素材里找「角色介绍」", exact=True)).to_be_visible()
+    expect(
+        coverage.get_by_role("button", name="在素材里找「角色介绍」", exact=True)
+    ).to_be_visible()
     expect(coverage.locator("blockquote")).to_have_count(0)
     page.get_by_role("button", name="撤销一步", exact=True).click()
     expect(coverage.locator("blockquote")).to_contain_text("fact 2")
