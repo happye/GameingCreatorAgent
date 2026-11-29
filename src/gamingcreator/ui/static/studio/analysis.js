@@ -63,7 +63,7 @@ export function checkedHandoff(document, project, row) {
     return {command, cap, windows: progress.plannedWindows, frames: progress.plannedUploadFrames};
 }
 
-function selectedQuote(document, project, row) {
+export function selectedQuote(document, project, row) {
     const tasks = document?.tasks;
     const task = tasks?.[0];
     if (document?.schemaVersion !== "material-tasks-v2" || document.project !== project
@@ -134,7 +134,7 @@ function gapText(job) {
     return `有 ${count} 个窗口被拒绝，整段还不能当已分析使用。处理办法要你自己定，这里不代选。`;
 }
 
-function AnalysisCost({cost}) {
+export function AnalysisCost({cost}) {
     if (!Number.isSafeInteger(cost?.remoteRequests) || !Number.isSafeInteger(cost?.remoteFrames)
         || typeof cost.knownCny !== "string") return null;
     const unknown = Number.isSafeInteger(cost.unknownAttempts) ? cost.unknownAttempts : null;

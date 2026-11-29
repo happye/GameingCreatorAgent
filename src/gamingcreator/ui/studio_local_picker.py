@@ -1,10 +1,15 @@
 """Local Studio project locations and Windows video selection."""
 
+import base64
 import ctypes
+import json
 import ntpath
+import os
 import re
 import stat
+import subprocess
 from pathlib import Path
+from threading import Lock
 
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
@@ -15,6 +20,68 @@ _FROZEN_BATCH_FILES = ("source-input.json", "analysis-config.json", "plan.json",
 _VIDEO_EXTENSIONS = frozenset(
     {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ts", ".mts", ".wmv", ".flv"}
 )
+_NATIVE_PICKER_LOCK = Lock()
+_OPEN_VIDEO_DIALOG = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class StudioPickerWindow {
+    [DllImport("user32.dll")] static extern IntPtr GetLastActivePopup(IntPtr owner);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after,
+        int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    public static bool BringForward(IntPtr owner) {
+        IntPtr dialog = GetLastActivePopup(owner);
+        if (dialog == IntPtr.Zero || dialog == owner) return false;
+        SetWindowPos(dialog, new IntPtr(-1), 0, 0, 0, 0, 0x43);
+        SetForegroundWindow(dialog);
+        return GetForegroundWindow() == dialog;
+    }
+}
+'@
+$owner = [Windows.Forms.Form]::new()
+$dialog = [Windows.Forms.OpenFileDialog]::new()
+$timer = [Windows.Forms.Timer]::new()
+try {
+    $owner.Text = 'Gaming Creator'
+    $owner.StartPosition = 'CenterScreen'
+    $owner.FormBorderStyle = 'None'
+    $owner.Size = [Drawing.Size]::new(1, 1)
+    $owner.Opacity = 0
+    $owner.TopMost = $true
+    $owner.Show()
+    $owner.Activate()
+    $dialog.Title = '选择要添加的视频'
+    $dialog.InitialDirectory = $env:GAMINGCREATOR_PICKER_DIRECTORY
+    $dialog.Filter = $env:GAMINGCREATOR_PICKER_FILTER
+    $dialog.Multiselect = $true
+    $dialog.CheckFileExists = $true
+    $dialog.CheckPathExists = $true
+    $timer.Interval = 100
+    $timer.Add_Tick({
+        if (-not (Get-Process -Id $env:GAMINGCREATOR_PICKER_PARENT_PID -ErrorAction SilentlyContinue)) {
+            [Environment]::Exit(1)
+        }
+        if ($timer.Interval -eq 100 -and [StudioPickerWindow]::BringForward($owner.Handle)) {
+            $timer.Interval = 1000
+        }
+    })
+    $timer.Start()
+    $paths = @()
+    if ($dialog.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) {
+        $paths = @($dialog.FileNames)
+    }
+    ConvertTo-Json -InputObject $paths -Compress
+} finally {
+    $timer.Dispose()
+    $dialog.Dispose()
+    $owner.Dispose()
+}
+"""
 
 
 def _local_drives() -> list[Path]:
@@ -135,6 +202,88 @@ def studio_video_locations(repository: Path, document: object) -> dict[str, obje
         "folders": folders,
         "videos": videos,
     }
+
+
+def _open_native_videos(initial: Path) -> list[str]:
+    executable = (
+        Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+    command = base64.b64encode(_OPEN_VIDEO_DIALOG.encode("utf-16-le")).decode("ascii")
+    patterns = ";".join(f"*{extension}" for extension in sorted(_VIDEO_EXTENSIONS))
+    completed = subprocess.run(
+        [
+            str(executable),
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-EncodedCommand",
+            command,
+        ],
+        env={
+            **os.environ,
+            "GAMINGCREATOR_PICKER_DIRECTORY": str(initial),
+            "GAMINGCREATOR_PICKER_FILTER": f"视频文件|{patterns}",
+            "GAMINGCREATOR_PICKER_PARENT_PID": str(os.getpid()),
+        },
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=300,
+        check=True,
+    )
+    result = json.loads(completed.stdout)
+    if not isinstance(result, list) or any(not isinstance(path, str) for path in result):
+        raise ValueError("Invalid file dialog response.")
+    return result
+
+
+def studio_native_videos(repository: Path, document: object) -> dict[str, object]:
+    if document != {}:
+        raise ValueError("Unexpected file dialog request.")
+    drives = _local_drives()
+    if not drives:
+        raise AppError("picker.videos", "找不到可用的本机磁盘。", ExitCode.INPUT)
+    if not _NATIVE_PICKER_LOCK.acquire(blocking=False):
+        raise AppError("picker.busy", "Windows 文件窗口已打开，请先选片或取消。", ExitCode.INPUT)
+    try:
+        initial = _available_folder(repository / "GameVideos", drives) or drives[0]
+        try:
+            selected = _open_native_videos(initial)
+        except subprocess.TimeoutExpired:
+            raise AppError(
+                "picker.timeout",
+                "选择已超时，可以重新打开 Windows 文件窗口。",
+                ExitCode.ENVIRONMENT,
+            ) from None
+        except (OSError, UnicodeError, subprocess.SubprocessError, ValueError):
+            raise AppError(
+                "picker.native",
+                "无法打开 Windows 文件窗口。请重试或在工作台浏览目录。",
+                ExitCode.ENVIRONMENT,
+            ) from None
+        if len(selected) > 100:
+            raise AppError("picker.limit", "每次最多添加 100 段视频。", ExitCode.INPUT)
+        videos = []
+        for value in dict.fromkeys(selected):
+            file = Path(value)
+            folder = _available_folder(file.parent, drives)
+            if (
+                folder is None
+                or ntpath.isreserved(file.name)
+                or file.suffix.lower() not in _VIDEO_EXTENSIONS
+            ):
+                raise AppError("picker.selection", "请选择本机磁盘中的视频。", ExitCode.INPUT)
+            try:
+                if _local_attributes(folder / file.name) & stat.FILE_ATTRIBUTE_DIRECTORY:
+                    raise ValueError("Expected a file.")
+            except (OSError, ValueError):
+                raise AppError("picker.selection", "所选视频无法读取。", ExitCode.INPUT) from None
+            videos.append(_location(folder / file.name))
+        return {"videos": videos}
+    finally:
+        _NATIVE_PICKER_LOCK.release()
 
 
 def _has_batch_history(project: Path) -> bool:

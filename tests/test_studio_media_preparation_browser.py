@@ -140,6 +140,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 950})
             errors, posts, picks, inspections = [], [], [], []
+            native_picks = []
             page.on("pageerror", lambda error: errors.append(str(error)))
 
             def allow_local_preparation(route):
@@ -149,6 +150,15 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                     if route.request.url == f"{base}/api/studio/projects":
                         assert route.request.post_data_json == {"project": project}
                         return route.continue_()
+                    if route.request.url == f"{base}/api/studio/native-videos":
+                        native_picks.append(route.request.post_data_json)
+                        return route.fulfill(
+                            json={
+                                "videos": []
+                                if len(native_picks) == 1
+                                else [{"name": "系统选片", "path": document["paths"][0]}]
+                            }
+                        )
                     if route.request.url == f"{base}/api/studio/local-picker":
                         picks.append(route.request.post_data_json)
                         folder = route.request.post_data_json["folder"]
@@ -210,6 +220,16 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             page.get_by_role("button", name="添加素材", exact=True).click()
             dialog = page.get_by_role("dialog", name="添加素材")
             playwright.expect(dialog.get_by_text("高级选项", exact=True)).to_have_count(0)
+            native = dialog.get_by_role("button", name="选择视频…", exact=True)
+            with page.expect_response(f"{base}/api/studio/native-videos"):
+                native.click()
+            playwright.expect(native).to_be_enabled()
+            playwright.expect(dialog.get_by_label("已选视频")).to_have_count(0)
+            native.click()
+            playwright.expect(dialog.get_by_label("已选视频")).to_contain_text("系统选片")
+            dialog.get_by_role("button", name="移除 系统选片").click()
+            assert native_picks == [{}, {}] and not posts and not picks
+            dialog.get_by_role("button", name="用工作台浏览目录").click()
             dialog.get_by_role("checkbox", name="实机视频 1", exact=True).check()
             dialog.get_by_role("button", name="实机 文件夹", exact=True).click()
             for index in (2, 3):

@@ -20,6 +20,8 @@ from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 SCHEMA_VERSION = "analysis-job-v1"
+BATCH_SCHEMA_VERSION = "analysis-batch-v1"
+BATCH_LIMIT = 20
 TERMINAL = frozenset({"finished", "failed", "cancelled"})
 _READY = frozenset({"media_prepared", "analysis_incomplete"})
 
@@ -85,6 +87,26 @@ def _blocker_sentence(task: dict[str, object]) -> str | None:
     return None
 
 
+def _batch_request(document: object) -> tuple[str, list[tuple[str, str]]]:
+    if (
+        type(document) is not dict
+        or set(document) != {"project", "items", "consent"}
+        or document["consent"] is not True
+        or type(document["items"]) is not list
+        or not 1 <= len(document["items"]) <= BATCH_LIMIT
+    ):
+        raise _input(f"请选择 1 至 {BATCH_LIMIT} 段素材并确认费用，批量分析尚未开始。")
+    items = []
+    for item in document["items"]:
+        if type(item) is not dict or set(item) != {"runId", "confirmedMaxCny"}:
+            raise _input("批量分析需要逐段确认素材和费用。")
+        project, run_id, cap = _request({"project": document["project"], **item, "consent": True})
+        items.append((run_id, cap))
+    if len({run_id for run_id, _ in items}) != len(items):
+        raise _input("同一段素材只能选一次，批量分析尚未开始。")
+    return project, items
+
+
 def _start_block(task: dict[str, object]) -> tuple[str, str] | None:
     phase = task.get("phase")
     if phase == "completed":
@@ -143,6 +165,25 @@ async def _read_task(project: Path, run_id: str) -> dict[str, object] | None:
         await store.close()
 
 
+async def _prepare_batch(project: Path, items: list[tuple[str, str]]) -> list[_Job]:
+    jobs = []
+    for run_id, cap in items:
+        try:
+            prepared = await _prepare(project, run_id, cap)
+        except AppError as error:
+            raise AppError(error.code, error.message, error.exit_code, run_id) from error
+        jobs.append(_Job(uuid4().hex, project, run_id, cap, prepared))
+    return jobs
+
+
+def _cost(project: Path, run_id: str) -> object:
+    try:
+        task = asyncio.run(_read_task(project, run_id))
+    except (AppError, OSError):
+        return None
+    return task.get("cost") if task is not None else None
+
+
 def _outcome(outcome: AnalyzeOutcome) -> dict[str, object]:
     return {
         "runId": outcome.run_id,
@@ -184,11 +225,24 @@ class _Job:
     updated_at: str = field(default_factory=_clock)
 
 
+@dataclass
+class _Batch:
+    batch_id: str
+    project: Path
+    jobs: list[_Job]
+    thread: threading.Thread | None = None
+    status: str = "queued"
+    cancel_requested: bool = False
+    active: _Job | None = None
+    costs: dict[str, object] = field(default_factory=dict)
+
+
 class AnalysisJobs:
     def __init__(self, repository: Path) -> None:
         self.repository = repository.resolve()
         self._lock = threading.RLock()
         self._jobs: dict[str, _Job] = {}
+        self._batches: dict[str, _Batch] = {}
         self._closed = False
 
     def submit(self, document: object) -> dict[str, object]:
@@ -211,6 +265,132 @@ class AnalysisJobs:
             job.thread.start()
             view = self._view(job, project_reference)
         return self._with_task(view, project, run_id)
+
+    def submit_batch(self, document: object) -> dict[str, object]:
+        project_reference, items = _batch_request(document)
+        from gamingcreator.ui.server import resolve_project
+
+        project = resolve_project(self.repository, project_reference)
+        jobs = asyncio.run(_prepare_batch(project, items))
+        batch = _Batch(uuid4().hex, project, jobs)
+        with self._lock:
+            if self._closed:
+                raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
+            if self._live(project):
+                raise _busy()
+            if len(self._batches) >= 100:
+                old = next(
+                    (key for key, item in self._batches.items() if item.status in TERMINAL), None
+                )
+                if old is None:
+                    raise _busy()
+                del self._batches[old]
+            batch.thread = threading.Thread(
+                target=self._run_batch,
+                args=(batch,),
+                name=f"analysis-batch-{batch.batch_id}",
+                daemon=True,
+            )
+            self._batches[batch.batch_id] = batch
+            batch.thread.start()
+            return self._batch_view(batch, project_reference)
+
+    def get_batch(self, project_reference: str, batch_id: str) -> dict[str, object]:
+        return self._read_batch(project_reference, batch_id)
+
+    def get_batch_for_project(self, project_reference: str) -> dict[str, object]:
+        return self._read_batch(project_reference, None)
+
+    def cancel_batch(self, project_reference: str, batch_id: str) -> dict[str, object]:
+        return self._read_batch(project_reference, batch_id, cancel=True)
+
+    def _read_batch(
+        self, project_reference: str, batch_id: str | None, *, cancel: bool = False
+    ) -> dict[str, object]:
+        from gamingcreator.ui.server import resolve_project
+
+        project = resolve_project(self.repository, project_reference)
+        with self._lock:
+            batch = (
+                self._batches.get(batch_id)
+                if batch_id is not None
+                else next(
+                    (item for item in reversed(self._batches.values()) if item.project == project),
+                    None,
+                )
+            )
+            if batch is None or batch.project != project:
+                raise _missing()
+            if cancel:
+                self._stop_batch(batch)
+            view = self._batch_view(batch, project_reference)
+            active = batch.active
+        if active is not None:
+            items = cast(list[dict[str, object]], view["items"])
+            row = next(item for item in items if item["runId"] == active.run_id)
+            row["cost"] = _cost(project, active.run_id)
+        return view
+
+    def _batch_view(self, batch: _Batch, project_reference: str) -> dict[str, object]:
+        return deepcopy(
+            {
+                "schemaVersion": BATCH_SCHEMA_VERSION,
+                "project": project_reference,
+                "batchId": batch.batch_id,
+                "status": batch.status,
+                "cancellationRequested": batch.cancel_requested,
+                "items": [
+                    {
+                        "runId": job.run_id,
+                        "confirmedMaxCny": job.confirmed,
+                        "status": job.status,
+                        "jobId": job.job_id if job.thread is not None else None,
+                        "result": job.result,
+                        "error": job.error,
+                        "cost": batch.costs.get(job.run_id),
+                    }
+                    for job in batch.jobs
+                ],
+            }
+        )
+
+    def _stop_batch(self, batch: _Batch) -> None:
+        if batch.status not in TERMINAL:
+            batch.cancel_requested = True
+            batch.status = "cancelling"
+            if batch.active is not None:
+                self._stop_job(batch.active)
+
+    def _run_batch(self, batch: _Batch) -> None:
+        for job in batch.jobs:
+            with self._lock:
+                if self._closed or batch.cancel_requested:
+                    break
+                try:
+                    self._evict()
+                except AppError as error:
+                    job.status = "failed"
+                    job.error = _failure(error)
+                    continue
+                batch.status = "running"
+                batch.active = job
+                job.thread = batch.thread
+                self._jobs[job.job_id] = job
+            self._run(job, recheck=True)
+            cost = _cost(batch.project, job.run_id)
+            with self._lock:
+                batch.costs[job.run_id] = cost
+                batch.active = None
+        with self._lock:
+            if batch.cancel_requested or self._closed:
+                for job in batch.jobs:
+                    if job.status == "queued":
+                        job.status = "cancelled"
+                batch.status = "cancelled"
+            else:
+                batch.status = (
+                    "finished" if any(job.status == "finished" for job in batch.jobs) else "failed"
+                )
 
     def get(self, project_reference: str, job_id: str) -> dict[str, object]:
         from gamingcreator.ui.server import resolve_project
@@ -237,18 +417,7 @@ class AnalysisJobs:
         project = resolve_project(self.repository, project_reference)
         with self._lock:
             job = self._owned(project, job_id)
-            if job.status not in TERMINAL:
-                job.cancel_requested = True
-                job.status = "cancelling"
-                job.updated_at = _clock()
-                task, loop = job.task, job.loop
-                if (
-                    task is not None
-                    and loop is not None
-                    and not loop.is_closed()
-                    and not task.done()
-                ):
-                    loop.call_soon_threadsafe(task.cancel)
+            self._stop_job(job)
             view = self._view(job, project_reference)
             run_id = job.run_id
         return self._with_task(view, project, run_id)
@@ -256,18 +425,31 @@ class AnalysisJobs:
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            jobs = list(self._jobs.values())
-        for job in jobs:
-            if job.status not in TERMINAL:
-                self.cancel(str(job.project), job.job_id)
-        for job in jobs:
-            if job.thread is not None:
-                job.thread.join(5)
+            for batch in self._batches.values():
+                self._stop_batch(batch)
+            for job in self._jobs.values():
+                self._stop_job(job)
+            entries: list[_Job | _Batch] = [*self._jobs.values(), *self._batches.values()]
+            threads = {entry.thread for entry in entries if entry.thread is not None}
+        for thread in threads:
+            thread.join(5)
 
     def _live(self, project: Path) -> bool:
         return any(
             job.project == project and job.status not in TERMINAL for job in self._jobs.values()
+        ) or any(
+            batch.project == project and batch.status not in TERMINAL
+            for batch in self._batches.values()
         )
+
+    def _stop_job(self, job: _Job) -> None:
+        if job.status not in TERMINAL:
+            job.cancel_requested = True
+            job.status = "cancelling"
+            job.updated_at = _clock()
+            task, loop = job.task, job.loop
+            if task is not None and loop is not None and not loop.is_closed() and not task.done():
+                loop.call_soon_threadsafe(task.cancel)
 
     def _evict(self) -> None:
         if len(self._jobs) < 100:
@@ -302,7 +484,9 @@ class AnalysisJobs:
                 "runId": job.run_id,
                 "confirmedMaxCny": job.confirmed,
                 "status": job.status,
-                "live": job.thread is not None and job.thread.is_alive(),
+                "live": job.status not in TERMINAL
+                and job.thread is not None
+                and job.thread.is_alive(),
                 "cancellationRequested": job.cancel_requested,
                 "result": job.result,
                 "error": job.error,
@@ -318,8 +502,10 @@ class AnalysisJobs:
             view["task"] = None
         return view
 
-    def _run(self, job: _Job) -> None:
+    def _run(self, job: _Job, *, recheck: bool = False) -> None:
         async def execute() -> AnalyzeOutcome:
+            if recheck and await _prepare(job.project, job.run_id, job.confirmed) != job.prepared:
+                raise _input("保存的分析素材已变更，该项没有发送。")
             with self._lock:
                 job.loop = asyncio.get_running_loop()
                 job.task = asyncio.create_task(

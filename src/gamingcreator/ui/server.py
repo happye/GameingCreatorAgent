@@ -70,6 +70,7 @@ from gamingcreator.ui.service import (
 from gamingcreator.ui.shots import cached_shots_payload, detect_shots_payload
 from gamingcreator.ui.studio_local_picker import (
     create_studio_project,
+    studio_native_videos,
     studio_project_locations,
     studio_video_locations,
 )
@@ -154,6 +155,10 @@ ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/analysis.js": ("studio/analysis.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/batch-analysis.js": (
+        "studio/batch-analysis.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/analysis_flow.js": (
         "studio/analysis_flow.js",
         "text/javascript; charset=utf-8",
@@ -708,6 +713,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/prepare-media-batch",
                     "/api/cancel-media-preparation",
                     "/api/studio/local-picker",
+                    "/api/studio/native-videos",
                     "/api/studio/projects",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
@@ -720,6 +726,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/asr-words-cancel",
                     "/api/analyze",
                     "/api/analyze-cancel",
+                    "/api/analyze-batch",
+                    "/api/analyze-batch-cancel",
                 }
                 and batch_route is None
             ):
@@ -753,6 +761,25 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 if type(value) is not dict:
                     raise ValueError("Expected analysis fields.")
                 self._json(202, self.analysis_jobs.submit(value))
+                return
+            if path in {"/api/analyze-batch", "/api/analyze-batch-cancel"}:
+                if self.headers.get("Origin") is None:
+                    self._json(
+                        403, {"code": "input.origin", "message": "请在本机工作台确认批量分析。"}
+                    )
+                    return
+                if path == "/api/analyze-batch":
+                    self._json(202, self.analysis_jobs.submit_batch(value))
+                else:
+                    if (
+                        type(value) is not dict
+                        or set(value) != {"project", "batch"}
+                        or any(type(item) is not str or not item for item in value.values())
+                    ):
+                        raise ValueError("Expected exact batch cancellation identity.")
+                    self._json(
+                        200, self.analysis_jobs.cancel_batch(value["project"], value["batch"])
+                    )
                 return
             if path == "/api/analyze-cancel":
                 if (
@@ -1106,7 +1133,11 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 )
                 self._json(201 if path == "/api/benchmark-workflows" else 202, payload)
                 return
-            if path in {"/api/studio/local-picker", "/api/studio/projects"}:
+            if path in {
+                "/api/studio/local-picker",
+                "/api/studio/projects",
+                "/api/studio/native-videos",
+            }:
                 if self.headers.get("Origin") is None:
                     self._json(
                         403, {"code": "input.origin", "message": "请从本机工作台打开选择窗口。"}
@@ -1114,6 +1145,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     return
                 if path == "/api/studio/projects":
                     self._json(201, asyncio.run(create_studio_project(self.repository, value)))
+                elif path == "/api/studio/native-videos":
+                    self._json(200, studio_native_videos(self.repository, value))
                 else:
                     self._json(200, studio_video_locations(self.repository, value))
                 return
@@ -1464,6 +1497,15 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         )
                     ),
                 )
+                return
+            if path == "/api/analyze-batch":
+                query = _query(self.path)
+                if set(query) == {"project", "batch"}:
+                    self._json(200, self.analysis_jobs.get_batch(query["project"], query["batch"]))
+                elif set(query) == {"project"}:
+                    self._json(200, self.analysis_jobs.get_batch_for_project(query["project"]))
+                else:
+                    raise ValueError("Expected analysis batch identity.")
                 return
             if path == "/api/analyze":
                 query = _query(self.path)

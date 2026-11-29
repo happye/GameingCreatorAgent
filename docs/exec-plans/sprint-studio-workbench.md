@@ -37,6 +37,8 @@
 
 2026-11-29（P040 内容分析）：导入单条记录及素材时间轴均可点「分析素材」。当前录像弹窗核对素材、计划抽帧和费用，确认按钮在勾选前不可用。Edge 对《蓝色星原：旅谣》实机片发起真实请求，前 2 窗保存，第 3 窗因模型事件边界无效失败。SQLite 账本记录 3 次视觉请求、27 张抽帧、估算 ¥0.01916784；无未知尝试。页面可查看失败进度和费用，刷新后可再次打开该录像。完成态回跳由浏览器模拟任务验证，真实分析成功与随后出片仍待联测。证据 `.cache/scratch/studio-approved-analysis-20261129/`。
 
+2026-11-29（P040）：新建和重开项目仍在工作台。添加素材使用 Windows 原生选择窗口，真实 Edge 测试取消、重开、多选、缩略图及 Alt+P 预览窗格、导入播放。素材列表置于工作区前部，原片预览显示当前文件名，切换立即隔离旧播放器及延迟回包。使用 test02 的真实素材核对已分析《异人之下》切换《饥困荒野》。批量分析逐条核对内容并一起确认，后台串行处理，显示逐项状态和费用。批次完成/失败/取消用模拟执行器，未发送付费批次。证据 `.cache/scratch/studio-windows-picker-20261129/`、`.cache/scratch/studio-switch-user/`。
+
 ## 第 1 步结果
 
 - 前端库：`src/gamingcreator/ui/static/vendor/`（preact 10.24.3 MIT、htm 3.1.1 Apache-2.0）。已对照 npm registry 完整性哈希校验；`vendor.json` 记录 SHA-256 和一处补丁（hooks 的裸导入改为相对路径，因为 CSP `script-src 'self'` 不允许内联 import map）。许可证已纳入 `collect-third-party-notices.py`。

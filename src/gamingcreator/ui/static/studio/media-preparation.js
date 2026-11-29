@@ -356,16 +356,42 @@ function VideoLocations({entries, toggle, disabled}) {
 
 export function ImportRecordings({project: scope, history = false, onClose, onOpenProject}) {
     const [entries, setEntries] = useState([]);
-    const [showVideos, setShowVideos] = useState(!history);
+    const [showVideos, setShowVideos] = useState(false);
+    const picker = useRef(null);
+    const [picking, setPicking] = useState(false);
     const [error, setError] = useState("");
     const [opening, setOpening] = useState(false);
     const {catalog, job, checking, writing, error: stateError, read, write} = usePreparation(scope);
     const active = isActive(job);
-    const locked = !!writing || opening || active;
+    const locked = !!writing || opening || active || picking;
     const items = job?.progress?.items || [];
     const hasPrepared = rows => rows.some(row => ["prepared", "analysis_started"].includes(row.status));
     const ready = hasPrepared(items) || history && catalog?.batches.some(batch => batch.readable && hasPrepared(batch.items));
     const canSubmit = !locked && !!catalog && entries.length > 0;
+
+    useEffect(() => () => picker.current?.abort(), []);
+    const chooseVideos = async () => {
+        if (picker.current || locked) return;
+        const controller = new AbortController();
+        picker.current = controller;
+        setPicking(true);
+        setError("");
+        try {
+            const {videos} = await client.api("/api/studio/native-videos", {}, {body: {}, signal: controller.signal});
+            if (controller.signal.aborted || !videos?.length) return;
+            const combined = new Map([...entries, ...videos].map(video => [video.path.toLowerCase(), video]));
+            if (combined.size > 100) setError("每次最多添加 100 段视频。请移除一些后再选。");
+            else {
+                setEntries([...combined.values()]);
+                setShowVideos(false);
+            }
+        } catch (e) {
+            if (!controller.signal.aborted) setError(e.message);
+        } finally {
+            picker.current = null;
+            if (!controller.signal.aborted) setPicking(false);
+        }
+    };
 
     const submit = (resume = null) => {
         if (resume ? locked || !catalog : !canSubmit) return;
@@ -391,12 +417,18 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
         catch (e) { setError(`打开素材页失败。${e.message}`); }
         finally { setOpening(false); }
     };
-    return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening}>
+    return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening || picking}>
         <p class="project-path">${scope}</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
-            ${showVideos ? html`<${VideoLocations} entries=${entries} toggle=${toggle} disabled=${locked} />`
-                : !history && !locked && html`<button class="btn ghost" type="button"
-                    title="从本机再添加视频" onClick=${() => setShowVideos(true)}>继续添加</button>`}
+            ${!history && html`<div class="actions-row">
+                <button class="btn" type="button" disabled=${locked} onClick=${chooseVideos}
+                    title="使用 Windows 文件窗口查看缩略图、预览和多选">选择视频…</button>
+                <button class="btn ghost" type="button" disabled=${locked} aria-expanded=${showVideos}
+                    onClick=${() => setShowVideos(!showVideos)}>${showVideos ? "收起目录" : "用工作台浏览目录"}</button>
+            </div>
+            <p class="hint">${picking ? "请到 Windows 文件窗口选片或取消。"
+                : "Windows 文件窗口支持缩略图和预览窗格（Alt+P）。按 Ctrl 可多选。"}</p>`}
+            ${showVideos && html`<${VideoLocations} entries=${entries} toggle=${toggle} disabled=${locked} />`}
             ${entries.length > 0 && html`<p role="status">已选 ${entries.length} 段视频</p>
                 <ul class="project-videos" aria-label="已选视频">
                     ${entries.map(video => html`<li key=${video.path} title=${video.path}>${video.name}
@@ -406,7 +438,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                 </ul>`}
             ${showVideos && html`<p class="hint">勾选要添加的视频，可以跨文件夹多选。</p>`}
             <div class="actions-row">
-                ${showVideos && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
+                ${!history && entries.length > 0 && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}
                     onClick=${() => void write(signal => client.cancelPreparation(scope, job.jobId, signal), job.jobId, job.batchId)}>停止本地准备</button>`}
                 ${ready && html`<button class="btn ghost" type="button" disabled=${locked} onClick=${() => void open()}>打开素材页</button>`}
