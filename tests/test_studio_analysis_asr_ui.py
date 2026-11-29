@@ -21,6 +21,7 @@ def _node(script: str):
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         cwd=ROOT,
     )
     assert completed.returncode == 0, completed.stderr
