@@ -285,7 +285,7 @@ async def project_runs_payload(
                 "errorCode": run.error_code,
                 "searchEligible": status == RunStatus.COMPLETED.value,
                 "completedEligible": status == RunStatus.COMPLETED.value,
-                "preparedPreview": status == RunStatus.PENDING.value
+                "preparedPreview": status != RunStatus.COMPLETED.value
                 and any(
                     stage.stage_id == "media" and stage.status == StageStatus.COMPLETED
                     for stage in await store.load_checkpoints(run_id)

@@ -63,6 +63,31 @@ export function checkedHandoff(document, project, row) {
     return {command, cap, windows: progress.plannedWindows, frames: progress.plannedUploadFrames};
 }
 
+function selectedQuote(document, project, row) {
+    const tasks = document?.tasks;
+    const task = tasks?.[0];
+    if (document?.schemaVersion !== "material-tasks-v2" || document.project !== project
+        || document.snapshotOnly !== true || tasks?.length !== 1 || !validRun(row.runId)
+        || task.runId !== row.runId || task.sourceSha256 !== row.sourceSha256
+        || task.sourceName !== row.sourceName) {
+        throw new Error("分析任务与当前素材不符，请刷新后重试。");
+    }
+    if (task.phase === "completed") return {done: row.runId};
+    const {progress} = task;
+    const cap = task.configuration?.maxCostCny;
+    const positive = value => Number.isSafeInteger(value) && value > 0;
+    if (!["media_prepared", "analysis_incomplete"].includes(task.phase)
+        || task.nextAction !== "analyze" || task.requiresRetryConfirmation !== false
+        || !Array.isArray(task.continuationBlockers) || task.continuationBlockers.length
+        || progress?.coverageFits !== true || !positive(progress.plannedWindows)
+        || !positive(progress.plannedUploadFrames) || typeof cap !== "string"
+        || !Number.isFinite(Number(cap)) || Number(cap) <= 0) {
+        throw new Error("这段视频暂时无法开始分析。请查看导入记录中的任务状态。");
+    }
+    return {cap, windows: progress.plannedWindows, frames: progress.plannedUploadFrames,
+        previousFailure: task.runStatus === "failed"};
+}
+
 function validRun(id) {
     return typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
 }
@@ -74,8 +99,10 @@ function knownJob(job, project, runId) {
 
 function delay(ms, signal) {
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("aborted", "AbortError")); }, {once: true});
+        const abort = () => { clearTimeout(timer); reject(new DOMException("aborted", "AbortError")); };
+        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, ms);
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, {once: true});
     });
 }
 
@@ -107,6 +134,15 @@ function gapText(job) {
     return `有 ${count} 个窗口被拒绝，整段还不能当已分析使用。处理办法要你自己定，这里不代选。`;
 }
 
+function AnalysisCost({cost}) {
+    if (!Number.isSafeInteger(cost?.remoteRequests) || !Number.isSafeInteger(cost?.remoteFrames)
+        || typeof cost.knownCny !== "string") return null;
+    const unknown = Number.isSafeInteger(cost.unknownAttempts) ? cost.unknownAttempts : null;
+    return html`<p class="hint">已发送 ${cost.remoteRequests} 次，共 ${cost.remoteFrames} 张抽帧。
+        ${cost.billingConfirmed ? "账本已确认" : "账本已知金额（含估算）"} ¥${cost.knownCny}。
+        ${unknown === null ? "" : unknown ? `另有 ${unknown} 次费用未确认。` : ""}</p>`;
+}
+
 function AnalysisStatus({job, onCancel, onDone}) {
     const jump = analysisJumpRun(job);
     const progress = job.task?.progress;
@@ -115,37 +151,43 @@ function AnalysisStatus({job, onCancel, onDone}) {
     const gap = gapText(job);
     return html`<div data-analysis-status=${job.status}>
         <p role="status">${LABELS[job.status] || job.status}${windows ? `。${windows}` : ""}</p>
+        <${AnalysisCost} cost=${job.task?.cost} />
         ${job.error?.message ? html`<p role="alert">${job.error.message}</p>` : null}
         ${gap ? html`<p class="hint">${gap} <a class="link" href="/">到旧版素材工作台查看覆盖缺口</a></p>` : null}
         ${ACTIVE.includes(job.status) ? html`<p class="hint">关掉窗口不会自动停止。已经发出的画面调用仍会计费，不会自动再跑。</p>
-            <button type="button" class="btn ghost" disabled=${!!job.cancellationRequested} onClick=${onCancel}>停止分析</button>` : null}
-        ${jump && onDone ? html`<button type="button" class="btn" onClick=${() => onDone(jump)}>回到这段素材</button>` : null}
+            <button type="button" class="btn ghost" disabled=${!!job.cancellationRequested} title="停止后续分析，已经发送的请求仍可能计费" onClick=${onCancel}>停止分析</button>` : null}
+        ${jump && onDone ? html`<button type="button" class="btn" title="打开分析结果，按内容查找片段" onClick=${() => onDone(jump)}>回到这段素材</button>` : null}
     </div>`;
 }
 
-async function loadQuote(project, row, active, setState) {
+async function loadQuote(project, row, active, setState, direct) {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
     setState({checking: true});
     try {
-        const document = await client.preparedAnalysisTask(project, row.runId, controller.signal);
+        const document = direct
+            ? await client.api("/api/tasks", {project, run: row.runId, limit: 1}, {signal: controller.signal})
+            : await client.preparedAnalysisTask(project, row.runId, controller.signal);
         const job = await readJob(project, row.runId, controller.signal);
         if (controller.signal.aborted) return;
         let quote = null;
         let quoteError = "";
-        try { quote = checkedHandoff(document, project, row); }
+        try { quote = direct ? selectedQuote(document, project, row) : checkedHandoff(document, project, row); }
         catch (error) { quoteError = error.message; }
-        if (quoteError.includes("分析已完成")) {
+        if (quote?.done || quoteError.includes("分析已完成")) {
             setState({done: row.runId});
             return;
         }
         const visibleJob = job && (ACTIVE.includes(job.status) || job.status === "failed" || job.error);
+        const task = document?.tasks?.[0];
+        const cost = document?.project === project && task?.runId === row.runId
+            && task.sourceSha256 === row.sourceSha256 ? task.cost : null;
         if (!quote && !visibleJob) {
-            setState({error: `核对分析任务失败。${quoteError}`});
+            setState({error: `核对分析任务失败。${quoteError}`, cost});
             return;
         }
-        setState({...(quote || {}), job, error: ""});
+        setState({...(quote || {}), job, cost, error: ""});
         if (job && ACTIVE.includes(job.status)) await follow(project, job, controller, setState);
     } catch (error) {
         if (!controller.signal.aborted) setState({error: `核对分析任务失败。${error.message}`});
@@ -157,11 +199,11 @@ async function runAnalysis(project, row, state, active, setState) {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    setState((value) => ({...value, busy: true, error: "", notice: ""}));
+    setState((value) => ({...value, consent: false, busy: true, error: "", notice: ""}));
     try {
         const accepted = await client.startAnalysis(analysisStartBody(project, row.runId, state.cap, true), controller.signal);
         if (!knownJob(accepted, project, row.runId)) throw new Error("开始的任务和这条录像不一致。");
-        setState((value) => ({...value, job: accepted, busy: false}));
+        setState({job: accepted});
         await follow(project, accepted, controller, setState);
     } catch (error) {
         if (!controller.signal.aborted) setState((value) => ({...value, busy: false, error: error.message}));
@@ -179,11 +221,14 @@ async function stopAnalysis(project, job, active, setState) {
     }
 }
 
-export function AnalysisHandoff({project, row, onDone}) {
+export function AnalysisHandoff({project, row, onDone, direct = false}) {
     const active = useRef(null);
     const writing = useRef(false);
     const [state, setState] = useState({});
-    useLayoutEffect(() => () => active.current?.abort(), []);
+    useLayoutEffect(() => {
+        if (direct) void loadQuote(project, row, active, setState, true);
+        return () => active.current?.abort();
+    }, [project, row.runId, direct]);
     const running = !!state.job && ACTIVE.includes(state.job.status);
     const start = () => {
         if (writing.current || running) return;
@@ -196,19 +241,21 @@ export function AnalysisHandoff({project, row, onDone}) {
         void client.copyText(state.command, () => notice("已复制分析命令。"), () => notice("无法自动复制，请手动选中下方命令复制。"));
     };
     return html`<div class="actions-row">
-        <button type="button" class="btn ghost" disabled=${!!state.checking || !!state.busy} onClick=${() => void loadQuote(project, row, active, setState)}>查看语义分析说明</button>
+        <button type="button" class="btn ghost" disabled=${!!state.checking || !!state.busy} onClick=${() => void loadQuote(project, row, active, setState, direct)}>${direct ? "刷新分析状态" : "分析素材"}</button>
         ${state.checking ? html`<p role="status">正在核对分析任务…</p>` : null}
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
+        ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
+        ${!state.job && html`<${AnalysisCost} cost=${state.cost} />`}
         ${state.done && onDone ? html`<p role="status">这段已经分析完了。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
-        ${state.command ? html`<div>
+        ${state.cap && !state.done && !analysisJumpRun(state.job) ? html`<div>
             <p class="hint">保存的分析上限 ¥${state.cap}（实际费用以账单为准） · 计划 ${state.windows} 个窗口、${state.frames} 张上传帧。</p>
-            <p class="hint">勾选同意后才会开始，会上传画面并按这个上限计费。也可以复制命令，在应用根目录的 PowerShell 里运行。</p>
+            <p class="hint">确认后会上传抽取的画面。完成后可按画面内容搜索片段。</p>
             <label class="check"><input type="checkbox" aria-label="同意本次内容分析费用" checked=${!!state.consent} disabled=${!!state.busy || running}
                 onChange=${(event) => setState((value) => ({...value, consent: event.currentTarget.checked}))} />我同意开始这次内容分析，并确认费用上限。</label>
             <button type="button" class="btn" disabled=${!state.consent || !!state.busy || running} onClick=${start}>确认本次调用（最高 ¥${state.cap}）</button>
-            <button type="button" class="btn ghost" onClick=${copy}>复制分析命令</button>
-            <textarea class="input" aria-label="分析命令（PowerShell）" readonly rows="5" value=${state.command}></textarea>
+            ${state.command && html`<details><summary>命令行备用方式</summary><button type="button" class="btn ghost" onClick=${copy}>复制分析命令</button>
+            <textarea class="input" aria-label="分析命令（PowerShell）" readonly rows="5" value=${state.command}></textarea></details>`}
             ${state.notice ? html`<p role="status">${state.notice}</p>` : null}
         </div>` : null}
     </div>`;

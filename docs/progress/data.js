@@ -1061,7 +1061,7 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
    ],
    "done": "Studio 页内新建和打开项目、多选视频。Edge 用同一新项目实测两段未分析素材手动选段、逆序、保存剪辑版本、导出成片和本机 B 站包",
-   "todo": "已核对的付费分析待接入界面内启动和结果回跳；其他游戏的创作质量待人评",
+   "todo": "已在 Edge 实际发起内容分析，第 3 窗未通过模型输出校验。成功结果与后续检索剪辑联测待做",
    "updated": "2026-11-29",
    "sprints": [
     "sprint-studio-workbench",
@@ -2101,7 +2101,7 @@ window.PROGRESS_DATA = {
     },
     {
      "id": "P040-analysis-handoff",
-     "name": "从素材页进入分析说明并核对原任务",
+     "name": "从当前素材启动分析、查看进度与费用并回到录像",
      "status": "done",
      "sprint": "sprint-studio-workbench"
     },
@@ -2495,7 +2495,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "Studio 新建、打开和视频多选均在页内完成。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。新导入素材可查看内容分析说明，仍待接入已有费用确认后的界面内续跑。下一段接入已授权内容分析的界面内启动、状态和结果回跳。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
+  "Studio 新建、打开和视频多选均在页内完成。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。完整语义分析与后续剪辑仍待联测。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
  ],
  "sprints": [
   {
@@ -3358,7 +3358,7 @@ window.PROGRESS_DATA = {
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
    "date": "2026-11-29",
-   "bytes": 21083
+   "bytes": 21737
   },
   {
    "file": "sprint-timed-overlays",

@@ -7,7 +7,7 @@ import * as client from "./api.js";
 import "../source-clock.js";
 import "../preview-preference.js";
 import {BasketList, ClipSearch, useBasket} from "./basket.js";
-import {ImportRecordings, NewStudioProject, OpenStudioProject} from "./media-preparation.js";
+import {ImportRecordings, NewStudioProject, OpenStudioProject, SelectedAnalysis} from "./media-preparation.js";
 import {LocalShotSegments, ShotMarkers, ShotStatus, useShotBoundaries} from "./shot-boundaries.js";
 import {FrameText} from "./frame-text.js";
 import {ManualSelection} from "./manual-selection.js";
@@ -560,7 +560,7 @@ function App() {
                         <${BasketList} basket=${basket} onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
                     <${Viewer} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
-                    <${Timeline} onManualSelection=${project ? showManualSelection : null} clock=${clock} onAnalysis=${() => setProjectDialog({kind: "history", path: project})} project=${project} view=${analysisView} sourceView=${sourceView} localOnly=${!!currentRun?.preparedPreview} onPreviewSegment=${previewLocalSegment} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
+                    <${Timeline} onManualSelection=${project ? showManualSelection : null} clock=${clock} onAnalysis=${() => setProjectDialog({kind: "analysis", path: project, run: currentRun})} project=${project} view=${analysisView} sourceView=${sourceView} localOnly=${!!currentRun?.preparedPreview} onPreviewSegment=${previewLocalSegment} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
                         time=${time} selected=${selected} onSelect=${selectEvent} inBasket=${basket.ids} />
                 </div>
                 <${Inspector} manualSelection=${project && html`<${ManualSelection} key=${project} project=${project}
@@ -579,7 +579,11 @@ function App() {
                 onHistory=${path => setProjectDialog({kind: "history", path})} />`
             : projectDialog?.kind === "new"
                 ? html`<${NewStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`
-                : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
+                : projectDialog?.kind === "analysis"
+                    ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} onClose=${() => setProjectDialog(null)}
+                        onDone=${run => void openPreparedProject(projectDialog.path, "assets", undefined, run)
+                            .then(opened => { if (opened) setProjectDialog(null); }).catch(error => setStatus(error.message))} />`
+                    : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
                 onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`}
     </div>`;
 }
@@ -843,8 +847,8 @@ function Timeline({clock, onAnalysis, onManualSelection, project, view, sourceVi
             <span class="spacer"></span>
             ${onManualSelection && html`<button class="btn ghost" type="button" aria-controls="manual-selection"
                 title="标记入点和出点，把素材放入剪辑时间轴" onClick=${onManualSelection}>手动选段</button>`}
-            ${localOnly && html`<button class="btn ghost" type="button" title="打开导入记录，查看按画面内容搜索所需的分析"
-                onClick=${onAnalysis}>查看内容分析</button>`}
+            ${localOnly && html`<button class="btn ghost" type="button" title="查看费用并开始分析当前录像，用于按画面内容搜索"
+                onClick=${onAnalysis}>分析素材</button>`}
             <button class=${localOnly ? "btn shot-detect" : "btn ghost shot-detect"} type="button"
                 title=${localOnly ? "免费扫描镜头切换，把录像分成可点播的片段" : "标出原片的镜头切换位置"} disabled=${!sourceView || shots.status === "scanning"} onClick=${shots.detect}>${localOnly ? "本机分片" : "检测镜头切换"}</button>
             <button class="icon-btn" title="缩小时间轴" aria-label="缩小时间轴" onClick=${() => setZoom(Math.max(1, zoom / 2))} disabled=${zoom <= 1}>－</button>

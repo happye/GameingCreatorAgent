@@ -159,6 +159,14 @@ function keepSearchInPicker(event) {
     if (event.key === "Enter" && !event.isComposing) event.preventDefault();
 }
 
+export function SelectedAnalysis({project, run, onClose, onDone}) {
+    const row = {runId: run.id, sourceSha256: run.sourceSha256, sourceName: run.sourceName};
+    return html`<${ProjectDialog} title="分析素材" onClose=${onClose}>
+        <p>${run.sourceName}</p>
+        <${AnalysisHandoff} key=${run.id} project=${project} row=${row} onDone=${onDone} direct=${true} />
+    <//>`;
+}
+
 function ProjectLocations({start = "artifacts", selectFolder, openProject, onHistory, busy}) {
     const [folder, setFolder] = useState(start);
     const [listing, setListing] = useState(null);

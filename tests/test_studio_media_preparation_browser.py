@@ -16,7 +16,7 @@ def check_analysis_handoff(page, saved_batch, project, run):
     if not saved_batch.get_attribute("open"):
         saved_batch.locator("summary").click()
     row = saved_batch.locator(f'[data-run="{run}"]')
-    check = row.get_by_role("button", name="查看语义分析说明")
+    check = row.get_by_role("button", name="分析素材", exact=True)
     command = row.get_by_label("分析命令（PowerShell）")
     with page.expect_response(lambda response: "/api/tasks?" in response.url) as checked:
         check.click()
@@ -27,6 +27,7 @@ def check_analysis_handoff(page, saved_batch, project, run):
         "limit": ["1"],
         "handoff": ["1"],
     }
+    row.get_by_text("命令行备用方式", exact=True).click()
     playwright.expect(command).to_be_visible()
     lines = command.input_value().splitlines()
     assert lines[2].strip() == r". '.\scripts\env.ps1'"
@@ -70,6 +71,58 @@ def check_late_startup_cannot_override_open(page, open_dialog, dialog, project_s
         "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
     )
     playwright.expect(project_select).to_have_value(project)
+
+
+def check_selected_analysis(page, project, run):
+    sent = []
+    path = "**/api/analyze*"
+    active = {
+        "schemaVersion": "analysis-job-v1",
+        "project": project,
+        "runId": run,
+        "jobId": "a" * 32,
+        "status": "running",
+    }
+
+    def respond(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        if route.request.method == "POST":
+            sent.append(route.request.post_data_json)
+            return route.fulfill(status=202, json=active)
+        if "run" in query:
+            return route.fulfill(status=404, json={"message": "尚无分析任务"})
+        return route.fulfill(
+            json={
+                **active,
+                "status": "finished",
+                "result": {"runId": run, "status": "completed"},
+                "task": {
+                    "cost": {
+                        "remoteRequests": 3,
+                        "remoteFrames": 27,
+                        "knownCny": "0.01916784",
+                        "unknownAttempts": 1,
+                    },
+                },
+            }
+        )
+
+    page.route(path, respond)
+    page.get_by_role("button", name="分析素材", exact=True).click()
+    dialog = page.get_by_role("dialog", name="分析素材")
+    start = dialog.get_by_role("button", name="确认本次调用", exact=False)
+    playwright.expect(start).to_be_disabled()
+    assert not sent
+    dialog.get_by_role("checkbox", name="同意本次内容分析费用").check()
+    start.click()
+    assert sent == [{"project": project, "runId": run, "confirmedMaxCny": "5", "consent": True}]
+    playwright.expect(dialog.get_by_text("账本已知金额", exact=False)).to_contain_text(
+        "¥0.01916784"
+    )
+    playwright.expect(dialog.get_by_text("另有 1 次费用未确认。", exact=False)).to_be_visible()
+    dialog.get_by_role("button", name="回到这段素材").click()
+    playwright.expect(dialog).to_have_count(0)
+    page.unroute(path, respond)
 
 
 def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparation):  # noqa: F811
@@ -208,6 +261,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                     "原片可预览。点「本机分片」按镜头切出预览片段，免费。按内容搜索需要语义分析。"
                 )
             ).to_be_visible()
+            check_selected_analysis(page, project, target_run)
             page.reload()
             playwright.expect(playable_project).to_have_value(project)
             open_project.click()
