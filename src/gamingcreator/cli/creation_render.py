@@ -10,6 +10,7 @@ from gamingcreator.application.creation_subtitles import (
     build_subtitles,
     present_subtitles,
 )
+from gamingcreator.application.manual_selection import MANUAL_SOURCE
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.rendering import validate_render_plan
 from gamingcreator.domain.creation_presentation import PresentationOptions
@@ -86,7 +87,10 @@ async def execute_render_creation(
         try:
             timelines = tuple(
                 [
-                    await store.load_completed_timeline(run)
+                    await store.load_timeline(run, require_completed=False)
+                    if edl.get("sourceMode") == MANUAL_SOURCE
+                    and plans.get("sourceMode") == MANUAL_SOURCE
+                    else await store.load_completed_timeline(run)
                     for run in dict.fromkeys(row["runId"] for row in rows)
                 ]
             )

@@ -340,7 +340,7 @@ export function useClipEditor(project, workId = null) {
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
-export function ClipInspector({editing, index, onSeek, basket}) {
+export function ClipInspector({editing, index, onSeek, basket, manual}) {
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
@@ -385,7 +385,7 @@ export function ClipInspector({editing, index, onSeek, basket}) {
             <button class="btn ghost" disabled=${index === editing.clips.length - 1} onClick=${() => editing.ops.move(clip.clipId, 1)}>后移</button>
             <button class="btn ghost danger" disabled=${editing.clips.length <= 1} onClick=${() => editing.ops.remove(clip.clipId)}>删除这段</button>
         </div>
-        ${inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} />`}`;
+        ${manual ? null : inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} />`}`;
 }
 
 // Replace this clip's footage: basket clips of the same recordings first, then any analysed clip.
@@ -483,7 +483,7 @@ async function commandPreview(text, editing, follow) {
 }
 
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
-function LocalCommandDock({editing, onPreview, blocked, follow}) {
+function LocalCommandDock({editing, onPreview, blocked, follow, manual}) {
     const [text, setText] = useState("");
     const ready = editing.status === "ready" && !blocked;
     const draft = useTimelinePreview(editing, [text, blocked, follow], onPreview);
@@ -492,6 +492,7 @@ function LocalCommandDock({editing, onPreview, blocked, follow}) {
         if (!ready || !text.trim()) return;
         const scope = draft.active.current;
         try {
+            if (manual && /候选\s*\d/.test(text)) throw Error("按内容换镜头需要使用已分析素材生成方案。");
             const data = await commandPreview(text.trim(), editing, follow);
             if (draft.active.current !== scope) return;
             draft.preview(data, `将会：${data.changes.join("；")}（${data.beforeSeconds.toFixed(1)} → ${data.afterSeconds.toFixed(1)} 秒）`);
@@ -513,7 +514,7 @@ function LocalCommandDock({editing, onPreview, blocked, follow}) {
         ${draft.result ? html`<button type="button" class="btn" onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || !text.trim()}>预览改动</button>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">可组合指令，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。</p>
+        <p class="hint">${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。" : "可组合指令，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
     </form>`;
 }
 
@@ -544,19 +545,19 @@ export function BeatSnap({editing, onPreview, blocked}) {
     </div>`;
 }
 
-export function CommandDock({editing, onPreview, blocked, showingPreview, onOverlayPreview = () => {}}) {
+export function CommandDock({editing, onPreview, blocked, showingPreview, manual, onOverlayPreview = () => {}}) {
     const [mode, setMode] = useState("local");
     const [follow, setFollow] = useState({narration: false, overlays: false});
     useLayoutEffect(() => setFollow({narration: false, overlays: false}), [editing.project, editing.base?.jobId, editing.base?.planId]);
     const followOption = (key, label) => html`<label class="check"><input type="checkbox" checked=${follow[key]}
         disabled=${blocked || showingPreview} onChange=${(e) => setFollow({...follow, [key]: e.currentTarget.checked})} />${label}</label>`;
     const hasNarration = !!editing.audio?.narration, hasOverlays = !!editing.overlays.length;
-    return html`<div class="assistant-host"><label class="assistant-mode">创作助手模式
+    return html`<div class="assistant-host">${!manual && html`<label class="assistant-mode">创作助手模式
         <select class="select" aria-label="创作助手模式" value=${mode} onChange=${(e) => { onPreview(null); onOverlayPreview(null); setMode(e.currentTarget.value); }}>
             <option value="local">本地指令（免费）</option><option value="ai">AI对话（预算内自动）</option><option value="ai-replacement">AI换镜头（预算内自动）</option><option value="ai-insertion">AI插入镜头（预算内自动）</option>
             <option value="ai-mixed">AI组合剪辑（预算内自动）</option>
-        </select></label>
-        ${mode === "local" ? html`<${LocalCommandDock} editing=${editing} blocked=${blocked} onPreview=${onPreview} follow=${follow} />` : html`<${ReasoningDock} key=${mode} mode=${mode.slice(3) || "edit"} editing=${editing} onPreview=${onPreview} onOverlayPreview=${onOverlayPreview} follow=${follow} />`}
+        </select></label>`}
+        ${manual || mode === "local" ? html`<${LocalCommandDock} editing=${editing} blocked=${blocked} onPreview=${onPreview} follow=${follow} manual=${manual} />` : html`<${ReasoningDock} key=${mode} mode=${mode.slice(3) || "edit"} editing=${editing} onPreview=${onPreview} onOverlayPreview=${onOverlayPreview} follow=${follow} />`}
         ${editing.status === "ready" && (hasNarration || hasOverlays) && html`<div class="actions-row assistant-follow">
             ${hasNarration && followOption("narration", "旁白随原镜移动")}
             ${hasOverlays && followOption("overlays", "图层随原镜移动")}

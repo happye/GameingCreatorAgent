@@ -339,9 +339,9 @@
    ]
   },
   "P040": {
-   "done": "Studio 用 Windows 窗口选项目目录和多选视频，显示素材状态并支持本机分片预览；已分析录像可经检索、编辑走到成片和平台包",
-   "todo": "付费分析须单独授权后执行已核对的命令；其他游戏的创作质量待人评",
-   "updated": "2026-11-28",
+   "done": "Studio 页内新建和打开项目、多选视频。Edge 用同一新项目实测两段未分析素材手动选段、逆序、保存剪辑版本、导出成片和本机 B 站包",
+   "todo": "已核对的付费分析待接入界面内启动和结果回跳；其他游戏的创作质量待人评",
+   "updated": "2026-11-29",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -1130,6 +1130,12 @@
     {
      "id": "P040-analysis-handoff",
      "name": "从素材页进入分析说明并核对原任务",
+     "status": "done",
+     "sprint": "sprint-studio-workbench"
+    },
+    {
+     "id": "P040-manual-selection",
+     "name": "直接从新导入的本机录像手动选段、剪辑出片并保存平台包",
      "status": "done",
      "sprint": "sprint-studio-workbench"
     }

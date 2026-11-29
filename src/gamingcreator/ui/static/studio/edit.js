@@ -599,7 +599,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 <${StructureFeedback} contentType=${draft.contentType} platform=${draft.platforms[0]} saved=${structureFeedback.saved} plan=${plan} job=${planJob} disabled=${!!busy}
                     update=${value => setSaved(structureFeedback.write(value) ? value ? "结构偏好已保存" : "结构偏好已清除" : "浏览器不允许保存结构偏好")} />
                 ${planJob && planJob.plans.length >= 2 ? html`<${PlanCompare} key=${`${scope}:${planJob.jobId}`} plans=${planJob.plans} adoptedId=${planId} fps=${planJob.fps} compareScope=${`${scope}:${planJob.jobId}`} locateBlocked=${locateBlocked} onLocate=${locateComparePreview} onClose=${() => setComparePreview(null)} />` : planJob ? html`<p class="note">至少还要有两套方案才能对照。</p>` : null}
-                ${planJob ? html`<${PlanReasoningPanel} key=${`${project}:${planJob.jobId}`} project=${project} jobId=${planJob.jobId}
+                ${planJob && planJob.sourceMode !== "manual" ? html`<${PlanReasoningPanel} key=${`${project}:${planJob.jobId}`} project=${project} jobId=${planJob.jobId}
                     disabled=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onAdopt=${adoptPlans}
                     autoStart=${aiPlanFor === planJob.jobId} onAutoStarted=${() => setAiPlanFor("")} />` : null}
             </div>
@@ -708,8 +708,8 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                     preview=${!comparePlan && !!commandRows} onFind=${onFindMaterial} onSeek=${seekClip} />
                 ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
                     <${CandidateVisualScore} score=${selectedScore} />
-                    <${ClipInspector} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} /></fieldset>`
-                    : plan ? html`<p class="hint">点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
+                    <${ClipInspector} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} /></fieldset>`
+                    : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
                 <div hidden=${inspTab !== "sound"}>
                 ${editable ? html`<${AudioPanel} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
@@ -725,7 +725,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             </div>
         </aside>
     </div>
-    <${CommandDock} editing=${editing} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
+    <${CommandDock} editing=${editing} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
 }
 
 function audioLanes(audio, tracks, fps, totalUs) {
@@ -845,5 +845,5 @@ function PlanInspector({plan, groups, count, totalUs, shot}) {
         ${shot ? html`<div class="field"><div class="k">选中镜头 · 成片 ${timecode(shot.outStartUs)} 起 ${(shot.outDurUs / 1e6).toFixed(1)} 秒</div>
             <ul class="facts">${shot.items.map((i) => html`<li>${i.role ? `【${i.role}】` : ""}原片 ${(i.startUs / 1e6).toFixed(1)} 秒：${i.scriptDraft || "无描述"}</li>`)}</ul></div>`
         : html`<p class="note">点下方时间轴上的镜头，查看它取自原片哪里、描述是什么。</p>`}
-        <p class="note">方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。</p>`;
+        <p class="note">${plan.id === "manual" ? "这些是你选的原片区间。导出前可在时间轴上预览和调整。" : "方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。"}</p>`;
 }

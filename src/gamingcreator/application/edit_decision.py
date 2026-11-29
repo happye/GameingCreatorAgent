@@ -15,4 +15,5 @@ def select_edit_decision(report: dict[str, Any], selection: str) -> dict[str, ob
         "segments": selected["segments"],
         "rendered": False,
         "scriptStatus": selected["scriptStatus"],
+        **({"sourceMode": "manual"} if report.get("sourceMode") == "manual" else {}),
     }

@@ -99,6 +99,10 @@ ASSETS = {
     "/assets/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/assets/studio/main.js": ("studio/main.js", "text/javascript; charset=utf-8"),
     "/assets/studio/api.js": ("studio/api.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/manual-selection.js": (
+        "studio/manual-selection.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/works.js": ("studio/works.js", "text/javascript; charset=utf-8"),
     "/assets/studio/reasoning.js": ("studio/reasoning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/waveform.js": ("studio/waveform.js", "text/javascript; charset=utf-8"),
@@ -652,6 +656,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/creation/work-name",
                     "/api/creation/reasoning",
                     "/api/creation/plans",
+                    "/api/creation/manual-plans",
                     "/api/creation/renders",
                     "/api/creation/revisions",
                     "/api/creation/publications",
@@ -1020,6 +1025,17 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 if not isinstance(value, dict) or set(value) != {"jobId"}:
                     raise ValueError("Expected narration job identity")
                 self._json(200, self.creation_jobs.cancel_narration(value["jobId"]))
+                return
+            if path == "/api/creation/manual-plans":
+                if self.headers.get("Origin") is None:
+                    self._json(403, {"code": "input.origin", "message": "请在工作台提交选段。"})
+                    return
+                try:
+                    self._json(202, self.creation_jobs.submit_manual_plan(value))
+                except ValueError as error:
+                    self._json(
+                        400, {"code": "creation.input", "message": str(error), "exitCode": 2}
+                    )
                 return
             if path in {
                 "/api/creation/plans",

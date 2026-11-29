@@ -170,6 +170,8 @@ def recommend_shots(jobs: Any, request: Any) -> dict[str, Any]:
 
 async def content_shots(project: Path, edl: dict[str, Any]) -> list[dict[str, Any]]:
     """Project only descriptions whose evidence still lies inside the rendered shot."""
+    if edl.get("sourceMode") == "manual":
+        return []
     rows = edl["segments"]
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:

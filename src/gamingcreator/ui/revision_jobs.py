@@ -31,6 +31,7 @@ from gamingcreator.application.creation_subtitles import (
     validate_override_text,
 )
 from gamingcreator.application.edit_decision import select_edit_decision
+from gamingcreator.application.manual_selection import MANUAL_SOURCE
 from gamingcreator.application.narration import NarrationArtifact
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.rendering import RenderPlan, validate_render_plan
@@ -206,7 +207,9 @@ def load_chain(
         try:
             return tuple(
                 [
-                    await store.load_completed_timeline(run)
+                    await store.load_timeline(run, require_completed=False)
+                    if report.get("sourceMode") == MANUAL_SOURCE
+                    else await store.load_completed_timeline(run)
                     for run in dict.fromkeys(row["runId"] for row in root_edl["segments"])
                 ]
             )

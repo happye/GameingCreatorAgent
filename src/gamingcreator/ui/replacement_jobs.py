@@ -10,6 +10,7 @@ from gamingcreator.application.creation_replacements import (
     build_candidate_manifest,
     candidate_manifest_sha,
 )
+from gamingcreator.application.manual_selection import MANUAL_SOURCE
 from gamingcreator.application.showcase_topics import candidate_topic_projector
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
@@ -39,6 +40,8 @@ def root_sources(jobs: Any, root_id: str) -> tuple[StoredTimeline, ...]:
 def manifest_for_chain(
     jobs: Any, chain: Chain
 ) -> tuple[dict[str, Any], tuple[StoredTimeline, ...]]:
+    if chain.report.get("sourceMode") == MANUAL_SOURCE:
+        raise ValueError("按内容换镜头或插入镜头需要使用已分析素材生成方案。")
     request = jobs.read(jobs.directory(chain.root_id) / "request.json")["request"]
     timelines = root_sources(jobs, chain.root_id)
     manifest = build_candidate_manifest(

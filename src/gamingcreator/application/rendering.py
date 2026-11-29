@@ -5,6 +5,11 @@ from fractions import Fraction
 from typing import Any
 
 from gamingcreator.application.creative_planner import selected_source_range
+from gamingcreator.application.manual_selection import (
+    MANUAL_FPS,
+    MANUAL_SOURCE,
+    manual_segments,
+)
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.media import MediaAsset
 from gamingcreator.domain.models import SemanticEvent
@@ -101,6 +106,16 @@ def validate_render_plan(
         or rows != selected[0].get("segments")
     ):
         raise ValueError("EDL must match exactly one ready saved plan.")
+    source_mode = plans.get("sourceMode")
+    if "sourceMode" in plans or "sourceMode" in edl:
+        if (
+            source_mode != MANUAL_SOURCE
+            or edl.get("sourceMode") != MANUAL_SOURCE
+            or edl.get("selectedPlan") != MANUAL_SOURCE
+            or fps != MANUAL_FPS
+        ):
+            raise ValueError("Manual selection and report do not match.")
+        return _validate_manual_render(rows, plans, timelines)
     runs = {timeline.run.run_id: timeline for timeline in timelines}
     clips: list[RenderClip] = []
     seen: set[tuple[str, int, int]] = set()
@@ -148,6 +163,42 @@ def validate_render_plan(
     if type(duration) is not int or duration <= 0 or frames > duration * fps:
         raise ValueError("EDL exceeds Brief duration.")
     return RenderPlan(tuple(clips), fps)
+
+
+def _validate_manual_render(
+    rows: list[Any], plans: dict[str, Any], timelines: tuple[StoredTimeline, ...]
+) -> RenderPlan:
+    picks = [
+        {key: row.get(key) for key in ("runId", "sourceSha256", "startUs", "endUs")}
+        for row in rows
+        if isinstance(row, dict)
+    ]
+    expected = manual_segments(picks, timelines)
+    if len(rows) != len(expected) or any(
+        row != segment
+        or any(
+            type(row[key]) is not int
+            for key in ("outputStartFrame", "outputFrames", "sourceDurationUs")
+        )
+        for row, segment in zip(rows, expected, strict=True)
+    ):
+        raise ValueError("Manual selection source identity or frame mapping changed.")
+    assets = {timeline.run.run_id: timeline.run.asset for timeline in timelines}
+    plan = RenderPlan(
+        tuple(
+            RenderClip(
+                assets[row["runId"]],
+                SourceRange(row["startUs"], row["endUs"], row["sourceDurationUs"]),
+                row["outputFrames"],
+            )
+            for row in rows
+        ),
+        MANUAL_FPS,
+    )
+    duration = plans.get("brief", {}).get("targetDuration")
+    if type(duration) is not int or duration <= 0 or plan.frames > duration * plan.fps:
+        raise ValueError("EDL exceeds Brief duration.")
+    return plan
 
 
 def allowed_source_range(

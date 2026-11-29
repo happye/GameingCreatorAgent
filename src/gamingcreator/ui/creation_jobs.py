@@ -24,11 +24,17 @@ from gamingcreator.application.creation_feedback import (
     summarize_feedback,
 )
 from gamingcreator.application.edit_decision import select_edit_decision
+from gamingcreator.application.manual_selection import (
+    MANUAL_FPS,
+    build_manual_report,
+    normalize_manual_clips,
+)
 from gamingcreator.application.narration import NarrationRequest
 from gamingcreator.application.narration_script import build_narration_script
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.cli.creation import execute_plan_creation
 from gamingcreator.cli.creation_render import execute_render_creation, read_creation
+from gamingcreator.cli.local_reports import require_unchanged_source
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.creation_audio import AudioMix
 from gamingcreator.domain.creation_presentation import SUBTITLE_FIELDS
@@ -42,6 +48,7 @@ from gamingcreator.infrastructure.file_sharing import retry_file_sharing
 from gamingcreator.infrastructure.local_files import read_bounded
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.music_library import MusicLibrary
+from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui import narration_jobs, package_jobs, publication_jobs
 from gamingcreator.ui.creation_work_catalog import jobs_in_work
@@ -181,7 +188,40 @@ class CreationJobs:
             raise fail("creation.input", "任务输出不能位于输入项目内。")
         return project
 
-    def submit(self, kind: str, request: dict[str, Any]) -> dict[str, object]:
+    def submit_manual_plan(self, value: object) -> dict[str, object]:
+        if not isinstance(value, dict) or set(value) != {"requestId", "projectId", "clips", "game"}:
+            raise ValueError("请提供项目名称和选段。")
+        game = value["game"]
+        if not isinstance(game, str) or not 1 <= len(game.strip()) <= 100:
+            raise ValueError("项目名称须为 1 至 100 个字符。")
+        clips = normalize_manual_clips(value["clips"])
+        duration = sum(clip["endUs"] - clip["startUs"] for clip in clips)
+        return self.submit(
+            "plan",
+            {
+                "requestId": value["requestId"],
+                "projectId": value["projectId"],
+                "manualClips": clips,
+                "runIds": list(dict.fromkeys(clip["runId"] for clip in clips)),
+                "fps": MANUAL_FPS,
+                "brief": {
+                    "game": game.strip(),
+                    "contentType": "feature_showcase",
+                    "platforms": ["bilibili"],
+                    "targetDuration": (duration + 999_999) // 1_000_000,
+                    "objective": "按手动选段顺序剪辑",
+                    "audience": "玩家",
+                    "tone": "自然",
+                    "mandatoryTopics": [],
+                    "exclude": [],
+                },
+            },
+            manual=True,
+        )
+
+    def submit(
+        self, kind: str, request: dict[str, Any], *, manual: bool = False
+    ) -> dict[str, object]:
         if kind not in (
             "plan",
             "revision",
@@ -192,6 +232,10 @@ class CreationJobs:
         ) or not isinstance(request, dict):
             raise fail("creation.input", "无效任务类型。")
         expected = {"requestId", "projectId", "runIds", "brief", "fps"}
+        if manual:
+            if kind != "plan":
+                raise ValueError("手动选段只能创建剪辑方案。")
+            expected |= {"manualClips"}
         if kind == "narration":
             expected = {"requestId", "projectId", "text", "voiceId"}
         if kind == "revision":
@@ -497,7 +541,7 @@ class CreationJobs:
                     directory / "request.json",
                     {"request": request, "digest": digest, "parentReceiptSha256": parent_digest},
                 )
-                if kind == "plan":
+                if kind == "plan" and not manual:
                     (directory / "input").mkdir()
                     self.save(directory / "input/brief.json", request["brief"])
                     # Captured once, so re-running the job never depends on later history.
@@ -562,6 +606,45 @@ class CreationJobs:
         except (AppError, OSError, ValueError, KeyError, TypeError) as error:
             raise fail("creation.input", "方案反馈来源已失效，请清除偏好后重新选择。") from error
 
+    @staticmethod
+    def _verify_manual_segments(report: dict[str, Any], request: dict[str, Any]) -> None:
+        plans = report["plans"]
+        if len(plans) != 1 or plans[0]["id"] != "manual":
+            raise ValueError("Expected the saved manual plan")
+        rows = plans[0]["segments"]
+        for row, clip in zip(rows, request["manualClips"], strict=True):
+            if (
+                any(row[key] != clip[key] for key in ("runId", "sourceSha256", "startUs"))
+                or not clip["startUs"] < row["endUs"] <= clip["endUs"]
+            ):
+                raise ValueError("Manual segment differs from the persisted selection")
+
+    async def _save_manual_plan(
+        self, directory: Path, project: Path, request: dict[str, Any]
+    ) -> None:
+        store = await SqliteTimelineStore.open(project, read_only=True)
+        try:
+            timelines = tuple(
+                [
+                    await store.load_timeline(run_id, require_completed=False)
+                    for run_id in request["runIds"]
+                ]
+            )
+        finally:
+            await store.close()
+        report = build_manual_report(request["manualClips"], timelines, request["brief"])
+        context = CancellationContext(directory.name, 3600)
+        checked = set()
+        for timeline in timelines:
+            asset = timeline.run.asset
+            key = (asset.source_path, asset.sha256)
+            if key not in checked:
+                await require_unchanged_source(
+                    asset, context, "原片位置或内容已变动，请重新添加素材。"
+                )
+                checked.add(key)
+        write_creation(directory / "result", {"plans.json": report}, (project,))
+
     def plan_report(self, directory: Path) -> dict[str, Any]:
         receipt = self.read(directory / "result/receipt.json")
         if receipt.get("schemaVersion") != "creation-receipt-v1" or set(
@@ -606,6 +689,11 @@ class CreationJobs:
         elif state["kind"] == "plan":
             report = self.plan_report(directory)
             request = stored["request"]
+            if ("manualClips" in request) != (report.get("sourceMode") == "manual"):
+                raise ValueError("Result source mode differs from the persisted request")
+            if "manualClips" in request:
+                self._verify_manual_segments(report, request)
+                state["sourceMode"] = "manual"
             if "localCompletion" in request:
                 from gamingcreator.ui.plan_reasoning_jobs import verified_completion
 
@@ -795,8 +883,6 @@ class CreationJobs:
         try:
             state["status"] = "running"
             self.save(directory / "status.json", state)
-            from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
-
             chain = None
             if state["kind"] == "revision" or "revisionJobId" in request:
                 chain = load_chain(self, state["parentJobId"], request.get("planId"))
@@ -824,6 +910,8 @@ class CreationJobs:
                 asyncio.run(check_sources())
             if state["kind"] == "narration":
                 asyncio.run(narration_jobs.generate(self, directory, request))
+            elif state["kind"] == "plan" and "manualClips" in request:
+                asyncio.run(self._save_manual_plan(directory, project, request))
             elif state["kind"] == "plan" and "reasoningPreparedHash" in request:
                 from gamingcreator.ui.plan_reasoning_jobs import save_plan
 

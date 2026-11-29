@@ -26,6 +26,8 @@ def original_snapshot(jobs: Any, job_id: str) -> tuple[PlanSnapshot, dict[str, A
     jobs.verify(directory, state)
     stored = jobs.read(directory / "request.json")
     request = stored["request"]
+    if "manualClips" in request:
+        raise ValueError("AI 策划需要使用已分析素材生成方案。")
     project = jobs.project(request["projectId"])
 
     async def load() -> tuple[Any, ...]:

@@ -33,6 +33,8 @@
 
 同批用真实漫画群星成片复验。在发布页故意选另一作品，返回剪辑后从顶栏发布，正确恢复剪辑中的作品与成片。切换到另一个项目没有旧 run 请求，B 站 ZIP 在 Chromium 下载后包含 7 项。证据 `.cache/scratch/studio-navigation-20261128/evidence.json`。
 
+2026-11-29（P040 手动剪辑）：在素材时间轴点「手动选段」，拖动定位后用「设为入点」「设为出点」「添加选段」保存区间。可换素材继续选、上移下移和刷新找回列表。点「用选段开始剪辑」生成有项目、run、源哈希和源时间绑定的版本，按整帧确定出点。Edge 在默认端口从空项目导入真实实机和宣传片，逆序选两段非零入点，刷新和调速保存，重新打开版本后用剪辑页和发布页生成新 MP4 与 B 站包，ZIP 核对 7 项，零模型调用。内容检索和按内容换镜仍走已分析素材。浏览器截图及任务证据 `.cache/scratch/studio-manual-e2e-20261129/`。
+
 ## 第 1 步结果
 
 - 前端库：`src/gamingcreator/ui/static/vendor/`（preact 10.24.3 MIT、htm 3.1.1 Apache-2.0）。已对照 npm registry 完整性哈希校验；`vendor.json` 记录 SHA-256 和一处补丁（hooks 的裸导入改为相对路径，因为 CSP `script-src 'self'` 不允许内联 import map）。许可证已纳入 `collect-third-party-notices.py`。

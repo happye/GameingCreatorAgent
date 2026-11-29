@@ -1060,9 +1060,9 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio Assets prepared actual Comic Stars footage in a new local project, then reopened the persisted batch after refresh without replaying the submission. Browser regression verifies explicit same-batch resume and nested project navigation.",
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
    ],
-   "done": "Studio 用 Windows 窗口选项目目录和多选视频，显示素材状态并支持本机分片预览；已分析录像可经检索、编辑走到成片和平台包",
-   "todo": "付费分析须单独授权后执行已核对的命令；其他游戏的创作质量待人评",
-   "updated": "2026-11-28",
+   "done": "Studio 页内新建和打开项目、多选视频。Edge 用同一新项目实测两段未分析素材手动选段、逆序、保存剪辑版本、导出成片和本机 B 站包",
+   "todo": "已核对的付费分析待接入界面内启动和结果回跳；其他游戏的创作质量待人评",
+   "updated": "2026-11-29",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -2104,6 +2104,12 @@ window.PROGRESS_DATA = {
      "name": "从素材页进入分析说明并核对原任务",
      "status": "done",
      "sprint": "sprint-studio-workbench"
+    },
+    {
+     "id": "P040-manual-selection",
+     "name": "直接从新导入的本机录像手动选段、剪辑出片并保存平台包",
+     "status": "done",
+     "sprint": "sprint-studio-workbench"
     }
    ]
   },
@@ -2489,7 +2495,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "Studio 的新建、打开和视频多选在页内完成。Edge 实测创建项目、添加《蓝色星原：旅谣》两段视频、重开新项目和 test01。本机分出 21 段，实测拖动原片、分片预览和素材时间轴。剪辑去掉高级项，方案预览和时间轴支持拖动。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。新导入素材可查看内容分析说明，仍待接入已有费用确认后的界面内续跑。下一段接手动入点、出点和片段顺序，让本机导入可直接剪辑出片。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。",
+  "Studio 新建、打开和视频多选均在页内完成。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。新导入素材可查看内容分析说明，仍待接入已有费用确认后的界面内续跑。下一段接入已授权内容分析的界面内启动、状态和结果回跳。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。",
   "[P035 平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)实测 Atom 同稿各自出包。[P029](docs/exec-plans/sprint-creation-subtitles.md)实测青色宋体。",
   "真实漫画群星已跑通 AI 旁白和文案、本机中文合成、成片及平台包。[持久队列](docs/exec-plans/sprint-package-batches.md)覆盖关页继续完成四个平台、停止后续与服务重启后恢复。",
   "[抖音短版](docs/exec-plans/sprint-platform-theme-ranking.md)支持关键词、拼接、画面文案和本机主题选段，实测出片、队列恢复与 B 站全长包复用。",
@@ -3363,8 +3369,8 @@ window.PROGRESS_DATA = {
    "file": "sprint-studio-workbench",
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
-   "date": "2026-11-28",
-   "bytes": 20375
+   "date": "2026-11-29",
+   "bytes": 21083
   },
   {
    "file": "sprint-timed-overlays",
