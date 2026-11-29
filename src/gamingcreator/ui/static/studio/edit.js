@@ -680,7 +680,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                         <label class="form-row">尺寸<select class="select" value=${size} onChange=${(e) => setSize(e.currentTarget.value)}><option value="1280,720">横屏 1280×720</option><option value="720,1280">竖屏 720×1280</option></select></label>
                         <p role="status" aria-label="字幕预览状态">${captionPreview.status}</p>
                         <label class="form-row">字幕<select class="select" value=${subtitles} onChange=${(e) => setSubtitles(e.currentTarget.value)}><option value="none">不加字幕</option><option value="sidecar">导出 SRT</option><option value="burn">烧入并导出 SRT</option></select></label>
-                        ${subtitles !== "none" ? html`<${WordHighlightSwitch} project=${project} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
+                        ${subtitles !== "none" ? html`<${WordHighlightSwitch} project=${project} runs=${runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
                         ${subtitles === "burn" ? html`
                             <label class="form-row">字幕样式<select class="select" value=${subtitleStyle} onChange=${(e) => setSubtitleStyle(e.currentTarget.value)}><option value="standard">标准（细描边）</option><option value="large">大字（手机更清楚）</option><option value="boxed">半透明底框</option></select></label>
                             <label class="form-row">字幕字体<select class="select" value=${subtitleFont} onChange=${(e) => setSubtitleFont(e.currentTarget.value)}><option value="">默认</option><option value="yahei">微软雅黑</option><option value="simsun">宋体</option></select></label>

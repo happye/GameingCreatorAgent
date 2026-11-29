@@ -34,6 +34,11 @@ _BLOCKERS = {
 }
 
 
+def blocker_text(code: str) -> str:
+    """User-facing reason for one saved continuation blocker. Does not choose a repair."""
+    return _BLOCKERS.get(code, "这条任务现在不能继续分析。")
+
+
 def analysis_identity(
     analysis: AnalysisConfig, pipeline_hash: str, required_stages: Sequence[str]
 ) -> dict[str, object]:

@@ -5,6 +5,7 @@ import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {unanalyzedSearchNote} from "./guidance.js";
 import {clipSelection, recordingRuns} from "./recordings.js";
 
 const html = htm.bind(h);
@@ -223,14 +224,14 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
         <input class="input" type="search" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
             onKeyDown=${(e) => { if (sentenceMode && e.key === "Enter" && !e.isComposing && !sentence.result?.loading) { e.preventDefault(); void sentence.submit(); } }}
             placeholder=${sentenceMode ? "例如：角色开大招击倒对手" : "搜索片段，例如：跳跃 金币"} aria-label="搜索片段" />
+        ${!usable.length ? html`<p class="note">${unanalyzedSearchNote()}</p>` : null}
         ${sentenceMode ? html`
             <button class="btn" type="button" onClick=${sentence.submit} disabled=${!searchText || !project || !usable.length || !!sentence.result?.loading}>一句话搜索</button>
-            ${!usable.length ? html`<p class="note">所选范围没有分析完成的录像，请切换范围或先完成分析。</p>` : null}
-            ${sentence.result ? html`<div class="hits" aria-live="polite">
+            ${usable.length && sentence.result ? html`<div class="hits" aria-live="polite">
                 ${sentence.result.loading ? html`<p class="note">正在本机搜索片段…</p>` : sentence.result.error ? html`<p class="note" role="alert">${sentence.result.error}</p>`
                     : html`<p class="hint">${sentence.result.hits.length ? `找到 ${sentence.result.hits.length} 条候选，按检索排名显示，请回看确认。` : "没有找到合适的片段，试试描述可见动作，或切换录像范围。"}</p>`}
                 ${(sentence.result.hits || []).map((hit) => html`<${SearchHit} key=${hit.candidate.candidateId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} />`)}
-            </div>` : null}` : terms.length ? html`<div class="hits">
+            </div>` : null}` : terms.length && usable.length ? html`<div class="hits">
             ${all.loading || !all.loaded ? html`<p class="note">正在读取所有录像的分析片段…</p>`
                 : html`<p class="hint">${hits.length ? `找到 ${hits.length} 段（按分析描述匹配，未经人工核对）` : "没有匹配的片段，换个词试试。"}</p>`}
             ${hits.slice(0, 60).map((hit) => html`<${SearchHit} key=${hit.event.eventId} hit=${hit} basket=${basket} onShow=${onShow} />`)}

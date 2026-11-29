@@ -15,6 +15,7 @@ import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
 import {clipSelection, groupRecordings} from "./recordings.js";
+import {unanalyzedBasketNote} from "./guidance.js";
 
 const html = htm.bind(h);
 const STORE = "studio-v1";
@@ -520,8 +521,9 @@ function App() {
                 event.preventDefault(); const step = (event.shiftKey ? 5 : 1) * (event.key === "ArrowLeft" ? -1 : 1);
                 const source = SourceClock.playerToSourceUs(clock, el.currentTime);
                 if (source !== null) seek(Math.min(clock.durationUs, Math.max(0, source + step * 1e6)));
-            } else if ((event.key === "b" || event.key === "B") && selected) {
-                toggleBasket(selected);
+            } else if (event.key === "b" || event.key === "B") {
+                if (selected && currentRun?.completedEligible) toggleBasket(selected);
+                else if (currentRun?.preparedPreview) setStatus(unanalyzedBasketNote());
             } else if ((event.key === "j" || event.key === "l") && events.length) {
                 const index = events.findIndex((e) => e.eventId === selected?.eventId);
                 const next = events[Math.min(events.length - 1, Math.max(0, index + (event.key === "l" ? 1 : -1)))];
@@ -554,6 +556,7 @@ function App() {
                     top=${html`<${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${searchSeed} onShow=${(run, event) => showEvent(run.id, event.eventId)} onShowTranscript=${showTranscript} />
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
+                        <p class="hint">素材任务、精分析核对、验收就绪、覆盖缺口和批量预览代理在 <a class="link" href="/">旧版素材工作台</a>。验收步骤在 <a class="link" href="/acceptance">验收流程</a>。没有预览代理也能剪完。</p>
                         <${BasketList} basket=${basket} onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
                     <${Viewer} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
@@ -570,7 +573,7 @@ function App() {
                 ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${basket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
                 : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
                     onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
-        ${workspace === "assets" && html`<div class="dock"><strong>提示</strong><span>左上角“搜索片段”按描述找画面，“+”或 B 键加入片段篮，再点“用片段篮生成方案”。一句话修改镜头在剪辑区底部。</span></div>`}
+        ${workspace === "assets" && html`<div class="dock"><strong>提示</strong><span>左上角“搜索片段”按描述找画面，“+”或 B 键加入片段篮，再点“用片段篮生成方案”。黄灯素材还不能按内容加入片段篮，可先分析，或用手动选段。一句话修改镜头在剪辑区底部。</span></div>`}
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
                 onHistory=${path => setProjectDialog({kind: "history", path})} />`
@@ -604,6 +607,7 @@ function TopBar({workspace, setWorkspace, projects, project, setProject, layout,
             <button class="icon-btn" aria-pressed=${layout.insp} title="显示或隐藏检查器" onClick=${() => setLayout({...layout, insp: !layout.insp})}>检查器</button>
             <a class="link" href="/">旧版素材工作台</a>
             <a class="link" href="/creation">旧版创作页</a>
+            <a class="link" href="/acceptance">验收流程</a>
         </div>
         ${usageOpen && html`<${EntitlementPanel} key=${project} project=${project} onClose=${() => setUsageOpen(false)} />`}
     </header>`;
@@ -897,7 +901,7 @@ function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, ma
                 <div class="field"><div class="k">录像</div><div class="v">${run.sourceName}</div></div>
                 <div class="field"><div class="k">时长</div><div class="v num">${timecode(run.durationUs || 0)}</div></div>
                 <div class="field"><div class="k">分析</div><div class="v"><span class="badge">${view ? `${view.timeline.length} 个片段 · ${view.evidence.length} 张采样帧` : run.preparedPreview ? "可预览 · 尚未按内容分析" : "读取中"}</span></div></div>
-                <p class="note">${run.preparedPreview ? "在时间轴点「本机分片」，再点片段播放。" : "点时间轴上的片段，查看它的描述和采样帧。"}</p>`
+                <p class="note">${run.preparedPreview ? "在时间轴点「本机分片」，再点片段播放。按内容搜索要先做分析；手动选段不用分析。" : "点时间轴上的片段，查看它的描述和采样帧。"}</p>`
             : html`<p class="note">选中录像或片段后，这里显示它的详细信息。</p>`}
         </div>
     </aside>`;

@@ -74,3 +74,43 @@ def select_installed_asr_settings(repository: Path, model: str) -> LocalAsrSetti
     if model != settings.model_name or not present:
         raise AppError("environment.asr", "本机没有安装这个识别模型。", ExitCode.ENVIRONMENT)
     return settings
+
+
+def _pin_names(repository: Path) -> tuple[str, str, list[str]]:
+    try:
+        pin = json.loads(
+            (repository / "docs/references/asr-models.json").read_text(encoding="utf-8")
+        )
+        model, revision, rows = pin["model"], pin["revision"], pin["files"]
+        if not isinstance(model, str) or not model or not isinstance(revision, str):
+            raise ValueError
+        if not isinstance(rows, list):
+            raise ValueError
+        names: list[str] = []
+        for item in rows:
+            if not isinstance(item, dict):
+                raise ValueError
+            name = cast(dict[str, object], item)["name"]
+            if not isinstance(name, str) or not name:
+                raise ValueError
+            names.append(name)
+    except (OSError, ValueError, KeyError, TypeError):
+        raise AppError(
+            "environment.asr", "本地 ASR 模型清单不可用。", ExitCode.ENVIRONMENT
+        ) from None
+    return model, revision, names
+
+
+def pinned_asr_catalog(repository: Path) -> dict[str, object]:
+    """Name the pinned local model and whether its files are already on disk.
+
+    Reads the pin only. Does not download weights or write a model directory.
+    """
+    repository = repository.resolve()
+    model, revision, names = _pin_names(repository)
+    directory = model_directory(repository, "faster-whisper", "tiny", revision)
+    installed = directory.is_dir() and all((directory / name).is_file() for name in names)
+    return {
+        "schemaVersion": "asr-models-pin-v1",
+        "models": [{"name": model, "revision": revision, "installed": installed}],
+    }
