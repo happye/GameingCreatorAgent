@@ -30,9 +30,9 @@ def _node(script: str):
 def test_analysis_and_asr_ui_decisions_match_the_http_contracts():
     payload = _node(
         f"""
-        import {{ analysisStartBody, analysisJumpRun }} from {json.dumps(str(STUDIO / "analysis_flow.js"))};
-        import {{ asrStartBody, asrDraftFromJob }} from {json.dumps(str(STUDIO / "asr_flow.js"))};
-        import {{ unanalyzedSearchNote, unanalyzedBasketNote }} from {json.dumps(str(STUDIO / "guidance.js"))};
+        import {{ analysisStartBody, analysisJumpRun }} from {json.dumps((STUDIO / "analysis_flow.js").as_uri())};
+        import {{ asrStartBody, asrDraftFromJob }} from {json.dumps((STUDIO / "asr_flow.js").as_uri())};
+        import {{ unanalyzedSearchNote, unanalyzedBasketNote }} from {json.dumps((STUDIO / "guidance.js").as_uri())};
         const hash = "ab".repeat(32);
         const finished = {{status: "finished", result: {{status: "completed", runId: "run-1", resultHash: hash, wordCount: 2}}}};
         console.log(JSON.stringify({{
