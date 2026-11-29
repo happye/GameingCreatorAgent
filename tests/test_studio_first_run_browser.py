@@ -19,8 +19,20 @@ from gamingcreator.ui.server import create_server
                 "status": "completed",
                 "completedEligible": True,
                 "sourceName": "录像",
-                "durationUs": 1_000_000,
-            }
+                "durationUs": 10_000_000,
+                "mediaId": "first",
+                "sourceSha256": "a" * 64,
+            },
+            {
+                "id": "next",
+                "status": "pending",
+                "preparedPreview": True,
+                "sourceName": "下一段录像",
+                "durationUs": 10_000_000,
+                "mediaId": "second",
+                "sourceSha256": "b" * 64,
+                "videoUrl": "/api/media?project=p&run=next",
+            },
         ],
     ],
 )
@@ -65,14 +77,40 @@ def test_empty_project_shows_first_run_guide(tmp_path, recordings):
             page.route(
                 "**/api/inspect?*",
                 lambda route: route.fulfill(
-                    json={"runId": "r", "timeline": [], "evidence": [], "media": {"durationUs": 1}}
+                    json={
+                        "runId": "r",
+                        "timeline": [
+                            {
+                                "eventId": "e1",
+                                "startUs": 1_000_000,
+                                "endUs": 2_000_000,
+                                "startTimecode": "00:01.000",
+                                "evidenceIds": [],
+                            }
+                        ],
+                        "evidence": [],
+                        "media": {
+                            "id": "first",
+                            "sha256": "a" * 64,
+                            "durationUs": 10_000_000,
+                            "videoUrl": "/api/media?project=p&run=r",
+                        },
+                    }
                 ),
             )
             page.goto(f"http://127.0.0.1:{server.server_port}/studio")
             guide = page.get_by_role("note", name="第一次使用")
             if recordings:
-                playwright.expect(page.get_by_text("原始录像（1 个文件）")).to_be_visible()
+                playwright.expect(page.get_by_text("原始录像（2 个文件）")).to_be_visible()
                 playwright.expect(guide).to_have_count(0)
+                page.get_by_role("button", name="片段 00:01.000", exact=True).click()
+                playwright.expect(page.get_by_label("选段出点")).to_be_visible()
+                playwright.expect(page.get_by_label("选段播放范围")).to_be_visible()
+                page.get_by_role("button", name="下一段录像 可预览", exact=True).click()
+                playwright.expect(page.get_by_label("选段出点")).to_have_count(0)
+                playwright.expect(page.get_by_label("检查器", exact=True)).to_contain_text(
+                    "下一段录像"
+                )
             else:
                 playwright.expect(guide).to_be_visible()
                 if recordings is None:

@@ -409,3 +409,8 @@ details.group[open] > summary::before { content: "▾ "; }
   .asset-timeline > .panel-head { height: auto; min-height: 40px; flex-wrap: wrap; }
   .asset-timeline { grid-template-rows: auto auto minmax(0, 1fr); }
 }
+
+.asset-timeline .analysis-track { height: 36px; }
+.analysis-interval { background-color: var(--clip); background-size: cover; }
+.selected-range-track { position: relative; height: 10px; margin-top: 4px; border-radius: 3px; background: var(--bg-0); }
+.selected-range-track span { position: absolute; inset-block: 0; border-radius: 3px; background: var(--accent); }
