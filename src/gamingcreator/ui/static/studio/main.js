@@ -7,7 +7,7 @@ import * as client from "./api.js";
 import "../source-clock.js";
 import "../preview-preference.js";
 import {BasketList, ClipSearch, useBasket} from "./basket.js";
-import {ImportRecordings, OpenStudioProject} from "./media-preparation.js";
+import {ImportRecordings, NewStudioProject, OpenStudioProject} from "./media-preparation.js";
 import {LocalShotSegments, ShotMarkers, ShotStatus, useShotBoundaries} from "./shot-boundaries.js";
 import {FrameText} from "./frame-text.js";
 import {PublishWorkspace} from "./publish.js";
@@ -89,7 +89,6 @@ function App() {
     const projectNavigation = useRef(0);
     const preparedPreviewIntent = useRef(null);
     const [projectDialog, setProjectDialog] = useState(null);
-    const [projectAction, setProjectAction] = useState({busy: false, text: ""});
     const [runsRefreshAt, setRunsRefreshAt] = useState(0);
     const [runs, setRuns] = useState([]), [runsLoaded, setRunsLoaded] = useState(false);
     const [runId, setRunId] = useState("");
@@ -458,6 +457,11 @@ function App() {
         setUnboundSelection(selected);
         seek(sourceUs);
     };
+    const seekPreview = (sourceUs) => {
+        if (!sourceSeekReady) return;
+        video.current.pause();
+        seek(sourceUs);
+    };
     const previewLocalSegment = (startUs, endUs) => {
         if (!sourceSeekReady || !currentRun?.preparedPreview || !video.current) return;
         const firstFrameUs = Math.max(startUs, clock.videoStartUs);
@@ -516,29 +520,8 @@ function App() {
     }, [analysisView, selected, workspace, selectEvent, basket, currentRun, clock, seek, transcript, transcriptPlayable, projectDialog]);
 
     const work = `work${layout.bin ? "" : " no-bin"}${layout.insp ? "" : " no-insp"}`;
-    const newProject = async () => {
-        if (projectAction.busy) return;
-        setProjectAction({busy: true, text: "在 Windows 窗口中新建或选择空项目文件夹。"});
-        try {
-            const target = (await client.pickWindowsFiles("project")).paths[0];
-            if (!target) { setProjectAction({busy: false, text: ""}); return; }
-            if (target === "artifacts") throw new Error("请在 artifacts 中新建或选择一个空文件夹。");
-            const result = await client.createStudioProject(target);
-            if (result.project !== target) throw new Error("创建结果与选定目录不一致。");
-            const opened = await openPreparedProject(target, "edit");
-            setProjectAction({busy: false, text: opened ? "" : "项目已创建，可从「打开已有项目」进入。"});
-        } catch (e) { setProjectAction({busy: false, text: e.message}); }
-    };
-    const addMedia = async () => {
-        if (!project) { await newProject(); return; }
-        if (projectAction.busy) return;
-        setProjectAction({busy: true, text: "在 Windows 窗口中选择要添加的视频。"});
-        try {
-            const {paths} = await client.pickWindowsFiles("videos");
-            if (paths.length) setProjectDialog({kind: "import", path: project, paths});
-            setProjectAction({busy: false, text: ""});
-        } catch (e) { setProjectAction({busy: false, text: e.message}); }
-    };
+    const newProject = () => setProjectDialog({kind: "new"});
+    const addMedia = () => project ? setProjectDialog({kind: "import", path: project}) : newProject();
     const catalog = workCatalog.project === project ? workCatalog.works : [];
     const filterControls = html`<label class="field form-row">按作品查看
         <select class="select" aria-label="按作品查看" value=${workId} disabled=${!project} onChange=${e => {
@@ -552,7 +535,7 @@ function App() {
         </select></label>
         <p class="hint" role="status">${filterStatus || (workCatalog.project === project ? workCatalog.status : "正在读取作品目录…")}</p>`;
     return html`<div class="shell">
-        <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: projectAction.text || linkStatus || status, newProjectBusy: projectAction.busy, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"})}} />
+        <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"})}} />
         ${workspace === "assets"
             ? html`<div class=${work}>
                 <${Bin} project=${project} runs=${runs} runsLoaded=${runsLoaded} runId=${runId} setRunId=${(id) => { clearTranscript(); setRunId(id); }} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
@@ -561,8 +544,8 @@ function App() {
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <${BasketList} basket=${basket} onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
-                    <${Viewer} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
-                    <${Timeline} project=${project} view=${analysisView} sourceView=${sourceView} localOnly=${!!currentRun?.preparedPreview} onPreviewSegment=${previewLocalSegment} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
+                    <${Viewer} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${clock} media=${view?.media} preview=${preview} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (selected === unboundSelection ? null : selected)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
+                    <${Timeline} clock=${clock} onAnalysis=${() => setProjectDialog({kind: "history", path: project})} project=${project} view=${analysisView} sourceView=${sourceView} localOnly=${!!currentRun?.preparedPreview} onPreviewSegment=${previewLocalSegment} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
                         time=${time} selected=${selected} onSelect=${selectEvent} inBasket=${basket.ids} />
                 </div>
                 <${Inspector} view=${analysisView} selected=${selected} run=${currentRun} hidden=${!layout.insp} inBasket=${!!selected && basket.ids.has(selected.eventId)} onBasket=${() => toggleBasket(selected)} onRange=${changeRange} />
@@ -575,17 +558,19 @@ function App() {
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
                 onHistory=${path => setProjectDialog({kind: "history", path})} />`
-            : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} initialPaths=${projectDialog.paths} history=${projectDialog.kind === "history"}
+            : projectDialog?.kind === "new"
+                ? html`<${NewStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`
+                : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
                 onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`}
     </div>`;
 }
 
-function TopBar({workspace, setWorkspace, projects, project, setProject, layout, setLayout, status, newProjectBusy, onImport, onOpenProject}) {
+function TopBar({workspace, setWorkspace, projects, project, setProject, layout, setLayout, status, onImport, onOpenProject}) {
     const [usageOpen, setUsageOpen] = useState(false);
     return html`<header class="topbar">
         <div class="brand">Gaming Creator<small>工作台预览版</small></div>
         <div class="project-actions">
-            <button class="btn project-start" type="button" disabled=${newProjectBusy} onClick=${onImport}>新建剪辑项目</button>
+            <button class="btn project-start" type="button" onClick=${onImport}>新建剪辑项目</button>
             <button class="btn ghost" type="button" onClick=${onOpenProject}>打开已有项目</button>
         </div>
         <div class="tabs" role="tablist" aria-label="工作区">
@@ -725,17 +710,33 @@ function Recording({group, runId, onSelect}) {
     </div>`;
 }
 
-function Viewer({togglePlayback, onClockInvalid, clock, media, preview, preferProxy, proxyHttpFailed, proxyFailReason, onPreferPreview, onProxyHttpError, videoRef, onPreviewMetadata, time, setTime, selected, transcript, onFullSource}) {
+function Viewer({onSeek, togglePlayback, onClockInvalid, clock, media, preview, preferProxy, proxyHttpFailed, proxyFailReason, onPreferPreview, onProxyHttpError, videoRef, onPreviewMetadata, time, setTime, selected, transcript, onFullSource}) {
     const src = preview?.url || null;
     const [playing, setPlaying] = useState(false);
     const [originalError, setOriginalError] = useState("");
-    useEffect(() => { setOriginalError(""); }, [src]);
+    const [player, setPlayer] = useState({position: 0, duration: 0});
+    useEffect(() => { setOriginalError(""); setPlayer({position: 0, duration: 0}); }, [src]);
     const bounded = selected && clock && selected.startUs < selected.endUs
         && SourceClock.sourceUsToPlayerSeconds(clock, selected.startUs) !== null
         && SourceClock.sourceUsToPlayerSeconds(clock, selected.endUs) !== null;
     const playableStart = bounded ? Math.max(selected.startUs, clock.videoStartUs) : null;
     const hasPicture = bounded && playableStart < Math.min(selected.endUs, clock.videoEndUs);
     const canPlay = src && (!transcript || hasPicture);
+    const min = hasPicture ? playableStart : clock?.videoStartUs ?? 0;
+    const max = hasPicture ? Math.min(selected.endUs, clock.videoEndUs) : clock?.videoEndUs ?? player.duration;
+    const position = clock ? time : player.position;
+    const updatePlayer = (el) => {
+        if (!clock && Number.isFinite(el.duration)) setPlayer({position: el.currentTime * 1e6, duration: el.duration * 1e6});
+    };
+    const scrub = (value) => {
+        if (clock) { onSeek(value); return; }
+        const el = videoRef.current;
+        if (el && Number.isFinite(el.duration)) {
+            el.pause();
+            el.currentTime = value / 1e6;
+            updatePlayer(el);
+        }
+    };
     useLayoutEffect(() => {
         const el = videoRef.current;
         if (!el || !bounded) return;
@@ -763,8 +764,11 @@ function Viewer({togglePlayback, onClockInvalid, clock, media, preview, preferPr
     return html`<section class="viewer" aria-label="预览窗" data-source-clock=${clock ? "ready" : "unavailable"}>
         ${src
             ? html`<video ref=${videoRef} src=${src} preload="metadata" playsinline
-                onLoadedMetadata=${(e) => onPreviewMetadata({element: e.currentTarget, url: e.currentTarget.currentSrc})}
-                onTimeUpdate=${(e) => { const source = SourceClock.playerToSourceUs(clock, e.currentTarget.currentTime); if (source !== null) setTime(source); }}
+                onLoadedMetadata=${(e) => {
+                    updatePlayer(e.currentTarget);
+                    onPreviewMetadata({element: e.currentTarget, url: e.currentTarget.currentSrc});
+                }}
+                onTimeUpdate=${(e) => { const source = SourceClock.playerToSourceUs(clock, e.currentTarget.currentTime); if (source !== null) setTime(source); else updatePlayer(e.currentTarget); }}
                 onDurationChange=${e => { if (clock && SourceClock.durationChangeVerdict(clock, e.currentTarget.duration, true)) onClockInvalid(); }}
                 onError=${(e) => {
                     const el = e.currentTarget;
@@ -779,7 +783,11 @@ function Viewer({togglePlayback, onClockInvalid, clock, media, preview, preferPr
             : html`<div class="empty">从左侧素材箱选择一段已分析的录像</div>`}
         <div class="transport">
             <button class="icon-btn" disabled=${!canPlay} onClick=${() => togglePlayback(videoRef.current)}>${playing ? "暂停" : "播放"}</button>
-            <span class="tc">${clock ? timecode(time) : "源时间未校准"} / ${media ? timecode(media.durationUs) : "00:00.000"}</span>
+            ${src && html`<input class="preview-progress" type="range" min=${min} max=${Math.max(min, max)}
+                step="any" value=${Math.max(min, Math.min(max, position))} disabled=${!canPlay || max <= min}
+                aria-label="预览进度" aria-valuetext=${timecode(position)} title="拖动定位画面，方向键微调"
+                onInput=${e => scrub(Math.round(e.currentTarget.valueAsNumber))} />`}
+            <span class="tc">${clock ? timecode(time) : src ? timecode(player.position) : "00:00.000"} / ${media ? timecode(media.durationUs) : "00:00.000"}</span>
             ${src ? html`<span class="preview-source" data-preview-source=${preview.source}>${preview.source === "proxy" ? "编辑代理（非原片）" : "原始素材"}</span>` : null}
             ${media?.sourceHasAudio === false ? html`<span class="hint" data-audio-status="silent">这段录像没有声音</span>` : null}
             ${src && media?.proxyUrl ? html`<label id="proxy-toggle"><input type="checkbox" id="proxy-toggle-input" checked=${preferProxy !== false} onChange=${(e) => onPreferPreview(e.currentTarget.checked)} /> 使用编辑代理预览（360p，仅用于流畅浏览）</label>` : null}
@@ -794,7 +802,7 @@ function Viewer({togglePlayback, onClockInvalid, clock, media, preview, preferPr
     </section>`;
 }
 
-function Timeline({project, view, sourceView, localOnly, onPreviewSegment, seekReady, onSeekSource, time, selected, onSelect, inBasket}) {
+function Timeline({clock, onAnalysis, project, view, sourceView, localOnly, onPreviewSegment, seekReady, onSeekSource, time, selected, onSelect, inBasket}) {
     const area = useRef(null);
     const [width, setWidth] = useState(800);
     const [zoom, setZoom] = useState(1);
@@ -813,14 +821,22 @@ function Timeline({project, view, sourceView, localOnly, onPreviewSegment, seekR
         <div class="panel-head">时间轴
             <span class="track-label">${view ? `${view.timeline.length} 个分析片段` : ""}</span>
             <span class="spacer"></span>
-            <button class="btn ghost shot-detect" type="button" disabled=${!sourceView || shots.status === "scanning"} onClick=${shots.detect}>${localOnly ? "本机分片" : "检测镜头切换"}</button>
-            <button class="icon-btn" onClick=${() => setZoom(Math.max(1, zoom / 2))} disabled=${zoom <= 1}>－</button>
-            <button class="icon-btn" onClick=${() => setZoom(1)}>适配</button>
-            <button class="icon-btn" onClick=${() => setZoom(Math.min(32, zoom * 2))}>＋</button>
+            ${localOnly && html`<button class="btn ghost" type="button" title="打开导入记录，查看按画面内容搜索所需的分析"
+                onClick=${onAnalysis}>查看内容分析</button>`}
+            <button class=${localOnly ? "btn shot-detect" : "btn ghost shot-detect"} type="button"
+                title=${localOnly ? "免费扫描镜头切换，把录像分成可点播的片段" : "标出原片的镜头切换位置"} disabled=${!sourceView || shots.status === "scanning"} onClick=${shots.detect}>${localOnly ? "本机分片" : "检测镜头切换"}</button>
+            <button class="icon-btn" title="缩小时间轴" aria-label="缩小时间轴" onClick=${() => setZoom(Math.max(1, zoom / 2))} disabled=${zoom <= 1}>－</button>
+            <button class="icon-btn" title="显示整段录像" onClick=${() => setZoom(1)}>适配</button>
+            <button class="icon-btn" title="放大时间轴" aria-label="放大时间轴" onClick=${() => setZoom(Math.min(32, zoom * 2))}>＋</button>
         </div>
         <${ShotStatus} localOnly=${localOnly} status=${shots.status} report=${shots.report} error=${shots.error} seekReady=${seekReady} />
         <div class="track-area" ref=${area}>
             ${(view || sourceView) && html`<div style=${{width: `${width * zoom}px`, position: "relative"}}>
+                ${clock && html`<input class="timeline-progress" type="range" min=${clock.videoStartUs}
+                    max=${clock.videoEndUs} step="any" value=${Math.max(clock.videoStartUs, Math.min(clock.videoEndUs, time))}
+                    disabled=${!seekReady} aria-label="素材时间轴进度" aria-valuetext=${timecode(time)}
+                    title="拖动跳到原片任意位置，方向键微调"
+                    onInput=${e => onSeekSource(Math.round(e.currentTarget.valueAsNumber))} />`}
                 <div class="ruler">${ticks.map((s) => html`<span style=${{left: `${s * 1e6 * scale}px`}}>${timecode(s * 1e6).slice(0, 5)}</span>`)}</div>
                 ${shots.report ? html`<${ShotMarkers} report=${shots.report} scale=${scale} timecode=${timecode} seekReady=${seekReady} onSeek=${onSeekSource} />` : null}
                 <div class="track">

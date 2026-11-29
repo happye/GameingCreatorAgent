@@ -618,13 +618,17 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                     </div>` : null}
                     </div>
                     ${mode === "plan" && (previewProblem || player.error) ? html`<div class="empty">${previewProblem || player.error}</div>` : null}
-                    ${mode === "result" && resultSrc ? html`<video ref=${resultVideo} src=${resultSrc} controls playsinline preload="metadata"></video>` : null}
+                    ${mode === "result" && resultSrc ? html`<video ref=${resultVideo} src=${resultSrc} controls playsinline preload="metadata" aria-label="成片预览" title="拖动播放器进度条定位成片"></video>` : null}
                     ${(mode === "plan" && !items.length) || (mode === "result" && !resultSrc) ? html`<div class="empty">${planJob ? "在左侧选一个方案，即可在这里预览" : "生成方案后，在这里即时预览"}</div>` : null}
                 </div>
                 <div class="transport">
                     ${mode === "plan"
                         ? html`<button class="icon-btn" disabled=${!items.length} onClick=${player.toggle}>${player.playing ? "暂停" : "预览方案"}</button>
                             <span class="tc">${timecode(player.outUs)} / ${timecode(player.totalUs)}</span>
+                            <input class="preview-progress" type="range" min="0" max=${Math.max(0, Math.round(player.totalUs * fps / 1e6) - 1)}
+                                value=${Math.max(0, Math.round(player.outUs * fps / 1e6))} disabled=${!player.totalUs || !!previewProblem}
+                                aria-label="方案预览进度" aria-valuetext=${timecode(player.outUs)} title="拖动进度条定位方案预览"
+                                onInput=${e => void player.seek((Number(e.currentTarget.value) / fps) * 1e6)} />
                             <span class="badge" title="直接播放原片，未渲染">即时预览·未渲染</span>
                             ${player.proxyHttpFallback ? html`<span class="hint" role="status" data-preview-clock-reason=${player.proxyFailReason || "proxy_http_failed"}>${SourceClock.previewClockReason(player.proxyFailReason || "proxy_http_failed")}</span>` : previewClockNotice ? html`<span class="hint" role="status" data-preview-clock-reason=${previewClockNotice}>${SourceClock.previewClockReason(previewClockNotice)}</span>` : null}`
                         : html`<span class="badge">成片</span>`}
@@ -643,7 +647,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 project=${project} sourceGainDb=${editable ? editing.audio?.mix?.sourceGainDb ?? 0 : 0}
                 envelope=${editable && !commandPreview && !busy ? {points: editing.audio.mix.sourceEnvelope || [], fps, totalFrames: Math.round(player.totalUs * fps / 1e6), onChange: editing.ops.envelope} : null}
                 fps=${fps} cues=${captionPreview.cues} captionStatus=${captionPreview.status}
-                onSeek=${(us) => void player.seek(us, false)}
+                onSeek=${(us) => { setMode("plan"); void player.seek(us, false); }}
                 onOpenCaption=${(clipId, source) => { setInspTab(source === "narration" ? "sound" : "shot"); setMode("plan"); if (clipId) editing.setSelectedId(clipId); }}
                 narrationMove=${editable && !commandPreview && !busy && editing.status === "ready" && editing.audio?.narration && editing.audio?.asset ? {startFrame: editing.audio.narration.startFrame, durationSeconds: editing.audio.asset.durationSeconds, sampleCount: editing.audio.asset.sampleCount, sampleRate: editing.audio.asset.sampleRate, problem: narrationProblem(editing.audio, player.totalUs, fps), onMove: (frame) => editing.ops.narrationStart(frame), onStopPlayer: () => player.stop(), onCommitPreview: (frame) => void player.seek((frame / fps) * 1e6, true), editEpoch: editing.editEpoch, assetJobId: editing.audio.asset.assetJobId, receiptSha256: editing.audio.asset.receiptSha256, status: editing.status} : null}
                 scope=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} />
@@ -773,11 +777,6 @@ function Brief({project, onAddMedia, scope, runs, draft, update, busy, onGenerat
             </label>`)}
         </details>
         <${ActivityRules} key=${scope} draft=${draft} update=${update} />
-        <details class="group"><summary>高级选项（可不填）</summary>
-            ${field("objective", "创作目标")}${field("audience", "目标观众")}${field("tone", "表达语气")}
-            ${field("mandatoryTopics", "必须包含的主题（逗号分隔）")}${field("exclude", "排除这些词的片段（如：加载, 菜单）")}
-            ${field("fps", "输出帧率", {type: "number", min: 1, max: 120})}
-        </details>
         <label class="check"><input type="checkbox" aria-label="生成后让AI再策划" checked=${draft.aiPlan !== false} onChange=${(e) => update({aiPlan: e.currentTarget.checked})} />
             <span>生成后让 AI 按需求和素材再策划 1–3 套（月度预算内自动，通常几分钱）</span></label>
         <button class="btn wide" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在生成…" : "生成方案"}</button>

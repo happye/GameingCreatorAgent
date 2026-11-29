@@ -66,6 +66,10 @@ def studio(planning, monkeypatch):  # noqa: F811
                 ),
             )
             page.route("**/api/evidence?*", lambda route: route.fulfill(status=204))
+            page.route(
+                "**/api/creation/reasoning/config",
+                lambda route: route.fulfill(json={"available": False}),
+            )
             page.add_init_script(
                 "localStorage.setItem('studio-v1', JSON.stringify({project:'artifacts/project',workspace:'edit'}))"
             )
@@ -128,15 +132,13 @@ def test_extract_apply_and_real_plan(studio, source):
     expect(page.locator(".rules-result")).to_contain_text("第3行")
     expect(page.get_by_label("秒数", exact=True)).to_have_value("300")
     page.get_by_label("游戏", exact=True).fill("解析后修改的游戏")
-    page.locator(".brief details").last.locator("summary").click()
-    page.get_by_label("创作目标", exact=True).fill("保留我的目标")
-    page.get_by_label("必须包含的主题", exact=False).fill("已有主题,代号Atom新版本")
+    objective = "保留我的目标。必须有已有主题、代号Atom新版本、新增话题"
+    page.get_by_label("一句话需求", exact=True).fill(objective)
+    page.get_by_role("button", name="解析", exact=True).click()
+    page.get_by_role("button", name="填入需求", exact=True).click()
+    expect(page.get_by_text("高级选项（可不填）", exact=True)).to_have_count(0)
     page.get_by_role("button", name="填入创作需求", exact=True).click()
     expect(page.get_by_label("秒数", exact=True)).to_have_value("180")
-    expect(page.get_by_label("创作目标", exact=True)).to_have_value("保留我的目标")
-    topics = page.get_by_label("必须包含的主题", exact=False)
-    expect(topics).to_have_value("已有主题,代号Atom新版本")
-    topics.fill(topics.input_value() + ", 新增话题")
     with page.expect_response(
         lambda r: r.request.method == "POST" and r.url.endswith("/api/creation/plans")
     ) as accepted:
@@ -148,7 +150,7 @@ def test_extract_apply_and_real_plan(studio, source):
     report = studio.ctx.jobs.plan_report(studio.ctx.jobs.directory(job_id))
     brief = report["brief"]
     assert brief["game"] == "解析后修改的游戏"
-    assert brief["objective"] == "保留我的目标"
+    assert brief["objective"] == objective
     assert brief["targetDuration"] == 180
     assert brief["platforms"] == ["douyin"]
     assert brief["contentType"] == "campaign"

@@ -1123,13 +1123,13 @@
     },
     {
      "id": "P040-studio-preparation",
-     "name": "Studio 导入本机录像并继续原准备批次",
+     "name": "Studio 页内创建和打开项目、多选视频并恢复导入",
      "status": "done",
      "sprint": "sprint-studio-workbench"
     },
     {
      "id": "P040-analysis-handoff",
-     "name": "从待分析录像核对并复制原任务命令",
+     "name": "从素材页进入分析说明并核对原任务",
      "status": "done",
      "sprint": "sprint-studio-workbench"
     }
@@ -1444,7 +1444,7 @@
     "id": "J1-7",
     "name": "平台包本机交付和浏览器下载",
     "status": "partial",
-    "note": "本机导出显示路径并按标题、平台、类型命名；2026-11-28 Chromium 复验漫画群星 B 站 ZIP 已下载且包含 7 项；用户环境下载失败待复核"
+    "note": "本机导出显示路径并按标题、平台、类型命名；2026-11-29 Edge 保存到项目导出目录成功，Chromium 下载 ZIP 并校验 7 项；Edge 浏览器下载被取消"
    },
    {
     "id": "J1-8",

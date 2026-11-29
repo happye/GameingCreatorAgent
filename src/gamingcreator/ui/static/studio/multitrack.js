@@ -227,9 +227,26 @@ function ZoomControls({zoom, onZoom}) {
     </div>`;
 }
 
-function RulerTrack({totalUs, scale, contentWidth, playhead}) {
+function RulerTrack({totalUs, scale, contentWidth, playhead, onScrub}) {
+    const pointer = useRef(null);
+    const start = (event) => {
+        if (!onScrub || !event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        pointer.current = event.pointerId;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onScrub(event);
+    };
+    const move = (event) => {
+        if (pointer.current === event.pointerId) onScrub(event);
+    };
+    const end = (event) => {
+        if (pointer.current === event.pointerId) pointer.current = null;
+    };
     return html`<${TrackRow} track="ruler" name="">
-        <div class="ruler" aria-label="输出时间刻度">
+        <div class="ruler" aria-label="输出时间刻度" title="点击或拖动刻度定位方案预览"
+            style=${onScrub ? {cursor: "ew-resize", touchAction: "none"} : undefined}
+            onPointerDown=${start} onPointerMove=${move} onPointerUp=${end}
+            onPointerCancel=${end} onLostPointerCapture=${end} onClick=${event => event.stopPropagation()}>
             ${rulerMarks(totalUs, scale, contentWidth).map((us) => html`<span style=${{left: `${us * scale}px`}}>${timecode(us)}</span>`)}
             ${playhead}
         </div>
@@ -355,7 +372,8 @@ export function ProgramTrack({
         </div>
         <div class="track-area" ref=${area} onClick=${(e) => seekAtEvent(e, onSeek, scale, area, totalUs, fps)}>
             ${items.length ? html`<div class="track-scroll" data-scale=${scale} data-total-us=${totalUs} data-fps=${fps} style=${{width: `${contentWidth + NAME_GUTTER}px`}}>
-                <${RulerTrack} totalUs=${totalUs} scale=${scale} contentWidth=${contentWidth} playhead=${playhead} />
+                <${RulerTrack} totalUs=${totalUs} scale=${scale} contentWidth=${contentWidth} playhead=${playhead}
+                    onScrub=${onSeek && (event => seekAtEvent(event, onSeek, scale, area, totalUs, fps))} />
                 <${PictureTrack} items=${items} thumb=${thumb} changed=${changed} selectedId=${selectedId} scale=${scale} onPick=${onPick} chosen=${chosen} onTrim=${onTrim} playhead=${playhead} />
                 <${SourceTrack} project=${project} items=${items} scale=${scale} sourceGainDb=${sourceGainDb} envelope=${envelope} playhead=${playhead} />
                 <${VoiceTrack} voice=${voice} voiceDurUs=${voiceDurUs} voiceStartUs=${voiceStartUs} canDragNarration=${canDragNarration} startFrame=${startFrame} scale=${scale} totalUs=${totalUs} problem=${narrationMove?.problem} onLane=${onLane} startNarrationDrag=${startNarrationDrag} nudgeNarration=${nudgeNarration} playhead=${playhead} />

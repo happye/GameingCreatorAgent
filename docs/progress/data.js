@@ -2095,13 +2095,13 @@ window.PROGRESS_DATA = {
     },
     {
      "id": "P040-studio-preparation",
-     "name": "Studio 导入本机录像并继续原准备批次",
+     "name": "Studio 页内创建和打开项目、多选视频并恢复导入",
      "status": "done",
      "sprint": "sprint-studio-workbench"
     },
     {
      "id": "P040-analysis-handoff",
-     "name": "从待分析录像核对并复制原任务命令",
+     "name": "从素材页进入分析说明并核对原任务",
      "status": "done",
      "sprint": "sprint-studio-workbench"
     }
@@ -2416,7 +2416,7 @@ window.PROGRESS_DATA = {
     "id": "J1-7",
     "name": "平台包本机交付和浏览器下载",
     "status": "partial",
-    "note": "本机导出显示路径并按标题、平台、类型命名；2026-11-28 Chromium 复验漫画群星 B 站 ZIP 已下载且包含 7 项；用户环境下载失败待复核"
+    "note": "本机导出显示路径并按标题、平台、类型命名；2026-11-29 Edge 保存到项目导出目录成功，Chromium 下载 ZIP 并校验 7 项；Edge 浏览器下载被取消"
    },
    {
     "id": "J1-8",
@@ -2489,7 +2489,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "Studio 用 Windows 选择项目目录和视频。新素材可免费按镜头分片预览。下一段接手动选段和导出。\n\n漫画群星实测转入发布，跨项目无旧录像请求，B 站包在 Chromium 下载成功。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。",
+  "Studio 的新建、打开和视频多选在页内完成。Edge 实测创建项目、添加《蓝色星原：旅谣》两段视频、重开新项目和 test01。本机分出 21 段，实测拖动原片、分片预览和素材时间轴。剪辑去掉高级项，方案预览和时间轴支持拖动。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。新导入素材可查看内容分析说明，仍待接入已有费用确认后的界面内续跑。下一段接手动入点、出点和片段顺序，让本机导入可直接剪辑出片。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。",
   "[P035 平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)实测 Atom 同稿各自出包。[P029](docs/exec-plans/sprint-creation-subtitles.md)实测青色宋体。",
   "真实漫画群星已跑通 AI 旁白和文案、本机中文合成、成片及平台包。[持久队列](docs/exec-plans/sprint-package-batches.md)覆盖关页继续完成四个平台、停止后续与服务重启后恢复。",
   "[抖音短版](docs/exec-plans/sprint-platform-theme-ranking.md)支持关键词、拼接、画面文案和本机主题选段，实测出片、队列恢复与 B 站全长包复用。",
@@ -3364,7 +3364,7 @@ window.PROGRESS_DATA = {
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
    "date": "2026-11-28",
-   "bytes": 20212
+   "bytes": 20375
   },
   {
    "file": "sprint-timed-overlays",
@@ -3708,7 +3708,7 @@ window.PROGRESS_DATA = {
    "item": "任何新录像分析／补窗费用与图片发送许可",
    "how": "Codex先给明确来源／图片／参数／最高新增费用的具体提案，再由真人批准",
    "when": "真实模型调用前；仅提供路径、继续开发或已有pending预算都不授权",
-   "state": "当前无新的具体录像发送批准，另两段仍待分析；完成证据须绑定提案和真实答复"
+   "state": "当前无新的具体录像发送批准。Studio 实测用《蓝色星原：旅谣》实机片已在本机准备（run 77fab1dbb84a411ca09f5e7d970ba72a，计划 16 窗、142 张上传帧，上限 ¥5）。界面内发送入口交付后，真实发送前仍需核对授权。"
   },
   {
    "item": "P047 含真实对白的端到端验证",

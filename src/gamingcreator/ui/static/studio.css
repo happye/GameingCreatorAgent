@@ -332,3 +332,6 @@ details.group[open] > summary::before { content: "▾ "; }
 .project-choice span { color: var(--ink-2); font-size: var(--t-xs); }
 @media (max-width: 620px) { .project-actions { order: -1; } }
 .local-shot-segment { background-color: var(--accent); color: var(--bg-0); }
+
+.preview-progress { flex: 1 1 120px; min-width: 56px; cursor: ew-resize; }
+.timeline-progress { display: block; width: 100%; margin: 0; cursor: ew-resize; }

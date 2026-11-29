@@ -715,7 +715,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         </aside>
         <div class="center">
             <section class="viewer" aria-label="成片预览">
-                <div class="stage">${pub ? html`<video ref=${video} src=${videoSrc} controls playsinline preload="metadata"
+                <div class="stage">${pub ? html`<video ref=${video} src=${videoSrc} controls playsinline preload="metadata" aria-label="发布预览" title="拖动播放器进度条定位成片"
                     onLoadStart=${resetPlatformPreview} onEnded=${resetPlatformPreview}
                     onSeeked=${e => seekPlatformPreview(e.currentTarget)}
                     onTimeUpdate=${e => updatePreview(e.currentTarget, e.currentTarget.currentTime)}></video>
@@ -795,7 +795,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                                 void client.copyText(link, () => setMessage("已复制平台包链接。"), () => setMessage(link));
                             }}>复制平台包链接</button>
                             <button class="btn ghost" aria-expanded=${previewPackage === pkg.jobId} onClick=${() => setPreviewPackage(id => id === pkg.jobId ? "" : pkg.jobId)}>${previewPackage === pkg.jobId ? "收起预览" : `预览${PLATFORMS[pkg.profile?.Platform] || "平台"}成片`}</button></div>
-                        ${previewPackage === pkg.jobId && html`<video class="package-video" aria-label="平台成片预览" src=${`${jobPath(pkg.jobId)}/package-files/video.mp4`} controls playsinline preload="metadata"></video>`}
+                        ${previewPackage === pkg.jobId && html`<video class="package-video" aria-label="平台成片预览" title="拖动播放器进度条定位平台成片" src=${`${jobPath(pkg.jobId)}/package-files/video.mp4`} controls playsinline preload="metadata"></video>`}
                         <${PackageReview} key=${`${project}:${pkg.jobId}`} project=${project} pkg=${pkg} teamVersion=${teamVersion} />
                         ${pkg.artifacts?.["video.mp4"]?.sha256 && html`<${PublicationFeedback}
                             key=${`${project}:${pub.publicationJobId}:${pkg.artifacts["video.mp4"].sha256}`}

@@ -68,8 +68,8 @@ from gamingcreator.ui.service import (
 from gamingcreator.ui.shots import cached_shots_payload, detect_shots_payload
 from gamingcreator.ui.studio_local_picker import (
     create_studio_project,
-    studio_local_picker,
     studio_project_locations,
+    studio_video_locations,
 )
 
 STATIC = Path(__file__).with_name("static")
@@ -1068,7 +1068,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 if path == "/api/studio/projects":
                     self._json(201, asyncio.run(create_studio_project(self.repository, value)))
                 else:
-                    self._json(200, studio_local_picker(self.repository, value))
+                    self._json(200, studio_video_locations(self.repository, value))
                 return
             if path == "/api/prepare-media-batch":
                 if type(value) is not dict:

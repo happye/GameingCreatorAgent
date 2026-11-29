@@ -33,7 +33,15 @@ def test_empty_project_shows_first_run_guide(tmp_path, recordings):
     def answer(route):
         path = urlsplit(route.request.url).path
         if path == "/api/studio/local-picker":
-            route.fulfill(json={"paths": []})
+            route.fulfill(
+                json={
+                    "folder": "G:/GameVideos",
+                    "parent": "G:/",
+                    "locations": [],
+                    "folders": [],
+                    "videos": [],
+                }
+            )
             return
         if route.request.method == "POST":
             posts.append(path)
@@ -68,15 +76,13 @@ def test_empty_project_shows_first_run_guide(tmp_path, recordings):
             else:
                 playwright.expect(guide).to_be_visible()
                 if recordings is None:
-                    with page.expect_response("**/api/studio/local-picker"):
-                        guide.get_by_role("button", name="新建项目", exact=True).click()
+                    guide.get_by_role("button", name="新建项目", exact=True).click()
                     playwright.expect(
-                        page.get_by_role("button", name="新建剪辑项目")
-                    ).to_be_enabled()
+                        page.get_by_role("dialog", name="新建剪辑项目")
+                    ).to_be_visible()
                 else:
-                    with page.expect_response("**/api/studio/local-picker"):
-                        page.get_by_role("button", name="添加素材", exact=True).click()
-                    playwright.expect(page.get_by_role("dialog", name="添加素材")).to_have_count(0)
+                    page.get_by_role("button", name="添加素材", exact=True).click()
+                    playwright.expect(page.get_by_role("dialog", name="添加素材")).to_be_visible()
             assert not posts  # the guide never sends anything
             assert not errors
             browser.close()

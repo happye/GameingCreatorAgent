@@ -244,62 +244,200 @@ function ProjectDialog({title, onClose, closeDisabled, children}) {
     </dialog>`;
 }
 
-export function OpenStudioProject({onClose, onOpenProject, onHistory}) {
-    const active = useRef(null);
+function keepSearchInPicker(event) {
+    if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+}
+
+function ProjectLocations({start = "artifacts", selectFolder, openProject, onHistory, busy}) {
+    const [folder, setFolder] = useState(start);
     const [listing, setListing] = useState(null);
-    const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [retry, setRetry] = useState(0);
+    const [filter, setFilter] = useState("");
+    const navigate = (path) => { setFilter(""); setFolder(path); };
+    const current = listing?.folder === folder ? listing : null;
     useEffect(() => {
         const controller = new AbortController();
-        client.projectLocations("artifacts", controller.signal)
-            .then(data => { if (!controller.signal.aborted) setListing(data); })
-            .catch(e => { if (!controller.signal.aborted) setError(e.message); });
-        return () => { controller.abort(); active.current?.abort(); };
-    }, []);
+        setError(""); setListing(null);
+        client.projectLocations(folder, controller.signal).then((data) => {
+            if (!controller.signal.aborted) setListing(data);
+        }).catch((e) => { if (!controller.signal.aborted) setError(e.message); });
+        return () => controller.abort();
+    }, [folder, retry]);
+    const folders = current?.folders.filter(({name}) => name.toLowerCase().includes(filter.trim().toLowerCase())) || [];
+    const folderList = current?.folders.length ? html`
+        ${current.folders.length > 12 && html`<label class="form-row">查找文件夹<input class="input" type="search"
+            value=${filter} onKeyDown=${keepSearchInPicker} onInput=${e => setFilter(e.currentTarget.value)} /></label>`}
+        ${folders.length ? html`<ul class="project-list" aria-label="子目录">
+            ${folders.map(({path, name}) => html`<li key=${path}>
+                <button class="project-choice" type="button" disabled=${busy} onClick=${() => navigate(path)}>
+                    <strong>${name}</strong><span>浏览文件夹</span>
+                </button>
+            </li>`)}
+        </ul>` : html`<p class="hint">没有匹配的文件夹。</p>`}
+    ` : null;
+    return html`<section class="project-locations" aria-label="项目目录">
+        <div class="actions-row">
+            ${folder !== "artifacts" && html`<button class="btn ghost" type="button"
+                onClick=${() => navigate(folder.slice(0, folder.lastIndexOf("/")))}>上一级</button>`}
+            <span class="project-path">${folder}</span>
+            ${selectFolder && html`<button class="btn ghost" type="button" disabled=${busy || !current}
+                onClick=${() => selectFolder(current.folder)}>使用这个目录</button>`}
+        </div>
+        ${error ? html`<p role="alert">${error} <button class="btn ghost" type="button" onClick=${() => setRetry(retry + 1)}>重试</button></p>`
+            : !current ? html`<p role="status">正在读取目录…</p>`
+            : html`
+                ${openProject && current.projects.length > 0 && html`<ul class="project-list" aria-label="可打开的项目">
+                    ${current.projects.map(({path, name}) => html`<li key=${path}>
+                        <button class="project-choice" type="button" disabled=${busy} onClick=${() => openProject(path)}>
+                            <strong>${name}</strong><span>${path}</span>
+                        </button>
+                        <button class="btn ghost" type="button" disabled=${busy} aria-label=${`查看 ${name} 的导入记录`}
+                            onClick=${() => onHistory(path)}>导入记录</button>
+                    </li>`)}
+                </ul>`}
+                ${openProject && current.histories?.length > 0 && html`<ul class="project-list" aria-label="未完成的导入">
+                    ${current.histories.map(({path, name}) => html`<li key=${path}>
+                        <button class="project-choice" type="button" disabled=${busy} onClick=${() => onHistory(path)}>
+                            <strong>${name}</strong><span>${path} · 导入记录</span>
+                        </button>
+                    </li>`)}
+                </ul>`}
+                ${openProject && (current.projects.length || current.histories?.length) && folderList
+                    ? html`<section aria-label="浏览其他目录"><h3>浏览其他目录</h3>${folderList}</section>`
+                    : folderList || html`<p class="hint">${openProject && !(current.projects.length || current.histories?.length)
+                        ? "这里没有已保存的项目。" : "没有子目录。"}</p>`}            `}
+    </section>`;
+}
+
+export function OpenStudioProject({onClose, onOpenProject, onHistory}) {
+    const opening = useRef(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    useEffect(() => () => opening.current?.abort(), []);
     const open = async (path) => {
-        if (active.current) return;
+        if (opening.current) return;
         const controller = new AbortController();
-        active.current = controller;
+        opening.current = controller;
         setBusy(true); setError("");
-        try {
-            const project = path || (await client.pickWindowsFiles("project", controller.signal)).paths[0];
-            if (!project || controller.signal.aborted) return;
-            if (!path) {
-                const locations = await client.projectLocations(project, controller.signal);
-                if (!controller.signal.aborted && locations.histories.some(row => row.path === project)) {
-                    onHistory(project);
-                    return;
-                }
-            }
-            if (!controller.signal.aborted && await onOpenProject(project, "edit", controller.signal)) onClose();
-        } catch (e) { if (!controller.signal.aborted) setError(`打开项目失败。${e.message}`); }
-        finally { active.current = null; if (!controller.signal.aborted) setBusy(false); }
+        try { if (await onOpenProject(path, "edit", controller.signal)) onClose(); }
+        catch (e) { if (!controller.signal.aborted) setError(`打开项目失败。${e.message}`); }
+        finally { opening.current = null; if (!controller.signal.aborted) setBusy(false); }
     };
     return html`<${ProjectDialog} title="打开已有项目" onClose=${onClose}>
-        <button class="btn ghost" type="button" disabled=${busy} onClick=${() => open()}>选择项目文件夹…</button>
-        ${busy && html`<p role="status">正在选择或打开项目…</p>`}
+        <p>点击项目名称进入剪辑。项目下方显示保存位置。</p>
+        ${busy && html`<p role="status">正在打开项目…</p>`}
         ${error && html`<p role="alert">${error}</p>`}
-        ${listing?.projects.length > 0 && html`<ul class="project-list" aria-label="常用项目">
-            ${listing.projects.map(({path, name}) => html`<li key=${path}>
-                <button class="project-choice" type="button" disabled=${busy} onClick=${() => open(path)}>
-                    <strong>${name}</strong><span>${path}</span>
-                </button>
-            </li>`)}
-        </ul>`}
-        ${listing?.histories.length > 0 && html`<ul class="project-list" aria-label="未完成的导入">
-            ${listing.histories.map(({path, name}) => html`<li key=${path}>
-                <button class="project-choice" type="button" disabled=${busy} onClick=${() => onHistory(path)}>
-                    <strong>${name}</strong><span>继续导入</span>
-                </button>
-            </li>`)}
-        </ul>`}
+        <${ProjectLocations} openProject=${open} onHistory=${onHistory} busy=${busy} />
     <//>`;
 }
 
-export function ImportRecordings({project: scope, history = false, initialPaths = [], onClose, onOpenProject}) {
-    const describeFiles = paths => paths.map(path => ({path, name: path.split(/[\\/]/).at(-1)}));
-    const [entries, setEntries] = useState(() => describeFiles(initialPaths));
-    const autoImport = useRef(initialPaths.length > 0);
+export function NewStudioProject({onClose, onOpenProject}) {
+    const [name, setName] = useState("");
+    const [folder, setFolder] = useState("artifacts");
+    const [showFolders, setShowFolders] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [saved, setSaved] = useState("");
+    const [error, setError] = useState("");
+    const cleanName = name.trim();
+    const validName = !!cleanName && !/[\/:*?"<>|]/u.test(cleanName) && !cleanName.endsWith(".");
+    const target = validName ? `${folder}/${cleanName}` : "";
+    const submit = async (event) => {
+        event.preventDefault();
+        if (!target || busy) return;
+        setBusy(true); setError("");
+        try {
+            const project = saved || (await client.createStudioProject(target)).project;
+            if (project !== target) throw new Error("创建结果与选定目录不一致。");
+            setSaved(project);
+            if (await onOpenProject(project, "edit")) onClose();
+        } catch (e) { setError(e.message); }
+        finally { setBusy(false); }
+    };
+    return html`<${ProjectDialog} title="新建剪辑项目" onClose=${onClose} closeDisabled=${busy}>
+        <form class="project-form" onSubmit=${submit}>
+            <label class="form-row">项目名称<input class="input" autofocus maxLength="80" value=${name} disabled=${busy || !!saved}
+                placeholder="例如：蓝色星原玩法展示" onInput=${e => { setName(e.currentTarget.value); setError(""); }} /></label>
+            <div class="project-destination">
+                <span class="project-path">保存到 ${target || folder}</span>
+                <button class="btn ghost" type="button" disabled=${busy || !!saved} aria-expanded=${showFolders}
+                    onClick=${() => setShowFolders(!showFolders)}>${showFolders ? "收起目录" : "更改工作目录"}</button>
+            </div>
+            ${showFolders && html`<${ProjectLocations} start=${folder} busy=${busy || !!saved}
+                selectFolder=${path => { setFolder(path); setShowFolders(false); setError(""); }} />`}
+            ${name && !validName && html`<p class="hint">请输入一个有效的目录名称。</p>`}
+            ${saved && !busy && html`<p role="status">项目已创建。</p>`}
+            ${error && html`<p role="alert">${error}</p>`}
+            <div class="actions-row"><button class="btn" type="submit" disabled=${!target || busy}>
+                ${busy ? "正在打开…" : saved ? "打开项目" : "创建项目"}
+            </button></div>
+        </form>
+    <//>`;
+}
+
+function VideoLocations({entries, toggle, disabled}) {
+    const [folder, setFolder] = useState("");
+    const [listing, setListing] = useState(null);
+    const previous = useRef(null);
+    const [error, setError] = useState("");
+    const [filter, setFilter] = useState("");
+    const [attempt, setAttempt] = useState(0);
+    const navigate = path => { setFolder(path); setFilter(""); };
+    useEffect(() => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+            controller.abort();
+            setError("读取目录超时。可以换个位置或重试。");
+        }, 10000);
+        setListing(null); setError("");
+        client.videoLocations(folder, controller.signal).then(data => {
+            if (!controller.signal.aborted) { previous.current = data; setListing(data); }
+        }).catch(e => {
+            if (!controller.signal.aborted) setError(e.message);
+        }).finally(() => clearTimeout(timeout));
+        return () => { clearTimeout(timeout); controller.abort(); };
+    }, [folder, attempt]);
+    const matches = row => row.name.toLowerCase().includes(filter.trim().toLowerCase());
+    const locations = (listing || previous.current)?.locations;
+    return html`<section class="project-locations" aria-label="本机视频">
+        <div class="actions-row">
+            ${locations?.length > 0 && html`<label>位置 <select class="select" aria-label="位置"
+                value=${locations.some(row => row.path === listing?.folder) ? listing.folder : ""}
+                disabled=${disabled} title="切换磁盘或常用位置" onChange=${e => navigate(e.currentTarget.value)}>
+                <option value="" hidden>当前目录</option>
+                ${locations.map(({path, name}) => html`<option key=${path} value=${path}>${name}</option>`)}
+            </select></label>`}
+            ${listing?.parent && html`<button class="btn ghost" type="button" disabled=${disabled}
+                onClick=${() => navigate(listing.parent)}>上一级</button>`}
+            <span class="project-path">${listing?.folder || folder}</span>
+        </div>
+        ${error ? html`<div role="alert">${error}
+            <button class="btn ghost" type="button" onClick=${() => setAttempt(attempt + 1)}>重试</button>
+            ${previous.current && previous.current.folder !== folder && html`<button class="btn ghost" type="button" onClick=${() => navigate(previous.current.folder)}>返回上一位置</button>`}
+            ${folder && html`<button class="btn ghost" type="button" onClick=${() => navigate("")}>回到默认位置</button>`}
+        </div>` : !listing ? html`<p role="status">正在读取本机目录…</p>` : html`
+            ${listing.folders.length + listing.videos.length > 12 && html`<label class="form-row">查找视频或文件夹
+                <input class="input" type="search" value=${filter} onKeyDown=${keepSearchInPicker} onInput=${e => setFilter(e.currentTarget.value)} />
+            </label>`}
+            <ul class="project-list video-picker-list">
+                ${listing.folders.filter(matches).map(({name, path}) => html`<li key=${path}>
+                    <button class="project-choice" type="button" disabled=${disabled} onClick=${() => navigate(path)}>
+                        <strong>${name}</strong><span>文件夹</span>
+                    </button>
+                </li>`)}
+                ${listing.videos.filter(matches).map((video) => html`<li key=${video.path}>
+                    <label class="check project-video-choice"><input type="checkbox" checked=${entries.some(row => row.path === video.path)}
+                        disabled=${disabled} onChange=${() => toggle(video)} /><span>${video.name}</span></label>
+                </li>`)}
+            </ul>
+            ${![...listing.folders, ...listing.videos].some(matches) && html`<p class="hint">这里没有匹配的视频或文件夹。</p>`}
+        `}
+    </section>`;
+}
+
+export function ImportRecordings({project: scope, history = false, onClose, onOpenProject}) {
+    const [entries, setEntries] = useState([]);
+    const [showVideos, setShowVideos] = useState(!history);
     const [error, setError] = useState("");
     const [opening, setOpening] = useState(false);
     const {catalog, job, checking, writing, error: stateError, read, write} = usePreparation(scope);
@@ -317,14 +455,17 @@ export function ImportRecordings({project: scope, history = false, initialPaths 
         const body = resume ? {...base, resume}
             : {...base, paths: entries.map(row => row.path), profile: "detailed", maxCostCny: "5"};
         void write(signal => client.prepareMedia(body, signal), null, resume).then(accepted => {
-            if (accepted && !resume) setEntries([]);
+            if (accepted && !resume) { setEntries([]); setShowVideos(false); }
         });
     };
-    useEffect(() => {
-        if (!autoImport.current || !canSubmit) return;
-        autoImport.current = false;
-        submit();
-    }, [canSubmit]);
+    const toggle = (video) => {
+        setError("");
+        if (entries.some(row => row.path === video.path)) {
+            setEntries(entries.filter(row => row.path !== video.path));
+        } else if (entries.length < 100) {
+            setEntries([...entries, video]);
+        } else setError("每次最多添加 100 段视频。");
+    };
     const open = async (runId = null) => {
         setOpening(true); setError("");
         try { if (await onOpenProject(scope, "assets", undefined, runId)) onClose(); }
@@ -334,15 +475,19 @@ export function ImportRecordings({project: scope, history = false, initialPaths 
     return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening}>
         <p class="project-path">${scope}</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
-            ${!history && !job && html`
-                ${entries.length > 0 && html`<ul class="project-videos" aria-label="已选视频">
-                    ${entries.map(video => html`<li key=${video.path}>${video.name}</li>`)}
+            ${showVideos ? html`<${VideoLocations} entries=${entries} toggle=${toggle} disabled=${locked} />`
+                : !history && !locked && html`<button class="btn ghost" type="button"
+                    title="从本机再添加视频" onClick=${() => setShowVideos(true)}>继续添加</button>`}
+            ${entries.length > 0 && html`<p role="status">已选 ${entries.length} 段视频</p>
+                <ul class="project-videos" aria-label="已选视频">
+                    ${entries.map(video => html`<li key=${video.path} title=${video.path}>${video.name}
+                        <button class="btn ghost" type="button" disabled=${locked} aria-label=${`移除 ${video.name}`}
+                            onClick=${() => toggle(video)}>移除</button>
+                    </li>`)}
                 </ul>`}
-                <p class="hint">添加后可直接看原片。要查看镜头片段，在素材页点「本机分片」。</p>
-            `}
+            ${showVideos && html`<p class="hint">勾选要添加的视频，可以跨文件夹多选。</p>`}
             <div class="actions-row">
-                ${!history && entries.length > 0 && !autoImport.current && !job && canSubmit
-                    && html`<button class="btn" type="submit">重试添加</button>`}
+                ${showVideos && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}
                     onClick=${() => void write(signal => client.cancelPreparation(scope, job.jobId, signal), job.jobId, job.batchId)}>停止本地准备</button>`}
                 ${ready && html`<button class="btn ghost" type="button" disabled=${locked} onClick=${() => void open()}>打开素材页</button>`}
