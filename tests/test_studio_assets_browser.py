@@ -4,7 +4,7 @@ import json
 import subprocess
 import threading
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from test_creation_jobs import service  # noqa: F401
@@ -58,10 +58,11 @@ def assets_page(service, monkeypatch, tmp_path, request):  # noqa: F811
         {
             "id": identity,
             "sourceName": title,
+            "mediaId": f"media-{identity}",
             "sourceSha256": sha * 64,
             "completedEligible": identity != "failed",
             "status": "failed" if identity == "failed" else "completed",
-            "durationUs": 8_000_000,
+            "durationUs": clock["durationUs"],
         }
         for identity, title, sha in (
             ("first", "甲游戏PV", "a"),
@@ -102,7 +103,8 @@ def assets_page(service, monkeypatch, tmp_path, request):  # noqa: F811
                 headers=headers,
             )
         if url.path == "/api/inspect":
-            run = parse_qs(url.query)["run"][0]
+            project, run = (parse_qs(url.query)[key][0] for key in ("project", "run"))
+            registered = next(row for row in runs if row["id"] == run)
             event = {
                 "eventId": f"{run}:m:event:0",
                 "startUs": 300_000 if kind else 2_000_000,
@@ -129,7 +131,9 @@ def assets_page(service, monkeypatch, tmp_path, request):  # noqa: F811
                     "timeline": [event],
                     "evidence": [],
                     "media": {
-                        "videoUrl": f"/api/media?project=x&run={run}",
+                        "id": registered["mediaId"],
+                        "sha256": registered["sourceSha256"],
+                        "videoUrl": "/api/media?" + urlencode({"project": project, "run": run}),
                         "durationUs": clock["durationUs"],
                         "sourceClock": None if kind == "unknown" else clock,
                     },
@@ -190,7 +194,7 @@ def test_project_switch_does_not_inspect_previous_recording(assets_page):
     with page.expect_response(lambda response: "/api/inspect?" in response.url):
         page.reload()
     page.get_by_label("项目", exact=True).select_option("artifacts/other")
-    page.get_by_text("这个项目还没有分析完成的录像。", exact=True).wait_for()
+    page.get_by_text("所选范围还没有分析完成的录像。", exact=False).wait_for()
     assert [parse_qs(urlsplit(url).query)["project"] for url in inspections] == [
         ["artifacts/project"],
     ]

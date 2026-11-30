@@ -6,6 +6,7 @@ import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {unanalyzedSearchNote} from "./guidance.js";
+import {maxClips, useManualPlan} from "./manual-selection.js";
 import {clipSelection, recordingRuns} from "./recordings.js";
 
 const html = htm.bind(h);
@@ -58,7 +59,7 @@ export function useBasket(project) {
             if (items.length >= MAX_ITEMS) return;
             const selected = clipSelection(event, event.sourceDurationUs || run.durationUs);
             if (selected.endUs <= selected.startUs) return;
-            save([...items, {eventId: event.eventId, runId: run.id, runName: run.sourceName || "", startUs: selected.startUs, endUs: selected.endUs,
+            save([...items, {eventId: event.eventId, runId: run.id, sourceSha256: run.sourceSha256, runName: run.sourceName || "", startUs: selected.startUs, endUs: selected.endUs,
                 analysisStartUs: selected.analysisStartUs, analysisEndUs: selected.analysisEndUs, sourceDurationUs: selected.sourceDurationUs,
                 fact: factsOf(event)[0] || "", thumb: thumb || null}]);
         },
@@ -84,7 +85,7 @@ function useAllTimelines(project, runs) {
             const key = `${project}|${run.id}`;
             if (!cache.current.has(key)) cache.current.set(key, client.inspect(project, run.id).catch(() => null));
             const view = await cache.current.get(key);
-            if (!view || view.runId !== run.id) continue;
+            if (!client.matchesInspection(view, project, run)) continue;
             for (const row of viewRows(run, view)) rows.push(row);
         }
         if (request === generation.current) setState({loading: false, loaded: true, rows});
@@ -239,7 +240,41 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     </div>`;
 }
 
-export function BasketList({basket, onShow, onUse}) {
+// Manual plans use whole 30 fps output frames.
+const manualFrames = (startUs, endUs) => Math.floor((endUs - startUs) * 30 / 1e6);
+
+function basketClips(items, runs) {
+    if (!items.length || !runs || items.length > maxClips) return [];
+    const byId = new Map(runs.map(run => [run.id, run]));
+    const clips = [];
+    for (const item of items) {
+        const {runId, startUs, endUs} = item;
+        const run = byId.get(runId);
+        // Older baskets identified the recording by its original run ID and source duration.
+        if (!run?.completedEligible || !/^[a-f0-9]{32}$/.test(runId) || !/^[a-f0-9]{64}$/.test(run.sourceSha256)
+            || (item.sourceSha256 !== undefined && item.sourceSha256 !== run.sourceSha256)
+            || (item.sourceDurationUs !== undefined && item.sourceDurationUs !== run.durationUs)
+            || !globalThis.SourceClock.intervalReplayable(run.sourceClock, startUs, endUs)
+            || manualFrames(startUs, endUs) < 1) return [];
+        clips.push({runId, sourceSha256: run.sourceSha256, startUs, endUs});
+    }
+    return clips;
+}
+
+function duplicateManualRange(clips) {
+    // The manual plan cuts whole frames at 30 fps. Two ranges can end on the same frame.
+    const intervals = clips.map(({sourceSha256, startUs, endUs}) =>
+        `${sourceSha256}:${startUs}:${manualFrames(startUs, endUs)}`);
+    return new Set(intervals).size < intervals.length;
+}
+
+export function BasketList({basket, project, game, runs, onShow, onUse, onOpen}) {
+    const clips = useMemo(() => basketClips(basket.items, runs), [basket.items, runs]);
+    const plan = useManualPlan(project, game, clips, onOpen);
+    const blocked = !runs ? "等待当前项目的录像列表。" : basket.items.length > maxClips
+        ? `直接剪辑最多支持 ${maxClips} 段，请移出部分片段。` : !clips.length
+            ? "有片段的原片或入出点无法使用。请调整选段到实际画面内并保留至少一帧，或重新选择片段。"
+            : duplicateManualRange(clips) ? "有片段使用同一个原片区间，请调整入出点或移出其中一段。" : "";
     return html`<div class="basket">
         <div class="section-label">片段篮（${basket.items.length} 段 · ${(basket.totalUs / 1e6).toFixed(1)} 秒）</div>
         ${basket.items.length ? html`
@@ -248,10 +283,18 @@ export function BasketList({basket, onShow, onUse}) {
                     <span class="hit-thumb" style=${{backgroundImage: item.thumb ? `url("${item.thumb}")` : "none"}}></span>
                     <span class="hit-text"><span class="meta">${item.runName.slice(0, 14)} · ${timecode(item.startUs)} · ${((item.endUs - item.startUs) / 1e6).toFixed(1)} 秒</span>${item.fact}</span>
                 </button>
-                <button class="icon-btn" aria-label="移出片段篮" title="移出片段篮" onClick=${() => basket.remove(item.eventId)}>×</button>
+                <button class="icon-btn" aria-label="移出片段篮" title="移出片段篮" disabled=${plan.busy} onClick=${() => basket.remove(item.eventId)}>×</button>
             </div>`)}
             <p class="hint">短观察点建议取前后画面作为选段；点开可回看并调整入点、出点。描述只对应分析区间，扩展画面请回看确认。</p>
-            <div class="actions-row"><button class="btn" onClick=${onUse}>用片段篮生成方案</button><button class="btn ghost" onClick=${basket.clear}>清空</button></div>`
+            <div class="actions-row">
+                <button class="btn" onClick=${onUse} disabled=${plan.busy}>用片段篮生成方案</button>
+                <button class="btn" type="button" onClick=${plan.submit} disabled=${plan.busy || !!blocked}
+                    title="按片段篮顺序把当前入出点放入剪辑时间轴">用片段篮直接剪辑</button>
+                <button class="btn ghost" onClick=${basket.clear} disabled=${plan.busy}>清空</button>
+            </div>
+            ${plan.busy && html`<p class="hint" role="status">正在准备剪辑…</p>`}
+            ${blocked && html`<p class="hint">${blocked}</p>`}
+            ${plan.message && html`<p class="hint" role="alert">${plan.message}</p>`}`
             : html`<p class="note">搜索或在时间轴上选中片段，点“加入片段篮”（快捷键 B）。生成方案时可以只用篮里的片段。</p>
                 ${basket.cleared ? html`<p class="hint">已清空 ${basket.cleared} 段 · <button type="button" class="btn ghost" onClick=${basket.restore}>恢复</button></p>` : null}`}
     </div>`;

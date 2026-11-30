@@ -64,7 +64,7 @@ window.PROGRESS_DATA = {
    "agent_run": {
     "date": "2026-11-22",
     "result": "pass",
-    "evidence": "Studio 素材页用漫画群星真实录像（run f76f5d64…）一句话搜索“3V3积分争夺模式”，按本机混合检索顺序显示8个候选（artifacts/demo-phase0/project-searches/cb5706d5b95d4548a563fff624f50f69/result.json）。首位从原片18.500秒开始播放，入篮保留原事件和20.000秒证据时刻。无分析调用和费用预留。验证截图和明细在 .cache/scratch/j2-studio-20261122/。11月11日命令行结果 bc39275f… 保留。固定十槽可用率待人评，F006仍为false。"
+    "evidence": "Studio 素材页用漫画群星真实录像（run f76f5d64…）一句话搜索“3V3积分争夺模式”，按本机混合检索顺序显示8个候选（artifacts/demo-phase0/project-searches/cb5706d5b95d4548a563fff624f50f69/result.json）。首位从原片18.500秒开始播放，入篮保留原事件和20.000秒证据时刻。无分析调用和费用预留。验证截图和明细在 .cache/scratch/j2-studio-20261122/。11月11日命令行结果 bc39275f… 保留。12月1日 Edge 跨录像一句话检索漫画群星与代号 Atom，从原片回看后选择两段并入篮，刷新保留。用片段篮直接剪辑，调速后保存版本，刷新再从该版本导出 4.5 秒成片和七项 B 站包。零模型调用，见 .cache/scratch/studio-search-to-package-de8eb9/。固定十槽可用率待人评，F006仍为false。"
    },
    "human_check": {
     "date": null,
@@ -345,9 +345,9 @@ window.PROGRESS_DATA = {
     "docs/exec-plans/sprint-studio-workbench.md",
     "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations."
    ],
-   "done": "Studio素材页已接入一句话搜索，支持当前或全部录像；漫画群星实测8个候选按原排名显示，首位可回看原片并入篮",
-   "todo": "P015待用冻结评测集做十槽人评",
-   "updated": "2026-11-22",
+   "done": "Studio 可一句话跨录像搜索并按原排名回看。漫画群星和代号 Atom 的两段选片刷新后保留，可从片段篮直接剪辑、保存、渲染和出包",
+   "todo": "补齐本次搜索的十槽回看入口，P015用冻结评测集做人评",
+   "updated": "2026-12-01",
    "sprints": [
     "sprint-studio-workbench"
    ]
@@ -1060,9 +1060,9 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio Assets prepared actual Comic Stars footage in a new local project, then reopened the persisted batch after refresh without replaying the submission. Browser regression verifies explicit same-batch resume and nested project navigation.",
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
    ],
-   "done": "Studio 用 Windows 原生窗口多选预览视频；素材切换清除旧选段并隔离延迟响应，短分析区间与播放范围分开显示，可串行分析多段。新项目双素材手动剪辑、成片和本机 B 站包已实测",
-   "todo": "已在 Edge 实际发起内容分析，第 3 窗未通过模型输出校验。成功结果与后续检索剪辑联测待做",
-   "updated": "2026-11-29",
+   "done": "Studio 用 Windows 原生窗口多选预览视频；素材切换清除旧选段并隔离延迟响应，短分析区间与播放范围分开显示，可串行分析多段。新项目双素材手动剪辑，以及跨录像检索入篮直接剪辑、成片和本机 B 站包均已实测",
+   "todo": "新素材的真实分析第 3 窗未通过模型输出校验，分析失败接续和新素材全链待做",
+   "updated": "2026-12-01",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -2495,7 +2495,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "Studio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
+  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用已有的漫画群星与代号 Atom 分析跨录像检索、回看并入篮，刷新后从片段篮直接打开两段剪辑。调速保存、重开后导出 4.5 秒成片及七项 B 站包。零模型调用。当前查询的十槽回看和新素材分析接续继续处理。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
  ],
  "sprints": [
   {

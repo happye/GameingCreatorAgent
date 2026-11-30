@@ -437,6 +437,8 @@ function App() {
     const openWork = useCallback((job) => {
         if (canOpenWork(job)) leave(() => applyOpen(job, project));
     }, [project, leave, applyOpen]);
+    const openManualPlan = job => { reloadWorks(); refreshCatalog(); openWork(job); };
+    const game = projects.find(item => item.path === project)?.name || project.split("/").filter(Boolean).at(-1);
 
     const seek = useCallback((us, play = false) => {
         const el = video.current, target = SourceClock.sourceUsToPlayerSeconds(clock, us);
@@ -575,17 +577,19 @@ function App() {
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
-                        <${BasketList} basket=${basket} onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
+                        <${BasketList} key=${project} basket=${basket} project=${project} game=${game}
+                            runs=${runsScope.current === project && runsLoaded ? runs : null} onOpen=${openManualPlan}
+                            onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
                     <${Viewer} key=${JSON.stringify([project, runId])} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${preview.view === sourceView ? clock : null} media=${sourceView?.media} preview=${preview.view === sourceView ? preview : null} sourceName=${currentRun?.sourceName} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (activeSelection === unboundSelection ? null : activeSelection)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
                     <${Timeline} onManualSelection=${project ? showManualSelection : null} clock=${clock} onAnalysis=${() => setProjectDialog({kind: "analysis", path: project, run: currentRun})} project=${project} view=${analysisView} sourceView=${sourceView} localOnly=${!!currentRun?.preparedPreview} onPreviewSegment=${previewLocalSegment} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
                         time=${time} selected=${activeSelection} selectedRange=${activeSelection !== unboundSelection ? activeSelection : null} onSelect=${selectEvent} inBasket=${basket.ids} />
                 </div>
                 <${Inspector} manualSelection=${project && html`<${ManualSelection} key=${project} project=${project}
-                    game=${projects.find(item => item.path === project)?.name || project.split("/").filter(Boolean).at(-1)}
+                    game=${game}
                     run=${currentRun} runs=${runs} clock=${clock} ready=${sourceSeekReady}
                     capture=${captureManualPosition} timecode=${timecode}
-                    onOpen=${job => { reloadWorks(); refreshCatalog(); openWork(job); }} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
+                    onOpen=${openManualPlan} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
                 ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${basket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`

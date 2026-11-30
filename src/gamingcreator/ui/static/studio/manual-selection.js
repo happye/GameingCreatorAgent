@@ -6,7 +6,7 @@ import * as client from "./api.js";
 const html = htm.bind(h);
 const runIdPattern = /^[a-f0-9]{32}$/;
 const sourceHashPattern = /^[a-f0-9]{64}$/;
-const maxClips = 100;
+export const maxClips = 100;
 const storageKey = project => `studio-manual-selection-v1:${project}`;
 const identity = clip => `${clip.runId}:${clip.sourceSha256}`;
 const rangeKey = clip => `${identity(clip)}:${clip.startUs}:${clip.endUs}`;
@@ -23,7 +23,7 @@ function readClips(project) {
     } catch { return []; }
 }
 
-function useManualPlan(project, game, clips, onOpen) {
+export function useManualPlan(project, game, clips, onOpen) {
     const active = useRef(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState("");
