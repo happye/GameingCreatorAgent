@@ -1,9 +1,13 @@
 """The Studio preserves ranked slots and only offers actions for verified clips."""
 
+import json
+from pathlib import Path
+
 import pytest
+from test_benchmark_source_clock_browser import synthesize
 from test_detail_inspection import refuse_sends
 from test_inspection_http import workspace
-from test_preview_clock_align_browser import seed_playable_project
+from test_preview_clock_align_browser import _seed_from_file, seed_playable_project
 
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
@@ -51,6 +55,8 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
         route.fulfill(
             json={
                 "schemaVersion": "project-search-v1",
+                "searchId": "1" * 32 if len(posts) == 1 else None,
+                "searchSha256": "2" * 64,
                 "project": reference,
                 "query": request["query"],
                 "mode": "hybrid",
@@ -96,8 +102,59 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             playwright.expect(unavailable.get_by_role("button")).to_have_count(0)
             verified.get_by_role("button", name="加入片段篮").click()
             playwright.expect(page.locator(".basket .hit")).to_have_count(1)
-            voice.get_by_role("button", name="回看语音转录片段").click()
+            review = search.locator(".search-review")
+            review.get_by_text("回看前 10 名", exact=True).click()
+            playwright.expect(review.locator("[data-review-rank]")).to_have_count(10)
+            review_first = review.locator('[data-review-rank="1"]')
+            playwright.expect(review_first).to_contain_text("原片 0.100000–0.800000 秒")
+            playwright.expect(review.locator('[data-review-rank="2"]')).to_contain_text(
+                "原片区间重叠"
+            )
+            review_unavailable = review.locator('[data-review-rank="3"]')
+            playwright.expect(review_unavailable).to_contain_text("与第 1 名同一原片区间")
+            playwright.expect(review_unavailable.get_by_role("button")).to_have_count(0)
+            playwright.expect(review.locator('[data-review-rank="10"]')).to_have_text(
+                "第 10 名 · 缺位"
+            )
+
+            review_first.get_by_role("button", name="回看原片").click()
             viewer = page.get_by_label("预览窗")
+            progress = viewer.get_by_label("预览进度")
+            playwright.expect(progress).to_have_attribute("min", "100000")
+            playwright.expect(progress).to_have_attribute("max", "800000")
+            review.get_by_label("第 1 名人工判断").select_option("useful")
+            review.get_by_label("第 2 名人工判断").select_option("duplicate")
+            playwright.expect(review.get_by_role("status")).to_have_text(
+                "已判断 2 / 2 · 可用 1 / 10 · 重复 1 · 缺位 7"
+            )
+            with page.expect_download() as download:
+                review.get_by_role("button", name="下载本次回看记录").click()
+            exported = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
+            assert exported["searchId"] == "1" * 32
+            assert exported["searchSha256"] == "2" * 64
+            assert exported["project"] == reference
+            assert exported["query"] == "想看白发角色"
+            assert exported["runs"] == [{**source, "durationUs": bundle.asset.duration_us}]
+            assert [slot["rank"] for slot in exported["slots"]] == list(range(1, 11))
+            assert exported["slots"][0]["candidate"] == {
+                **source,
+                "candidateId": first["candidateId"],
+                "eventId": event.event_id,
+                "startUs": first["startUs"],
+                "endUs": first["endUs"],
+                "kind": "event",
+            }
+            assert exported["slots"][0]["judgment"] == "useful"
+            assert exported["slots"][1]["judgment"] == "duplicate"
+            assert exported["slots"][2]["status"] == "unavailable"
+            assert exported["slots"][9] == {
+                "rank": 10,
+                "status": "missing",
+                "candidate": None,
+                "judgment": None,
+            }
+
+            voice.get_by_role("button", name="回看语音转录片段").click()
             playwright.expect(viewer).to_contain_text("仅播放语音转录片段")
             inspector = page.get_by_label("检查器", exact=True).filter(
                 has=page.locator(".panel-body")
@@ -107,6 +164,102 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             playwright.expect(page.locator(".basket .hit")).to_have_count(1)
             query.fill("另一个查询")
             playwright.expect(search.locator(".hit")).to_have_count(0)
-            assert len(posts) == 1
+            playwright.expect(review).to_have_count(0)
+            search.get_by_role("button", name="一句话搜索", exact=True).click()
+            playwright.expect(search.locator(".hit")).to_have_count(3)
+            playwright.expect(review).to_have_count(0)
+            assert len(posts) == 2
+        finally:
+            browser.close()
+
+
+def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_path, monkeypatch):
+    refuse_sends(monkeypatch)
+    project, first, _ = seed_playable_project(tmp_path)
+    _project, variant, _timeline = _seed_from_file(
+        tmp_path, first.asset.source_path, run_id="run-alt"
+    )
+    alternate_video = tmp_path / "other.mp4"
+    synthesize(alternate_video, "nonzero")
+    _project, other, other_timeline = _seed_from_file(
+        tmp_path, alternate_video, run_id="run-other", source_name="other.mp4"
+    )
+    reference = project.relative_to(tmp_path).as_posix()
+    sources = {
+        run_id: {
+            "runId": run_id,
+            "mediaId": asset.media_id,
+            "sourceSha256": asset.sha256,
+            "sourceName": asset.source_path.name,
+            "durationUs": asset.duration_us,
+        }
+        for run_id, asset in [
+            ("run-1", first.asset),
+            ("run-alt", variant.asset),
+            ("run-other", other.asset),
+        ]
+    }
+    other_event = other_timeline.events[0]
+    submitted = []
+
+    def respond(route):
+        request = route.request.post_data_json
+        submitted.append(request["runs"])
+        route.fulfill(
+            json={
+                "schemaVersion": "project-search-v1",
+                "searchId": str(len(submitted)).zfill(32),
+                "searchSha256": "2" * 64,
+                "project": reference,
+                "query": request["query"],
+                "mode": "hybrid",
+                "topK": 10,
+                "sources": [sources[run_id] for run_id in request["runs"]],
+                "candidates": [
+                    {
+                        **sources["run-other"],
+                        "rank": 1,
+                        "candidateId": "other",
+                        "eventId": other_event.event_id,
+                        "startUs": other_event.source_range.start_us,
+                        "endUs": other_event.source_range.end_us,
+                    }
+                ],
+            }
+        )
+
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1366, "height": 860})
+            page.route("**/api/search-project", respond)
+            page.goto(f"{base}/studio")
+            versions = page.locator(".recording details")
+            versions.locator("summary").click()
+            versions.get_by_role("button").nth(1).click()
+            search = page.locator(".clip-search")
+            search.get_by_label("搜索范围").select_option("all")
+            search.get_by_label("搜索方式").select_option("sentence")
+            search.get_by_role("searchbox").fill("白发角色")
+            submit = search.get_by_role("button", name="一句话搜索", exact=True)
+            submit.click()
+            review = search.locator(".search-review")
+            review.locator("summary").click()
+            assert len(submitted) == 1
+            original_runs = submitted[0]
+            assert len(original_runs) == 2
+            review.get_by_label("第 1 名人工判断").select_option("useful")
+            review.get_by_role("button", name="回看原片").click()
+            playwright.expect(page.get_by_label("预览窗")).to_contain_text("other.mp4")
+            playwright.expect(review.get_by_label("第 1 名人工判断")).to_have_value("useful")
+            with page.expect_download() as download:
+                review.get_by_role("button", name="下载本次回看记录").click()
+            export = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
+            assert [run["runId"] for run in export["runs"]] == original_runs
+            submit.click()
+            playwright.expect(review).to_be_visible()
+            assert len(submitted) == 2
+            assert set(submitted[1]) != set(original_runs)
+            assert set(submitted[1]) & set(original_runs) == {"run-other"}
         finally:
             browser.close()

@@ -371,7 +371,7 @@ function App() {
     };
     // A search hit or basket item opens its recording, then selects the clip once loaded.
     const showEvent = (runIdToShow, eventId, range = null) => {
-        clearTranscript(); setWorkspace("assets"); setRunId(runIdToShow);
+        clearTranscript(); setLocalRange(null); setWorkspace("assets"); setRunId(runIdToShow);
         setPendingEvent({project, runId: runIdToShow, eventId, range});
     };
     const showTranscript = (run, candidate) => {
@@ -521,7 +521,7 @@ function App() {
         if (basket.ids.has(next.eventId)) basket.updateRange(next.eventId, {startUs: next.startUs, endUs: next.endUs});
     };
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const onKey = (event) => {
             if (projectDialog || event.target.closest("input, textarea, select") || workspace !== "assets") return;
             if (event.key === " " && event.target.closest(".shot-boundaries button, .shot-detect, .local-shot-segment, .frame-text button, #manual-selection button, [aria-controls=manual-selection]")) return;
@@ -532,6 +532,7 @@ function App() {
                 const source = SourceClock.playerToSourceUs(clock, el.currentTime);
                 if (source !== null) seek(Math.min(clock.durationUs, Math.max(0, source + step * 1e6)));
             } else if (event.key === "b" || event.key === "B") {
+                if (transcript) return;
                 if (selected && currentRun?.completedEligible) toggleBasket(selected);
                 else if (currentRun?.preparedPreview) setStatus(unanalyzedBasketNote());
             } else if ((event.key === "j" || event.key === "l") && events.length) {
@@ -573,7 +574,7 @@ function App() {
                         video.current?.pause(); pendingSeek.current?.();
                         setRunId(id);
                     }} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
-                    top=${html`<${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${searchSeed} onShow=${(run, event) => showEvent(run.id, event.eventId)} onShowTranscript=${showTranscript} />
+                    top=${html`<${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${searchSeed} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>

@@ -8,6 +8,7 @@ import * as client from "./api.js";
 import {unanalyzedSearchNote} from "./guidance.js";
 import {maxClips, useManualPlan} from "./manual-selection.js";
 import {clipSelection, recordingRuns} from "./recordings.js";
+import {SearchReview} from "./search-review.js";
 
 const html = htm.bind(h);
 const STORE = "studio-basket-v1";
@@ -128,13 +129,13 @@ function rankedCandidates(result, project, runs, query) {
 async function sentenceHits(project, runs, query, signal) {
     const result = await client.searchProject(project, runs.map((run) => run.id), query, SENTENCE_TOP, signal);
     const ranked = rankedCandidates(result, project, runs, query);
-    if (signal.aborted) return [];
+    if (signal.aborted) return null;
     const needed = new Map(ranked.map(({run}) => [run.id, run]));
     const timelines = new Map(await Promise.all([...needed.values()].map(async (run) => {
         const view = await client.inspect(project, run.id, signal).catch(() => null);
         return [run.id, client.matchesInspection(view, project, run) ? new Map(viewRows(run, view).map((row) => [row.event.eventId, row])) : null];
     })));
-    return ranked.map(({candidate, run}) => {
+    const hits = ranked.map(({candidate, run}) => {
         const timeline = timelines.get(run.id);
         if (candidate.eventId === null) return timeline ? {candidate, run, transcript: true}
             : {candidate, run, unavailable: "无法核对语音转录对应的录像，刷新项目后重试。"};
@@ -144,11 +145,19 @@ async function sentenceHits(project, runs, query, signal) {
         }
         return {...row, candidate};
     });
+    const {searchId, searchSha256, mode, topK} = result;
+    const review = typeof searchId === "string" && /^[a-f0-9]{32}$/.test(searchId)
+        && typeof searchSha256 === "string" && /^[a-f0-9]{64}$/.test(searchSha256)
+        ? {project, query, searchId, searchSha256, mode, topK, runs: runs.map(({id, mediaId, sourceSha256, sourceName, durationUs}) =>
+            ({runId: id, mediaId, sourceSha256, sourceName, durationUs}))}
+        : null;
+    return {hits, review};
 }
 
-function useSentenceSearch(project, runs, query, scope, mode) {
-    const runIdentity = JSON.stringify(runs.map((run) => [run.id, run.mediaId, run.sourceSha256, run.sourceName, run.durationUs]));
-    // In all-recordings scope, opening a hit may change the current run without changing the search scope.
+function useSentenceSearch(project, runs, availableRuns, query, scope, mode) {
+    // Opening a hit can change which analysis version is preferred for the next all-recordings
+    // query. Keep the submitted result tied to its exact runs while the project catalog is stable.
+    const runIdentity = JSON.stringify(availableRuns.map((run) => [run.id, run.mediaId, run.sourceSha256, run.sourceName, run.durationUs]));
     const context = useMemo(() => ({}), [project, runIdentity, query, scope, mode]);
     const active = useRef(null);
     const [result, setResult] = useState(null);
@@ -164,8 +173,8 @@ function useSentenceSearch(project, runs, query, scope, mode) {
         active.current = controller;
         setResult({context, loading: true});
         try {
-            const hits = await sentenceHits(project, runs, query, controller.signal);
-            if (!controller.signal.aborted) setResult({context, hits});
+            const search = await sentenceHits(project, runs, query, controller.signal);
+            if (!controller.signal.aborted) setResult({context, ...search});
         } catch (error) {
             if (!controller.signal.aborted) setResult({context, error: `一句话搜索失败，请重试。${error.message}`});
         } finally {
@@ -208,7 +217,8 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const searchText = query.trim();
     const sentenceMode = mode === "sentence";
     const usable = scopedRuns.filter((run) => run.completedEligible);
-    const sentence = useSentenceSearch(project, usable, searchText, scope, mode);
+    const availableRuns = scope === "all" ? runs.filter((run) => run.completedEligible) : usable;
+    const sentence = useSentenceSearch(project, usable, availableRuns, searchText, scope, mode);
     useEffect(() => { if (!sentenceMode && searchText && !all.loaded && !all.loading) void all.load(); }, [sentenceMode, searchText, all.loaded, all.loading, all.load]);
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = useMemo(() => (terms.length ? all.rows.filter(({event}) => {
@@ -228,6 +238,8 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
         ${!usable.length ? html`<p class="note">${unanalyzedSearchNote()}</p>` : null}
         ${sentenceMode ? html`
             <button class="btn" type="button" onClick=${sentence.submit} disabled=${!searchText || !project || !usable.length || !!sentence.result?.loading}>一句话搜索</button>
+            ${sentence.result?.review && html`<${SearchReview} key=${sentence.result.review.searchId}
+                search=${sentence.result.review} hits=${sentence.result.hits} onShow=${onShow} onShowTranscript=${onShowTranscript} />`}
             ${usable.length && sentence.result ? html`<div class="hits" aria-live="polite">
                 ${sentence.result.loading ? html`<p class="note">正在本机搜索片段…</p>` : sentence.result.error ? html`<p class="note" role="alert">${sentence.result.error}</p>`
                     : html`<p class="hint">${sentence.result.hits.length ? `找到 ${sentence.result.hits.length} 条候选，按检索排名显示，请回看确认。` : "没有找到合适的片段，试试描述可见动作，或切换录像范围。"}</p>`}
