@@ -4,6 +4,7 @@ import json
 import threading
 from decimal import Decimal
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import pytest
 from test_creation_jobs import service  # noqa: F401
@@ -240,3 +241,42 @@ def test_within_budget_one_click_sends_and_previews(studio, monkeypatch):
     expect(page.get_by_text("改动预览：", exact=False)).to_be_visible()
     expect(page.get_by_label("同意本次文字发送和费用上限")).to_have_count(0)
     assert len(studio.transport.calls) == 1
+
+
+def test_scoped_replacement_binds_selected_clip_and_discards_late_quote(studio):
+    page = studio.page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    held = []
+
+    def hold_prepare(route):
+        if route.request.post_data_json.get("action") == "prepare_scoped_replacement":
+            held.append(route)
+        else:
+            route.fallback()
+
+    page.route("**/api/creation/reasoning", hold_prepare)
+    page.get_by_label("创作助手模式").select_option("ai-scoped-replacement")
+    page.locator(".timeline .clip").nth(1).click()
+    expect(page.get_by_label("换镜头范围")).to_contain_text("第 2 段")
+    page.get_by_label("创作对话需求").fill("第二段改成连续闪避")
+    with page.expect_request(
+        lambda request: request.url.endswith("/api/creation/reasoning") and request.method == "POST"
+    ) as pending:
+        page.get_by_role("button", name="交给 AI").click()
+    request = pending.value.post_data_json
+    assert set(request) == {"action", "jobId", "planId", "instruction", "targetClipId"}
+    assert request["action"] == "prepare_scoped_replacement"
+    assert request["instruction"] == "第二段改成连续闪避"
+    base = page.url.removesuffix("/studio")
+    editor = page.request.get(
+        f"{base}/api/creation/jobs/{request['jobId']}/edit?"
+        + urlencode({"planId": request["planId"]})
+    )
+    assert editor.ok, editor.text()
+    assert request["targetClipId"] == editor.json()["clips"][1]["clipId"]
+    page.locator(".timeline .clip").first.click()
+    expect(page.get_by_label("换镜头范围")).to_contain_text("第 1 段")
+    with page.expect_response(lambda response: response.request == pending.value):
+        held[0].fulfill(json={"preparedHash": "a" * 64, "budget": {"eligible": True}})
+    expect(page.get_by_text("查看将发送的文字")).to_have_count(0)
+    assert not studio.transport.calls

@@ -143,6 +143,7 @@ class DeepSeekCreationReasoningProvider:
             ("creation-replacement-prompt-v1", "creation-replacement-v1"),
             ("creation-replacement-prompt-v2", "creation-replacement-v2"),
             ("creation-replacement-prompt-v3", "creation-replacement-v2"),
+            ("creation-replacement-prompt-v4", "creation-replacement-v2"),
             (MIXED_PROMPT_VERSION, MIXED_SCHEMA_VERSION),
             (MIXED_ACTIONS_PROMPT, MIXED_ACTIONS_SCHEMA),
             (MIXED_ACTIONS_PROMPT_V3, MIXED_ACTIONS_SCHEMA_V3),

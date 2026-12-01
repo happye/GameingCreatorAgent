@@ -67,6 +67,7 @@ from gamingcreator.application.creation_reasoning import (
     ReasoningRequest,
     reasoning_request,
 )
+from gamingcreator.application.creation_replacement_proposals import SCOPED_REPLACEMENT_PROMPT
 from gamingcreator.application.creation_replacements import candidate_manifest_sha
 from gamingcreator.application.knowledge import planning_knowledge
 from gamingcreator.application.narration_reasoning import (
@@ -282,17 +283,26 @@ class CreationReasoningService:
         return self._prepare(snapshot, project_id, job_id, plan_id, instruction)
 
     def _replacement_snapshot(
-        self, job_id: str, plan_id: str, *, multi: bool = True, conflict_hints: bool = True
+        self,
+        job_id: str,
+        plan_id: str,
+        *,
+        multi: bool = True,
+        conflict_hints: bool = True,
+        target_clip_id: str | None = None,
     ) -> tuple[EditingSnapshot, str]:
         from gamingcreator.application.creation_replacement_proposals import (
             multi_replacement_snapshot,
             replacement_snapshot,
+            scoped_replacement_snapshot,
         )
         from gamingcreator.ui.replacement_jobs import manifest_for_chain
 
         chain = load_chain(self.jobs, job_id, plan_id)
         manifest, _ = manifest_for_chain(self.jobs, chain)
         parent = _editing_snapshot(chain, job_id, True)
+        if target_clip_id is not None:
+            return scoped_replacement_snapshot(parent, manifest, target_clip_id), chain.project_id
         snapshot = (
             multi_replacement_snapshot(parent, manifest, conflict_hints=conflict_hints)
             if multi
@@ -318,6 +328,14 @@ class CreationReasoningService:
 
     def prepare_replacement(self, job_id: str, plan_id: str, instruction: str) -> dict[str, Any]:
         snapshot, project_id = self._replacement_snapshot(job_id, plan_id)
+        return self._prepare(snapshot, project_id, job_id, plan_id, instruction, "replacement")
+
+    def prepare_scoped_replacement(
+        self, job_id: str, plan_id: str, instruction: str, target_clip_id: str
+    ) -> dict[str, Any]:
+        snapshot, project_id = self._replacement_snapshot(
+            job_id, plan_id, target_clip_id=target_clip_id
+        )
         return self._prepare(snapshot, project_id, job_id, plan_id, instruction, "replacement")
 
     def prepare_mixed(self, job_id: str, plan_id: str, instruction: str) -> dict[str, Any]:
@@ -463,6 +481,8 @@ class CreationReasoningService:
             "priceVersion": self.price.version,
             "priceHash": _digest(_jsonable(asdict(self.price))),
         }
+        if request.prompt_version == SCOPED_REPLACEMENT_PROMPT:
+            record["targetClipId"] = snapshot.payload["scopedReplacementClipId"]
         budget_key = self._scope_key(job_id, project_id)
         if budget_key is not None:
             record["budgetKey"] = budget_key
@@ -525,13 +545,16 @@ class CreationReasoningService:
                     else mixed_snapshot(replacement)
                 )
             else:
+                prompt = record["request"]["prompt_version"]
                 snapshot, project = self._replacement_snapshot(
                     record["jobId"],
                     record["planId"],
-                    multi=record["request"]["prompt_version"]
+                    multi=prompt
                     in ("creation-replacement-prompt-v2", "creation-replacement-prompt-v3"),
-                    conflict_hints=record["request"]["prompt_version"]
-                    == "creation-replacement-prompt-v3",
+                    conflict_hints=prompt == "creation-replacement-prompt-v3",
+                    target_clip_id=record["targetClipId"]
+                    if prompt == SCOPED_REPLACEMENT_PROMPT
+                    else None,
                 )
             if (
                 project != record["projectId"]
@@ -989,6 +1012,9 @@ class CreationReasoningService:
         assert isinstance(current, EditingSnapshot)
         if current.payload["parentReceiptSha256"] != expected_parent:
             raise ValueError("Replacement parent changed.")
+        scoped = "scopedReplacementClipId" in current.payload
+        if scoped:
+            follow = frozenset()
         result = self._editor_result(prepared_hash, current, follow)
         if current.payload.get("mixedSnapshotVersion") in ACTION_SCHEMAS:
             return self._combined_editor(current, result, expected_parent, follow=follow)
@@ -1014,6 +1040,12 @@ class CreationReasoningService:
             ),
         }
         revised, _ = prepare_revision(self.jobs, request, chain)
+        if scoped:
+            clocks = ("outputStartFrame", "outputFrames")
+            if [tuple(row[k] for k in clocks) for row in revised["segments"]] != [
+                tuple(row[k] for k in clocks) for row in chain.edl["segments"]
+            ]:
+                raise ValueError("Scoped replacement would change the saved timing.")
         projection = project_clips(self.jobs, request, chain, manifest)
         for clip in projection["clips"]:
             if (

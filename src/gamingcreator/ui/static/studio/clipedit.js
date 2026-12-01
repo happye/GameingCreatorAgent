@@ -554,11 +554,11 @@ export function CommandDock({editing, onPreview, blocked, showingPreview, manual
     const hasNarration = !!editing.audio?.narration, hasOverlays = !!editing.overlays.length;
     return html`<div class="assistant-host">${!manual && html`<label class="assistant-mode">创作助手模式
         <select class="select" aria-label="创作助手模式" value=${mode} onChange=${(e) => { onPreview(null); onOverlayPreview(null); setMode(e.currentTarget.value); }}>
-            <option value="local">本地指令（免费）</option><option value="ai">AI对话（预算内自动）</option><option value="ai-replacement">AI换镜头（预算内自动）</option><option value="ai-insertion">AI插入镜头（预算内自动）</option>
+            <option value="local">本地指令（免费）</option><option value="ai">AI对话（预算内自动）</option><option value="ai-replacement">AI换镜头（预算内自动）</option><option value="ai-scoped-replacement">AI只换选中镜头（预算内自动）</option><option value="ai-insertion">AI插入镜头（预算内自动）</option>
             <option value="ai-mixed">AI组合剪辑（预算内自动）</option>
         </select></label>`}
         ${manual || mode === "local" ? html`<${LocalCommandDock} editing=${editing} blocked=${blocked} onPreview=${onPreview} follow=${follow} manual=${manual} />` : html`<${ReasoningDock} key=${mode} mode=${mode.slice(3) || "edit"} editing=${editing} onPreview=${onPreview} onOverlayPreview=${onOverlayPreview} follow=${follow} />`}
-        ${editing.status === "ready" && (hasNarration || hasOverlays) && html`<div class="actions-row assistant-follow">
+        ${mode !== "ai-scoped-replacement" && editing.status === "ready" && (hasNarration || hasOverlays) && html`<div class="actions-row assistant-follow">
             ${hasNarration && followOption("narration", "旁白随原镜移动")}
             ${hasOverlays && followOption("overlays", "图层随原镜移动")}
             <span class="hint">按起点对应的原画面定位，时长保留。默认使用原时间。</span>

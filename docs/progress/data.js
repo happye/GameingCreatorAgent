@@ -637,6 +637,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "Studio saved and rendered an AI edit from a real instruction, with narration and overlays moved with their clips. Complex edit instruction coverage and decision quality remain to be assessed.",
    "evidence": [
+    "docs/exec-plans/studio-feature-connection.md",
     "docs/exec-plans/sprint-creation-planner.md",
     "tests/test_creation_planner.py",
     "scripts/plan-creation.ps1",
@@ -654,9 +655,9 @@ window.PROGRESS_DATA = {
     "tests/test_clip_replacement_browser.py",
     "docs/exec-plans/sprint-ai-companion-fit.md"
    ],
-   "done": "生成源绑定的剪辑决策并保存版本；Studio 已用一句话提案删镜，恢复并保存随镜迁移的旁白和图层，实拍成片和 B 站包可下载",
+   "done": "源绑定剪辑决策可保存。指定换镜会绑定父版本和选中镜头，验证各镜头输出帧时序，Atom 实拍隔离验证通过。",
    "todo": "复杂修改指令的覆盖与决策质量待验证",
-   "updated": "2026-11-23",
+   "updated": "2026-12-01",
    "sprints": [
     "sprint-creation-planner",
     "sprint-creation-editing",
@@ -1080,6 +1081,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "Deterministic local commands and separately confirmed text-model proposals support bounded clip edits and existing overlay end/fade timing. Fake transports prove validation, recovery and real export flow; actual model semantic understanding and edit creative quality remain unverified.",
    "evidence": [
+    "docs/exec-plans/studio-feature-connection.md",
     "2026-11-01: rule-based Chinese timeline commands (speed/delete/move/swap/trim/transitions) previewed via stateless API, applied in the editor and persisted through normal revision validation with ancestor undo; whole-command refusal for unknown/impossible clauses; 20 parser/HTTP tests + browser preview/apply/save test; real 35-clip revision -> 34 clips saved as d7d7a4d5 with narration inherited; no model understanding",
     "docs/archive/sprints/sprint-t26-timeline-command-corpus.md",
     "tests/test_timeline_commands.py",
@@ -1089,9 +1091,9 @@ window.PROGRESS_DATA = {
     "tests/test_overlay_reasoning_e2e_browser.py",
     "tests/test_studio_overlay_reasoning_browser.py"
    ],
-   "done": "AI可组合变速、换序、多段插入、换镜及删裁。漫画群星实测删两镜后迁移旁白与图层，校验、预览、草稿恢复、成片和B站包贯通",
-   "todo": "真人创作质量待验",
-   "updated": "2026-11-19",
+   "done": "AI组合剪辑和伴随内容迁移已有实拍。Studio 新增只换选中镜头，代号 Atom 实拍用离线模拟建议只换第 2 段，时长和其他镜头保持。",
+   "todo": "按段改写旁白和字幕并联动保存，真人创作质量待验",
+   "updated": "2026-12-01",
    "sprints": [
     "sprint-ai-companion-fit",
     "sprint-shot-companion-timing",
@@ -2495,7 +2497,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用已有的漫画群星与代号 Atom 分析跨录像检索、回看并入篮，刷新后从片段篮直接打开两段剪辑。调速保存、重开后导出 4.5 秒成片及七项 B 站包。零模型调用。Studio「回看前 10 名」实测 8 条返回、2 个缺位和同原片区间提示，按原区间回看并导出人工判断，正式人评待做。Edge 实测《蓝色星原：旅谣》安全接续报价，保留两窗、跳过一窗，待发 13 窗／115 帧。真实续跑待授权。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
+  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用已有的漫画群星与代号 Atom 分析跨录像检索、回看并入篮，刷新后从片段篮直接打开两段剪辑。调速保存、重开后导出 4.5 秒成片及七项 B 站包。零模型调用。已实测十槽回看与判断导出，正式人评待做。《蓝色星原：旅谣》接续报价已实测，待授权。代号 Atom 实拍隔离验证只换第 2 段，已保存、重开并导出，按段旁白待办。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
  ],
  "sprints": [
   {

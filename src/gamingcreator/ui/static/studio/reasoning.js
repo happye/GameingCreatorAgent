@@ -24,16 +24,16 @@ const post = (body) => client.api("/api/creation/reasoning", {}, {body});
 const STORE = "studio-reasoning-attempts-v1";
 const parentKey = (editing) => JSON.stringify([editing.project, editing.base?.jobId, editing.base?.planId, editing.editor?.expectedParentReceiptSha256]);
 const attempts = () => { try { const data = JSON.parse(localStorage.getItem(STORE) || "[]"); return Array.isArray(data) ? data : []; } catch { return []; } };
-function remember(editing, quote, text) {
-    const saved = {parentKey: parentKey(editing), text, at: new Date().toISOString(), quote: Object.fromEntries(["preparedHash", "snapshotFingerprint", "maxCostCny", "requestedModel", "priceVersion"].map((k) => [k, quote[k]]))};
+function remember(editing, quote, text, targetClipId) {
+    const saved = {parentKey: parentKey(editing), text, targetClipId, at: new Date().toISOString(), quote: Object.fromEntries(["preparedHash", "snapshotFingerprint", "maxCostCny", "requestedModel", "priceVersion"].map((k) => [k, quote[k]]))};
     try { localStorage.setItem(STORE, JSON.stringify([saved, ...attempts().filter((a) => a.quote.preparedHash !== quote.preparedHash)].slice(0, 20))); return true; }
     catch { return false; }
 }
 
-function useReasoning(editing, text, onPreview, onOverlayPreview, mode) {
+function useReasoning(editing, text, onPreview, onOverlayPreview, mode, targetClipId) {
     const [state, setState] = useState(empty);
     const [available, setAvailable] = useState(false);
-    const key = JSON.stringify([mode, editing.insertions, editing.project, editing.base, editing.editor?.expectedParentReceiptSha256, editing.status, editing.dirty, editing.rows(), editing.subtitleOverrides, editing.overlays, editing.audio, editing.replacements, editing.editEpoch, text]);
+    const key = JSON.stringify([mode, targetClipId, editing.insertions, editing.project, editing.base, editing.editor?.expectedParentReceiptSha256, editing.status, editing.dirty, editing.rows(), editing.subtitleOverrides, editing.overlays, editing.audio, editing.replacements, editing.editEpoch, text]);
     const live = useRef({key, generation: 0, mounted: true});
     if (live.current.key !== key) { live.current.key = key; live.current.generation += 1; }
     const generation = live.current.generation;
@@ -88,9 +88,9 @@ function useReasoningPreview(editing, flow, follow, onPreview, onOverlayPreview)
     return {projection, problem: current?.problem, validate};
 }
 
-function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode, preview) {
-    const identity = {jobId: editing.base?.jobId, planId: editing.base?.planId};
-    const ready = editing.status === "ready" && !editing.dirty;
+function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode, preview, targetClipId) {
+    const identity = {jobId: editing.base?.jobId, planId: editing.base?.planId, ...(targetClipId ? {targetClipId} : {})};
+    const ready = editing.status === "ready" && !editing.dirty && (mode !== "scoped-replacement" || !!targetClipId);
     const show = (data) => {
         if (!flow.valid()) return;
         const selection = data.mixed || data.insertion || data.replacement;
@@ -107,12 +107,12 @@ function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode
     };
     return {
         prepare: () => ready && text.trim() && run("prepare", async () => {
-            const action = {mixed: "prepare_mixed", insertion: "prepare_insertion", replacement: "prepare_replacement"}[mode] || "prepare";
+            const action = {mixed: "prepare_mixed", insertion: "prepare_insertion", replacement: "prepare_replacement", "scoped-replacement": "prepare_scoped_replacement"}[mode] || "prepare";
             const quote = await post({action, ...identity, instruction: text.trim()});
             if (!flow.valid()) return;
             flow.update({quote, result: null, confirmed: false, sent: false});
             if (!quote.budget?.eligible || !flow.available) return;
-            if (!remember(editing, quote, text)) throw new Error("无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试");
+            if (!remember(editing, quote, text, targetClipId)) throw new Error("无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试");
             flow.update({sent: true, busy: "execute"});
             let result;
             try { result = await post({action: "execute_budget", preparedHash: quote.preparedHash, snapshotFingerprint: quote.snapshotFingerprint}); }
@@ -125,7 +125,7 @@ function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode
         }),
         execute: () => {
             if (!ready || !flow.quote || !flow.confirmed || flow.sent || !flow.available) return;
-            if (!remember(editing, flow.quote, text)) return flow.update({message: "无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试"});
+            if (!remember(editing, flow.quote, text, targetClipId)) return flow.update({message: "无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试"});
             return run("execute", async () => {
                 flow.update({sent: true, confirmed: false});
                 show(await post({action: "execute", preparedHash: flow.quote.preparedHash, snapshotFingerprint: flow.quote.snapshotFingerprint, confirmedMaxCny: flow.quote.maxCostCny}));
@@ -175,21 +175,27 @@ function mixedActionLabels(proposal, projection, original, fps) {
 export function ReasoningDock({editing, onPreview, onOverlayPreview = noop, mode = "edit", follow}) {
     const [text, setText] = useState("");
     const [restoring, setRestoring] = useState(null);
-    const flow = useReasoning(editing, text, onPreview, onOverlayPreview, mode);
+    const scoped = mode === "scoped-replacement";
+    const targetIndex = scoped ? editing.clips.findIndex(clip => clip.clipId === editing.selectedId) : -1;
+    const targetClipId = targetIndex >= 0 ? editing.clips[targetIndex].clipId : null;
+    const flow = useReasoning(editing, text, onPreview, onOverlayPreview, mode, targetClipId);
     const preview = useReasoningPreview(editing, flow, follow, onPreview, onOverlayPreview);
-    const actions = reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode, preview);
-    const ready = editing.status === "ready" && !editing.dirty;
+    const actions = reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode, preview, targetClipId);
+    const ready = editing.status === "ready" && !editing.dirty && (!scoped || !!targetClipId);
     const identity = parentKey(editing);
     useEffect(() => {
         if (!restoring || text !== restoring.text) return;
         setRestoring(null);
-        if (restoring.parentKey === identity) void actions.restore(restoring);
-    }, [restoring, text, identity]);
-    const history = attempts().filter((a) => a.parentKey === identity);
+        if (restoring.parentKey === identity && (restoring.targetClipId || null) === targetClipId) void actions.restore(restoring);
+    }, [restoring, text, identity, targetClipId]);
+    const history = attempts().filter((a) => a.parentKey === identity && (a.targetClipId || null) === targetClipId);
     const response = flow.result?.proposal?.response;
     const mixed = flow.result?.mixed;
     const projection = preview.projection;
     return html`<section class="dock reasoning" aria-label="AI创作对话">
+        ${scoped && html`<p class="hint" aria-label="换镜头范围">${targetClipId
+            ? `只替换当前第 ${targetIndex + 1} 段，保持时长和其他段落。`
+            : "先在时间轴上选择要替换的镜头。"} 换镜后请核对原旁白和字幕。</p>`}
         <form class="reasoning-input" onSubmit=${(e) => { e.preventDefault(); if (!flow.busy) void actions.prepare(); }}>
             <strong>AI创作对话</strong><input class="input" aria-label="创作对话需求" value=${text} disabled=${!ready || !!flow.busy}
                 placeholder="描述想改变的节奏或镜头；不清楚时会先询问" onInput=${(e) => setText(e.currentTarget.value)} />

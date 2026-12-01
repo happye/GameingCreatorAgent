@@ -55,29 +55,33 @@ def _validate_editor(
         raise AppError("creation.companion_timing", str(error), ExitCode.INPUT) from error
 
 
+def _prepare_brief(service: CreationReasoningService, value: dict[str, Any]) -> dict[str, Any]:
+    games = value.get("games")
+    if (
+        set(value)
+        not in (
+            {"action", "text", "games"},
+            {"action", "text", "games", "projectId", "workId"},
+        )
+        or not isinstance(value["text"], str)
+        or not isinstance(games, list)
+        or len(games) > 50
+        or any(not isinstance(g, str) or len(g) > 200 for g in games)
+    ):
+        raise ValueError("Invalid reasoning request fields.")
+    if "projectId" in value:
+        if any(
+            not isinstance(value[key], str) or not value[key].strip()
+            for key in ("projectId", "workId")
+        ):
+            raise ValueError("Invalid work identity fields.")
+        return service.prepare_brief(value["text"], games, value["projectId"], value["workId"])
+    return service.prepare_brief(value["text"], games)
+
+
 def reasoning_post(service: CreationReasoningService, value: Any) -> dict[str, Any]:
     if isinstance(value, dict) and value.get("action") == "prepare_brief":
-        games = value.get("games")
-        if (
-            set(value)
-            not in (
-                {"action", "text", "games"},
-                {"action", "text", "games", "projectId", "workId"},
-            )
-            or not isinstance(value["text"], str)
-            or not isinstance(games, list)
-            or len(games) > 50
-            or any(not isinstance(g, str) or len(g) > 200 for g in games)
-        ):
-            raise ValueError("Invalid reasoning request fields.")
-        if "projectId" in value:
-            if any(
-                not isinstance(value[key], str) or not value[key].strip()
-                for key in ("projectId", "workId")
-            ):
-                raise ValueError("Invalid work identity fields.")
-            return service.prepare_brief(value["text"], games, value["projectId"], value["workId"])
-        return service.prepare_brief(value["text"], games)
+        return _prepare_brief(service, value)
     fields = {
         "complete_plan_duration": {"action", "jobId", "planId"},
         "prepare_plan": {"action", "jobId"},
@@ -86,6 +90,7 @@ def reasoning_post(service: CreationReasoningService, value: Any) -> dict[str, A
         "adopt_plan": {"action", "preparedHash"},
         "prepare_insertion": {"action", "jobId", "planId", "instruction"},
         "prepare_replacement": {"action", "jobId", "planId", "instruction"},
+        "prepare_scoped_replacement": {"action", "jobId", "planId", "instruction", "targetClipId"},
         "prepare_mixed": {"action", "jobId", "planId", "instruction"},
         "prepare": {"action", "jobId", "planId", "instruction"},
         "execute": {"action", "preparedHash", "snapshotFingerprint", "confirmedMaxCny"},
@@ -114,6 +119,10 @@ def reasoning_post(service: CreationReasoningService, value: Any) -> dict[str, A
         return method(value["jobId"], value["planId"])
     if action == "adopt_plan":
         return service.adopt_plan(value["preparedHash"])
+    if action == "prepare_scoped_replacement":
+        return service.prepare_scoped_replacement(
+            value["jobId"], value["planId"], value["instruction"], value["targetClipId"]
+        )
     if action in ("prepare", "prepare_replacement", "prepare_insertion", "prepare_mixed"):
         prepare_edit = {
             "prepare": service.prepare,

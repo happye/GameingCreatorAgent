@@ -762,6 +762,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "docs/exec-plans/studio-feature-connection.md",
                 "docs/exec-plans/sprint-creation-planner.md",
                 "tests/test_creation_planner.py",
                 "scripts/plan-creation.ps1",
@@ -1071,6 +1072,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "docs/exec-plans/studio-feature-connection.md",
                 "2026-11-01: rule-based Chinese timeline commands (speed/delete/move/swap/trim/transitions) previewed via stateless API, applied in the editor and persisted through normal revision validation with ancestor undo; whole-command refusal for unknown/impossible clauses; 20 parser/HTTP tests + browser preview/apply/save test; real 35-clip revision -> 34 clips saved as d7d7a4d5 with narration inherited; no model understanding",
                 "docs/archive/sprints/sprint-t26-timeline-command-corpus.md",
                 "tests/test_timeline_commands.py",
