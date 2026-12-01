@@ -764,6 +764,11 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path == "/api/analyze":
                 if type(value) is not dict:
                     raise ValueError("Expected analysis fields.")
+                if "recoveryQuoteSha256" in value and self.headers.get("Origin") is None:
+                    self._json(
+                        403, {"code": "input.origin", "message": "请在本机工作台确认接续分析。"}
+                    )
+                    return
                 self._json(202, self.analysis_jobs.submit(value))
                 return
             if path in {"/api/analyze-batch", "/api/analyze-batch-cancel"}:
@@ -1510,6 +1515,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(200, self.analysis_jobs.get_batch_for_project(query["project"]))
                 else:
                     raise ValueError("Expected analysis batch identity.")
+                return
+            if path == "/api/analyze-recovery":
+                query = _query(self.path)
+                if set(query) != {"project", "run"}:
+                    raise ValueError("Expected recovery project and run.")
+                self._json(200, self.analysis_jobs.recovery_quote(query["project"], query["run"]))
                 return
             if path == "/api/analyze":
                 query = _query(self.path)

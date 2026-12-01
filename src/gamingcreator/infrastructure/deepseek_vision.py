@@ -839,6 +839,7 @@ class DeepSeekVisionProvider:
         *,
         stage_id: str = "vision",
         retry_delays: tuple[float, float] = (0.25, 0.5),
+        max_attempts: int = 3,
         price_snapshot: PriceSnapshot | None = None,
         input_token_ceiling: int | None = None,
     ) -> None:
@@ -846,6 +847,8 @@ class DeepSeekVisionProvider:
             not _IDENTIFIER.fullmatch(stage_id)
             or len(retry_delays) != 2
             or any(isinstance(v, bool) or not isfinite(v) or v < 0 for v in retry_delays)
+            or type(max_attempts) is not int
+            or not 1 <= max_attempts <= len(retry_delays) + 1
             or (
                 input_token_ceiling is not None
                 and (
@@ -862,6 +865,7 @@ class DeepSeekVisionProvider:
         self._recorder = recorder
         self._stage_id = stage_id
         self._retry_delays = retry_delays
+        self._max_attempts = max_attempts
         self._price_snapshot = price_snapshot
         self._input_token_ceiling = (
             input_token_ceiling
@@ -906,7 +910,7 @@ class DeepSeekVisionProvider:
         except (OSError, _SchemaError, ValueError, TypeError, AttributeError):
             return self._failed(metadata, "provider.input")
         logical_request_id = uuid4().hex
-        for attempt in range(1, 4):
+        for attempt in range(1, self._max_attempts + 1):
             remaining = deadline - monotonic()
             if context.cancelled.is_set():
                 return self._failed(metadata, "provider.cancelled", cancelled=True)
@@ -1034,7 +1038,7 @@ class DeepSeekVisionProvider:
             )
             if externally_cancelled:
                 raise asyncio.CancelledError
-            if result.error is None or not result.error.retryable or attempt == 3:
+            if result.error is None or not result.error.retryable or attempt == self._max_attempts:
                 return result
             delay = min(self._retry_delays[attempt - 1], max(0.0, deadline - monotonic()))
             try:

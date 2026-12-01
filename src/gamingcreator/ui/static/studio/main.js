@@ -757,10 +757,10 @@ function Recording({group, runId, onSelect}) {
     const run = group.runs.find((r) => r.id === runId) || group.runs.find((r) => r.completedEligible) || group.runs.find(canPreviewRun) || group.runs[0];
     return html`<div class="recording">
         <button class="row" aria-current=${group.runs.some((r) => r.id === runId)} disabled=${!canPreviewRun(run)} title=${run.sourceName + (run.completedEligible ? " · 可按内容查找片段" : run.preparedPreview ? " · 可预览原片或手动剪辑" : "")}
-            onClick=${() => onSelect(run.id)}><span class=${`dot ${run.completedEligible ? "ok" : run.preparedPreview ? "warn" : "bad"}`}></span><span class="name">${run.sourceName || run.id.slice(0, 8)}</span><span class="meta">${run.completedEligible ? "已分析" : run.preparedPreview ? "可预览" : "未就绪"}</span></button>
+            onClick=${() => onSelect(run.id)}><span class=${`dot ${run.completedEligible ? "ok" : run.preparedPreview ? "warn" : "bad"}`}></span><span class="name">${run.sourceName || run.id.slice(0, 8)}</span><span class="meta">${run.completedEligible ? "已分析" : run.status === "failed" ? "分析未完成" : run.preparedPreview ? "可预览" : "未就绪"}</span></button>
         ${group.runs.length > 1 && html`<details class="group"><summary>分析记录（${group.runs.length}）</summary>
             ${group.runs.map((version, i) => html`<button class="row" disabled=${!canPreviewRun(version)} aria-current=${version.id === runId}
-                onClick=${() => onSelect(version.id)}><span class="name">${version.analysisProfile || "分析"} · ${i + 1}</span><span class="meta">${version.completedEligible ? "查看" : version.preparedPreview ? "预览原片" : version.status === "failed" ? "分析失败" : "未完成"}</span></button>`)}
+                onClick=${() => onSelect(version.id)}><span class="name">${version.analysisProfile || "分析"} · ${i + 1}</span><span class="meta">${version.completedEligible ? "查看" : version.status === "failed" ? "分析未完成" : version.preparedPreview ? "预览原片" : "未完成"}</span></button>`)}
         </details>`}
     </div>`;
 }
@@ -943,7 +943,7 @@ function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, ma
             : run ? html`
                 <div class="field"><div class="k">录像</div><div class="v">${run.sourceName}</div></div>
                 <div class="field"><div class="k">时长</div><div class="v num">${timecode(run.durationUs || 0)}</div></div>
-                <div class="field"><div class="k">分析</div><div class="v"><span class="badge">${view ? `${view.timeline.length} 个片段 · ${view.evidence.length} 张采样帧` : run.preparedPreview ? "可预览 · 尚未按内容分析" : "读取中"}</span></div></div>
+                <div class="field"><div class="k">分析</div><div class="v"><span class="badge">${view ? `${view.timeline.length} 个片段 · ${view.evidence.length} 张采样帧` : run.preparedPreview ? (run.status === "failed" ? "可预览 · 分析未完成" : "可预览 · 尚未按内容分析") : "读取中"}</span></div></div>
                 <p class="note">${run.preparedPreview ? "在时间轴点「本机分片」，再点片段播放。按内容搜索要先做分析；手动选段不用分析。" : "点时间轴上的片段，查看它的描述和采样帧。"}</p>`
             : html`<p class="note">选中录像或片段后，这里显示它的详细信息。</p>`}
         </div>

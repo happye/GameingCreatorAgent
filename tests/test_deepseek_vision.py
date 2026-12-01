@@ -862,6 +862,49 @@ def test_each_retry_has_a_separate_durable_attempt_and_unknown_charge(
     assert ledger.reserved_cny == Decimal("0.3") and ledger.known_cost_cny == 0
 
 
+@pytest.mark.parametrize(
+    ("reply", "error_code"),
+    [
+        (HttpResponse(429, b""), "provider.rate_limit"),
+        (HttpResponse(503, b""), "provider.server"),
+        (TransportError("provider.network", True), "provider.network"),
+    ],
+)
+def test_single_attempt_keeps_unknown_charge_without_resending(
+    tmp_path: Path, reply: HttpResponse | Exception, error_code: str
+) -> None:
+    recorder = Recorder()
+    transport = FakeTransport([reply, response_fixture()], recorder)
+    ledger = BudgetLedger(Decimal(1), 10, 50)
+    reservation = Decimal("0.1")
+    provider = DeepSeekVisionProvider(
+        transport, ledger, reservation, recorder, retry_delays=(0, 0), max_attempts=1
+    )
+    result = asyncio.run(
+        provider.analyze(request_fixture(tmp_path), CancellationContext("run-1", 2))
+    )
+    assert result.status == ProviderStatus.FAILED and result.metadata.attempt == 1
+    assert result.error and result.error.code == error_code
+    assert len(transport.payloads) == len(recorder.records) == ledger.requests == 1
+    record = recorder.records[0]
+    assert record.status == InvocationStatus.FAILED and record.error_code == error_code
+    assert record.metadata.usage.cost_cny is None and ledger.unresolved_attempts == 1
+    assert ledger.reserved_cny == reservation and ledger.known_cost_cny == 0
+
+
+@pytest.mark.parametrize("max_attempts", [0, 4, True])
+def test_invalid_max_attempts_is_rejected(max_attempts: int) -> None:
+    recorder = Recorder()
+    with pytest.raises(ValueError, match="Invalid stage or retry policy"):
+        DeepSeekVisionProvider(
+            FakeTransport([], recorder),
+            BudgetLedger(Decimal(1), 10, 50),
+            Decimal("0.1"),
+            recorder,
+            max_attempts=max_attempts,
+        )
+
+
 def test_retry_does_not_inherit_previous_attempt_usage_or_model(tmp_path: Path) -> None:
     provider, _, recorder, _ = provider_fixture(
         [response_fixture(finish_reason="length", usage={"prompt_tokens": 100})]

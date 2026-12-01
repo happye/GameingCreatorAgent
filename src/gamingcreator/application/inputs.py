@@ -49,6 +49,7 @@ class PreparedAnalyze:
     resume: str | None
     retry_uncertain: bool = False
     window_failure_policy: str = "stop-v1"
+    studio_snapshot_sha256: str | None = None
 
 
 def prepare_analyze(command: AnalyzeInput, reader: InputReader) -> PreparedAnalyze:

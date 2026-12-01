@@ -33,7 +33,7 @@ window.PROGRESS_DATA = {
    "open": 5
   },
   "tdTotal": 30,
-  "humanPending": 11,
+  "humanPending": 12,
   "journeyAgentPass": 3,
   "journeyHumanUsable": 1,
   "journeyTotal": 3
@@ -1061,7 +1061,7 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
    ],
    "done": "Studio 用 Windows 原生窗口多选预览视频；素材切换清除旧选段并隔离延迟响应，短分析区间与播放范围分开显示，可串行分析多段。新项目双素材手动剪辑，以及跨录像检索入篮直接剪辑、成片和本机 B 站包均已实测",
-   "todo": "新素材的真实分析第 3 窗未通过模型输出校验，分析失败接续和新素材全链待做",
+   "todo": "真实失败录像已实测接续预览和确认入口，保留账本且不自动重发。真实续跑与新素材成功分析到剪辑待核验",
    "updated": "2026-12-01",
    "sprints": [
     "sprint-studio-workbench",
@@ -2495,7 +2495,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用已有的漫画群星与代号 Atom 分析跨录像检索、回看并入篮，刷新后从片段篮直接打开两段剪辑。调速保存、重开后导出 4.5 秒成片及七项 B 站包。零模型调用。Studio「回看前 10 名」实测 8 条返回、2 个缺位和同原片区间提示，按原区间回看并导出人工判断，正式人评待做。新素材分析接续继续处理。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
+  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用已有的漫画群星与代号 Atom 分析跨录像检索、回看并入篮，刷新后从片段篮直接打开两段剪辑。调速保存、重开后导出 4.5 秒成片及七项 B 站包。零模型调用。Studio「回看前 10 名」实测 8 条返回、2 个缺位和同原片区间提示，按原区间回看并导出人工判断，正式人评待做。Edge 实测《蓝色星原：旅谣》安全接续报价，保留两窗、跳过一窗，待发 13 窗／115 帧。真实续跑待授权。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
  ],
  "sprints": [
   {
@@ -3703,6 +3703,12 @@ window.PROGRESS_DATA = {
    "how": "Codex先给明确来源／图片／参数／最高新增费用的具体提案，再由真人批准",
    "when": "真实模型调用前；仅提供路径、继续开发或已有pending预算都不授权",
    "state": "当前无新的具体录像发送批准。Studio 实测用《蓝色星原：旅谣》实机片已在本机准备（run 77fab1dbb84a411ca09f5e7d970ba72a，计划 16 窗、142 张上传帧，上限 ¥5）。界面内发送入口交付后，真实发送前仍需核对授权。"
+  },
+  {
+   "item": "《蓝色星原：旅谣》安全接续发送许可",
+   "how": "Studio 素材 → 选中实机片 → 分析素材。原运行 `27187c34d32e4e299cc9276dd4283aa6`，保留两完成窗并跳过第三窗，只执行余下 13 窗，共 115 计划上传帧次，含随新窗再次上传的共用画面",
+   "when": "仅影响这条录像的真实接续；累计上限 ¥5，已知 ¥0.01916784，最多新增 ¥4.98083216",
+   "state": "待明确许可；Edge 本地验证确认请求在发送前拦截，没有新增费用。见[长录像接续指南](../references/long-analysis-reliability-guide.md)"
   },
   {
    "item": "P047 含真实对白的端到端验证",

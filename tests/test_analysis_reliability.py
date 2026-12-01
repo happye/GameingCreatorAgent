@@ -13,12 +13,13 @@ from test_analyze_v2 import CONFIG, WindowMedia, window_bundle
 from test_deepseek_vision import response_fixture
 
 from gamingcreator.application.analysis import AnalysisPorts, resume_analysis, run_new_analysis
+from gamingcreator.application.analysis_recovery import isolated_resume_quote
 from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE
 from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.media import SamplingParameters
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
-from gamingcreator.application.providers import ProviderStatus
+from gamingcreator.application.providers import CostStatus, ProviderStatus, ProviderUsage
 from gamingcreator.application.storage import RunStatus
 from gamingcreator.domain.errors import AppError
 from gamingcreator.infrastructure.deepseek_vision import (
@@ -563,12 +564,21 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
             store,
             price_snapshot=DEEPSEEK_FLASH_20261004,
         )
+        local_asr = replace(
+            asr_metadata(),
+            usage=ProviderUsage(
+                original_cost=Decimal(0),
+                currency="CNY",
+                cost_cny=Decimal(0),
+                cost_status=CostStatus.CONFIRMED,
+            ),
+        )
         ports = AnalysisPorts(
             WindowMedia(bundle),
-            ScriptedAsr(asr_result(ProviderStatus.NO_AUDIO)),
+            ScriptedAsr(replace(asr_result(ProviderStatus.NO_AUDIO), metadata=local_asr)),
             provider,
             store,
-            lambda request: asr_metadata(),
+            lambda request: local_asr,
         )
         try:
             with pytest.raises(AppError) as stopped:
@@ -580,6 +590,13 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
                     run_id=RUN_ID,
                 )
             assert stopped.value.code == "provider.schema"
+            assert transport.calls == 2
+            quote = await isolated_resume_quote(store, project, RUN_ID)
+            assert quote["completedStageIds"] == ["vision-000000"]
+            assert quote["rejectedStageIds"] == ["vision-000001"]
+            assert quote["remainingStageIds"] == ["vision-000002"]
+            assert quote["remainingFrames"] > 0
+            assert quote == await isolated_resume_quote(store, project, RUN_ID)
             assert transport.calls == 2
             original = await store.load_run(RUN_ID)
             attempts = await store.load_invocations(RUN_ID)
@@ -631,6 +648,9 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
             with pytest.raises(AppError) as gap:
                 await resume_analysis(selected, store, project, ports)
             assert gap.value.code == "analysis.coverage_gap" and transport.calls == 3
+            with pytest.raises(AppError) as ineligible:
+                await isolated_resume_quote(store, project, RUN_ID)
+            assert ineligible.value.code == "analysis.recovery_ineligible"
             assert (await store.load_invocations(RUN_ID))[: len(attempts)] == attempts
             with pytest.raises(AppError) as mismatch:
                 await resume_analysis(

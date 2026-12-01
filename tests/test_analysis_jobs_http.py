@@ -215,3 +215,114 @@ def test_second_live_job_in_one_project_is_refused(tmp_path, monkeypatch):
         )
     assert first == 202 and started.is_set()
     assert second == 409 and json.loads(second_raw)["code"] == "storage.analysis_busy"
+
+
+def test_recovery_requires_current_quote_and_separate_confirmation(tmp_path, monkeypatch):
+    project, _ = seed_tasks(tmp_path / "artifacts", 1)
+    with sqlite3.connect(project / "timeline.sqlite3") as database:
+        database.execute("UPDATE analysis_runs SET status='failed', error_code='provider.schema'")
+    reference = "artifacts/project"
+    quote_sha = "a" * 64
+    calls = []
+
+    async def quote(store, check_project, run_id):
+        assert check_project == project.resolve() and run_id == "run-000"
+        return {"quoteSha256": quote_sha, "maxCostCny": "5", "remainingWindows": 13}
+
+    async def execute(prepared, repository, *, allow_reanalysis, recovery_quote_sha256):
+        calls.append((prepared, recovery_quote_sha256))
+        assert allow_reanalysis is False
+        raise AppError("analysis.coverage_gap", "部分结果已保存", ExitCode.PROVIDER, "run-000")
+
+    monkeypatch.setattr("gamingcreator.ui.analysis_jobs.isolated_resume_quote", quote)
+    monkeypatch.setattr("gamingcreator.ui.analysis_jobs.execute_analyze", execute)
+    with workspace(tmp_path) as base:
+        status, _, raw = get(
+            base, "/api/analyze-recovery?" + urlencode({"project": reference, "run": "run-000"})
+        )
+        assert status == 200 and json.loads(raw)["quoteSha256"] == quote_sha
+        normal, _, normal_raw = post(base, "/api/analyze", _body(reference, "run-000"))
+        assert normal == 400 and json.loads(normal_raw)["code"] == "analysis.recovery_required"
+        body = {**_body(reference, "run-000"), "recoveryQuoteSha256": quote_sha}
+        assert post(base, "/api/analyze", body)[0] == 403
+
+        def confirm(value, path="/api/analyze"):
+            return get(
+                base,
+                path,
+                data=json.dumps(value).encode(),
+                headers={"Content-Type": "application/json", "Origin": base},
+                method="POST",
+            )
+
+        rejected_batch, _, batch_raw = confirm(
+            {
+                "project": reference,
+                "items": [{"runId": "run-000", "confirmedMaxCny": "5"}],
+                "consent": True,
+            },
+            "/api/analyze-batch",
+        )
+        assert (
+            rejected_batch == 400 and json.loads(batch_raw)["code"] == "analysis.recovery_required"
+        )
+        assert confirm({**body, "consent": False})[0] == 400
+        assert confirm({**body, "confirmedMaxCny": "6"})[0] == 400
+        stale, _, stale_raw = confirm({**body, "recoveryQuoteSha256": "b" * 64})
+        assert stale == 400 and json.loads(stale_raw)["code"] == "analysis.recovery_quote_changed"
+        assert calls == []
+        accepted, _, accepted_raw = confirm(body)
+        assert accepted == 202
+        job = _wait(base, reference, json.loads(accepted_raw)["jobId"])
+    assert job["error"]["code"] == "analysis.coverage_gap"
+    [(prepared, sent_quote)] = calls
+    assert prepared.window_failure_policy == "isolate-schema-v1"
+    assert prepared.retry_uncertain is False and sent_quote == quote_sha
+
+
+def test_studio_start_rechecks_snapshot_after_getting_writer_lock(tmp_path, monkeypatch):
+    import pytest
+
+    from gamingcreator.cli.main import execute_analyze
+    from gamingcreator.ui.analysis_jobs import _prepare
+
+    project, _ = seed_tasks(tmp_path / "artifacts", 1)
+    prepared = asyncio.run(_prepare(project, "run-000", "5"))
+    assert prepared.studio_snapshot_sha256 is not None
+    with sqlite3.connect(project / "timeline.sqlite3") as database:
+        database.execute("UPDATE analysis_runs SET status='failed', error_code='provider.schema'")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Provider was constructed for a stale Studio confirmation")
+
+    monkeypatch.setattr("gamingcreator.cli.main.vision_for_run", forbidden)
+    with pytest.raises(AppError) as rejected:
+        asyncio.run(execute_analyze(prepared, tmp_path))
+    assert rejected.value.code == "analysis.start_snapshot_stale"
+
+
+def test_studio_recovery_rechecks_confirmed_quote_in_worker(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    import pytest
+
+    from gamingcreator.application.analysis_reliability import POLICY
+    from gamingcreator.cli.main import execute_analyze
+    from gamingcreator.ui.analysis_jobs import _prepare
+
+    project, _ = seed_tasks(tmp_path / "artifacts", 1)
+    ordinary = asyncio.run(_prepare(project, "run-000", "5"))
+    prepared = replace(ordinary, window_failure_policy=POLICY, studio_snapshot_sha256=None)
+
+    async def changed_quote(store, resolved_project, run_id):
+        assert resolved_project == project.resolve() and run_id == "run-000"
+        return {"quoteSha256": "b" * 64}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Provider was constructed for a stale recovery quote")
+
+    monkeypatch.setattr("gamingcreator.cli.main.isolated_resume_quote", changed_quote)
+    monkeypatch.setattr("gamingcreator.cli.main.vision_for_run", forbidden)
+    with pytest.raises(AppError) as rejected:
+        asyncio.run(execute_analyze(prepared, tmp_path, recovery_quote_sha256="a" * 64))
+    assert rejected.value.code == "analysis.recovery_quote_stale"

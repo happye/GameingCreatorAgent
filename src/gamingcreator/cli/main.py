@@ -28,6 +28,11 @@ from gamingcreator.application.analysis import (
     resume_analysis,
     run_new_analysis,
 )
+from gamingcreator.application.analysis_recovery import (
+    isolated_resume_quote,
+    resume_snapshot_sha256,
+)
+from gamingcreator.application.analysis_reliability import POLICY
 from gamingcreator.application.analysis_reuse import (
     ReuseMatch,
     find_matches,
@@ -1109,7 +1114,11 @@ def _pinned_asr_settings(repository: Path) -> LocalAsrSettings:
 
 
 def vision_for_run(
-    recorder: InvocationRecorder, budget: BudgetLedger, price_version: str | None = None
+    recorder: InvocationRecorder,
+    budget: BudgetLedger,
+    price_version: str | None = None,
+    *,
+    max_attempts: int = 3,
 ) -> DeepSeekVisionProvider:
     if price_version is not None and price_version != DEEPSEEK_FLASH_20261004.version:
         raise invalid_config()
@@ -1119,6 +1128,7 @@ def vision_for_run(
         None,
         recorder,
         price_snapshot=DEEPSEEK_FLASH_20261004 if price_version else None,
+        max_attempts=max_attempts,
     )
 
 
@@ -1133,15 +1143,46 @@ def _require_cli_analysis_config(config: AnalysisConfig) -> None:
 
 
 async def execute_analyze(
-    prepared: PreparedAnalyze, repository: Path, *, allow_reanalysis: bool = False
+    prepared: PreparedAnalyze,
+    repository: Path,
+    *,
+    allow_reanalysis: bool = False,
+    recovery_quote_sha256: str | None = None,
 ) -> AnalyzeOutcome:
     project = prepared.project.resolve()
+    if recovery_quote_sha256 is not None and (
+        prepared.resume is None
+        or prepared.window_failure_policy != POLICY
+        or prepared.retry_uncertain
+        or prepared.config is not None
+        or prepared.max_cost_cny is not None
+        or allow_reanalysis
+    ):
+        raise AppError(
+            "analysis.recovery_quote_stale",
+            "续跑确认与保存的运行不一致。",
+            ExitCode.INPUT,
+            prepared.resume,
+        )
     _require_space(project)
     if prepared.resume is not None:
         if not (project / "timeline.sqlite3").is_file():
             raise AppError("input.resume", "找不到可续跑的项目。", ExitCode.INPUT)
         store = await SqliteTimelineStore.open(project)
         try:
+            if recovery_quote_sha256 is not None:
+                await _require_isolated_resume_quote(
+                    store, project, prepared.resume, recovery_quote_sha256
+                )
+            if prepared.studio_snapshot_sha256 is not None:
+                (snapshot,) = (await store.load_task_page(limit=1, run_id=prepared.resume)).tasks
+                if resume_snapshot_sha256(snapshot) != prepared.studio_snapshot_sha256:
+                    raise AppError(
+                        "analysis.start_snapshot_stale",
+                        "运行或费用状态已变化，请刷新分析状态并重新确认。",
+                        ExitCode.INPUT,
+                        prepared.resume,
+                    )
             try:
                 stored = await store.load_run(prepared.resume)
             except AppError as error:
@@ -1188,10 +1229,14 @@ async def execute_analyze(
                 ports = AnalysisPorts(
                     FfmpegMediaProcessor(repository),
                     asr_provider,
-                    vision_for_run(store, ledger, stored_config.price_version),
+                    (
+                        vision_for_run(store, ledger, stored_config.price_version, max_attempts=1)
+                        if recovery_quote_sha256 is not None
+                        else vision_for_run(store, ledger, stored_config.price_version)
+                    ),
                     store,
                     asr_provider.describe_request,
-                    _segment_cache(project),
+                    None if recovery_quote_sha256 is not None else _segment_cache(project),
                     admit=lambda run_id, asset: admit_workspace_analysis(
                         repository, project, run_id, asset
                     ),
@@ -1230,6 +1275,23 @@ async def execute_analyze(
         return await run_new_analysis(prepared, ports, asset, project, run_id=uuid4().hex)
     finally:
         await store.close()
+
+
+async def _require_isolated_resume_quote(
+    store: SqliteTimelineStore, project: Path, run_id: str, expected_sha256: str
+) -> None:
+    stale = AppError(
+        "analysis.recovery_quote_stale",
+        "运行、费用或窗口状态已变化，请重新核对续跑费用。",
+        ExitCode.INPUT,
+        run_id,
+    )
+    try:
+        quote = await isolated_resume_quote(store, project, run_id)
+    except AppError as error:
+        raise stale from error
+    if quote["quoteSha256"] != expected_sha256:
+        raise stale
 
 
 def _segment_cache(project: Path) -> WindowSegmentCache | None:

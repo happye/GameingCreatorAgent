@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -12,9 +13,14 @@ from typing import cast
 from uuid import uuid4
 
 from gamingcreator.application.analysis import AnalyzeOutcome
+from gamingcreator.application.analysis_recovery import (
+    isolated_resume_quote,
+    resume_snapshot_sha256,
+)
+from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE
 from gamingcreator.application.analysis_reuse import blocker_text
 from gamingcreator.application.inputs import PreparedAnalyze
-from gamingcreator.application.tasks import tasks_payload
+from gamingcreator.application.tasks import task_payload, tasks_payload
 from gamingcreator.cli.main import execute_analyze
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -111,6 +117,12 @@ def _start_block(task: dict[str, object]) -> tuple[str, str] | None:
     phase = task.get("phase")
     if phase == "completed":
         return ("analysis.already_complete", "这段录像已经分析完了，回到素材页就能按内容搜索。")
+    stages = task.get("stages")
+    if task.get("errorCode") == "provider.schema" or (
+        isinstance(stages, list)
+        and any(isinstance(stage, dict) and stage.get("id") == POLICY_STAGE for stage in stages)
+    ):
+        return ("analysis.recovery_required", "请在这段录像的分析卡单独确认安全接续。")
     sentence = _blocker_sentence(task)
     if sentence:
         return ("analysis.not_ready", f"现在还不能开始分析：{sentence}")
@@ -146,13 +158,34 @@ def _one_task(payload: dict[str, object], run_id: str) -> dict[str, object]:
 async def _prepare(project: Path, run_id: str, confirmed: str) -> PreparedAnalyze:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
-        task = _one_task(await tasks_payload(store, limit=1, run_id=run_id), run_id)
-        _require_ready(task, run_id, confirmed)
-        stored = await store.load_run(run_id)
+        (snapshot,) = (await store.load_task_page(limit=1, run_id=run_id)).tasks
+        _require_ready(task_payload(snapshot, project=project), run_id, confirmed)
     finally:
         await store.close()
-    # Resume keeps the saved video, cap and pipeline. The page cannot raise the cap.
-    return PreparedAnalyze(stored.asset.source_path, project, None, None, run_id, False, "stop-v1")
+    return PreparedAnalyze(
+        snapshot.run.asset.source_path,
+        project,
+        None,
+        None,
+        run_id,
+        studio_snapshot_sha256=resume_snapshot_sha256(snapshot),
+    )
+
+
+async def _prepare_recovery(
+    project: Path, run_id: str, confirmed: str, quote_sha256: str
+) -> PreparedAnalyze:
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        quote = await isolated_resume_quote(store, project, run_id)
+        if quote["quoteSha256"] != quote_sha256 or quote["maxCostCny"] != confirmed:
+            raise _input(
+                "接续条件已变化，请刷新分析状态并重新确认。", "analysis.recovery_quote_changed"
+            )
+        run = await store.load_run(run_id)
+        return PreparedAnalyze(run.asset.source_path, project, None, None, run_id, False, POLICY)
+    finally:
+        await store.close()
 
 
 async def _read_task(project: Path, run_id: str) -> dict[str, object] | None:
@@ -214,6 +247,7 @@ class _Job:
     run_id: str
     confirmed: str
     prepared: PreparedAnalyze
+    recovery_quote_sha256: str | None = None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
     task: asyncio.Task[AnalyzeOutcome] | None = None
@@ -245,13 +279,37 @@ class AnalysisJobs:
         self._batches: dict[str, _Batch] = {}
         self._closed = False
 
+    def recovery_quote(self, project_reference: str, run_id: str) -> dict[str, object]:
+        from gamingcreator.ui.server import resolve_project
+
+        project = resolve_project(self.repository, project_reference)
+
+        async def read() -> dict[str, object]:
+            store = await SqliteTimelineStore.open(project, read_only=True)
+            try:
+                return await isolated_resume_quote(store, project, run_id)
+            finally:
+                await store.close()
+
+        return {"project": project_reference, **asyncio.run(read())}
+
     def submit(self, document: object) -> dict[str, object]:
+        quote_sha256 = None
+        if type(document) is dict and "recoveryQuoteSha256" in document:
+            document = document.copy()
+            quote_sha256 = document.pop("recoveryQuoteSha256")
+            if type(quote_sha256) is not str or not re.fullmatch(r"[a-f0-9]{64}", quote_sha256):
+                raise _input("接续确认无效，请刷新分析状态。")
         project_reference, run_id, confirmed = _request(document)
         from gamingcreator.ui.server import resolve_project
 
         project = resolve_project(self.repository, project_reference)
-        prepared = asyncio.run(_prepare(project, run_id, confirmed))
-        job = _Job(uuid4().hex, project, run_id, confirmed, prepared)
+        prepared = asyncio.run(
+            _prepare_recovery(project, run_id, confirmed, quote_sha256)
+            if quote_sha256 is not None
+            else _prepare(project, run_id, confirmed)
+        )
+        job = _Job(uuid4().hex, project, run_id, confirmed, prepared, quote_sha256)
         with self._lock:
             if self._closed:
                 raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
@@ -508,9 +566,17 @@ class AnalysisJobs:
                 raise _input("保存的分析素材已变更，该项没有发送。")
             with self._lock:
                 job.loop = asyncio.get_running_loop()
-                job.task = asyncio.create_task(
-                    execute_analyze(job.prepared, self.repository, allow_reanalysis=False)
+                invocation = (
+                    execute_analyze(
+                        job.prepared,
+                        self.repository,
+                        allow_reanalysis=False,
+                        recovery_quote_sha256=job.recovery_quote_sha256,
+                    )
+                    if job.recovery_quote_sha256 is not None
+                    else execute_analyze(job.prepared, self.repository, allow_reanalysis=False)
                 )
+                job.task = asyncio.create_task(invocation)
                 if job.cancel_requested:
                     job.task.cancel()
                 else:

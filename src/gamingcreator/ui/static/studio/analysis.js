@@ -73,6 +73,7 @@ export function selectedQuote(document, project, row) {
         throw new Error("分析任务与当前素材不符，请刷新后重试。");
     }
     if (task.phase === "completed") return {done: row.runId};
+    if (requiresRecovery(task)) throw new Error("请在这段录像的分析卡单独确认安全接续。");
     const {progress} = task;
     const cap = task.configuration?.maxCostCny;
     const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -90,6 +91,24 @@ export function selectedQuote(document, project, row) {
 
 function validRun(id) {
     return typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+}
+
+function requiresRecovery(task) {
+    return task?.phase !== "completed" && (task?.errorCode === "provider.schema"
+        || (Array.isArray(task?.stages) && task.stages.some(stage => stage?.id === "policy-isolate-schema-v1")));
+}
+
+function checkedRecovery(quote, project, row) {
+    const positive = value => Number.isSafeInteger(value) && value > 0;
+    if (quote?.schemaVersion !== "analysis-recovery-quote-v1" || quote.project !== project
+        || quote.runId !== row.runId || quote.sourceSha256 !== row.sourceSha256
+        || quote.policyVersion !== "isolate-schema-v1" || !/^[a-f0-9]{64}$/.test(quote.quoteSha256)
+        || typeof quote.remainingCny !== "string" || typeof quote.maxCostCny !== "string" || !Number.isFinite(Number(quote.maxCostCny)) || Number(quote.maxCostCny) <= 0
+        || !positive(quote.remainingWindows) || !positive(quote.remainingFrames) || !positive(quote.plannedWindows)
+        || !Array.isArray(quote.rejectedStageIds) || !Array.isArray(quote.completedStageIds)) {
+        throw new Error("接续计划与当前素材不符，请刷新后重试。");
+    }
+    return {cap: quote.maxCostCny, recovery: quote};
 }
 
 function knownJob(job, project, runId) {
@@ -173,21 +192,30 @@ async function loadQuote(project, row, active, setState, direct) {
         if (controller.signal.aborted) return;
         let quote = null;
         let quoteError = "";
-        try { quote = direct ? selectedQuote(document, project, row) : checkedHandoff(document, project, row); }
-        catch (error) { quoteError = error.message; }
+        const task = document?.tasks?.[0];
+        const recovery = direct && document?.project === project && task?.runId === row.runId
+            && task.sourceSha256 === row.sourceSha256 && requiresRecovery(task);
+        try {
+            if (!recovery) quote = direct ? selectedQuote(document, project, row) : checkedHandoff(document, project, row);
+            else if (!job || !ACTIVE.includes(job.status)) {
+                const proposed = await client.api("/api/analyze-recovery", {project, run: row.runId}, {signal: controller.signal});
+                quote = checkedRecovery(proposed, project, row);
+            }
+        } catch (error) { quoteError = error.message; }
+        if (controller.signal.aborted) return;
         if (quote?.done || quoteError.includes("分析已完成")) {
             setState({done: row.runId});
             return;
         }
         const visibleJob = job && (ACTIVE.includes(job.status) || job.status === "failed" || job.error);
-        const task = document?.tasks?.[0];
         const cost = document?.project === project && task?.runId === row.runId
             && task.sourceSha256 === row.sourceSha256 ? task.cost : null;
+        const coverageGap = gapText({task});
         if (!quote && !visibleJob) {
-            setState({error: `核对分析任务失败。${quoteError}`, cost});
+            setState({error: `核对分析任务失败。${quoteError}`, cost, coverageGap});
             return;
         }
-        setState({...(quote || {}), job, cost, error: ""});
+        setState({...(quote || {}), job, cost, error: recovery && quoteError ? `无法安全接续。${quoteError}` : ""});
         if (job && ACTIVE.includes(job.status)) await follow(project, job, controller, setState);
     } catch (error) {
         if (!controller.signal.aborted) setState({error: `核对分析任务失败。${error.message}`});
@@ -201,7 +229,10 @@ async function runAnalysis(project, row, state, active, setState) {
     active.current = controller;
     setState((value) => ({...value, consent: false, busy: true, error: "", notice: ""}));
     try {
-        const accepted = await client.startAnalysis(analysisStartBody(project, row.runId, state.cap, true), controller.signal);
+        const request = analysisStartBody(project, row.runId, state.cap, true);
+        if (state.recovery) request.recoveryQuoteSha256 = state.recovery.quoteSha256;
+        const accepted = await client.startAnalysis(request, controller.signal);
+        if (controller.signal.aborted) return;
         if (!knownJob(accepted, project, row.runId)) throw new Error("开始的任务和这条录像不一致。");
         setState({job: accepted});
         await follow(project, accepted, controller, setState);
@@ -228,7 +259,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
     useLayoutEffect(() => {
         if (direct) void loadQuote(project, row, active, setState, true);
         return () => active.current?.abort();
-    }, [project, row.runId, direct]);
+    }, [project, row.runId, row.sourceSha256, direct]);
     const running = !!state.job && ACTIVE.includes(state.job.status);
     const start = () => {
         if (writing.current || running) return;
@@ -245,15 +276,18 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
         ${state.checking ? html`<p role="status">正在核对分析任务…</p>` : null}
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
         ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
-        ${!state.job && html`<${AnalysisCost} cost=${state.cost} />`}
+        ${!state.job && html`<${AnalysisCost} cost=${state.cost} />
+            ${state.coverageGap && html`<p class="hint">${state.coverageGap}</p>`}`}
         ${state.done && onDone ? html`<p role="status">这段已经分析完了。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
         ${state.cap && !state.done && !analysisJumpRun(state.job) ? html`<div>
+            ${state.recovery ? html`<p class="hint">已完成 ${state.recovery.completedStageIds.length} 窗，跳过已拒绝的 ${state.recovery.rejectedStageIds.length} 窗。接续计划包含未发送的 ${state.recovery.remainingWindows} 窗、${state.recovery.remainingFrames} 帧次。相邻窗口共用的画面会随新窗口再次上传。已有结果和账本会保留。</p>
+                <p class="hint">本运行累计上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。有缺口的素材保留部分结果，暂不会进入完成态检索。</p>` : html`
             <p class="hint">保存的分析上限 ¥${state.cap}（实际费用以账单为准） · 计划 ${state.windows} 个窗口、${state.frames} 张上传帧。</p>
-            <p class="hint">确认后会上传抽取的画面。完成后可按画面内容搜索片段。</p>
+            <p class="hint">确认后会上传抽取的画面。完成后可按画面内容搜索片段。</p>`}
             <label class="check"><input type="checkbox" aria-label="同意本次内容分析费用" checked=${!!state.consent} disabled=${!!state.busy || running}
-                onChange=${(event) => setState((value) => ({...value, consent: event.currentTarget.checked}))} />我同意开始这次内容分析，并确认费用上限。</label>
-            <button type="button" class="btn" disabled=${!state.consent || !!state.busy || running} onClick=${start}>确认本次调用（最高 ¥${state.cap}）</button>
+                onChange=${(event) => setState((value) => ({...value, consent: event.currentTarget.checked}))} />${state.recovery ? "我同意执行接续计划中的未发送窗口（包括随新窗口再次上传的共用画面），并确认本运行累计费用上限。" : "我同意开始这次内容分析，并确认费用上限。"}</label>
+            <button type="button" class="btn" disabled=${!state.consent || !!state.busy || running} onClick=${start}>${state.recovery ? `确认接续（累计上限 ¥${state.cap}）` : `确认本次调用（最高 ¥${state.cap}）`}</button>
             ${state.command && html`<details><summary>命令行备用方式</summary><button type="button" class="btn ghost" onClick=${copy}>复制分析命令</button>
             <textarea class="input" aria-label="分析命令（PowerShell）" readonly rows="5" value=${state.command}></textarea></details>`}
             ${state.notice ? html`<p role="status">${state.notice}</p>` : null}
