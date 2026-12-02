@@ -716,6 +716,7 @@ class CreationJobs:
             ):
                 raise ValueError("Result does not match the persisted request")
             state.update({key: report[key] for key in ("plans", "brief", "fps")})
+            state["sourceRunIds"] = request["runIds"]
             if "campaignRules" in request:
                 state["campaignRules"] = report["campaignRules"]
             if report.get("planner") == "offline-template-v1":

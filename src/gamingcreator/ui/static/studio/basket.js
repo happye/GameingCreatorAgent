@@ -208,7 +208,7 @@ function useSentenceSearch(project, runs, availableRuns, query, scope, mode) {
     return {result: result?.context === context ? result : null, submit};
 }
 
-function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}, basket, onShow, onShowTranscript}) {
+function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}, basket, onShow, onShowTranscript, onPickGap}) {
     const time = timecode(event?.startUs ?? candidate.startUs);
     const prefix = `${candidate ? `第 ${candidate.rank} 名 · ` : ""}${(run.sourceName || "").slice(0, 14)} · ${time}`;
     const selected = event ? clipSelection(event, event.sourceDurationUs) : null;
@@ -229,7 +229,8 @@ function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}
                 <span class="hit-text"><span class="meta">${prefix} · 取景 ${((selected.endUs - selected.startUs) / 1e6).toFixed(1)} 秒</span>${factsOf(event)[0] || ""}</span>
             </button>
             <button class="icon-btn" aria-pressed=${picked} aria-label=${label} title=${label}
-                onClick=${() => basket.toggle(event, run, thumb)}>${picked ? "✓" : "+"}</button>`}
+                onClick=${() => basket.toggle(event, run, thumb)}>${picked ? "✓" : "+"}</button>
+            ${onPickGap && html`<button class="btn ghost" type="button" onClick=${() => onPickGap(run, event)}>带回原方案</button>`}`}
     </div>`;
 }
 
@@ -240,12 +241,17 @@ export function SourceRangeBasketButton({basket, item}) {
         onClick=${() => basket.toggleSourceRange(item)}>${picked ? "✓" : "+"}</button>`;
 }
 
-export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscript, seed = null}) {
+export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscript, seed = null, onPickGap = null}) {
     const [query, setQuery] = useState("");
-    useEffect(() => { if (seed?.text) setQuery(seed.text); }, [seed?.at]);
     const [scope, setScope] = useState("current");
     const [mode, setMode] = useState("literal");
-    const scopedRuns = useMemo(() => scope === "all" ? recordingRuns(runs, runId) : runs.filter((r) => r.id === runId), [runs, runId, scope]);
+    const planRuns = seed?.target?.sourceRunIds;
+    useEffect(() => {
+        if (seed?.text) { setQuery(seed.text); setScope(planRuns?.length ? "plan" : "all"); }
+        else setScope(value => value === "plan" ? "current" : value);
+    }, [seed?.at]);
+    const scopedRuns = useMemo(() => scope === "all" ? recordingRuns(runs, runId)
+        : runs.filter(r => scope === "plan" ? planRuns?.includes(r.id) : r.id === runId), [runs, runId, scope, planRuns]);
     const all = useAllTimelines(project, scopedRuns);
     const searchText = query.trim();
     const sentenceMode = mode === "sentence";
@@ -260,6 +266,7 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     }) : []), [all.rows, query]);
     return html`<div class="clip-search">
         <label class="form-row">搜索范围<select class="select" aria-label="搜索范围" value=${scope} onChange=${(e) => setScope(e.currentTarget.value)}>
+            ${planRuns?.length ? html`<option value="plan">原方案的分析版本</option>` : null}
             <option value="current">当前录像</option><option value="all">全部录像（可跨游戏）</option>
         </select></label>
         <label class="form-row">搜索方式<select class="select" aria-label="搜索方式" value=${mode} onChange=${(e) => setMode(e.currentTarget.value)}>
@@ -276,11 +283,11 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
             ${usable.length && sentence.result ? html`<div class="hits" aria-live="polite">
                 ${sentence.result.loading ? html`<p class="note">正在本机搜索片段…</p>` : sentence.result.error ? html`<p class="note" role="alert">${sentence.result.error}</p>`
                     : html`<p class="hint">${sentence.result.hits.length ? `找到 ${sentence.result.hits.length} 条候选，按检索排名显示，请回看确认。` : "没有找到合适的片段，试试描述可见动作，或切换录像范围。"}</p>`}
-                ${(sentence.result.hits || []).map((hit) => html`<${SearchHit} key=${hit.candidate.candidateId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} />`)}
+                ${(sentence.result.hits || []).map((hit) => html`<${SearchHit} key=${hit.candidate.candidateId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />`)}
             </div>` : null}` : terms.length && usable.length ? html`<div class="hits">
             ${all.loading || !all.loaded ? html`<p class="note">正在读取所有录像的分析片段…</p>`
                 : html`<p class="hint">${hits.length ? `找到 ${hits.length} 段（按分析描述匹配，未经人工核对）` : "没有匹配的片段，换个词试试。"}</p>`}
-            ${hits.slice(0, 60).map((hit) => html`<${SearchHit} key=${hit.event.eventId} hit=${hit} basket=${basket} onShow=${onShow} />`)}
+            ${hits.slice(0, 60).map((hit) => html`<${SearchHit} key=${hit.event.eventId} hit=${hit} basket=${basket} onShow=${onShow} onPickGap=${onPickGap} />`)}
         </div>` : null}
     </div>`;
 }

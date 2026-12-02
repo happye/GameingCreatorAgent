@@ -2,7 +2,7 @@
 // saved version, edit it locally (trim, order, delete, speed, transition, one-line commands),
 // and save it as a new version that names its parent's receipt hash.
 import {h} from "../vendor/preact.module.js";
-import {useCallback, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {clipFrames} from "./preview.js";
@@ -340,7 +340,7 @@ export function useClipEditor(project, workId = null) {
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
-export function ClipInspector({editing, index, onSeek, basket, manual}) {
+export function ClipInspector({editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}}) {
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
@@ -385,15 +385,24 @@ export function ClipInspector({editing, index, onSeek, basket, manual}) {
             <button class="btn ghost" disabled=${index === editing.clips.length - 1} onClick=${() => editing.ops.move(clip.clipId, 1)}>后移</button>
             <button class="btn ghost danger" disabled=${editing.clips.length <= 1} onClick=${() => editing.ops.remove(clip.clipId)}>删除这段</button>
         </div>
-        ${manual ? null : inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} />`}`;
+        ${manual ? null : inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} gapPick=${gapPick} onDismissGap=${onDismissGap} />`}`;
 }
 
 // Replace this clip's footage: basket clips of the same recordings first, then any analysed clip.
-function ReplacePicker({editing, clip, basket}) {
+function ReplacePicker({editing, clip, basket, gapPick, onDismissGap}) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
     const [error, setError] = useState("");
-    const start = async () => { setOpen(true); setError(""); try { await editing.loadCandidates(); } catch (e) { setError(e.message); } };
+    const {loadCandidates} = editing;
+    const start = async () => { setOpen(true); setError(""); try { await loadCandidates(); } catch (e) { setError(e.message); } };
+    useEffect(() => {
+        if (!gapPick) return;
+        let active = true;
+        setOpen(true); setQuery(""); setError("");
+        void loadCandidates().catch(error => { if (active) setError(error.message); });
+        return () => { active = false; };
+    }, [gapPick, loadCandidates]);
+    const close = () => { setOpen(false); if (gapPick) onDismissGap(); };
     if (!open) return html`<div class="field actions-row"><button class="btn ghost" onClick=${start}>替换这段画面</button></div>`;
     const list = editing.candidates?.candidates || [];
     // Footage already in the version is not offered again (the server refuses duplicate intervals).
@@ -401,17 +410,21 @@ function ReplacePicker({editing, clip, basket}) {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const inBasket = (c) => basket?.ids.has(c.eventId);
     // Instant events (a moment, not a span) cannot become footage; keep clips of at least half a second.
-    const shown = list.filter((c) => c.endUs - c.startUs >= 500000 && c.eventId !== clip.eventId && !overlaps(c))
-        .filter((c) => terms.every((t) => (c.scriptDraft || "").toLowerCase().includes(t)))
+    const available = list.filter((c) => c.endUs - c.startUs >= 500000 && c.eventId !== clip.eventId && !overlaps(c));
+    const returned = gapPick ? available.find(c => c.runId === gapPick.runId && c.eventId === gapPick.eventId) : null;
+    const shown = available.filter(c => c !== returned && terms.every(t => (c.scriptDraft || "").toLowerCase().includes(t)))
         .sort((a, b) => inBasket(b) - inBasket(a));
+    const choice = (c) => html`<div class="hit" key=${c.candidateId}>
+        <span class="hit-text"><span class="meta">候选${list.indexOf(c) + 1} · ${inBasket(c) ? "片段篮 · " : ""}${(c.sourceName || "").slice(0, 12)} · ${(c.startUs / 1e6).toFixed(1)} 秒起 · 长 ${((c.endUs - c.startUs) / 1e6).toFixed(1)} 秒</span>${c.scriptDraft}</span>
+        <button class="btn ghost" type="button" onClick=${() => { editing.ops.replace(clip.clipId, c); close(); }}>换成这段</button></div>`;
     return html`<div class="field replace-picker"><div class="k">替换这段画面（换成 1× 原速、直接切入）</div>
         ${error ? html`<p class="hint warn">${error}</p>` : !editing.candidates ? html`<p class="note">正在读取可替换的片段…</p>` : html`
+            ${returned ? html`<section aria-label="从素材搜索带回的片段"><p class="hint">为「${gapPick.topic}」带回的片段</p>${choice(returned)}</section>`
+                : gapPick ? html`<p class="hint" role="status">带回的片段无法用于替换这个镜头。它可能来自方案未选用的录像、与现有镜头重叠，或区间太短。可以从下方候选中选片。</p>` : null}
             <input class="input" type="search" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)} placeholder="按描述筛选" aria-label="筛选替换片段" />
-            <div class="hits">${shown.slice(0, 40).map((c) => html`<div class="hit">
-                <span class="hit-text"><span class="meta">候选${list.indexOf(c) + 1} · ${inBasket(c) ? "片段篮 · " : ""}${(c.sourceName || "").slice(0, 12)} · ${(c.startUs / 1e6).toFixed(1)} 秒起 · 长 ${((c.endUs - c.startUs) / 1e6).toFixed(1)} 秒</span>${c.scriptDraft}</span>
-                <button class="btn ghost" onClick=${() => { editing.ops.replace(clip.clipId, c); setOpen(false); }}>换成这段</button></div>`)}
-                ${!shown.length && html`<p class="hint">没有可用的片段。</p>`}</div>`}
-        <div class="actions-row"><button class="btn ghost" onClick=${() => setOpen(false)}>收起</button></div>
+            <div class="hits">${shown.slice(0, 40).map(choice)}
+                ${!shown.length && html`<p class="hint">${returned ? "没有其他可用片段。" : "没有可用的片段。"}</p>`}</div>`}
+        <div class="actions-row"><button class="btn ghost" type="button" onClick=${close}>收起</button></div>
     </div>`;
 }
 

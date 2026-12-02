@@ -69,6 +69,7 @@ function App() {
     const [linkStatus, setLinkStatus] = useState(initialLink ? "正在打开指定作品…" : "");
     const [workspace, setWorkspace] = useState(initialLink ? "assets" : prefs.workspace || "assets");
     const [searchSeed, setSearchSeed] = useState(null);
+    const [gapPick, setGapPick] = useState(null);
     // Unsaved edit/publish work: leaving the workspace or project asks first (J1 data loss).
     const dirtyRef = useRef(false);
     const onDirtyChange = useCallback((value) => { dirtyRef.current = value; }, []);
@@ -85,10 +86,22 @@ function App() {
         window.addEventListener("beforeunload", warn);
         return () => window.removeEventListener("beforeunload", warn);
     }, []);
-    const findMaterial = useCallback((text) => { leave(() => { setSearchSeed({text, at: Date.now()}); setWorkspace("assets"); }); }, [leave]);
+    const findMaterial = useCallback((text, target) => { leave(() => {
+        setGapPick(null); setSearchSeed({text, target, at: Date.now()}); setWorkspace("assets");
+    }); }, [leave]);
     const [layout, setLayout] = useState({bin: prefs.bin !== false, insp: prefs.insp !== false});
     const [projects, setProjects] = useState([]);
     const [project, setProject] = useState("");
+    const gapSearch = searchSeed?.target?.project === project ? searchSeed : null;
+    const returnToGap = (run, event) => {
+        if (!gapSearch) return;
+        const target = gapSearch.target;
+        setGapPick(run && event ? {target, topic: gapSearch.text, runId: run.id, eventId: event.eventId, clipId: target.clipId} : null);
+        setSearchSeed(null);
+        setOpen({...target, gapReturn: true, at: Date.now()});
+        setLayout(value => ({...value, insp: true}));
+        setWorkspace("edit");
+    };
     const projectNavigation = useRef(0);
     const preparedPreviewIntent = useRef(null);
     const [projectDialog, setProjectDialog] = useState(null);
@@ -344,6 +357,7 @@ function App() {
     const changeProject = (target) => {
         preparedPreviewIntent.current = null;
         clearTranscript(); setPendingEvent(null);
+        setSearchSeed(null); setGapPick(null);
         setRunId(""); setProject(target);
     };
 
@@ -587,7 +601,8 @@ function App() {
                         video.current?.pause(); pendingSeek.current?.();
                         setRunId(id);
                     }} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
-                    top=${html`<${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${searchSeed} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
+                    top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
+                        <${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
@@ -607,7 +622,7 @@ function App() {
                     onOpen=${openManualPlan} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
-                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
+                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
                 : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
                     onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}

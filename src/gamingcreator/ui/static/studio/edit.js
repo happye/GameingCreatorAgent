@@ -93,7 +93,7 @@ function useOutputCanvas(stage, width, height) {
     return {width: width * scale, height: height * scale, scale};
 }
 
-export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -157,10 +157,11 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         catch (error) { if (!controller.signal.aborted) onError(error.message); return null; }
     }, []);
 
-    const showPlan = useCallback((job, selectedPlanId = null) => {
+    const showPlan = useCallback((job, selectedPlanId = null, gapReturn = false) => {
         if (!alive.current) return;
         setPlanJob(job); setRenderJob(null); setMode("plan"); setSelectedShot(null); setDurationFeedback(null);
-        const first = (job.plans || []).find((p) => p.ready && p.id === selectedPlanId) || (job.plans || []).find((p) => p.ready);
+        const first = (job.plans || []).find((p) => (p.ready || gapReturn) && p.id === selectedPlanId) || (job.plans || []).find((p) => p.ready);
+        if (gapReturn && first && !first.ready) setMessage("已返回原方案。方案还没有可编辑的镜头，可先补足素材并重新生成方案。");
         lastJob(scope, {id: job.jobId, kind: "plan", planId: first?.id || ""});
         setPlanId(first ? first.id : "");
     }, [project]);
@@ -180,7 +181,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             }
             if (job.status !== "completed") return setMessage(job.status === "failed" ? `任务失败：${job.error?.message || ""}` : "处理中…");
             setMessage(""); if (job.kind === "render") setBusy("");
-            if (job.kind === "plan") showPlan(job, target.planId);
+            if (job.kind === "plan") showPlan(job, target.planId, target.gapReturn === true);
             if (job.kind === "revision") void reopenVersion(job);
             if (job.kind === "render") {
                 setRenderJob(job); setMode("result"); lastJob(scope, {id: job.jobId, kind: "render"});
@@ -238,7 +239,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     }, [planJob?.jobId]);
     // Choosing a plan loads its editable clips (unless a saved version of it was just reopened).
     useEffect(() => {
-        if (!planJob || !planId) return;
+        if (!planJob || !plan?.ready) return;
         if (restoring.current === planId) { restoring.current = null; return; }
         void editing.load(planJob.jobId, planId, "plan");
     }, [planJob, planId]);
@@ -357,6 +358,20 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         : problem || (!editing.dirty ? "修改镜头、声音或叠加后可保存新版本" : "");
     // The inspector has three pages so sound and export stay reachable while a clip is selected.
     const [inspTab, setInspTab] = useState("shot");
+    const activeGap = gapPick && gapPick.target.project === project && gapPick.target.workId === workId
+        && gapPick.target.id === editing.base?.jobId && gapPick.target.planId === editing.base?.planId ? gapPick : null;
+    useEffect(() => {
+        if (activeGap?.clipId && editing.clips.some(clip => clip.clipId === activeGap.clipId)) {
+            editing.setSelectedId(activeGap.clipId); setInspTab("shot");
+        }
+    }, [activeGap]);
+    const findGap = (text, targetPlanId = planId) => {
+        if (!planJob || !targetPlanId) return;
+        const base = editing.base?.planId === targetPlanId && editing.status === "ready" ? editing.base : null;
+        onFindMaterial(text, {project, workId, id: base?.jobId || planJob.jobId, kind: base?.kind || "plan",
+            planId: targetPlanId, clipId: base ? editing.selectedId || null : null,
+            ready: planJob.plans.some(p => p.id === targetPlanId && p.ready), sourceRunIds: planJob.sourceRunIds || []});
+    };
     const sound = useAudioPreview(player, comparePlan && comparePlan.id !== planId ? SOURCE_ONLY_AUDIO : previewAudio, fps, planVideo, music.tracks, `${project}:${editing.base?.jobId}:${editing.base?.planId}`);
     const thumb = useCallback((item) => (item?.evidenceIds?.[0] ? client.evidenceUrl(project, item.runId, item.evidenceIds[0]) : null), [project]);
 
@@ -586,7 +601,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 <${Brief} project=${project} onAddMedia=${onAddMedia} scope=${scope} runs=${runs} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} />
                 <div class="section-label">方案${planJob ? `（${planJob.plans.length}）` : ""}</div>
                 ${planJob && planJob.candidateCountReason ? html`<p class="note">${planJob.candidateCountReason}</p>` : null}
-                ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${onFindMaterial}
+                ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${text => findGap(text, p.id)}
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
                     durationBlocked=${durationBlocked} onComplete=${() => completeDuration(p)}
                     durationMessage=${durationFeedback?.planId === p.id ? durationFeedback.text : ""}
@@ -705,10 +720,11 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                         <button class="btn ghost" disabled=${!editing.dirty || !!busy} onClick=${() => editing.ops.reset()}>撤销修改</button></div>`}</div>`}
                 <div hidden=${inspTab !== "shot"}>
                 <${TopicCoverage} plan=${comparePlan || plan} clips=${!comparePlan && matchesAdoptedEditor ? shownClips : null}
-                    preview=${!comparePlan && !!commandRows} onFind=${onFindMaterial} onSeek=${seekClip} />
+                    preview=${!comparePlan && !!commandRows} onFind=${text => findGap(text, (comparePlan || plan)?.id)} onSeek=${seekClip} />
+                ${activeGap && selectedIndex < 0 && html`<p class="hint" role="status">已带回「${activeGap.topic}」的片段。请在时间轴选择需要替换的镜头。</p>`}
                 ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
                     <${CandidateVisualScore} score=${selectedScore} />
-                    <${ClipInspector} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} /></fieldset>`
+                    <${ClipInspector} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap} /></fieldset>`
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
                 <div hidden=${inspTab !== "sound"}>

@@ -1,8 +1,10 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-02）
+## 最近一次会话（2026-12-03）
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
+
+P024 实拍从 1V1 主题缺口找素材、带回原作品第 1 镜头、确认替换、保存重开及核对引用。仅使用原方案候选，零模型调用。证据 `.cache/scratch/studio-gap-roundtrip-20261202/`。
 
 第 3 批按镜头旁白已从 Edge 实拍验证相邻两段合成、改一段、保存重开、MP4 与 SRT。产物在 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`，声音和创作质量留待人评。
 

@@ -204,17 +204,28 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             )
             page.get_by_role("tab", name="剪辑").click()
             # P024: a missing topic offers a one-click search in the Assets workspace.
-            page.get_by_role("button", name="在素材里找「Boss战」").click()
+            gap = page.get_by_role("button", name="在素材里找「Boss战」")
+            origin_plan = gap.locator("xpath=ancestor::article[1]").get_attribute("data-plan-id")
+            gap.click()
             playwright.expect(page.get_by_role("tab", name="素材")).to_have_attribute(
                 "aria-selected", "true"
             )
             playwright.expect(page.get_by_label("搜索片段")).to_have_value("Boss战")
+            playwright.expect(page.get_by_label("搜索范围")).to_have_value("plan")
             # Work lists use Chinese states and mark the newest finished item.
             playwright.expect(
                 page.locator(".row .meta", has_text="最新 · 打开").first
             ).to_be_visible()
             # Finished renders show their frame size so attempts can be told apart.
             playwright.expect(page.locator(".video-facts").first).to_contain_text("横屏 1280×720")
+            page.get_by_role("button", name="返回原方案", exact=True).click()
+            playwright.expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
+                "aria-selected", "true"
+            )
+            playwright.expect(page.locator(".plan")).to_have_count(2)
+            playwright.expect(page.locator(f'[data-plan-id="{origin_plan}"] .plan')).to_have_attribute(
+                "aria-current", "true"
+            )
             assert not errors
             browser.close()
     finally:
@@ -742,13 +753,13 @@ def test_replace_clip_saves_and_follow_up_edit_keeps_manifest(fixture_name, requ
             choices = page.get_by_role("button", name="换成这段")
             playwright.expect(choices.first).to_be_visible()
             choices.first.click()
-            page.get_by_role("button", name="保存版本").click()
+            page.get_by_role("button", name="保存版本", exact=True).click()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
             page.reload()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
             page.locator(".timeline .clip").last.click()
             page.get_by_label("速度").select_option("2/1")
-            page.get_by_role("button", name="保存版本").click()
+            page.get_by_role("button", name="保存版本", exact=True).click()
             playwright.expect(page.get_by_text("已保存为新版本。")).to_be_visible()
             assert not errors
             browser.close()
