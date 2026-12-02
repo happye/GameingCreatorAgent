@@ -24,7 +24,7 @@ Studio 在页内新建及打开项目。添加视频默认走 Windows 系统窗�
 
 已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。见 [HANDOFF](HANDOFF.md)。
 
-近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。
+实拍两段批量导入已验证停止、刷新、继续与打开分析卡。[联通清单](docs/exec-plans/studio-feature-connection.md)和[看板](docs/progress/index.html)保留逐项证据。
 
 ## 费用与授权
 

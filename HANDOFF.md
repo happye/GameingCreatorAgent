@@ -4,6 +4,8 @@
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
 
+《奇迹暖暖》和《饥困荒野》实拍批量准备已验证停止、刷新、继续及打开分析卡。原批次与录像 ID 保留，首段直接复用，零视觉发送。证据 `.cache/scratch/studio-prepare-resume-bcef6f/`。
+
 按第 2 批继续。Edge 实拍验证语音、画面文字可回看、入篮并在刷新后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后仍可查看原分析、定位 88 秒并直接剪辑。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。分析接续真发与正式人评待做；第 3 批旁白保留为未提交草稿。
 
 添加素材默认使用 Windows 原生选片，实测缩略图、Alt+P 预览、取消重开、双选导入并播放，在 `.cache/scratch/studio-windows-picker-20261129/`。Edge 在 test02 从已分析《异人之下》切到《饥困荒野》两个来源，延迟媒体及刷新响应时选择仍正常。批量分析一次确认最多 20 段及合计上限，逐条经已有确认门禁串行执行。真实 UI 用模拟任务核对确认、逐项状态和跳回；未发送付费批次。素材、预览和时间轴布局调整，证据 `.cache/scratch/studio-switch-user/`。
