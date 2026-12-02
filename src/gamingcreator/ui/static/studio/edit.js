@@ -713,6 +713,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 </div>
                 <div hidden=${inspTab !== "sound"}>
                 ${editable ? html`<${AudioPanel} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
+                    shotNarrationDisabled=${!!busy || overlayBusy || !!comparePlan || !matchesAdoptedEditor}
                     musicSuggestionsDisabled=${!!busy} projectLibraryDisabled=${!!busy || commandPreview || !!comparePlan || !matchesAdoptedEditor} editing=${editing} project=${project}
                     game=${planJob?.brief?.game || ""} fps=${fps} totalUs=${player.totalUs} music=${music} onBusy=${setAudioBusy} />
                     <${BeatSnap} editing=${editing} blocked=${!!busy || command?.owner === "assistant" || !!commandOverlays} onPreview=${setBeatRows} />`

@@ -263,6 +263,91 @@ def test_resynth_late_result_preserves_undone_audio(attached):
     expect(start).to_have_value("1.0")
 
 
+def test_shot_narration_checks_selected_saved_clip_and_undoes_once(attached):
+    page, expect = attached.page, attached.expect
+    response = page.request.get(
+        f"http://127.0.0.1:{attached.port}/api/creation/jobs/{attached.revision}/edit",
+        params={"planId": "hook-first"},
+    )
+    assert response.ok
+    saved = response.json()
+    page.evaluate(
+        """asset => {
+            const originalFetch = window.fetch;
+            const response = data => new Response(JSON.stringify(data), {
+                headers: {'Content-Type': 'application/json'}
+            });
+            window.shotPosts = [];
+            window.fetch = async (url, options) => {
+                const path = String(url);
+                if (path.endsWith('/api/creation/narrations') && options?.method === 'POST') {
+                    window.shotPosts.push(JSON.parse(options.body));
+                    return response({jobId: '2'.repeat(31) + window.shotPosts.length});
+                }
+                if (path.includes('/api/creation/jobs/' + '2'.repeat(31))) {
+                    const attempt = Number(path.at(-1));
+                    const request = window.shotPosts[attempt - 1];
+                    const segmentPlacement = {...request.segment, startFrame: 30, gainDb: -6, ducking: 'off'};
+                    if (attempt === 1) await new Promise(resolve => { window.releaseShot = resolve; });
+                    if (attempt === 2) segmentPlacement.clipId = '0'.repeat(64);
+                    return response({status: 'completed', narrationAsset: {
+                        ...asset, assetJobId: path.split('/').at(-1), receiptSha256: '3'.repeat(64),
+                        text: request.text, segmentPlacement
+                    }});
+                }
+                return originalFetch(url, options);
+            };
+        }""",
+        saved["narrationAsset"],
+    )
+    clips = page.locator(".timeline .clip")
+    box = page.get_by_role("textbox", name="选中镜头旁白文字")
+    apply = page.get_by_role("button", name="本机合成选中镜头旁白", exact=True)
+    status = page.get_by_label("选中镜头旁白状态")
+    attached_text = page.get_by_label("正在使用的旁白文字")
+
+    def select(index):
+        clips.nth(index).press("Enter")
+        page.get_by_role("tab", name="声音", exact=True).click()
+
+    select(0)
+    box.fill("切换镜头后迟到的旁白")
+    assert page.evaluate("window.shotPosts.length") == 0
+    apply.click()
+    page.wait_for_function("() => !!window.releaseShot")
+    select(1)
+    expect(box).to_have_value("")
+    page.evaluate("window.releaseShot()")
+    expect(attached_text).to_have_text(attached.text)
+    box.fill("选中镜头的新旁白")
+    apply.click()
+    expect(status).to_contain_text("与选中镜头或剪辑版本不一致")
+    expect(attached_text).to_have_text(attached.text)
+    apply.click()
+    expect(status).to_contain_text("已应用选中镜头的旁白和字幕")
+    expect(attached_text).to_have_text("选中镜头的新旁白")
+
+    posts = page.evaluate("window.shotPosts")
+    assert len(posts) == 3
+    for payload, index in zip(posts, (0, 1, 1), strict=True):
+        assert payload["projectId"] == "artifacts/project"
+        assert payload["voiceId"] == saved["narrationAsset"]["voice"]["voiceId"]
+        assert "costConfirmationYuan" not in payload
+        assert payload["segment"] == {
+            "parentJobId": attached.revision,
+            "planId": "hook-first",
+            "clipId": saved["clips"][index]["clipId"],
+            "expectedParentReceiptSha256": saved["expectedParentReceiptSha256"],
+        }
+
+    undo = page.get_by_role("button", name="撤销一步", exact=True)
+    undo.click()
+    expect(attached_text).to_have_text(attached.text)
+    expect(undo).to_be_disabled()
+    page.get_by_role("button", name="重做", exact=True).click()
+    expect(attached_text).to_have_text("选中镜头的新旁白")
+
+
 def test_undo_new_asset_preserves_each_assets_draft(attached):
     page, expect = attached.page, attached.expect
     page.get_by_role("button", name="编辑旁白文字", exact=True).click()

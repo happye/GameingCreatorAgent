@@ -4,9 +4,11 @@
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
 
+第 3 批按镜头旁白已从 Edge 实拍验证相邻两段合成、改一段、保存重开、MP4 与 SRT。产物在 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`，声音和创作质量留待人评。
+
 《奇迹暖暖》和《饥困荒野》实拍批量准备已验证停止、刷新、继续及打开分析卡。原批次与录像 ID 保留，首段直接复用，零视觉发送。证据 `.cache/scratch/studio-prepare-resume-bcef6f/`。
 
-按第 2 批继续。Edge 实拍验证语音、画面文字可回看、入篮并在刷新后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后仍可查看原分析、定位 88 秒并直接剪辑。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。分析接续真发与正式人评待做；第 3 批旁白保留为未提交草稿。
+按第 2 批继续。Edge 实拍验证语音、画面文字可回看、入篮并在刷新后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后仍可查看原分析、定位 88 秒并直接剪辑。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。分析接续真发与正式人评待做。
 
 添加素材默认使用 Windows 原生选片，实测缩略图、Alt+P 预览、取消重开、双选导入并播放，在 `.cache/scratch/studio-windows-picker-20261129/`。Edge 在 test02 从已分析《异人之下》切到《饥困荒野》两个来源，延迟媒体及刷新响应时选择仍正常。批量分析一次确认最多 20 段及合计上限，逐条经已有确认门禁串行执行。真实 UI 用模拟任务核对确认、逐项状态和跳回；未发送付费批次。素材、预览和时间轴布局调整，证据 `.cache/scratch/studio-switch-user/`。
 
@@ -18,6 +20,6 @@ Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野
 
 ## 下一优先级与约束
 
-按用户要求优先打通功能。手动剪辑已接通。默认 8765 的 Edge 新建项目后导入实机和宣传片，标非零入出点并调换顺序，刷新保留选段；拖动方案预览及输出时间轴，修改速度后保存版本、刷新并用该版本导出 MP4 与 B 站包。ZIP 7 项，无模型调用。证据 `.cache/scratch/studio-manual-e2e-20261129/`。首批用漫画群星与代号 Atom 已有分析从 Studio 跨录像检索、入篮、刷新、直接剪辑并调速保存，再刷新后导出 4.5 秒 MP4 和七项 B 站包。零模型调用，证据 `.cache/scratch/studio-search-to-package-de8eb9/`。Studio「回看前 10 名」已用同一真实查询实测两缺位、原片 20 秒回看、人工判断导出，证据 `.cache/scratch/studio-ten-slot-20261201/`。Studio 已接通单条失败分析的安全接续，Edge 只读显示《蓝色星原：旅谣》两窗完成、一窗拒绝、13 窗／115 张待发送。已知 ¥0.01916784，累计上限 ¥5。写锁内重验确认，显式接续每窗仅尝试一次。测试拦截发送，证据 `.cache/scratch/studio-recovery-quote-20261201/`。真实续跑需新的具体授权，并继续验证分析成功到剪辑。第三批已新增「AI 只换选中镜头」，Atom 实拍隔离试验只换第 2 段，保留 135 帧总长，撤销、重做、保存、重开和 MP4 实测。零远端请求，证据 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`。剩余按段旁白和字幕同步修改。详见 [联通清单](docs/exec-plans/studio-feature-connection.md)。J2 十槽、J3 干净机留到验收。
+按用户要求优先打通功能。手动剪辑已接通。默认 8765 的 Edge 新建项目后导入实机和宣传片，标非零入出点并调换顺序，刷新保留选段；拖动方案预览及输出时间轴，修改速度后保存版本、刷新并用该版本导出 MP4 与 B 站包。ZIP 7 项，无模型调用。证据 `.cache/scratch/studio-manual-e2e-20261129/`。首批用漫画群星与代号 Atom 已有分析从 Studio 跨录像检索、入篮、刷新、直接剪辑并调速保存，再刷新后导出 4.5 秒 MP4 和七项 B 站包。零模型调用，证据 `.cache/scratch/studio-search-to-package-de8eb9/`。Studio「回看前 10 名」已用同一真实查询实测两缺位、原片 20 秒回看、人工判断导出，证据 `.cache/scratch/studio-ten-slot-20261201/`。Studio 已接通单条失败分析的安全接续，Edge 只读显示《蓝色星原：旅谣》两窗完成、一窗拒绝、13 窗／115 张待发送。已知 ¥0.01916784，累计上限 ¥5。写锁内重验确认，显式接续每窗仅尝试一次。测试拦截发送，证据 `.cache/scratch/studio-recovery-quote-20261201/`。真实续跑需新的具体授权，并继续验证分析成功到剪辑。第三批已新增「AI 只换选中镜头」，Atom 实拍隔离试验只换第 2 段，保留 135 帧总长，撤销、重做、保存、重开和 MP4 实测。零远端请求，证据 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`。详见 [联通清单](docs/exec-plans/studio-feature-connection.md)。J2 十槽、J3 干净机留到验收。
 
 文字月 ¥30、单条 ¥1。指定视觉月 ¥50，具体素材须经过发送确认。本机语音。真实发布和支付另需授权。最近完整验证仍是用户中止的 2026-11-17 批次。

@@ -118,7 +118,7 @@ def project_timing(
             "图层超出修改后的成片时长。请启用随原镜移动、调整图层时长或修改指令。"
         ) from error
     return {
-        **project_narration(jobs, request, chain, frames),
+        **project_narration(jobs, request, chain, frames, revised),
         "overlays": layers.to_json(),
         "overlayAssets": [public_asset(asset) for asset in resolve_assets(library, layers)],
     }
@@ -216,7 +216,7 @@ def project_clips(jobs: Any, request: dict[str, Any], chain: Any, manifest: Any)
 
 
 def project_narration(
-    jobs: Any, request: dict[str, Any], chain: Any, frames: int
+    jobs: Any, request: dict[str, Any], chain: Any, frames: int, revised: dict[str, Any]
 ) -> dict[str, Any]:
     selection = narration_jobs.resolve(
         jobs,
@@ -226,6 +226,7 @@ def project_narration(
         frames,
         chain.plan.fps,
         read_only=True,
+        placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
     )
     artifact = (
         narration_jobs.asset(jobs, selection, chain.project_id, read_only=True)

@@ -293,7 +293,7 @@ class CreationJobs:
                     "overlays",
                 }
                 if kind == "revision"
-                else {"costConfirmationYuan"}
+                else {"costConfirmationYuan", "segment"}
                 if kind == "narration"
                 else {"coverTitle"}
                 if kind == "publication"
@@ -382,6 +382,10 @@ class CreationJobs:
                     request_id, request["projectId"], request["text"], request["voiceId"]
                 )
                 try:
+                    if "segment" in request:
+                        from gamingcreator.ui.narration_segment_jobs import resolve
+
+                        resolve(self, request)
                     reused = narration_jobs.paid_gate(self, request)
                 except ValueError as error:
                     raise fail("creation.input", str(error)) from error
@@ -478,7 +482,8 @@ class CreationJobs:
                         OverlayAssetLibrary(self.repository), request, chain.overlays, frames
                     )
                     narration_jobs.resolve(
-                        self, request, chain.narration, chain.project_id, frames, chain.plan.fps
+                        self, request, chain.narration, chain.project_id, frames, chain.plan.fps,
+                        placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
                     )
                 elif self.read(self.directory(parent_id) / "status.json")["kind"] != "revision":
                     raise fail("creation.conflict", "请选择已完成编辑版本。", True)
@@ -1020,6 +1025,11 @@ class CreationJobs:
                 "media.disk_space",
             ):
                 state["error"] = {"code": error.code, "message": error.message}
+            if state["kind"] == "narration" and "segment" in request:
+                from gamingcreator.ui.narration_segment_jobs import SegmentNarrationError
+
+                if isinstance(error, SegmentNarrationError):
+                    state["error"] = {"code": "creation.narration_segment", "message": str(error)}
         finally:
             state["updatedAt"] = datetime.now(UTC).isoformat()
             try:
@@ -1028,7 +1038,7 @@ class CreationJobs:
                         if (
                             directory.name in self.narration_cancel_requests
                             or (directory / "cancel-requested.json").exists()
-                        ) and state["status"] == "completed":
+                        ) and (state["status"] == "completed" or "segment" in request):
                             state["status"] = "interrupted"
                             state.pop("narrationAsset", None)
                             # A cancelled asset is never attachable; drop its owned files.

@@ -167,10 +167,19 @@ def verify_asset(jobs: Any, directory: Path, state: dict[str, Any], stored: dict
         or receipt["projectId"] != state["projectId"]
         or receipt["requestId"] != request["requestId"]
         or artifact.voice.voice_id != request["voiceId"]
-        or artifact.text_path.read_bytes().decode("utf-8") != request["text"]
     ):
         raise ValueError("Narration result differs from its saved request.")
-    state["narrationAsset"] = public(directory.name, artifact)
+    result = public(directory.name, artifact)
+    if "segment" in request:
+        from gamingcreator.ui.narration_segment_jobs import verify
+
+        result["segmentPlacement"] = verify(request, artifact)
+    elif (
+        receipt["schemaVersion"] != "creation-narration-receipt-v1"
+        or artifact.text_path.read_bytes().decode("utf-8") != request["text"]
+    ):
+        raise ValueError("Narration result differs from its saved text.")
+    state["narrationAsset"] = result
 
 
 def asset(
@@ -200,6 +209,7 @@ def resolve(
     fps: int,
     *,
     read_only: bool = False,
+    placement_context: tuple[str, str, str, dict[str, Any]] | None = None,
 ) -> NarrationSelection | None:
     selection = inherited
     if "narration" in request:
@@ -210,6 +220,10 @@ def resolve(
         )
     if selection is not None:
         source = asset(jobs, selection, project_id, read_only=read_only)
+        if inherited is None or inherited.asset_job_id != selection.asset_job_id:
+            from gamingcreator.ui.narration_segment_jobs import check_attachment
+
+            check_attachment(jobs.read(source.receipt_path), selection, request, placement_context, fps)
         try:
             validate_narration_fit(selection, source.sample_count, source.sample_rate, frames, fps)
         except ValueError as error:
@@ -228,6 +242,11 @@ async def generate(jobs: Any, directory: Path, request: dict[str, Any]) -> None:
     narration = NarrationRequest(
         request["requestId"], request["projectId"], request["text"], request["voiceId"]
     )
+    if "segment" in request:
+        from gamingcreator.ui.narration_segment_jobs import generate as generate_segment
+
+        await generate_segment(jobs, directory, request, narration, context)
+        return
     if not narration.voice_id.startswith(CLOUD):
         await synthesize_local_narration(narration, jobs.safe(directory / "result"), context)
         return

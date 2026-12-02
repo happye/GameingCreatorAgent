@@ -327,6 +327,7 @@ def load_chain(
             plan.frames,
             plan.fps,
             read_only=read_only,
+            placement_context=(parent_sha, plan_id, root_sha, revised),
         )
         edl, parent_sha = revised, digest
     ancestry = [
@@ -452,7 +453,8 @@ def save_revision(jobs: Any, directory: Path, request: dict[str, Any], chain: Ch
         metadata["subtitleOverrides"] = request["subtitleOverrides"]
     resolve_audio(jobs, request, chain.audio_mix)
     frames = revised["segments"][-1]["outputStartFrame"] + revised["segments"][-1]["outputFrames"]
-    narration_jobs.resolve(jobs, request, chain.narration, chain.project_id, frames, chain.plan.fps)
+    narration_jobs.resolve(jobs, request, chain.narration, chain.project_id, frames, chain.plan.fps,
+                           placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised))
     resolve_selection(OverlayAssetLibrary(jobs.repository), request, chain.overlays, frames)
     if "audioMix" in request:
         metadata["audioMix"] = request["audioMix"]
@@ -513,7 +515,7 @@ async def render_revision(
     if chain.narration is not None:
         narration_kwargs = {
             "narration": chain.narration,
-            "narration_artifact": narration_jobs.asset(jobs, chain.narration, chain.project_id),
+            "narration_artifact": chain.narration_asset,
         }
     if chain.overlays.items:
         narration_kwargs["overlays"] = chain.overlays

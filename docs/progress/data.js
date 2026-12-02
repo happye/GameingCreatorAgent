@@ -589,9 +589,9 @@ window.PROGRESS_DATA = {
     "2026-11-15: saved-revision text-only AI narration with frozen knowledge, source quotes, manual adoption and free local synthesis; revision-v4, work budgets, response-loss read-only recovery and stale UI guards verified with fake transport. Real-model naturalness and human acceptance remain unassessed.",
     "2026-11-20: Studio can draft local showcase narration from themes retained by the saved timeline, then use local Huihui synthesis and export. Real Comic Stars footage produced a 60-second H.264/AAC video and a seven-file Bilibili package. See sprint-showcase-narration."
    ],
-   "done": "AI按保存镜头与知识起草，可核对逐句引用并合成本机语音；玩法展示的本机稿按当前片段顺序优先讲必讲主题，漫画群星 60 秒成片及 B 站包已验证",
+   "done": "AI 可按保存镜头和知识起草并显示引用。Atom 实拍已在声音页给相邻镜头改稿、合成本机语音，保存重开并导出",
    "todo": "真实新稿链路通过，但语义、自然度与听感仍待人评；旧14秒39字超预算失败原件保持且不重发，不提升J1质量状态",
-   "updated": "2026-11-20",
+   "updated": "2026-12-02",
    "sprints": [
     "sprint-showcase-narration",
     "sprint-narration-script",
@@ -616,9 +616,9 @@ window.PROGRESS_DATA = {
     "2026-11-08: Studio edits attached narration, restores per-asset local drafts and resynthesizes with free local voices into a new revision. Late results and asset-switch draft isolation verified; real WAV/MP4/7-file package chain uses explicit fake voice engine. Voice quality and human acceptance remain unassessed.",
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
-   "done": "本机语音旁白可试听、调位置/音量/闪避、编辑重合成；Windows 实测记录四句 PCM 时序，字幕在 Studio 预览和导出中随旁白移动",
+   "done": "本机旁白可试听、调位置和音量。Atom 实拍相邻镜头独立配音，更新一段后重开导出 4.5 秒 MP4 与两段对应 SRT",
    "todo": "本机声音授权未知；云端配音需付费单独批准；音质未人工评审",
-   "updated": "2026-11-20",
+   "updated": "2026-12-02",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",
@@ -2497,7 +2497,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。实拍跨录像检索已走到 4.5 秒成片及七项 B 站包。第 2 批已实测语音、画面文字和采样帧回看后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后可入篮剪辑。正式十槽人评和《蓝色星原：旅谣》真实接续待做。代号 Atom 指定镜头替换已实测，按段旁白待办。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。见 [HANDOFF](HANDOFF.md)。\n\n实拍两段批量导入已验证停止、刷新、继续与打开分析卡。[联通清单](docs/exec-plans/studio-feature-connection.md)和[看板](docs/progress/index.html)保留逐项证据。"
+  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。实拍跨录像检索已走到 4.5 秒成片及七项 B 站包。第 2 批已实测语音、画面文字和采样帧回看后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后可入篮剪辑。正式十槽人评和《蓝色星原：旅谣》真实接续待做。代号 Atom 指定镜头替换已实测。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。见 [HANDOFF](HANDOFF.md)。\n\n实拍两段导入已验证停止、刷新、继续与打开分析卡。Atom 相邻镜头本机配音、单段修改和重开导出 MP4/SRT 已实测。[联通清单](docs/exec-plans/studio-feature-connection.md)和[看板](docs/progress/index.html)保留证据。"
  ],
  "sprints": [
   {

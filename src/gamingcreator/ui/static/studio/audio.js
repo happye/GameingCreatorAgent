@@ -551,10 +551,79 @@ function ProjectMusicLibrary(props) {
     </details>`;
 }
 
-export function AudioPanel({commandPreview = false, musicSuggestion, musicSuggestionsDisabled = false, projectLibraryDisabled = false,
+function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId, voicesStatus, blocked}) {
+    const [text, setText] = useState("");
+    const [status, setStatus] = useState({});
+    const request = useRef(null);
+    const view = useRef(null);
+    if (view.current?.epoch !== editing.editEpoch || view.current?.blocked !== blocked) {
+        view.current = {epoch: editing.editEpoch, blocked};
+    }
+    useLayoutEffect(() => () => request.current?.abort(), []);
+
+    const original = editing.audio.narration;
+    const voiceId = original ? editing.audio.asset?.voice?.voiceId : defaultVoiceId;
+    const voice = voices.find(v => v.voiceId === voiceId && v.paid === false);
+    const index = editing.editor?.clips.findIndex(clip => clip.clipId === segment.clipId) ?? -1;
+    const clip = editing.editor?.clips[index];
+    const problem = !clip ? "请在时间轴上选中一个镜头。"
+        : blocked ? "请先结束当前操作，再编辑镜头旁白。"
+        : editing.dirty ? "请先保存当前剪辑版本。"
+        : voicesStatus || (!voice ? (original ? "需要原旁白的本机音色，当前音色不可用。" : "未找到已安装的本机音色。") : "");
+
+    const synthesize = async () => {
+        if (problem || request.current || !text.trim()) return;
+        const controller = new AbortController();
+        request.current = controller;
+        const startedFrom = view.current;
+        const active = () => !controller.signal.aborted;
+        const current = () => active() && view.current === startedFrom;
+        setStatus({busy: true, message: "正在用本机声音合成选中镜头的旁白…"});
+        try {
+            const accepted = await client.submit("narration", {projectId: project, text: text.trim(), voiceId, segment}, scope);
+            if (!current()) return;
+            const done = await client.settle(accepted.jobId, controller.signal);
+            if (!current()) return;
+            client.forgetIntent("narration", scope);
+            if (done.status !== "completed") throw Error(done.error?.message || client.jobStatus(done.status));
+            const asset = done.narrationAsset;
+            const placement = asset?.segmentPlacement;
+            const startFrame = Math.min(original?.startFrame ?? clip.outputStartFrame, clip.outputStartFrame);
+            const gainDb = original?.gainDb ?? 0;
+            const ducking = original?.ducking ?? "off";
+            if (asset?.assetJobId !== accepted.jobId || asset.voice?.voiceId !== voiceId
+                || !/^[a-f0-9]{64}$/.test(asset.receiptSha256) || !placement
+                || Object.entries(segment).some(([key, value]) => placement[key] !== value)
+                || placement.startFrame !== startFrame || placement.gainDb !== gainDb || placement.ducking !== ducking) {
+                throw Error("返回的旁白与选中镜头或剪辑版本不一致。");
+            }
+            editing.ops.narration({assetJobId: asset.assetJobId, receiptSha256: asset.receiptSha256,
+                startFrame, gainDb, ducking}, asset);
+            setStatus({message: "已应用选中镜头的旁白和字幕。可试听、撤销或保存版本。"});
+        } catch (error) {
+            if (current()) setStatus({error: true, message: `选中镜头旁白合成失败：${error.message}`});
+        } finally {
+            request.current = null;
+            if (active() && !current()) setStatus({error: true, message: "编辑状态已变化，当前音轨已保留。"});
+        }
+    };
+
+    return html`<div class="rules-result" role="group" aria-label="选中镜头旁白">
+        ${clip && html`<p class="hint">第 ${index + 1} 个镜头${voice ? ` · ${voice.description}（本机）` : ""}</p>
+            <label class="form-row">选中镜头旁白文字<textarea class="input" rows="3" value=${text} disabled=${!!problem || status.busy}
+                onInput=${event => setText(event.currentTarget.value)}></textarea></label>
+            <button type="button" class="btn" disabled=${!!problem || status.busy || !text.trim()} onClick=${synthesize}>本机合成选中镜头旁白</button>`}
+        ${problem && html`<p class="hint">${problem}</p>`}
+        ${status.message && html`<p class=${status.error ? "note warn" : "note"} role="status" aria-label="选中镜头旁白状态">${status.message}</p>`}
+    </div>`;
+}
+
+export function AudioPanel({commandPreview = false, musicSuggestion, musicSuggestionsDisabled = false, projectLibraryDisabled = false, shotNarrationDisabled = false,
     editing, project, game = "", fps, totalUs, music, onBusy}) {
     const {audio} = editing;
     const [voices, setVoices] = useState([]);
+    const [defaultLocalVoiceId, setDefaultLocalVoiceId] = useState("");
+    const [voicesStatus, setVoicesStatus] = useState("正在读取本机音色…");
     const [billing, setBilling] = useState({spent: 0, cap: 0});
     const [voiceId, setVoiceId] = useState("");
     const [script, setScript] = useState(null);
@@ -585,6 +654,9 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const currentDraftKey = draftKey(project, baseJobId, planId, revisionOpen ? attachedAssetJobId : "");
     const attachedDraftKey = draftKey(project, baseJobId, planId, attachedAssetJobId || "");
     const projectLibraryScope = JSON.stringify([project, baseJobId, planId, editing.editor?.expectedParentReceiptSha256]);
+    const segment = {parentJobId: baseJobId, planId, clipId: editing.selectedId,
+        expectedParentReceiptSha256: editing.editor?.expectedParentReceiptSha256};
+    const segmentScope = JSON.stringify(["shot-narration", project, segment]);
     const libraryDisabled = projectLibraryDisabled || commandPreview || !!working || editing.status !== "ready";
     const libraryTarget = useRef(null);
     libraryTarget.current = {scope: projectLibraryScope, disabled: libraryDisabled || music.refreshing || !!music.error};
@@ -606,8 +678,11 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
             setBilling({spent: data.spentThisMonthYuan || 0, cap: data.monthlyCapYuan || 0});
             const chinese = (data.voices || []).find((v) => !v.paid && (v.language === "804" || /chinese|中文/i.test(v.description)));
             const preferred = (data.voices || []).find((v) => v.voiceId === data.defaultVoiceId && !v.paid);
-            setVoiceId((preferred || chinese || (data.voices || []).find((v) => !v.paid))?.voiceId || "");
-        }).catch(() => setVoices([]));
+            const defaultId = (preferred || chinese || (data.voices || []).find((v) => !v.paid))?.voiceId || "";
+            setVoiceId(defaultId);
+            setDefaultLocalVoiceId(defaultId);
+            setVoicesStatus("");
+        }).catch(error => { setVoices([]); setVoicesStatus(`读取本机音色失败：${error.message}`); });
     }, []);
 
     // Scope change: bump epochs; do not write old text into the new key.
@@ -1025,6 +1100,9 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 <button type="button" class="btn ghost" disabled=${!!working} aria-label="手写旁白稿" onClick=${startHandwritten}>手写旁白稿</button>
             </div>`}
         ${ai.view}
+        <${ShotNarration} key=${segmentScope} scope=${segmentScope} segment=${segment} editing=${editing} project=${project}
+            voices=${voices} defaultVoiceId=${defaultLocalVoiceId} voicesStatus=${voicesStatus}
+            blocked=${shotNarrationDisabled || commandPreview || !!working || ai.busy || !baseJobId || !segment.expectedParentReceiptSha256} />
         </div>
         <${KnowledgePanel} key=${`${project}:${String(game || "")}`} project=${project} game=${game || ""} />
         <div class="field audio-panel"><div class="k">配乐与原声</div>

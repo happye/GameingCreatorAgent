@@ -7,7 +7,6 @@ from gamingcreator.application.creation_editing import validate_revision
 from gamingcreator.application.creation_replacements import validate_revision_v4
 from gamingcreator.application.creation_subtitles import present_subtitles, subtitle_layout
 from gamingcreator.application.edit_decision import select_edit_decision
-from gamingcreator.domain.creation_narration import NarrationSelection
 from gamingcreator.domain.creation_subtitles import quantize_srt
 from gamingcreator.infrastructure.ffmpeg_render import escape_ass_text
 from gamingcreator.ui import narration_jobs
@@ -94,8 +93,10 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
     overrides = resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
     narration, artifact = chain.narration, chain.narration_asset
     if "narration" in request:
-        proposed = request["narration"]
-        narration = None if proposed is None else NarrationSelection.from_json(proposed)
+        narration = narration_jobs.resolve(
+            jobs, request, chain.narration, chain.project_id, plan.frames, plan.fps, read_only=True,
+            placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
+        )
         if narration != chain.narration:
             artifact = (
                 None

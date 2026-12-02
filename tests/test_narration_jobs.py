@@ -732,3 +732,71 @@ def test_cloud_narration_is_confirmed_capped_recorded_and_never_repaid(narrated,
             },
         )
     assert len(calls) == 1
+
+
+def test_local_segment_attaches_then_splices_with_saved_shot_identity(narrated, monkeypatch):
+    jobs, root, engine = narrated.jobs, narrated.root, narrated.engine
+
+    async def with_cues(mode, request_path, context):
+        response = await engine.invoke(mode, request_path, context)
+        if mode != "synthesize":
+            return response
+        request = json.loads(request_path.read_text(encoding="utf-8"))
+        size = 0
+        offsets = []
+        for part in request["captionParts"]:
+            size += len(part) * 4410
+            offsets.append(size)
+        return json.dumps({"chunkEndBytes": offsets}).encode()
+
+    monkeypatch.setattr(sapi, "_invoke", with_cues)
+
+    def request_for(parent, text, token):
+        view = jobs.edit(parent, "hook-first")
+        selected = view["clips"][1]
+        scope = {
+            "parentJobId": parent,
+            "planId": view["planId"],
+            "clipId": selected["clipId"],
+            "expectedParentReceiptSha256": view["expectedParentReceiptSha256"],
+        }
+        return {
+            "requestId": token * 32,
+            "projectId": "artifacts/project",
+            "text": text,
+            "voiceId": "v1",
+            "segment": scope,
+        }, view
+
+    request, before = request_for(root, "舊句。", "7")
+    invalid = {**request, "voiceId": "cosyvoice:longanyang"}
+    with pytest.raises(AppError, match="本机声音"):
+        jobs.submit("narration", invalid)
+    assert engine.synthesized == 0
+    original = finish(jobs, jobs.submit("narration", request)["jobId"])
+    assert original["status"] == "completed", original
+    placement = original["narrationAsset"]["segmentPlacement"]
+    start = before["clips"][1]["outputStartFrame"]
+    assert all(placement[key] == value for key, value in request["segment"].items())
+    assert (placement["startFrame"], placement["shotStartFrame"], placement["gainDb"], placement["ducking"]) == (start, start, 0, "off")
+    attached = payload(jobs, root, "8")
+    attached["clips"] = [
+        {key: row[key] for key in ("clipId", "startUs", "outputFrames")} for row in before["clips"]
+    ]
+    selection = choice(original, start=start, gain=0, duck="off")
+    wrong = {**attached, "narration": {**selection, "startFrame": start + 1}}
+    with pytest.raises((AppError, ValueError), match="分段旁白与目标镜头"):
+        jobs.submit("revision", wrong)
+    attached["narration"] = selection
+    parent = finish(jobs, jobs.submit("revision", attached)["jobId"])
+    assert parent["status"] == "completed", parent
+    changed, _ = request_for(parent["jobId"], "閃。", "9")
+    result = finish(jobs, jobs.submit("narration", changed)["jobId"])
+    assert result["status"] == "completed", result
+    asset = result["narrationAsset"]
+    assert asset["text"] == "閃。"
+    assert asset["sampleCount"] >= original["narrationAsset"]["sampleCount"]
+    assert asset["segmentPlacement"]["startFrame"] == start
+    assert jobs.get(original["jobId"])["narrationAsset"]["text"] == "舊句。"
+    assert CreationJobs(jobs.repository).get(result["jobId"])["narrationAsset"] == asset
+    assert engine.synthesized == 2
