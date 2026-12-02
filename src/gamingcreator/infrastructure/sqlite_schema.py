@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 
 from gamingcreator.domain.errors import AppError, ExitCode
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+READABLE_SCHEMA_VERSION = 3
 
 _TABLES = (
     """CREATE TABLE schema_migrations (
@@ -310,6 +311,24 @@ _MIGRATION_3 = (
 )
 
 
+_MIGRATION_4 = (
+    """CREATE TABLE vision_window_reuse (
+        run_id TEXT NOT NULL,
+        stage_id TEXT NOT NULL,
+        source_run_id TEXT NOT NULL CHECK(source_run_id <> run_id),
+        source_stage_id TEXT NOT NULL,
+        source_invocation_id TEXT NOT NULL REFERENCES provider_invocations(invocation_id),
+        fingerprint TEXT NOT NULL CHECK(length(fingerprint) = 64),
+        events_sha256 TEXT NOT NULL CHECK(length(events_sha256) = 64),
+        source_event_ids_json TEXT NOT NULL CHECK(json_valid(source_event_ids_json)
+            AND json_type(source_event_ids_json) = 'array'),
+        PRIMARY KEY(run_id, stage_id),
+        FOREIGN KEY(run_id, stage_id) REFERENCES stage_checkpoints(run_id, stage_id),
+        FOREIGN KEY(source_run_id, source_stage_id) REFERENCES stage_checkpoints(run_id, stage_id)
+    ) STRICT""",
+)
+
+
 def _ddl_for_version(version: int) -> tuple[str, ...]:
     if version == 1:
         return _DDL
@@ -321,7 +340,10 @@ def _ddl_for_version(version: int) -> tuple[str, ...]:
         else statement
         for statement in _DDL
     )
-    return version_2 if version == 2 else (*version_2, *_MIGRATION_3)
+    if version == 2:
+        return version_2
+    version_3 = (*version_2, *_MIGRATION_3)
+    return version_3 if version == 3 else (*version_3, *_MIGRATION_4)
 
 
 def _invalid_schema() -> AppError:
@@ -367,15 +389,17 @@ def _recorded_version(connection: sqlite3.Connection) -> int:
     return int(version)
 
 
-def validate_schema(connection: sqlite3.Connection) -> None:
-    """Validate the current schema without writes, including for read-only WAL readers."""
+def validate_schema(
+    connection: sqlite3.Connection, *, minimum_version: int = SCHEMA_VERSION
+) -> None:
+    """Validate a supported schema without writes, including for read-only WAL readers."""
     owns_transaction = not connection.in_transaction
     try:
         if owns_transaction:
             connection.execute("BEGIN")
         version = _recorded_version(connection)
         _validate_schema(connection, version)
-        if version < SCHEMA_VERSION:
+        if version < minimum_version:
             raise AppError(
                 "storage.migration_required", "数据库需要先由写入进程升级。", ExitCode.STORAGE
             )
@@ -433,15 +457,12 @@ def migrate(connection: sqlite3.Connection) -> None:
         else:
             version = _recorded_version(connection)
         _validate_schema(connection, version)
-        if version == 1:
-            for statement in _MIGRATION_2:
+        for next_version, statements in enumerate((_MIGRATION_2, _MIGRATION_3, _MIGRATION_4), 2):
+            if next_version <= version:
+                continue
+            for statement in statements:
                 connection.execute(statement)
-            _record_migration(connection, 2)
-            version = 2
-        if version == 2:
-            for statement in _MIGRATION_3:
-                connection.execute(statement)
-            _record_migration(connection, 3)
+            _record_migration(connection, next_version)
         validate_schema(connection)
         connection.execute("COMMIT")
     except (AppError, sqlite3.Error) as error:

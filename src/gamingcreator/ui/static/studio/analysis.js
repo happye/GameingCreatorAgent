@@ -111,6 +111,19 @@ function checkedRecovery(quote, project, row) {
     return {cap: quote.maxCostCny, recovery: quote};
 }
 
+export function checkedReuse(quote, project, row, windows) {
+    if (quote?.schemaVersion !== "analysis-window-reuse-quote-v1" || quote.project !== project
+        || quote.runId !== row.runId || quote.sourceSha256 !== row.sourceSha256 || !validRun(row.runId)
+        || !/^[a-f0-9]{64}$/.test(row.sourceSha256) || typeof quote.eligible !== "boolean"
+        || !Number.isSafeInteger(quote.windows) || quote.windows < 0
+        || (quote.message !== undefined && typeof quote.message !== "string")
+        || (quote.eligible ? typeof quote.quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quote.quoteSha256)
+            || quote.windows === 0 || quote.windows !== windows : quote.quoteSha256 !== null)) {
+        throw new Error("可复用的分析窗口与当前素材不符，请刷新后重试。");
+    }
+    return quote;
+}
+
 function knownJob(job, project, runId) {
     return !!job && job.schemaVersion === "analysis-job-v1" && job.project === project && job.runId === runId
         && typeof job.jobId === "string" && typeof job.status === "string";
@@ -168,15 +181,27 @@ function AnalysisStatus({job, onCancel, onDone}) {
     const windows = Number.isSafeInteger(progress?.completedVisionWindows) && Number.isSafeInteger(progress?.plannedWindows)
         ? `已完成 ${progress.completedVisionWindows} / ${progress.plannedWindows} 个窗口` : "";
     const gap = gapText(job);
+    const localReuse = job.mode === "reuse";
     return html`<div data-analysis-status=${job.status}>
         <p role="status">${LABELS[job.status] || job.status}${windows ? `。${windows}` : ""}</p>
         <${AnalysisCost} cost=${job.task?.cost} />
         ${job.error?.message ? html`<p role="alert">${job.error.message}</p>` : null}
         ${gap ? html`<p class="hint">${gap} <a class="link" href="/">到旧版素材工作台查看覆盖缺口</a></p>` : null}
-        ${ACTIVE.includes(job.status) ? html`<p class="hint">关掉窗口不会自动停止。已经发出的画面调用仍会计费，不会自动再跑。</p>
-            <button type="button" class="btn ghost" disabled=${!!job.cancellationRequested} title="停止后续分析，已经发送的请求仍可能计费" onClick=${onCancel}>停止分析</button>` : null}
+        ${ACTIVE.includes(job.status) ? html`<p class="hint">${localReuse
+            ? "正在本机复用已有结果。关掉窗口不会自动停止。"
+            : "关掉窗口不会自动停止。已经发出的画面调用仍会计费，不会自动再跑。"}</p>
+            <button type="button" class="btn ghost" disabled=${!!job.cancellationRequested} title=${localReuse ? "停止本地复用" : "停止后续分析，已经发送的请求仍可能计费"} onClick=${onCancel}>停止分析</button>` : null}
         ${jump && onDone ? html`<button type="button" class="btn" title="打开分析结果，按内容查找片段" onClick=${() => onDone(jump)}>回到这段素材</button>` : null}
     </div>`;
+}
+
+async function loadReuse(project, row, task, signal) {
+    try {
+        const proposed = await client.api("/api/analyze-reuse", {project, run: row.runId}, {signal});
+        return checkedReuse(proposed, project, row, task.progress?.plannedWindows);
+    } catch (error) {
+        return {eligible: false, message: `暂时无法核对本地复用。${error.message}`};
+    }
 }
 
 async function loadQuote(project, row, active, setState, direct) {
@@ -207,33 +232,50 @@ async function loadQuote(project, row, active, setState, direct) {
             setState({done: row.runId});
             return;
         }
+        const prepared = document?.schemaVersion === "material-tasks-v2" && document.project === project
+            && document.snapshotOnly === true && document.tasks?.length === 1 && task?.runId === row.runId
+            && task.sourceSha256 === row.sourceSha256 && ["media_prepared", "analysis_incomplete"].includes(task.phase)
+            && task.cost?.remoteRequests === 0;
+        const checkingReuse = direct && prepared && !recovery && (!job || !ACTIVE.includes(job.status));
         const visibleJob = job && (ACTIVE.includes(job.status) || job.status === "failed" || job.error);
         const cost = document?.project === project && task?.runId === row.runId
             && task.sourceSha256 === row.sourceSha256 ? task.cost : null;
         const coverageGap = gapText({task});
         if (!quote && !visibleJob) {
-            setState({error: `核对分析任务失败。${quoteError}`, cost, coverageGap});
-            return;
+            setState({error: `核对分析任务失败。${quoteError}`, cost, coverageGap, checkingReuse});
+        } else {
+            setState({...(quote || {}), job, cost, checkingReuse, error: recovery && quoteError ? `无法安全接续。${quoteError}` : ""});
         }
-        setState({...(quote || {}), job, cost, error: recovery && quoteError ? `无法安全接续。${quoteError}` : ""});
+        if (checkingReuse) {
+            const reuse = await loadReuse(project, row, task, controller.signal);
+            if (!controller.signal.aborted) setState(value => ({...value, reuse, checkingReuse: false}));
+        }
         if (job && ACTIVE.includes(job.status)) await follow(project, job, controller, setState);
     } catch (error) {
         if (!controller.signal.aborted) setState({error: `核对分析任务失败。${error.message}`});
     }
 }
 
-async function runAnalysis(project, row, state, active, setState) {
-    if (state.consent !== true || !state.cap || state.busy) return;
+async function runAnalysis(project, row, state, active, setState, reuse) {
+    if (state.busy || (reuse ? !state.reuse?.eligible : state.consent !== true || !state.cap)) return;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    setState((value) => ({...value, consent: false, busy: true, error: "", notice: ""}));
+    setState((value) => ({...value, consent: false, busy: true, checkingReuse: false, error: "", notice: ""}));
     try {
-        const request = analysisStartBody(project, row.runId, state.cap, true);
-        if (state.recovery) request.recoveryQuoteSha256 = state.recovery.quoteSha256;
-        const accepted = await client.startAnalysis(request, controller.signal);
+        let accepted;
+        if (reuse) {
+            const body = {project, runId: row.runId, quoteSha256: state.reuse.quoteSha256};
+            accepted = await client.api("/api/analyze-reuse", {}, {body, signal: controller.signal});
+        } else {
+            const request = analysisStartBody(project, row.runId, state.cap, true);
+            if (state.recovery) request.recoveryQuoteSha256 = state.recovery.quoteSha256;
+            accepted = await client.startAnalysis(request, controller.signal);
+        }
         if (controller.signal.aborted) return;
-        if (!knownJob(accepted, project, row.runId)) throw new Error("开始的任务和这条录像不一致。");
+        if (!knownJob(accepted, project, row.runId) || (reuse && accepted.mode !== "reuse")) {
+            throw new Error("开始的任务和这条录像不一致。");
+        }
         setState({job: accepted});
         await follow(project, accepted, controller, setState);
     } catch (error) {
@@ -261,10 +303,10 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
         return () => active.current?.abort();
     }, [project, row.runId, row.sourceSha256, direct]);
     const running = !!state.job && ACTIVE.includes(state.job.status);
-    const start = () => {
+    const start = (reuse = false) => {
         if (writing.current || running) return;
         writing.current = true;
-        void runAnalysis(project, row, state, active, setState).finally(() => { writing.current = false; });
+        void runAnalysis(project, row, state, active, setState, reuse).finally(() => { writing.current = false; });
     };
     const copy = () => {
         const signal = active.current?.signal;
@@ -280,6 +322,11 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
             ${state.coverageGap && html`<p class="hint">${state.coverageGap}</p>`}`}
         ${state.done && onDone ? html`<p role="status">这段已经分析完了。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
+        ${state.checkingReuse && html`<p class="hint" role="status">正在查找可复用的本地分析…</p>`}
+        ${state.reuse && (state.reuse.eligible ? html`<div>
+            <p class="hint">已找到 ${state.reuse.windows} 个可复用窗口。复用在本机完成，上传 0 张画面，费用 ¥0。</p>
+            <button type="button" class="btn" disabled=${!!state.busy || running} onClick=${() => start(true)}>复用已有分析</button>
+        </div>` : html`<p class="hint">${state.reuse.message || "暂无可用于整段分析的本地缓存。"}</p>`)}
         ${state.cap && !state.done && !analysisJumpRun(state.job) ? html`<div>
             ${state.recovery ? html`<p class="hint">已完成 ${state.recovery.completedStageIds.length} 窗，跳过已拒绝的 ${state.recovery.rejectedStageIds.length} 窗。接续计划包含未发送的 ${state.recovery.remainingWindows} 窗、${state.recovery.remainingFrames} 帧次。相邻窗口共用的画面会随新窗口再次上传。已有结果和账本会保留。</p>
                 <p class="hint">本运行累计上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。有缺口的素材保留部分结果，暂不会进入完成态检索。</p>` : html`
@@ -287,7 +334,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
             <p class="hint">确认后会上传抽取的画面。完成后可按画面内容搜索片段。</p>`}
             <label class="check"><input type="checkbox" aria-label="同意本次内容分析费用" checked=${!!state.consent} disabled=${!!state.busy || running}
                 onChange=${(event) => setState((value) => ({...value, consent: event.currentTarget.checked}))} />${state.recovery ? "我同意执行接续计划中的未发送窗口（包括随新窗口再次上传的共用画面），并确认本运行累计费用上限。" : "我同意开始这次内容分析，并确认费用上限。"}</label>
-            <button type="button" class="btn" disabled=${!state.consent || !!state.busy || running} onClick=${start}>${state.recovery ? `确认接续（累计上限 ¥${state.cap}）` : `确认本次调用（最高 ¥${state.cap}）`}</button>
+            <button type="button" class="btn" disabled=${!state.consent || !!state.busy || running} onClick=${() => start()}>${state.recovery ? `确认接续（累计上限 ¥${state.cap}）` : `确认本次调用（最高 ¥${state.cap}）`}</button>
             ${state.command && html`<details><summary>命令行备用方式</summary><button type="button" class="btn ghost" onClick=${copy}>复制分析命令</button>
             <textarea class="input" aria-label="分析命令（PowerShell）" readonly rows="5" value=${state.command}></textarea></details>`}
             ${state.notice ? html`<p role="status">${state.notice}</p>` : null}

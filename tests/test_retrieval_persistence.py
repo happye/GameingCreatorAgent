@@ -21,7 +21,7 @@ from gamingcreator.infrastructure.retrieval_persistence import (
     persist_embedding_identity,
     persist_retrieval,
 )
-from gamingcreator.infrastructure.sqlite_schema import migrate, validate_schema
+from gamingcreator.infrastructure.sqlite_schema import SCHEMA_VERSION, migrate, validate_schema
 
 
 def open_db(path: Path | str = ":memory:", *, readonly: bool = False) -> sqlite3.Connection:
@@ -109,15 +109,16 @@ def save(connection: sqlite3.Connection, **changes: Any) -> str:
     return persist_retrieval(connection, "r1", **values)
 
 
-def test_fresh_v3_schema_has_strict_tables_and_continuous_history(db: sqlite3.Connection) -> None:
-    assert db.execute("PRAGMA user_version").fetchone() == (3,)
+def test_fresh_schema_has_strict_tables_and_continuous_history(db: sqlite3.Connection) -> None:
+    assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
     assert db.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall() == [
         (1,),
         (2,),
         (3,),
+        (4,),
     ]
     tables = [row for row in db.execute("PRAGMA table_list") if not row[1].startswith("sqlite_")]
-    assert len(tables) == 13
+    assert len(tables) == 14
     assert all(row[5] == 1 for row in tables)
     migrate(db)
     validate_schema(db)
@@ -152,7 +153,7 @@ def test_legacy_databases_upgrade_without_rewriting_transcripts(
         ).fetchone() == ("historical",)
         with closing(open_db(path, readonly=True)) as reader:
             validate_schema(reader)
-            assert reader.execute("PRAGMA user_version").fetchone() == (3,)
+            assert reader.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
 
 
 @pytest.mark.parametrize("version", [1, 2])
@@ -193,13 +194,13 @@ def test_failed_migration_3_restores_v2_bytes_and_history(monkeypatch: pytest.Mo
 
 
 def test_future_version_and_new_definition_drift_are_rejected(db: sqlite3.Connection) -> None:
-    db.execute("PRAGMA user_version = 4")
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     before = db.serialize()
     with pytest.raises(AppError) as future:
         validate_schema(db)
     assert future.value.code == "storage.schema_unsupported"
     assert db.serialize() == before
-    db.execute("PRAGMA user_version = 3")
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     db.execute("DROP TRIGGER embeddings_vector_insert")
     before = db.serialize()
     with pytest.raises(AppError) as drift:

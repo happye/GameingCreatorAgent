@@ -34,6 +34,7 @@ from gamingcreator.application.storage import (
     StoredRun,
     StoredTaskPage,
     StoredTimeline,
+    WindowReuse,
 )
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.media import (
@@ -60,7 +61,11 @@ from gamingcreator.infrastructure.retrieval_persistence import (
 from gamingcreator.infrastructure.retrieval_persistence import (
     load_retrieval as read_retrieval,
 )
-from gamingcreator.infrastructure.sqlite_schema import migrate, validate_schema
+from gamingcreator.infrastructure.sqlite_schema import (
+    READABLE_SCHEMA_VERSION,
+    migrate,
+    validate_schema,
+)
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 
 
@@ -371,7 +376,7 @@ class SqliteTimelineStore:
         connection.execute("PRAGMA busy_timeout=1000")
         if self.read_only:
             connection.execute("PRAGMA query_only=ON")
-            validate_schema(connection)
+            validate_schema(connection, minimum_version=READABLE_SCHEMA_VERSION)
         else:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("PRAGMA synchronous=FULL")
@@ -1108,11 +1113,15 @@ class SqliteTimelineStore:
         events: tuple[SemanticEvent, ...],
         transcripts: tuple[TranscriptSegment, ...],
         output_hash: str,
+        *,
+        reuse: WindowReuse | None = None,
     ) -> None:
         def persist() -> None:
             self._running_stage(run_id, stage_id)
             run = self._load_run(run_id)
             with self._transaction():
+                if reuse is not None:
+                    self._persist_window_reuse(run_id, stage_id, reuse)
                 for event in events:
                     if (
                         event.run_id != run_id
@@ -1166,6 +1175,113 @@ class SqliteTimelineStore:
                 self._finish_stage(run_id, stage_id, StageStatus.COMPLETED, output_hash, None)
 
         await self._call(persist)
+
+    def _persist_window_reuse(self, run_id: str, stage_id: str, reuse: WindowReuse) -> None:
+        if reuse.source_run_id == run_id or any(
+            not re.fullmatch(r"vision-[0-9]+", stage) for stage in (stage_id, reuse.source_stage_id)
+        ):
+            raise _error("storage.invalid_window_reuse")
+        source = self._db.execute(
+            """SELECT 1 FROM provider_invocations AS i
+               JOIN stage_checkpoints AS s USING(run_id, stage_id)
+               WHERE i.invocation_id=? AND i.run_id=? AND i.stage_id=?
+                   AND i.status='completed' AND s.status='completed'""",
+            (reuse.source_invocation_id, reuse.source_run_id, reuse.source_stage_id),
+        ).fetchone()
+        target_attempt = self._db.execute(
+            "SELECT 1 FROM provider_invocations WHERE run_id=? AND stage_id=? LIMIT 1",
+            (run_id, stage_id),
+        ).fetchone()
+        if source is None or target_attempt is not None:
+            raise _error("storage.invalid_window_reuse")
+        source_event_ids = _json(reuse.source_event_ids)
+        missing_event = self._db.execute(
+            """SELECT 1 FROM json_each(?) AS item LEFT JOIN semantic_events AS event
+                     ON event.event_id=item.value AND event.run_id=?
+               WHERE event.event_id IS NULL OR item.type <> 'text' LIMIT 1""",
+            (source_event_ids, reuse.source_run_id),
+        ).fetchone()
+        if missing_event is not None:
+            raise _error("storage.invalid_window_reuse")
+        self._db.execute(
+            "INSERT INTO vision_window_reuse VALUES (?,?,?,?,?,?,?,?)",
+            (
+                run_id,
+                stage_id,
+                reuse.source_run_id,
+                reuse.source_stage_id,
+                reuse.source_invocation_id,
+                _digest(reuse.fingerprint),
+                _digest(reuse.events_sha256),
+                source_event_ids,
+            ),
+        )
+
+    async def load_window_reuse(self, run_id: str, stage_id: str) -> WindowReuse | None:
+        def load() -> WindowReuse | None:
+            if self._db.execute("PRAGMA user_version").fetchone()[0] < 4:
+                return None
+            row = self._db.execute(
+                """SELECT source_run_id, source_stage_id, source_invocation_id, fingerprint,
+                          events_sha256, source_event_ids_json FROM vision_window_reuse
+                   WHERE run_id=? AND stage_id=?""",
+                (run_id, stage_id),
+            ).fetchone()
+            if row is None:
+                return None
+            source_event_ids = tuple(json.loads(row["source_event_ids_json"]))
+            if not all(isinstance(event_id, str) and event_id for event_id in source_event_ids):
+                raise _error("storage.invalid_window_reuse")
+            return WindowReuse(
+                row["source_run_id"],
+                row["source_stage_id"],
+                row["source_invocation_id"],
+                row["fingerprint"],
+                row["events_sha256"],
+                source_event_ids,
+            )
+
+        return await self._call(load)
+
+    async def window_reuse_sources(self, run_id: str) -> tuple[tuple[str, int], ...]:
+        def load() -> tuple[tuple[str, int], ...]:
+            if self._db.execute("PRAGMA user_version").fetchone()[0] < 4:
+                return ()
+            rows = self._db.execute(
+                """SELECT source_run_id, COUNT(*) AS windows FROM vision_window_reuse
+                   WHERE run_id=? GROUP BY source_run_id ORDER BY source_run_id""",
+                (run_id,),
+            )
+            return tuple((row["source_run_id"], row["windows"]) for row in rows)
+
+        return await self._call(load)
+
+    async def candidate_window_origin_runs(self, source_sha256: str, excluded: str) -> tuple[str, ...]:
+        def load() -> tuple[str, ...]:
+            rows = self._db.execute(
+                """SELECT r.run_id FROM analysis_runs AS r JOIN media_assets AS m USING(media_id)
+                   WHERE m.content_hash=? AND r.run_id<>? AND EXISTS (
+                     SELECT 1 FROM provider_invocations AS i WHERE i.run_id=r.run_id
+                       AND i.stage_id LIKE 'vision-%' AND i.status='completed'
+                   ) ORDER BY r.run_id""",
+                (source_sha256, excluded),
+            )
+            return tuple(row["run_id"] for row in rows)
+
+        return await self._call(load)
+
+    async def vision_stage_event_ids(self, run_id: str) -> dict[str, tuple[str, ...]]:
+        def load() -> dict[str, tuple[str, ...]]:
+            grouped: dict[str, list[str]] = {}
+            for row in self._db.execute(
+                """SELECT stage_id, event_id FROM semantic_events WHERE run_id=?
+                   ORDER BY stage_id, start_us, event_id""",
+                (run_id,),
+            ):
+                grouped.setdefault(row["stage_id"], []).append(row["event_id"])
+            return {stage: tuple(ids) for stage, ids in grouped.items()}
+
+        return await self._call(load)
 
     async def begin_invocation(
         self,

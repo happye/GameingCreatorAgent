@@ -21,6 +21,8 @@ from gamingcreator.application.storage import (
     InvocationStatus,
     RunConfiguration,
     RunStatus,
+    StageStatus,
+    WindowReuse,
 )
 from gamingcreator.domain.errors import AppError
 from gamingcreator.domain.media import (
@@ -34,6 +36,7 @@ from gamingcreator.domain.media import (
 from gamingcreator.domain.models import SemanticEvent, TranscriptSegment
 from gamingcreator.domain.time import SourceInstant, SourceRange
 from gamingcreator.infrastructure.ffmpeg_media import write_manifest
+from gamingcreator.infrastructure.sqlite_schema import _ddl_for_version
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 HASH = "a" * 64
@@ -176,6 +179,89 @@ def test_completed_timeline_and_immutable_configuration(tmp_path):
             await store.close()
 
     asyncio.run(scenario())
+
+
+def test_window_reuse_is_atomic_and_reloads_without_a_target_invocation(tmp_path):
+    source = bundle_fixture(tmp_path, "source")
+    target = bundle_fixture(tmp_path, "target")
+
+    async def scenario():
+        project = tmp_path / "project"
+        stage = "vision-000000"
+        store = await SqliteTimelineStore.open(project)
+        try:
+            await media_ready(store, source, "source")
+            await store.begin_stage("source", stage, HASH)
+            await store.begin_invocation("paid", "source", stage, "window-1", metadata())
+            await store.finish_invocation("paid", InvocationStatus.COMPLETED, metadata())
+            source_event = event_fixture(source, "source", "source-event")
+            await store.persist_timeline("source", stage, (source_event,), (), HASH)
+
+            await media_ready(store, target, "target")
+            await store.begin_stage("target", stage, HASH)
+            reuse = WindowReuse("source", stage, "paid", HASH, HASH, (source_event.event_id,))
+            target_event = event_fixture(target, "target", "target-event")
+            for bad in (
+                replace(reuse, source_stage_id="vision-000001"),
+                replace(reuse, source_event_ids=("missing-event",)),
+            ):
+                with pytest.raises(AppError) as rejected:
+                    await store.persist_timeline(
+                        "target", stage, (target_event,), (), HASH, reuse=bad
+                    )
+                assert rejected.value.code == "storage.invalid_window_reuse"
+            invalid_event = replace(target_event, evidence_ids=("dangling",))
+            with pytest.raises(AppError):
+                await store.persist_timeline(
+                    "target", stage, (invalid_event,), (), HASH, reuse=reuse
+                )
+            assert await store.load_window_reuse("target", stage) is None
+            timeline = await store.load_timeline("target", require_completed=False)
+            assert timeline.events == () and timeline.checkpoints[-1].status == StageStatus.RUNNING
+
+            await store.persist_timeline("target", stage, (target_event,), (), HASH, reuse=reuse)
+        finally:
+            await store.close()
+
+        reader = await SqliteTimelineStore.open(project, read_only=True)
+        try:
+            assert await reader.load_window_reuse("target", stage) == reuse
+            assert await reader.load_window_reuse("source", stage) is None
+            timeline = await reader.load_timeline("target", require_completed=False)
+            assert timeline.events == (target_event,) and timeline.invocations == ()
+            assert timeline.checkpoints[-1].status == StageStatus.COMPLETED
+        finally:
+            await reader.close()
+
+    asyncio.run(scenario())
+
+
+def test_window_reuse_reader_opens_v3_without_migrating(tmp_path):
+    db_path = tmp_path / "timeline.sqlite3"
+    with closing(sqlite3.connect(db_path, autocommit=True)) as connection:
+        for statement in _ddl_for_version(3):
+            connection.execute(statement)
+        connection.executemany(
+            "INSERT INTO schema_migrations VALUES (?, 'historical')", [(1,), (2,), (3,)]
+        )
+        connection.execute("PRAGMA user_version = 3")
+    before = db_path.read_bytes()
+
+    async def scenario():
+        reader = await SqliteTimelineStore.open(tmp_path, read_only=True)
+        try:
+            assert await reader.completed_vision_usage("0001-01") == {
+                "completedRunsThisMonth": 0,
+                "completedRunsTotal": 0,
+                "sourceMinutesThisMonth": 0.0,
+                "sourceMinutesTotal": 0.0,
+            }
+            assert await reader.load_window_reuse("legacy-run", "vision-000000") is None
+        finally:
+            await reader.close()
+
+    asyncio.run(scenario())
+    assert db_path.read_bytes() == before
 
 
 def test_batch_rollback_on_dangling_evidence_and_connection_remains_usable(tmp_path):

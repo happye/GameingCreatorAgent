@@ -15,10 +15,12 @@ from gamingcreator.application.storage import (
     StageStatus,
     StoredInvocation,
     StoredRun,
+    StoredTimeline,
     TimelineStore,
+    WindowReuse,
 )
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.domain.models import EvidenceReference
+from gamingcreator.domain.models import EvidenceReference, SemanticEvent
 from gamingcreator.domain.time import SourceInstant
 
 POLICY = "isolate-schema-v1"
@@ -92,6 +94,7 @@ async def rejected_windows(
     checkpoints = {row.stage_id: row for row in await store.load_checkpoints(run.run_id)}
     invocations = await store.load_invocations(run.run_id)
     rejected = set()
+    reuse_sources: dict[str, StoredTimeline] = {}
     config = run.configuration.analysis
     for index, window in enumerate(windows):
         stage = f"vision-{index:06d}"
@@ -110,7 +113,9 @@ async def rejected_windows(
         attempts = [item for item in invocations if item.stage_id == stage]
         if row.status == StageStatus.COMPLETED:
             if strict:
-                _require_success(run, window, stage, tuple(attempts), invocations)
+                await _require_window_completion(
+                    store, run, window, row, tuple(attempts), invocations, reuse_sources
+                )
             continue
         if not attempts:
             if strict:
@@ -255,10 +260,98 @@ def _require_success(
 
 async def verify_successful_window(
     store: TimelineStore, run: StoredRun, window: tuple[EvidenceReference, ...], stage: str
-) -> None:
+) -> StoredInvocation:
     attempts = await store.load_invocations(run.run_id)
-    _require_success(
-        run, window, stage, tuple(item for item in attempts if item.stage_id == stage), attempts
+    selected = tuple(item for item in attempts if item.stage_id == stage)
+    _require_success(run, window, stage, selected, attempts)
+    return selected[0]
+
+
+async def verified_reused_events(
+    store: TimelineStore,
+    target: StoredRun,
+    window: tuple[EvidenceReference, ...],
+    origin: WindowReuse,
+    sources: dict[str, StoredTimeline],
+) -> tuple[SemanticEvent, ...]:
+    """Resolve an immutable provider result and bind its frame positions to the target run."""
+    from gamingcreator.application.analysis_reuse import stored_identity
+    from gamingcreator.application.window_segments import (
+        fingerprint,
+        rebind_window_events,
+        reuse_window_key,
+        supports_cross_run_reuse,
+    )
+
+    if (
+        not supports_cross_run_reuse(target.configuration.analysis)
+        or origin.source_run_id == target.run_id
+        or origin.fingerprint != fingerprint(reuse_window_key(target, window))
+    ):
+        raise ValueError("window_segment_cache.identity")
+    source = sources.get(origin.source_run_id)
+    if source is None:
+        source = await store.load_timeline(origin.source_run_id, require_completed=False)
+        sources[origin.source_run_id] = source
+    if (
+        source.run.asset.sha256 != target.asset.sha256
+        or stored_identity(source.run.configuration) != stored_identity(target.configuration)
+    ):
+        raise ValueError("window_segment_cache.identity")
+    attempts = tuple(item for item in source.invocations if item.stage_id == origin.source_stage_id)
+    if len(attempts) != 1 or attempts[0].invocation_id != origin.source_invocation_id:
+        raise ValueError("window_segment_cache.source_attempt")
+    details = json.loads(attempts[0].metadata.execution_details or "{}")
+    ids = details.get("evidenceIds") if isinstance(details, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+        raise ValueError("window_segment_cache.source_frames")
+    frames = {item.evidence_id: item for item in source.evidence}
+    source_window = tuple(frames[item] for item in ids)
+    _require_success(source.run, source_window, origin.source_stage_id, attempts, source.invocations)
+    checkpoint = next((row for row in source.checkpoints if row.stage_id == origin.source_stage_id), None)
+    if (
+        checkpoint is None
+        or checkpoint.status != StageStatus.COMPLETED
+        or checkpoint.input_hash != digest(ids)
+        or checkpoint.output_hash != digest(origin.source_event_ids)
+    ):
+        raise ValueError("window_segment_cache.source_checkpoint")
+    events_by_id = {item.event_id: item for item in source.events}
+    events = tuple(events_by_id[item] for item in origin.source_event_ids)
+    if window_event_digest(events) != origin.events_sha256:
+        raise ValueError("window_segment_cache.source_events")
+    return rebind_window_events(
+        events, source_window, window, run_id=target.run_id, media_id=target.asset.media_id
+    )
+
+
+def window_event_digest(events: tuple[SemanticEvent, ...]) -> str:
+    from gamingcreator.application.window_segments import event_payload
+
+    return digest([event_payload(event) for event in events])
+
+
+async def _require_window_completion(
+    store: TimelineStore,
+    run: StoredRun,
+    window: tuple[EvidenceReference, ...],
+    checkpoint: StageCheckpoint,
+    attempts: tuple[StoredInvocation, ...],
+    all_attempts: tuple[StoredInvocation, ...],
+    reuse_sources: dict[str, StoredTimeline],
+) -> WindowReuse | None:
+    origin = await store.load_window_reuse(run.run_id, checkpoint.stage_id)
+    if origin is None:
+        _require_success(run, window, checkpoint.stage_id, attempts, all_attempts)
+        return None
+    try:
+        events = await verified_reused_events(store, run, window, origin, reuse_sources)
+        if not attempts and checkpoint.output_hash == digest([event.event_id for event in events]):
+            return origin
+    except (AppError, ValueError, KeyError):
+        pass
+    raise AppError(
+        "analysis.isolation_ineligible", "复用窗口的原分析回执无法核对。", ExitCode.STORAGE, run.run_id
     )
 
 
@@ -267,11 +360,12 @@ async def write_coverage(
     run: StoredRun,
     windows: tuple[tuple[EvidenceReference, ...], ...],
     project: Path,
-) -> None:
+) -> bool:
     rows = {row.stage_id: row for row in await store.load_checkpoints(run.run_id)}
     invocations = await store.load_invocations(run.run_id)
     rejected = await rejected_windows(store, run, windows, strict=False)
     entries = []
+    reuse_sources: dict[str, StoredTimeline] = {}
     for index, window in enumerate(windows):
         stage = f"vision-{index:06d}"
         row = rows.get(stage)
@@ -283,18 +377,21 @@ async def write_coverage(
             else "unexecuted"
         )
         verified = False
+        origin = None
         if (
             status == "completed"
             and row is not None
             and row.input_hash == digest([item.evidence_id for item in window])
         ):
             try:
-                _require_success(
+                origin = await _require_window_completion(
+                    store,
                     run,
                     window,
-                    stage,
+                    row,
                     tuple(item for item in invocations if item.stage_id == stage),
                     invocations,
+                    reuse_sources,
                 )
                 verified = True
             except AppError:
@@ -303,7 +400,8 @@ async def write_coverage(
             {
                 "stageId": stage,
                 "status": status,
-                "invocationVerified": verified,
+                "invocationVerified": verified and origin is None,
+                **({"reuseVerified": True, "reusedFromRunId": origin.source_run_id} if origin else {}),
                 "attempted": any(item.stage_id == stage for item in invocations),
                 "checkpointStatus": None if row is None else row.status.value,
                 "stopCode": None if row is None else row.error_code,
@@ -311,6 +409,10 @@ async def write_coverage(
                 "endUs": cast(SourceInstant, window[-1].source_time).time_us + 1,
             }
         )
+    eligible = bool(entries) and all(
+        item["status"] == "completed" and (item["invocationVerified"] or item.get("reuseVerified"))
+        for item in entries
+    )
     document = {
         "schemaVersion": 1,
         "runId": run.run_id,
@@ -319,8 +421,7 @@ async def write_coverage(
         "pipelineHash": run.configuration.pipeline_hash,
         "policyVersion": POLICY,
         "policyHash": policy_hash(run),
-        "completedEligible": bool(entries)
-        and all(item["status"] == "completed" and item["invocationVerified"] for item in entries),
+        "completedEligible": eligible,
         "windows": entries,
     }
     path = project / "runs" / run.run_id / "analysis_coverage.json"
@@ -335,6 +436,7 @@ async def write_coverage(
         raise AppError(
             "storage.coverage", "覆盖记录保存失败，任务仍未完成。", ExitCode.STORAGE, run.run_id
         ) from None
+    return eligible
 
 
 # ---------------------------------------------------------------------------

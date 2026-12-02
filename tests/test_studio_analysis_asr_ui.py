@@ -91,3 +91,27 @@ def test_asr_model_list_does_not_download(tmp_path):
     ]
     assert not (tmp_path / ".cache" / "models").exists()
     assert not (tmp_path / "models").exists()
+
+
+def test_analysis_reuse_quote_requires_same_source_and_all_windows():
+    payload = _node(
+        f"""
+        import {{ checkedReuse }} from {json.dumps((STUDIO / "analysis.js").as_uri())};
+        const project = "artifacts/demo", row = {{runId: "1".repeat(32), sourceSha256: "2".repeat(64)}};
+        const quote = {{schemaVersion: "analysis-window-reuse-quote-v1", project, ...row,
+            eligible: true, windows: 2, quoteSha256: "3".repeat(64)}};
+        const rejected = [
+            {{project: "artifacts/other"}}, {{runId: "4".repeat(32)}}, {{sourceSha256: "5".repeat(64)}},
+            {{windows: 1}}, {{windows: 0}}, {{quoteSha256: null}}, {{eligible: false}},
+        ].map(patch => {{
+            try {{ checkedReuse({{...quote, ...patch}}, project, row, 2); return false; }}
+            catch {{ return true; }}
+        }});
+        console.log(JSON.stringify({{
+            valid: checkedReuse(quote, project, row, 2).quoteSha256,
+            unavailable: checkedReuse({{...quote, eligible: false, windows: 1, quoteSha256: null}}, project, row, 2).eligible,
+            rejected,
+        }}));
+        """
+    )
+    assert payload == {"valid": "3" * 64, "unavailable": False, "rejected": [True] * 7}

@@ -946,6 +946,11 @@ function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, ma
         <div class="panel-head">检查器</div>
         <div class="panel-body">
             ${manualSelection}
+            ${Array.isArray(view?.visionWindowReuse) && view.visionWindowReuse.length > 0 && html`
+                <div class="field"><div class="k">复用的视觉窗口</div>
+                    <ul class="facts">${view.visionWindowReuse.map(({sourceRunId, windows}) => html`
+                        <li key=${sourceRunId}>${windows} 窗 · 原分析 <code>${sourceRunId}</code></li>`)}</ul>
+                </div>`}
             ${selected && view ? html`
                 <div class="field"><div class="k">取景选段</div><div class="v num">${timecode(selected.startUs)} – ${timecode(selected.endUs)}（${(seconds(selected.endUs - selected.startUs)).toFixed(1)} 秒）</div>
                     <div class="pair even"><label class="form-row">入点（秒）<input class="input" aria-label="选段入点" type="number" min="0" step="0.1" value=${selected.startUs / 1e6} onInput=${(e) => { if (e.currentTarget.value !== "") onRange({startUs: Math.round(Number(e.currentTarget.value) * 1e6)}); }} /></label>

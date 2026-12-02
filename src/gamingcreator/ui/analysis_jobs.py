@@ -24,6 +24,7 @@ from gamingcreator.application.tasks import task_payload, tasks_payload
 from gamingcreator.cli.main import execute_analyze
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.ui.analysis_window_reuse import execute_reuse, reuse_plan
 
 SCHEMA_VERSION = "analysis-job-v1"
 BATCH_SCHEMA_VERSION = "analysis-batch-v1"
@@ -248,6 +249,7 @@ class _Job:
     confirmed: str
     prepared: PreparedAnalyze
     recovery_quote_sha256: str | None = None
+    reuse_quote_sha256: str | None = None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
     task: asyncio.Task[AnalyzeOutcome] | None = None
@@ -293,6 +295,55 @@ class AnalysisJobs:
 
         return {"project": project_reference, **asyncio.run(read())}
 
+    def window_reuse_quote(self, project_reference: str, run_id: str) -> dict[str, object]:
+        from gamingcreator.ui.server import resolve_project
+
+        project = resolve_project(self.repository, project_reference)
+
+        async def read() -> dict[str, object]:
+            store = await SqliteTimelineStore.open(project, read_only=True)
+            try:
+                plan = await reuse_plan(store, project, run_id)
+                quote = plan.quote_sha256
+                missing = len(plan.origins)
+                return {
+                    "schemaVersion": "analysis-window-reuse-quote-v1", "project": project_reference,
+                    "runId": run_id, "sourceSha256": plan.target.asset.sha256, "eligible": quote is not None,
+                    "windows": plan.total, "quoteSha256": quote,
+                    "message": "" if quote else f"已核对 {missing}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
+                }
+            finally:
+                await store.close()
+
+        return asyncio.run(read())
+
+    def submit_window_reuse(self, document: object) -> dict[str, object]:
+        from gamingcreator.ui.server import resolve_project
+
+        if type(document) is not dict or set(document) != {"project", "runId", "quoteSha256"}:
+            raise _input("本机复用需要项目、运行和核对记录。")
+        project_reference, run_id, quote = (document[key] for key in ("project", "runId", "quoteSha256"))
+        if (
+            type(project_reference) is not str or not project_reference.strip()
+            or type(run_id) is not str or not re.fullmatch(r"[a-f0-9]{32}", run_id)
+            or type(quote) is not str or not re.fullmatch(r"[a-f0-9]{64}", quote)
+        ):
+            raise _input("本机复用核对记录无效，请刷新状态。")
+        project = resolve_project(self.repository, project_reference)
+
+        async def prepare() -> PreparedAnalyze:
+            store = await SqliteTimelineStore.open(project, read_only=True)
+            try:
+                plan = await reuse_plan(store, project, run_id)
+                if plan.quote_sha256 != quote:
+                    raise _input("本机复用条件已变化，请重新核对。", "analysis.reuse_unavailable")
+                return PreparedAnalyze(plan.target.asset.source_path, project, None, None, run_id)
+            finally:
+                await store.close()
+
+        job = _Job(uuid4().hex, project, run_id, "0", asyncio.run(prepare()), reuse_quote_sha256=quote)
+        return self._submit_job(job, project_reference)
+
     def submit(self, document: object) -> dict[str, object]:
         quote_sha256 = None
         if type(document) is dict and "recoveryQuoteSha256" in document:
@@ -310,10 +361,13 @@ class AnalysisJobs:
             else _prepare(project, run_id, confirmed)
         )
         job = _Job(uuid4().hex, project, run_id, confirmed, prepared, quote_sha256)
+        return self._submit_job(job, project_reference)
+
+    def _submit_job(self, job: _Job, project_reference: str) -> dict[str, object]:
         with self._lock:
             if self._closed:
                 raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
-            if self._live(project):
+            if self._live(job.project):
                 raise _busy()
             self._evict()
             self._jobs[job.job_id] = job
@@ -322,7 +376,7 @@ class AnalysisJobs:
             )
             job.thread.start()
             view = self._view(job, project_reference)
-        return self._with_task(view, project, run_id)
+        return self._with_task(view, job.project, job.run_id)
 
     def submit_batch(self, document: object) -> dict[str, object]:
         project_reference, items = _batch_request(document)
@@ -541,6 +595,7 @@ class AnalysisJobs:
                 "project": project_reference,
                 "runId": job.run_id,
                 "confirmedMaxCny": job.confirmed,
+                **({"mode": "reuse"} if job.reuse_quote_sha256 is not None else {}),
                 "status": job.status,
                 "live": job.status not in TERMINAL
                 and job.thread is not None
@@ -566,16 +621,17 @@ class AnalysisJobs:
                 raise _input("保存的分析素材已变更，该项没有发送。")
             with self._lock:
                 job.loop = asyncio.get_running_loop()
-                invocation = (
-                    execute_analyze(
+                if job.reuse_quote_sha256 is not None:
+                    invocation = execute_reuse(job.prepared, self.repository, job.reuse_quote_sha256)
+                elif job.recovery_quote_sha256 is not None:
+                    invocation = execute_analyze(
                         job.prepared,
                         self.repository,
                         allow_reanalysis=False,
                         recovery_quote_sha256=job.recovery_quote_sha256,
                     )
-                    if job.recovery_quote_sha256 is not None
-                    else execute_analyze(job.prepared, self.repository, allow_reanalysis=False)
-                )
+                else:
+                    invocation = execute_analyze(job.prepared, self.repository, allow_reanalysis=False)
                 job.task = asyncio.create_task(invocation)
                 if job.cancel_requested:
                     job.task.cancel()

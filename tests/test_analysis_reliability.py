@@ -12,22 +12,31 @@ from test_analyze import RUN_ID, ScriptedAsr, asr_metadata, asr_result
 from test_analyze_v2 import CONFIG, WindowMedia, window_bundle
 from test_deepseek_vision import response_fixture
 
-from gamingcreator.application.analysis import AnalysisPorts, resume_analysis, run_new_analysis
+from gamingcreator.application.analysis import (
+    AnalysisPorts,
+    prepare_media,
+    resume_analysis,
+    run_new_analysis,
+    vision_windows,
+)
 from gamingcreator.application.analysis_recovery import isolated_resume_quote
-from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE
+from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE, rejected_windows
 from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.media import SamplingParameters
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import CostStatus, ProviderStatus, ProviderUsage
 from gamingcreator.application.storage import RunStatus
-from gamingcreator.domain.errors import AppError
+from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.deepseek_vision import (
     DeepSeekVisionProvider,
     vision_prompt_fingerprint,
 )
 from gamingcreator.infrastructure.ffmpeg_media import write_manifest
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.window_segment_cache import WindowSegmentCache
+from gamingcreator.ui.analysis_window_reuse import reuse_plan
+from gamingcreator.ui.service import inspect_run
 
 
 class Transport:
@@ -101,6 +110,135 @@ def response(*, reject=False, usage=True, end=4):
         if usage
         else None,
     )
+
+
+def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_path):
+    async def scenario():
+        source_bundle, project, source = window_bundle(tmp_path)
+        config = replace(
+            CONFIG,
+            vision_prompt_version="phase0-vision-v4",
+            vision_prompt_hash=vision_prompt_fingerprint("phase0-vision-v4"),
+        )
+        params = SamplingParameters(max_width=512, max_frames=100)
+        target_id = "a" * 32
+        target_media = project / "runs" / target_id / "media"
+        target_media.mkdir(parents=True)
+        source_frames, target_frames = [], []
+        for index, image in enumerate(source_bundle.images):
+            data = image.path.read_bytes()[:-2] + bytes([index]) + b"\xff\xd9"
+            image.path.write_bytes(data)
+            source_frame = replace(image, sha256=hashlib.sha256(data).hexdigest())
+            source_frames.append(source_frame)
+            path = target_media / image.path.name
+            path.write_bytes(data)
+            target_frames.append(
+                replace(
+                    source_frame,
+                    path=path,
+                    evidence_id=image.evidence_id.replace(RUN_ID, target_id, 1),
+                )
+            )
+        source_bundle = replace(source_bundle, images=tuple(source_frames))
+        target_bundle = replace(
+            source_bundle,
+            images=tuple(target_frames),
+            manifest_path=target_media / "media-manifest.json",
+        )
+        for bundle in (source_bundle, target_bundle):
+            write_manifest(bundle, params)
+
+        store = await SqliteTimelineStore.open(project)
+        cache = WindowSegmentCache(project)
+        source_transport, target_transport = Transport([response()] * 3), Transport([])
+        try:
+            for run_id, bundle, transport in (
+                (RUN_ID, source_bundle, source_transport),
+                (target_id, target_bundle, target_transport),
+            ):
+                ports = AnalysisPorts(
+                    WindowMedia(bundle),
+                    ScriptedAsr(asr_result(ProviderStatus.NO_AUDIO)),
+                    DeepSeekVisionProvider(
+                        transport,
+                        BudgetLedger(Decimal(5), 20, 100),
+                        None,
+                        store,
+                        price_snapshot=DEEPSEEK_FLASH_20261004,
+                    ),
+                    store,
+                    lambda request: asr_metadata(),
+                    cache,
+                )
+                prepared = PreparedAnalyze(source, project, config, Decimal(5), None)
+                if run_id == RUN_ID:
+                    await run_new_analysis(prepared, ports, bundle.asset, project, run_id=run_id)
+                else:
+                    await prepare_media(
+                        prepared,
+                        ports.media,
+                        store,
+                        project,
+                        run_id=run_id,
+                        asset=bundle.asset,
+                        max_image_width=512,
+                    )
+                    plan = await reuse_plan(store, project, target_id)
+                    assert plan.quote_sha256 is not None and len(plan.origins) == 3
+                    for pointer in cache.root.glob("*.json"):
+                        pointer.unlink()
+                    saved_plan = await reuse_plan(store, project, target_id)
+                    assert saved_plan.quote_sha256 == plan.quote_sha256
+                    local = replace(asr_metadata(), provider="faster-whisper-local")
+                    ports = replace(
+                        ports,
+                        asr=ScriptedAsr(
+                            replace(asr_result(ProviderStatus.NO_AUDIO), metadata=local)
+                        ),
+                        asr_metadata=lambda _, metadata=local: metadata,
+                        segment_cache=None,
+                        offline_origins=saved_plan.origins,
+                    )
+                    resume = PreparedAnalyze(source, project, None, None, run_id)
+                    complete = store.complete_run
+
+                    async def interrupted(_run_id):
+                        raise AppError(
+                            "storage.injected", "final commit interrupted", ExitCode.STORAGE
+                        )
+
+                    store.complete_run = interrupted
+                    with pytest.raises(AppError, match="final commit interrupted"):
+                        await resume_analysis(resume, store, project, ports)
+                    store.complete_run = complete
+                    retry = await reuse_plan(store, project, run_id)
+                    assert retry.quote_sha256 and retry.quote_sha256 != saved_plan.quote_sha256
+                    assert retry.origins == saved_plan.origins
+                    await resume_analysis(
+                        resume, store, project, replace(ports, offline_origins=retry.origins)
+                    )
+            assert source_transport.calls == 3 and target_transport.calls == 0
+            target = await store.load_completed_timeline(target_id)
+            assert len(target.events) == 3
+            assert all(event.event_id.startswith(target_id) for event in target.events)
+            assert all(
+                evidence.startswith(target_id)
+                for event in target.events
+                for evidence in event.evidence_ids
+            )
+            assert all(inv.metadata.provider != "deepseek" for inv in target.invocations)
+            reuse = await store.load_window_reuse(target_id, "vision-000000")
+            assert reuse is not None and reuse.source_run_id == RUN_ID
+            assert not await rejected_windows(
+                store, target.run, vision_windows(target_bundle, config)
+            )
+            view = await inspect_run(project, target_id, "", tmp_path)
+            assert view["visionWindowReuse"] == [{"sourceRunId": RUN_ID, "windows": 3}]
+            assert len(view["timeline"]) == 3
+        finally:
+            await store.close()
+
+    asyncio.run(scenario())
 
 
 async def failed_run(tmp_path, *, bad_reply=None, finish_crash=False, frames=5):
@@ -504,10 +642,10 @@ def test_next_hard_failure_stops_and_records_remaining_coverage(tmp_path, monkey
         else:
             original = store.persist_timeline
 
-            async def broken(run_id, stage_id, events, transcripts, output_hash):
+            async def broken(run_id, stage_id, events, transcripts, output_hash, *, reuse=None):
                 if stage_id == "vision-000002":
                     raise AppError("storage.injected", "offline injected", ExitCode.STORAGE)
-                return await original(run_id, stage_id, events, transcripts, output_hash)
+                return await original(run_id, stage_id, events, transcripts, output_hash, reuse=reuse)
 
             monkeypatch.setattr(store, "persist_timeline", broken)
         try:

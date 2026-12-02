@@ -228,9 +228,9 @@ window.PROGRESS_DATA = {
     "docs/archive/sprints/sprint-t17-window-segment-cache.md",
     "tests/test_window_segment_cache.py"
    ],
-   "done": "窗口级片段缓存命中可跳过视觉调用；有渲染容量门、媒体回收、向量缓存和分析复用检查",
-   "todo": "真实检索已验证向量命中；视觉窗口复用跳过 Provider 调用仍缺真实素材记录",
-   "updated": "2026-11-23",
+   "done": "Studio 素材卡可本机复用全部已核对的视觉窗口。漫画群星实拍 24 窗，发送 0 次，刷新可见原分析，采样帧定位后可入篮直接剪辑",
+   "todo": "混合命中后的授权发送仍需真实新分析联测",
+   "updated": "2026-12-02",
    "sprints": [
     "sprint-cache-reclamation"
    ]
@@ -2497,7 +2497,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用漫画群星和代号 Atom 实拍从跨录像检索走到 4.5 秒成片及七项 B 站包。第 2 批已实拍验证语音与画面文字回看、入篮、刷新后直接剪辑，检查器能逐帧定位。零模型调用。正式十槽人评、《蓝色星原：旅谣》接续授权和跨运行窗口缓存仍待办。代号 Atom 指定镜头替换已实拍验过，按段旁白待办。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
+  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。实拍跨录像检索已走到 4.5 秒成片及七项 B 站包。第 2 批已实测语音、画面文字和采样帧回看后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后可入篮剪辑。正式十槽人评和《蓝色星原：旅谣》真实接续待做。代号 Atom 指定镜头替换已实测，按段旁白待办。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
  ],
  "sprints": [
   {

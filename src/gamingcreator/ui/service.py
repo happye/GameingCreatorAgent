@@ -509,6 +509,7 @@ async def inspect_run(
         timeline = await store.load_timeline(
             run_id, require_completed=run.status == RunStatus.COMPLETED
         )
+        reuse_sources = await store.window_reuse_sources(run_id)
     finally:
         await store.close()
     candidates: tuple[CandidateClip, ...] = ()
@@ -529,6 +530,11 @@ async def inspect_run(
         abstention = None if reason is None else str(reason)
     view = inspection_view(timeline, candidates, artifact, abstention_reason=abstention)
     payload = view_payload(view)
+    if reuse_sources:
+        payload["visionWindowReuse"] = [
+            {"sourceRunId": source_run_id, "windows": count}
+            for source_run_id, count in reuse_sources
+        ]
     identity = {"project": project_reference or str(project.resolve()), "run": run_id}
     asset = timeline.run.asset
     profile = _analysis_profile(timeline.run.configuration.analysis.vision_prompt_version)

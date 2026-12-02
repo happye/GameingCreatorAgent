@@ -11,7 +11,7 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -25,7 +25,9 @@ from gamingcreator.application.analysis_reliability import (
     policy_hash,
     rejected_windows,
     validate_policy,
+    verified_reused_events,
     verify_successful_window,
+    window_event_digest,
     write_coverage,
 )
 from gamingcreator.application.analysis_reuse import analysis_identity
@@ -51,18 +53,21 @@ from gamingcreator.application.storage import (
     StageStatus,
     StoredTimeline,
     TimelineStore,
+    WindowReuse,
 )
 from gamingcreator.application.window_segments import (
     SegmentCache,
     cache_key,
     fingerprint,
     remint_events,
+    reuse_window_key,
     settings_digest,
+    supports_cross_run_reuse,
     window_digest,
 )
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.media import MediaAsset, MediaPreprocessingResult, VisualEvidence
-from gamingcreator.domain.models import EvidenceReference
+from gamingcreator.domain.models import EvidenceReference, SemanticEvent
 
 PIPELINE_VERSION = "phase0-analyze-v1"
 WINDOW_PIPELINE_VERSION = "phase0-analyze-v2"
@@ -86,6 +91,7 @@ class AnalysisPorts:
     # Reuse of identical vision windows (T17); None disables it.
     segment_cache: SegmentCache | None = None
     admit: Callable[[str, MediaAsset], None] | None = None
+    offline_origins: Mapping[str, WindowReuse] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -577,7 +583,7 @@ async def _run_pipeline(
         if "asr" not in completed_stages:
             if config.schema_version == 2:
                 windows = vision_windows(bundle, config)
-                if (
+                if ports.offline_origins is None and (
                     len(windows) > config.max_requests
                     or sum(len(window) for window in windows) > config.max_input_frames
                 ):
@@ -680,16 +686,23 @@ async def _run_pipeline(
                 completed_count = sum(
                     f"vision-{i:06d}" in completed_stages for i in range(len(windows))
                 )
+                cache = ports.segment_cache
+                offline_origins = ports.offline_origins
+                reuse_run = (
+                    policy_run or await ports.store.load_run(run_id)
+                    if (cache is not None or offline_origins is not None)
+                    and supports_cross_run_reuse(config)
+                    else None
+                )
+                prior_attempts = {item.stage_id for item in await ports.store.load_invocations(run_id)}
+                reuse_sources: dict[str, StoredTimeline] = {}
                 for index, window in enumerate(windows):
                     stage_id = f"vision-{index:06d}"
                     if stage_id in completed_stages:
                         continue
                     if stage_id in rejected:
                         continue
-                    await ports.store.begin_stage(
-                        run_id, stage_id, _digest([item.evidence_id for item in window])
-                    )
-                    segment_key = cache_key(
+                    segment_key = reuse_window_key(reuse_run, window) if reuse_run else cache_key(
                         project=_digest(project.resolve().as_posix()),
                         recording=asset.sha256,
                         settings=settings_digest(
@@ -700,18 +713,43 @@ async def _run_pipeline(
                         window=window_digest(window),
                     )
                     cached_rows = None
-                    try:
-                        if ports.segment_cache is not None:
-                            cached_rows = ports.segment_cache.load(segment_key)
-                    except ValueError:
-                        cached_rows = None
+                    origin = None
+                    reused: tuple[SemanticEvent, ...] | None = None
+                    if offline_origins is not None:
+                        origin = offline_origins.get(stage_id)
+                        if origin is not None and reuse_run is not None and stage_id not in prior_attempts:
+                            with suppress(AppError, OSError, ValueError, KeyError):
+                                reused = await verified_reused_events(
+                                    ports.store, reuse_run, window, origin, reuse_sources
+                                )
+                        if reused is None:
+                            raise AppError(
+                                "analysis.reuse_unavailable", "复用来源已变化，本次没有发送视觉请求。",
+                                ExitCode.STORAGE, run_id,
+                            )
+                    elif cache is not None and stage_id not in prior_attempts:
+                        if reuse_run is not None:
+                            with suppress(AppError, OSError, ValueError, KeyError):
+                                candidate = cache.load_origin(segment_key)
+                                if candidate is not None:
+                                    reused = await verified_reused_events(
+                                        ports.store, reuse_run, window, candidate, reuse_sources
+                                    )
+                                    origin = candidate
+                        elif policy_run is None:
+                            with suppress(ValueError):
+                                cached_rows = cache.load(segment_key)
+                    await ports.store.begin_stage(
+                        run_id, stage_id, _digest([item.evidence_id for item in window])
+                    )
                     if cached_rows is not None:
-                        reminted = remint_events(
+                        reused = remint_events(
                             cached_rows, run_id=run_id, media_id=asset.media_id
                         )
+                    if reused is not None:
                         visual = ProviderResult(
                             ProviderStatus.COMPLETED,
-                            reminted,
+                            reused,
                             InvocationMetadata(
                                 provider="window-segment-cache",
                                 requested_model="local-cache",
@@ -756,8 +794,12 @@ async def _run_pipeline(
                             code, "视觉窗口分析没有完成；已保存先前窗口。", _exit_for(code), run_id
                         )
                     fresh = []
-                    if policy_run:
-                        await verify_successful_window(ports.store, policy_run, window, stage_id)
+                    direct = None
+                    if policy_run and origin is None:
+                        direct = await verify_successful_window(ports.store, policy_run, window, stage_id)
+                    elif reuse_run is not None and origin is None:
+                        with suppress(AppError):
+                            direct = await verify_successful_window(ports.store, reuse_run, window, stage_id)
                     for event in visual.output:
                         previous = existing.get(event.event_id)
                         if previous is not None:
@@ -777,16 +819,18 @@ async def _run_pipeline(
                         tuple(fresh),
                         (),
                         _digest([event.event_id for event in visual.output]),
+                        reuse=origin,
                     )
-                    if (
-                        cached_rows is None
-                        and visual.output is not None
-                        and ports.segment_cache is not None
-                    ):
-                        try:
-                            ports.segment_cache.store(segment_key, tuple(visual.output))
-                        except (OSError, ValueError):
-                            pass  # Cache write failure must not fail a paid window.
+                    if cache is not None and reused is None:
+                        with suppress(OSError, ValueError):
+                            if direct is not None and reuse_run is not None:
+                                cache.store_origin(segment_key, WindowReuse(
+                                    run_id, stage_id, direct.invocation_id, fingerprint(segment_key),
+                                    window_event_digest(tuple(visual.output)),
+                                    tuple(event.event_id for event in visual.output),
+                                ))
+                            elif reuse_run is None and policy_run is None:
+                                cache.store(segment_key, tuple(visual.output))
                     completed_count += 1
                     print(
                         json.dumps(
@@ -803,13 +847,17 @@ async def _run_pipeline(
                         flush=True,
                     )
                 if policy_run:
-                    await write_coverage(ports.store, policy_run, windows, project)
+                    coverage_verified = await write_coverage(ports.store, policy_run, windows, project)
                     if rejected:
                         raise AppError(
                             "analysis.coverage_gap",
                             "后续窗口已保存；有拒绝缺口，整片仍未完成。",
                             ExitCode.PROVIDER,
                             run_id,
+                        )
+                    if not coverage_verified:
+                        raise AppError(
+                            "storage.coverage", "无法核对全部窗口的覆盖回执。", ExitCode.STORAGE, run_id
                         )
                 await ports.store.finish_stage(
                     run_id, "vision", StageStatus.COMPLETED, _digest(sorted(existing))

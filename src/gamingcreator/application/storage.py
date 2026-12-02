@@ -70,6 +70,16 @@ class StageCheckpoint:
 
 
 @dataclass(frozen=True, slots=True)
+class WindowReuse:
+    source_run_id: str
+    source_stage_id: str
+    source_invocation_id: str
+    fingerprint: str
+    events_sha256: str
+    source_event_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class StoredInvocation:
     invocation_id: str
     run_id: str
@@ -168,7 +178,11 @@ class TimelineStore(Protocol):
         events: tuple[SemanticEvent, ...],
         transcripts: tuple[TranscriptSegment, ...],
         output_hash: str,
+        *,
+        reuse: WindowReuse | None = None,
     ) -> None: ...
+
+    async def load_window_reuse(self, run_id: str, stage_id: str) -> WindowReuse | None: ...
 
     async def finish_stage(
         self,

@@ -729,6 +729,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/asr-words",
                     "/api/asr-words-cancel",
                     "/api/analyze",
+                    "/api/analyze-reuse",
                     "/api/analyze-cancel",
                     "/api/analyze-batch",
                     "/api/analyze-batch-cancel",
@@ -770,6 +771,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     )
                     return
                 self._json(202, self.analysis_jobs.submit(value))
+                return
+            if path == "/api/analyze-reuse":
+                self._json(202, self.analysis_jobs.submit_window_reuse(value))
                 return
             if path in {"/api/analyze-batch", "/api/analyze-batch-cancel"}:
                 if self.headers.get("Origin") is None:
@@ -1521,6 +1525,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 if set(query) != {"project", "run"}:
                     raise ValueError("Expected recovery project and run.")
                 self._json(200, self.analysis_jobs.recovery_quote(query["project"], query["run"]))
+                return
+            if path == "/api/analyze-reuse":
+                query = _query(self.path)
+                if set(query) != {"project", "run"}:
+                    raise ValueError("Expected reuse project and run.")
+                self._json(200, self.analysis_jobs.window_reuse_quote(query["project"], query["run"]))
                 return
             if path == "/api/analyze":
                 query = _query(self.path)
