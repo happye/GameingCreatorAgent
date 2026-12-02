@@ -4,15 +4,19 @@ import json
 
 import pytest
 from shot_hard_case_fixtures import FFMPEG
+from test_benchmark_source_clock_browser import synthesize
 from test_inspection_http import workspace
-from test_preview_clock_align_browser import seed_playable_project
+from test_preview_clock_align_browser import _seed_from_file
 
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(not FFMPEG.is_file(), reason="local FFmpeg")]
 
 
 def test_studio_rescans_unverified_text_and_exports_literal_matches(tmp_path):
-    project, bundle, _timeline = seed_playable_project(tmp_path)
+    run_id = "a" * 32
+    source = tmp_path / "source.mp4"
+    synthesize(source, "zero")
+    project, bundle, _timeline = _seed_from_file(tmp_path, source, run_id=run_id)
     reference = project.relative_to(tmp_path).as_posix()
     line = "TaP TaP a\u0301 [.*]"
     report = {
@@ -20,7 +24,7 @@ def test_studio_rescans_unverified_text_and_exports_literal_matches(tmp_path):
         "ocrSchemaVersion": "ocr-frames-v1",
         "available": True,
         "project": reference,
-        "runId": "run-1",
+        "runId": run_id,
         "sourceSha256": bundle.asset.sha256,
         "durationUs": bundle.asset.duration_us,
         "density": "full",
@@ -80,7 +84,7 @@ def test_studio_rescans_unverified_text_and_exports_literal_matches(tmp_path):
             assert len(reads) == 1 and len(pending) == 1
             pending[0].fulfill(json={**report, "contentVerified": True})
             playwright.expect(status).to_contain_text("本机缺少识别语言：zh-Hans-CN")
-            assert scans == [{"project": reference, "run": "run-1", "density": "full"}]
+            assert scans == [{"project": reference, "run": run_id, "density": "full"}]
             hit = panel.locator("[data-frame-text-time-us]")
             for query, marked in (
                 ("taP tap", "TaP TaP"),
@@ -106,5 +110,24 @@ def test_studio_rescans_unverified_text_and_exports_literal_matches(tmp_path):
             )
             assert result["report"]["framesDigest"] == report["framesDigest"]
             assert result["query"] == "[.*]" and result["humanReviewed"] is False
+
+            panel.get_by_role("button", name="加入片段篮").click()
+            basket = page.locator(".basket")
+            playwright.expect(basket.locator(".hit-main")).to_contain_text("画面文字")
+            page.reload()
+            playwright.expect(basket.locator(".hit-main")).to_contain_text(line)
+            basket.locator(".hit-main").click()
+            playwright.expect(viewer).to_contain_text("仅播放画面文字片段")
+            playwright.expect(basket.get_by_role("button", name="用片段篮生成方案")).to_be_disabled()
+            with page.expect_response("**/api/creation/manual-plans") as started:
+                basket.get_by_role("button", name="用片段篮直接剪辑").click()
+            assert started.value.ok
+            assert started.value.request.post_data_json["clips"] == [{
+                "runId": run_id,
+                "sourceSha256": bundle.asset.sha256,
+                "startUs": 0,
+                "endUs": min(2_500_000, bundle.asset.duration_us),
+            }]
+            playwright.expect(page.locator(".timeline .clip")).to_have_count(1, timeout=15000)
         finally:
             browser.close()

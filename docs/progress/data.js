@@ -249,9 +249,9 @@ window.PROGRESS_DATA = {
     "2026-11-01: offline hard-case fixture catalog (tests/fixtures/ocr-hard-cases) synthesizes byte-capped PNGs for plain_control / low_contrast / stylized_title; regression smokes Windows OCR without claiming accuracy, human review, or F006; retrieval integration still open",
     "2026-11-22: Studio Assets scanned 48 source frames with local Chinese and English Windows OCR. The verified cache returned 17 literal JUMP/SHUEISHA matches in Comic Stars, sought to 6.000 seconds, and exported a run-bound JSON result without rerunning OCR."
    ],
-   "done": "Studio 画面文字支持原片本机扫描、独立文字搜索、高亮、跳转及 JSON 导出；漫画群星实拍 48 帧，查到 17 条 JUMP/SHUEISHA 并定位到第 6 秒",
+   "done": "Studio 可本机 OCR、搜索、高亮、定位及导出 JSON。漫画群星实拍命中第 6 秒，入篮刷新后直接打开原片 5–8 秒的剪辑",
    "todo": "风格化文字识别质量待人评；旧无校验报告需显式重新识别",
-   "updated": "2026-11-22",
+   "updated": "2026-12-02",
    "sprints": [
     "sprint-ocr-frames"
    ]
@@ -310,9 +310,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [],
-   "done": "段级本地ASR及显式逐词sidecar、模型前复用、取消/异常终态；旧段级记录不改",
-   "todo": "识别质量未单独评估，未发布",
-   "updated": "2026-11-16",
+   "done": "本机段级识别和显式逐词识别。Studio 语音检索命中《异人之下》10.310–12.230 秒，回看入篮并在刷新后直接剪辑",
+   "todo": "识别与实况成片质量待人评",
+   "updated": "2026-12-02",
    "sprints": []
   },
   {
@@ -379,9 +379,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [],
-   "done": "视觉多帧动作理解已实现（F009），可从多帧判断动作",
-   "todo": "质量未验收，需人工评估",
-   "updated": "2026-10-11",
+   "done": "Studio 检查器可点击事件的采样帧，按原片时间定位。漫画群星实拍验证同一动作分别定位到 84 秒与 88 秒",
+   "todo": "新分析与动作识别质量待人评",
+   "updated": "2026-12-02",
    "sprints": []
   },
   {
@@ -2497,7 +2497,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用已有的漫画群星与代号 Atom 分析跨录像检索、回看并入篮，刷新后从片段篮直接打开两段剪辑。调速保存、重开后导出 4.5 秒成片及七项 B 站包。零模型调用。已实测十槽回看与判断导出，正式人评待做。《蓝色星原：旅谣》接续报价已实测，待授权。代号 Atom 实拍隔离验证只换第 2 段，已保存、重开并导出，按段旁白待办。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
+  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。Edge 用漫画群星和代号 Atom 实拍从跨录像检索走到 4.5 秒成片及七项 B 站包。第 2 批已实拍验证语音与画面文字回看、入篮、刷新后直接剪辑，检查器能逐帧定位。零模型调用。正式十槽人评、《蓝色星原：旅谣》接续授权和跨运行窗口缓存仍待办。代号 Atom 指定镜头替换已实拍验过，按段旁白待办。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。P008 停在本机原型。见 [HANDOFF](HANDOFF.md)。\n\n近期实测包括[多平台文案](docs/exec-plans/sprint-studio-multi-platform-packages.md)、[发布队列恢复](docs/exec-plans/sprint-package-batches.md)、[剪辑多段插入](docs/exec-plans/sprint-ai-multiple-insertions.md)、[稿件和图层随镜迁移](docs/exec-plans/sprint-ai-companion-fit.md)、[作品保存与命名](docs/exec-plans/sprint-j1-trial-reopen.md)。逐项证据见 [Dashboard](docs/progress/index.html)。"
  ],
  "sprints": [
   {

@@ -1,8 +1,10 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-01）
+## 最近一次会话（2026-12-02）
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
+
+按第 2 批继续。Edge 用《异人之下》已有转录和漫画群星本机 OCR 分别回看、入篮并在刷新后直接打开剪辑。检查器从同一动作跳到原片 84 秒和 88 秒。无新模型调用，证据路径见[联通清单](docs/exec-plans/studio-feature-connection.md)。当前继续跨运行窗口复用、分析接续和正式人评；第 3 批旁白保留为工作区未提交草稿。
 
 添加素材默认使用 Windows 原生选片，实测缩略图、Alt+P 预览、取消重开、双选导入并播放，在 `.cache/scratch/studio-windows-picker-20261129/`。Edge 在 test02 从已分析《异人之下》切到《饥困荒野》两个来源，延迟媒体及刷新响应时选择仍正常。批量分析一次确认最多 20 段及合计上限，逐条经已有确认门禁串行执行。真实 UI 用模拟任务核对确认、逐项状态和跳回；未发送付费批次。素材、预览和时间轴布局调整，证据 `.cache/scratch/studio-switch-user/`。
 

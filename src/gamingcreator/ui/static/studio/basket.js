@@ -19,6 +19,25 @@ const timecode = (us) => { const s = Math.max(0, Math.floor(us / 1e6)); return `
 const read = () => { try { return JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch { return {}; } };
 const write = (value) => { try { localStorage.setItem(STORE, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
 export const factsOf = (event) => event.displayFacts || event.observableFacts || [];
+export const basketItemKey = item => item.kind === "source-range" ? item.rangeKey : item.eventId;
+
+function validSourceRange(run, startUs, endUs) {
+    return !!run?.completedEligible && /^[a-f0-9]{32}$/.test(run.id) && /^[a-f0-9]{64}$/.test(run.sourceSha256)
+        && globalThis.SourceClock.intervalReplayable(run.sourceClock, startUs, endUs) && manualFrames(startUs, endUs) >= 1;
+}
+
+export function sourceRangeItem(run, {startUs, endUs, fact, origin}) {
+    if (!validSourceRange(run, startUs, endUs)) return null;
+    return {kind: "source-range", rangeKey: `${origin}:${run.id}:${run.sourceSha256}:${startUs}:${endUs}`,
+        origin, runId: run.id, runName: run.sourceName || "", sourceSha256: run.sourceSha256, sourceDurationUs: run.durationUs,
+        startUs, endUs, fact};
+}
+
+export function sourceRangeRun(item, runs) {
+    const run = runs.find(row => row.id === item.runId);
+    return validSourceRange(run, item.startUs, item.endUs) && item.sourceSha256 === run.sourceSha256
+        && item.sourceDurationUs === run.durationUs ? run : null;
+}
 
 function viewRows(run, view) {
     const images = Object.fromEntries((view.evidence || []).filter((e) => e.kind === "image").map((e) => [e.id, client.sameOrigin(e.url, "/api/evidence")]));
@@ -50,9 +69,10 @@ export function useBasket(project) {
         if (!keepCleared) { delete stored[slot]; setCleared([]); }
         write(stored);
     }, [project, slot]);
-    const ids = useMemo(() => new Set(items.map((i) => i.eventId)), [items]);
+    const ids = useMemo(() => new Set(items.map(basketItemKey)), [items]);
     return {
         items, ids,
+        hasSourceRanges: items.some(item => item.kind === "source-range"),
         totalUs: items.reduce((sum, i) => sum + (i.endUs - i.startUs), 0),
         uniqueUs: uniqueLength(items),
         toggle: (event, run, thumb) => {
@@ -65,7 +85,11 @@ export function useBasket(project) {
                 fact: factsOf(event)[0] || "", thumb: thumb || null}]);
         },
         updateRange: (eventId, range) => save(items.map((i) => i.eventId === eventId ? {...i, ...range} : i)),
-        remove: (eventId) => save(items.filter((i) => i.eventId !== eventId)),
+        toggleSourceRange: item => {
+            if (ids.has(item.rangeKey)) save(items.filter(i => basketItemKey(i) !== item.rangeKey));
+            else if (items.length < MAX_ITEMS) save([...items, item]);
+        },
+        remove: (key) => save(items.filter(i => basketItemKey(i) !== key)),
         cleared: cleared.length,
         clear: () => { const kept = items; save([], true); setCleared(kept); write({...read(), [slot]: kept}); },
         restore: () => { if (!items.length && cleared.length) save(cleared.slice(0, MAX_ITEMS)); },
@@ -192,12 +216,14 @@ function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}
     const label = picked ? "移出片段篮" : "加入片段篮";
     const transcriptText = transcript && [candidate.displayFacts, candidate.observableFacts]
         .find((facts) => Array.isArray(facts) && typeof facts[0] === "string" && facts[0].trim())?.[0];
+    const spokenRange = transcript ? sourceRangeItem(run, {...candidate, origin: "语音转录", fact: transcriptText || "语音转录片段"}) : null;
     return html`<div class="hit" data-rank=${candidate?.rank} data-run-id=${run.id} data-event-id=${event?.eventId ?? candidate?.eventId}>
         ${unavailable ? html`<span class="hit-text"><span class="meta">${prefix}</span>${unavailable}</span>` : transcript ? html`
             <button class="hit-main" type="button" aria-label="回看语音转录片段" title=${transcriptText || "仅命中语音转录"}
                 onClick=${() => onShowTranscript(run, candidate)}>
                 <span class="hit-text"><span class="meta">${prefix} · 仅命中语音转录</span>${transcriptText || "回看语音转录片段"}</span>
-            </button>` : html`
+            </button>
+            ${spokenRange && html`<${SourceRangeBasketButton} basket=${basket} item=${spokenRange} />`}` : html`
             <button class="hit-main" onClick=${() => onShow(run, event)} title=${factsOf(event).join("；")}>
                 <span class="hit-thumb" style=${{backgroundImage: thumb ? `url("${thumb}")` : "none"}}></span>
                 <span class="hit-text"><span class="meta">${prefix} · 取景 ${((selected.endUs - selected.startUs) / 1e6).toFixed(1)} 秒</span>${factsOf(event)[0] || ""}</span>
@@ -205,6 +231,13 @@ function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}
             <button class="icon-btn" aria-pressed=${picked} aria-label=${label} title=${label}
                 onClick=${() => basket.toggle(event, run, thumb)}>${picked ? "✓" : "+"}</button>`}
     </div>`;
+}
+
+export function SourceRangeBasketButton({basket, item}) {
+    const picked = basket.ids.has(item.rangeKey);
+    const label = picked ? "移出片段篮" : "加入片段篮";
+    return html`<button class="icon-btn" type="button" aria-pressed=${picked} aria-label=${label} title=${label}
+        onClick=${() => basket.toggleSourceRange(item)}>${picked ? "✓" : "+"}</button>`;
 }
 
 export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscript, seed = null}) {
@@ -262,12 +295,11 @@ function basketClips(items, runs) {
     for (const item of items) {
         const {runId, startUs, endUs} = item;
         const run = byId.get(runId);
+        const sourceRange = item.kind === "source-range";
         // Older baskets identified the recording by its original run ID and source duration.
-        if (!run?.completedEligible || !/^[a-f0-9]{32}$/.test(runId) || !/^[a-f0-9]{64}$/.test(run.sourceSha256)
-            || (item.sourceSha256 !== undefined && item.sourceSha256 !== run.sourceSha256)
-            || (item.sourceDurationUs !== undefined && item.sourceDurationUs !== run.durationUs)
-            || !globalThis.SourceClock.intervalReplayable(run.sourceClock, startUs, endUs)
-            || manualFrames(startUs, endUs) < 1) return [];
+        if (!validSourceRange(run, startUs, endUs)
+            || ((sourceRange || item.sourceSha256 !== undefined) && item.sourceSha256 !== run.sourceSha256)
+            || ((sourceRange || item.sourceDurationUs !== undefined) && item.sourceDurationUs !== run.durationUs)) return [];
         clips.push({runId, sourceSha256: run.sourceSha256, startUs, endUs});
     }
     return clips;
@@ -290,16 +322,18 @@ export function BasketList({basket, project, game, runs, onShow, onUse, onOpen})
     return html`<div class="basket">
         <div class="section-label">片段篮（${basket.items.length} 段 · ${(basket.totalUs / 1e6).toFixed(1)} 秒）</div>
         ${basket.items.length ? html`
-            ${basket.items.map((item) => html`<div class="hit">
+            ${basket.items.map((item) => html`<div class="hit" key=${basketItemKey(item)}>
                 <button class="hit-main" onClick=${() => onShow(item)} title=${item.fact}>
                     <span class="hit-thumb" style=${{backgroundImage: item.thumb ? `url("${item.thumb}")` : "none"}}></span>
-                    <span class="hit-text"><span class="meta">${item.runName.slice(0, 14)} · ${timecode(item.startUs)} · ${((item.endUs - item.startUs) / 1e6).toFixed(1)} 秒</span>${item.fact}</span>
+                    <span class="hit-text"><span class="meta">${item.runName.slice(0, 14)} · ${timecode(item.startUs)} · ${((item.endUs - item.startUs) / 1e6).toFixed(1)} 秒${item.origin ? ` · ${item.origin}` : ""}</span>${item.fact}</span>
                 </button>
-                <button class="icon-btn" aria-label="移出片段篮" title="移出片段篮" disabled=${plan.busy} onClick=${() => basket.remove(item.eventId)}>×</button>
+                <button class="icon-btn" aria-label="移出片段篮" title="移出片段篮" disabled=${plan.busy} onClick=${() => basket.remove(basketItemKey(item))}>×</button>
             </div>`)}
-            <p class="hint">短观察点建议取前后画面作为选段；点开可回看并调整入点、出点。描述只对应分析区间，扩展画面请回看确认。</p>
+            <p class="hint">${basket.hasSourceRanges
+                ? "点开可回看。画面文字和语音转录选段可直接剪辑，在剪辑页调整入出点。"
+                : "短观察点建议取前后画面作为选段；点开可回看并调整入点、出点。描述只对应分析区间，扩展画面请回看确认。"}</p>
             <div class="actions-row">
-                <button class="btn" onClick=${onUse} disabled=${plan.busy}>用片段篮生成方案</button>
+                <button class="btn" onClick=${onUse} disabled=${plan.busy || basket.hasSourceRanges}>用片段篮生成方案</button>
                 <button class="btn" type="button" onClick=${plan.submit} disabled=${plan.busy || !!blocked}
                     title="按片段篮顺序把当前入出点放入剪辑时间轴">用片段篮直接剪辑</button>
                 <button class="btn ghost" onClick=${basket.clear} disabled=${plan.busy}>清空</button>

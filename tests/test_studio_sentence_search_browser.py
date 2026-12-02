@@ -15,10 +15,13 @@ pytestmark = pytest.mark.browser
 
 def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeypatch):
     refuse_sends(monkeypatch)
-    project, bundle, timeline = seed_playable_project(tmp_path)
+    run_id = "a" * 32
+    recording = tmp_path / "search-source.mp4"
+    synthesize(recording, "zero")
+    project, bundle, timeline = _seed_from_file(tmp_path, recording, run_id=run_id)
     reference = project.relative_to(tmp_path).as_posix()
     source = {
-        "runId": "run-1",
+        "runId": run_id,
         "mediaId": bundle.asset.media_id,
         "sourceSha256": bundle.asset.sha256,
         "sourceName": bundle.asset.source_path.name,
@@ -85,7 +88,7 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             assert posts == [
                 {
                     "project": reference,
-                    "runs": ["run-1"],
+                    "runs": [run_id],
                     "query": "想看白发角色",
                     "mode": "hybrid",
                     "top": 10,
@@ -96,7 +99,6 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             voice = search.locator('[data-rank="2"]')
             playwright.expect(voice).to_contain_text("仅命中语音转录")
             playwright.expect(voice).to_contain_text("语音：准备进入下一场。")
-            playwright.expect(voice.get_by_role("button", name="加入片段篮")).to_have_count(0)
             unavailable = search.locator('[data-rank="3"]')
             playwright.expect(unavailable).to_contain_text("无法核对这段画面的时间线")
             playwright.expect(unavailable.get_by_role("button")).to_have_count(0)
@@ -162,6 +164,12 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             playwright.expect(inspector.get_by_role("button", name="加入片段篮")).to_have_count(0)
             page.keyboard.press("b")
             playwright.expect(page.locator(".basket .hit")).to_have_count(1)
+            voice.get_by_role("button", name="加入片段篮").click()
+            basket = page.locator(".basket")
+            playwright.expect(basket.locator(".hit")).to_have_count(2)
+            playwright.expect(basket.locator(".hit-main").nth(1)).to_contain_text(
+                "语音：准备进入下一场。"
+            )
             query.fill("另一个查询")
             playwright.expect(search.locator(".hit")).to_have_count(0)
             playwright.expect(review).to_have_count(0)
@@ -169,6 +177,28 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             playwright.expect(search.locator(".hit")).to_have_count(3)
             playwright.expect(review).to_have_count(0)
             assert len(posts) == 2
+            page.reload()
+            playwright.expect(basket.locator(".hit")).to_have_count(2)
+            basket.locator(".hit-main").nth(1).click()
+            playwright.expect(viewer).to_contain_text("仅播放语音转录片段")
+            playwright.expect(progress).to_have_attribute("min", "100000")
+            playwright.expect(progress).to_have_attribute("max", "1200000")
+            with page.expect_response("**/api/creation/manual-plans") as started:
+                basket.get_by_role("button", name="用片段篮直接剪辑").click()
+            assert started.value.ok
+            assert started.value.request.post_data_json["clips"] == [
+                {
+                    "runId": run_id,
+                    "sourceSha256": bundle.asset.sha256,
+                    "startUs": start_us,
+                    "endUs": end_us,
+                }
+                for start_us, end_us in (
+                    (0, min(3_000_000, bundle.asset.duration_us)),
+                    (transcript["startUs"], transcript["endUs"]),
+                )
+            ]
+            playwright.expect(page.locator(".timeline .clip")).to_have_count(2, timeout=15000)
         finally:
             browser.close()
 

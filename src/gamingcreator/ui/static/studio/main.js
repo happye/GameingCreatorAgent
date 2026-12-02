@@ -6,7 +6,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import "../source-clock.js";
 import "../preview-preference.js";
-import {BasketList, ClipSearch, useBasket} from "./basket.js";
+import {BasketList, ClipSearch, sourceRangeItem, sourceRangeRun, useBasket} from "./basket.js";
 import {ImportRecordings, NewStudioProject, OpenStudioProject, SelectedAnalysis} from "./media-preparation.js";
 import {LocalShotSegments, ShotMarkers, ShotStatus, useShotBoundaries} from "./shot-boundaries.js";
 import {FrameText} from "./frame-text.js";
@@ -377,7 +377,13 @@ function App() {
     const showTranscript = (run, candidate) => {
         pendingSeek.current?.(); video.current?.pause();
         setSelected(null); setPendingEvent(null); setRunId(run.id);
-        setTranscriptHit({project, run, startUs: candidate.startUs, endUs: candidate.endUs});
+        setTranscriptHit({project, run, startUs: candidate.startUs, endUs: candidate.endUs, origin: candidate.origin || "语音转录"});
+    };
+    const showBasketItem = (item) => {
+        if (item.kind !== "source-range") return showEvent(item.runId, item.eventId, item);
+        const run = runsScope.current === project && sourceRangeRun(item, runs);
+        if (run) showTranscript(run, item);
+        else setStatus("片段篮中的原片或入出点无法核对，请重新选段。");
     };
     const transcript = workspace === "assets" && transcriptHit?.project === project && transcriptHit.run.id === runId ? transcriptHit : null;
     const transcriptRange = transcript && preview.view === view && client.matchesInspection(view, project, transcript.run) ? transcript : null;
@@ -392,7 +398,7 @@ function App() {
         else if (transcript && view && !client.matchesInspection(view, project, transcript.run)) {
             // The former recording may still be rendered during the switch.
             if (view.runId !== runId) return;
-            setStatus("无法核对语音转录对应的录像，请刷新项目后重试。");
+            setStatus(`无法核对${transcript.origin}对应的录像，请刷新项目后重试。`);
             setTranscriptHit(null);
         }
     }, [transcriptHit, transcript, view, project, runId]);
@@ -403,6 +409,7 @@ function App() {
     const analysisView = currentRun?.completedEligible ? sourceView : null;
     const activeSelection = analysisView ? selected : null;
     const toggleBasket = (event) => { if (event && currentRun?.completedEligible) basket.toggle(event, currentRun, thumbOf(event)); };
+    const planBasket = basket.hasSourceRanges ? {...basket, items: [], totalUs: 0, uniqueUs: 0} : basket;
 
     // A number, not the list: passing the list re-rendered the edit page on every list refresh.
     const secondsPerSecond = useMemo(() => (worksProject === project ? renderRate(works) : null), [works, worksProject, project]);
@@ -480,6 +487,12 @@ function App() {
         setUnboundSelection(selected);
         seek(sourceUs);
     };
+    const frameTextBasketItem = (timeUs, text) => {
+        const axis = currentRun?.sourceClock;
+        if (!sourceSeekReady || !axis || timeUs < axis.videoStartUs || timeUs >= axis.videoEndUs) return null;
+        return sourceRangeItem(currentRun, {startUs: Math.max(axis.videoStartUs, timeUs - 1_000_000),
+            endUs: Math.min(axis.videoEndUs, timeUs + 2_000_000), origin: "画面文字", fact: text});
+    };
     const seekPreview = (sourceUs) => {
         if (!sourceSeekReady) return;
         video.current.pause();
@@ -524,7 +537,7 @@ function App() {
     useLayoutEffect(() => {
         const onKey = (event) => {
             if (projectDialog || event.target.closest("input, textarea, select") || workspace !== "assets") return;
-            if (event.key === " " && event.target.closest(".shot-boundaries button, .shot-detect, .local-shot-segment, .frame-text button, #manual-selection button, [aria-controls=manual-selection]")) return;
+            if (event.key === " " && event.target.closest(".shot-boundaries button, .shot-detect, .local-shot-segment, .frame-text button, .sample-frame, #manual-selection button, [aria-controls=manual-selection]")) return;
             const el = video.current, events = analysisView?.timeline || [];
             if (event.key === " " && el && (!transcript || transcriptPlayable)) { event.preventDefault(); togglePlayback(el); }
             else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && el) {
@@ -575,25 +588,26 @@ function App() {
                         setRunId(id);
                     }} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`<${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${searchSeed} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
-                        <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} />
+                        <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
                         <${BasketList} key=${project} basket=${basket} project=${project} game=${game}
                             runs=${runsScope.current === project && runsLoaded ? runs : null} onOpen=${openManualPlan}
-                            onShow=${(item) => showEvent(item.runId, item.eventId, item)} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
+                            onShow=${showBasketItem} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
-                    <${Viewer} key=${JSON.stringify([project, runId])} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${preview.view === sourceView ? clock : null} media=${sourceView?.media} preview=${preview.view === sourceView ? preview : null} sourceName=${currentRun?.sourceName} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (activeSelection === unboundSelection ? null : activeSelection)} transcript=${!!transcript} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
+                    <${Viewer} key=${JSON.stringify([project, runId])} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${preview.view === sourceView ? clock : null} media=${sourceView?.media} preview=${preview.view === sourceView ? preview : null} sourceName=${currentRun?.sourceName} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (activeSelection === unboundSelection ? null : activeSelection)} rangeOrigin=${transcript?.origin} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
                     <${Timeline} onManualSelection=${project ? showManualSelection : null} clock=${clock} onAnalysis=${() => setProjectDialog({kind: "analysis", path: project, run: currentRun})} project=${project} view=${analysisView} sourceView=${sourceView} localOnly=${!!currentRun?.preparedPreview} onPreviewSegment=${previewLocalSegment} seekReady=${sourceSeekReady} onSeekSource=${seekSourceMarker}
                         time=${time} selected=${activeSelection} selectedRange=${activeSelection !== unboundSelection ? activeSelection : null} onSelect=${selectEvent} inBasket=${basket.ids} />
                 </div>
-                <${Inspector} manualSelection=${project && html`<${ManualSelection} key=${project} project=${project}
+                <${Inspector} sourceClock=${sourceSeekReady ? clock : null} onSeekEvidence=${seekSourceMarker}
+                    manualSelection=${project && html`<${ManualSelection} key=${project} project=${project}
                     game=${game}
                     run=${currentRun} runs=${runs} clock=${clock} ready=${sourceSeekReady}
                     capture=${captureManualPosition} timecode=${timecode}
                     onOpen=${openManualPlan} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
-                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${basket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
+                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
                 : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
                     onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}
@@ -765,7 +779,7 @@ function Recording({group, runId, onSelect}) {
     </div>`;
 }
 
-function Viewer({sourceName, onSeek, togglePlayback, onClockInvalid, clock, media, preview, preferProxy, proxyHttpFailed, proxyFailReason, onPreferPreview, onProxyHttpError, videoRef, onPreviewMetadata, time, setTime, selected, transcript, onFullSource}) {
+function Viewer({sourceName, onSeek, togglePlayback, onClockInvalid, clock, media, preview, preferProxy, proxyHttpFailed, proxyFailReason, onPreferPreview, onProxyHttpError, videoRef, onPreviewMetadata, time, setTime, selected, rangeOrigin, onFullSource}) {
     const src = preview?.url || null;
     const [playing, setPlaying] = useState(false);
     const [originalError, setOriginalError] = useState("");
@@ -776,7 +790,7 @@ function Viewer({sourceName, onSeek, togglePlayback, onClockInvalid, clock, medi
         && SourceClock.sourceUsToPlayerSeconds(clock, selected.endUs) !== null;
     const playableStart = bounded ? Math.max(selected.startUs, clock.videoStartUs) : null;
     const hasPicture = bounded && playableStart < Math.min(selected.endUs, clock.videoEndUs);
-    const canPlay = src && (!transcript || hasPicture);
+    const canPlay = src && (!rangeOrigin || hasPicture);
     const min = hasPicture ? playableStart : clock?.videoStartUs ?? 0;
     const max = hasPicture ? Math.min(selected.endUs, clock.videoEndUs) : clock?.videoEndUs ?? player.duration;
     const position = clock ? time : player.position;
@@ -853,7 +867,7 @@ function Viewer({sourceName, onSeek, togglePlayback, onClockInvalid, clock, medi
             ${!clock && src ? html`<span class="hint">无法精确定位片段，可观看整段录像</span>` : null}
             ${bounded && !hasPicture ? html`<span class="hint">选段内没有可播放画面，不能预览；取景范围已保留</span>`
                 : bounded && selected.startUs < clock.videoStartUs ? html`<span class="hint">片段开头无画面，从首个可播放画面开始，仍在选段终点暂停</span>` : null}
-            ${(selected || transcript) && html`<span class="hint">${bounded ? (transcript ? "仅播放语音转录片段" : "仅播放选中片段") : "片段寻址不可用"}</span><button class="btn ghost" onClick=${onFullSource}>查看整段录像</button>`}
+            ${(selected || rangeOrigin) && html`<span class="hint">${bounded ? `仅播放${rangeOrigin || "选中"}片段` : "片段寻址不可用"}</span><button class="btn ghost" onClick=${onFullSource}>查看整段录像</button>`}
             <span class="tc">空格 播放/暂停 · ←/→ 1 秒 · J/L 上/下一段</span>
         </div>
     </section>`;
@@ -921,11 +935,12 @@ function Timeline({clock, onAnalysis, onManualSelection, project, view, sourceVi
     </section>`;
 }
 
-function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, manualSelection}) {
+function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, manualSelection, sourceClock, onSeekEvidence}) {
     const images = useMemo(() => {
         if (!selected || !view) return [];
         const byId = Object.fromEntries(view.evidence.filter((e) => e.kind === "image").map((e) => [e.id, e]));
-        return selected.evidenceIds.map((id) => byId[id]).filter(Boolean).map((e) => client.sameOrigin(e.url, "/api/evidence")).filter(Boolean).slice(0, 6);
+        return selected.evidenceIds.map((id) => byId[id]).filter(Boolean).map(({id, startUs, url}) =>
+            ({id, startUs, src: client.sameOrigin(url, "/api/evidence")})).filter(({src}) => src);
     }, [view, selected]);
     return html`<aside class="panel" hidden=${hidden} aria-label="检查器">
         <div class="panel-head">检查器</div>
@@ -939,7 +954,14 @@ function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, ma
                     <div class="actions-row"><button class=${inBasket ? "btn ghost" : "btn"} onClick=${onBasket}>${inBasket ? "移出片段篮" : "加入片段篮"}</button><span class="hint">快捷键 B</span></div></div>
                 <div class="field"><div class="k">分析描述（模型观察，未经人工核对）</div><ul class="facts">${(selected.displayFacts || selected.observableFacts || []).map((fact) => html`<li>${fact}</li>`)}</ul></div>
                 ${selected.uncertainty && html`<div class="field"><div class="k">不确定</div><div class="v">${selected.uncertainty}</div></div>`}
-                <div class="field"><div class="k">采样帧</div><div class="thumbs">${images.map((src) => html`<img src=${src} alt="分析采样帧" loading="lazy" />`)}</div></div>`
+                <div class="field"><div class="k">采样帧</div><div class="thumbs">${images.map(({id, startUs, src}) => {
+                    const canSeek = sourceClock && Number.isSafeInteger(startUs)
+                        && startUs >= sourceClock.videoStartUs && startUs < sourceClock.videoEndUs;
+                    const label = Number.isSafeInteger(startUs) ? `${(startUs / 1e6).toFixed(3)} 秒` : "时间不可用";
+                    return html`<button class="sample-frame btn ghost" key=${id} type="button" disabled=${!canSeek}
+                        data-evidence-source-us=${startUs} aria-label=${`定位采样帧 ${label}`} onClick=${() => onSeekEvidence(startUs)}>
+                        <img src=${src} alt="" loading="lazy" /><span>${label}</span></button>`;
+                })}</div></div>`
             : run ? html`
                 <div class="field"><div class="k">录像</div><div class="v">${run.sourceName}</div></div>
                 <div class="field"><div class="k">时长</div><div class="v num">${timecode(run.durationUs || 0)}</div></div>

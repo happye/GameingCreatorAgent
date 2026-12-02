@@ -2,6 +2,7 @@ import {h} from "../vendor/preact.module.js";
 import {useCallback, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {SourceRangeBasketButton} from "./basket.js";
 
 const html = htm.bind(h);
 const MAX_VISIBLE_HITS = 50;
@@ -107,7 +108,7 @@ function FrameTextStatus({status, report, error}) {
             本机识别可能有错字，未经人工核对。` : null}</p>`;
 }
 
-function FrameTextSession({project, view, seekReady, onSeek, timecode}) {
+function FrameTextSession({project, view, seekReady, onSeek, timecode, basket, basketItem}) {
     const [density, setDensity] = useState("quick");
     const [query, setQuery] = useState("");
     const {status, report, error, load} = useFrameText(project, view);
@@ -130,21 +131,26 @@ function FrameTextSession({project, view, seekReady, onSeek, timecode}) {
             ${!seekReady && hits.length ? html`<p class="hint">源时间校准后可定位。</p>` : null}
             ${pattern && !hits.length ? html`<p class="hint">未找到匹配文字。识别可能有错字，可以试更短的词。</p>` : null}
             ${hits.length > MAX_VISIBLE_HITS ? html`<p class="hint">显示 ${MAX_VISIBLE_HITS} / ${hits.length} 条，导出包含全部匹配。</p>` : null}
-            ${hits.length ? html`<div class="frame-text-hits">${hits.slice(0, MAX_VISIBLE_HITS).map(({timeUs, text}, index) => html`
-                <button class="hit-main" type="button" key=${index} data-frame-text-time-us=${timeUs} disabled=${!seekReady}
-                    onClick=${() => onSeek(timeUs)}><span class="meta">${timecode(timeUs)}</span><span class="frame-text-hit-text">${highlighted(text, pattern)}</span></button>`)}
+            ${hits.length ? html`<div class="frame-text-hits">${hits.slice(0, MAX_VISIBLE_HITS).map(({timeUs, text}, index) => {
+                const item = basketItem(timeUs, text);
+                return html`<div class="hit" key=${index}>
+                    <button class="hit-main" type="button" data-frame-text-time-us=${timeUs} disabled=${!seekReady}
+                        onClick=${() => onSeek(timeUs)}><span class="meta">${timecode(timeUs)}</span><span class="frame-text-hit-text">${highlighted(text, pattern)}</span></button>
+                    ${item && html`<${SourceRangeBasketButton} basket=${basket} item=${item} />`}
+                </div>`;
+            })}
                 </div>` : null}` : null}
     </section>`;
 }
 
-export function FrameText({project, view, seekReady, onSeek, timecode}) {
+export function FrameText({project, view, seekReady, onSeek, timecode, basket, basketItem}) {
     const [panel, setPanel] = useState({open: false, retainedScope: null});
     const scope = JSON.stringify([project, view?.runId]);
     return html`<div class="frame-text">
         <button class="btn ghost" type="button" aria-expanded=${panel.open}
             onClick=${() => setPanel({open: !panel.open, retainedScope: scope})}>画面文字</button>
         ${panel.open || panel.retainedScope === scope ? html`<div hidden=${!panel.open}>
-            <${FrameTextSession} key=${scope} project=${project} view=${view} seekReady=${seekReady} onSeek=${onSeek} timecode=${timecode} />
+            <${FrameTextSession} key=${scope} project=${project} view=${view} seekReady=${seekReady} onSeek=${onSeek} timecode=${timecode} basket=${basket} basketItem=${basketItem} />
         </div>` : null}
     </div>`;
 }
