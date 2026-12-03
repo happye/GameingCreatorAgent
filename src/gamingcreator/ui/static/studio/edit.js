@@ -93,7 +93,7 @@ function useOutputCanvas(stage, width, height) {
     return {width: width * scale, height: height * scale, scale};
 }
 
-export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -201,10 +201,16 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const reopenVersion = async (job, remember = true) => {
         const editor = await editing.load(job.jobId, job.editor?.planId || job.planId || "", "revision").catch(() => null);
         if (!alive.current || !editor) return;
-        let parent = job;
-        for (let hop = 0; hop < 20 && parent?.kind !== "plan" && parent?.parentJobId; hop++) parent = await client.job(parent.parentJobId).catch(() => null);
-        if (alive.current && parent?.kind === "plan") { restoring.current = editor.planId; setPlanJob(parent); setPlanId(editor.planId); }
+        const root = editor.ancestry?.find(row => row.kind === "plan");
+        const parent = root ? await client.job(root.jobId).catch(() => null) : null;
+        if (!alive.current) return;
+        if (parent?.kind !== "plan" || parent.projectId !== project || parent.jobId !== root.jobId
+            || root.planId !== editor.planId || !parent.plans?.some(plan => plan.id === editor.planId && plan.ready)) {
+            setMessage("无法核对该版本的原方案，请重新打开。"); return;
+        }
+        restoring.current = editor.planId; setPlanJob(parent); setPlanId(editor.planId);
         if (alive.current && remember) lastJob(scope, {id: job.jobId, kind: "revision"});
+        return editor;
     };
 
     const generate = async () => {
@@ -360,6 +366,10 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const [inspTab, setInspTab] = useState("shot");
     const activeGap = gapPick && gapPick.target.project === project && gapPick.target.workId === workId
         && gapPick.target.id === editing.base?.jobId && gapPick.target.planId === editing.base?.planId ? gapPick : null;
+    const extension = useRef(null);
+    const extensionBlocked = !!editing.dirty || commandPreview || !!comparePreview || audioBusy || overlayBusy;
+    const extensionContext = useRef(null);
+    extensionContext.current = {gap: activeGap, base: editing.base, clipId: editing.selectedId, blocked: extensionBlocked};
     useEffect(() => {
         if (activeGap?.clipId && editing.clips.some(clip => clip.clipId === activeGap.clipId)) {
             editing.setSelectedId(activeGap.clipId); setInspTab("shot");
@@ -370,7 +380,51 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         const base = editing.base?.planId === targetPlanId && editing.status === "ready" ? editing.base : null;
         onFindMaterial(text, {project, workId, id: base?.jobId || planJob.jobId, kind: base?.kind || "plan",
             planId: targetPlanId, clipId: base ? editing.selectedId || null : null,
-            ready: planJob.plans.some(p => p.id === targetPlanId && p.ready), sourceRunIds: planJob.sourceRunIds || []});
+            ready: planJob.plans.some(p => p.id === targetPlanId && p.ready),
+            sourceRunIds: (base && editing.editor?.sourceRunIds) || planJob.sourceRunIds || []});
+    };
+    const extendGapSource = async (pick) => {
+        const context = extensionContext.current;
+        if (!context.base || context.gap !== pick || !context.clipId || context.blocked || busy || extension.current) return;
+        const {base, clipId} = context;
+        const {jobId, planId: selectedPlanId} = base;
+        const generation = adoptionGuard.current.generation;
+        const receipt = editing.editor.expectedParentReceiptSha256;
+        const current = () => alive.current && adoptionGuard.current.generation === generation
+            && extensionContext.current.gap === pick && extensionContext.current.base === base
+            && extensionContext.current.clipId === clipId && !extensionContext.current.blocked;
+        extension.current = context;
+        setBusy("extend-source"); setMessage("正在核对录像及保存版本…");
+        try {
+            const quote = await client.api(`/api/creation/jobs/${encodeURIComponent(jobId)}/source-extension`,
+                {planId: selectedPlanId, runId: pick.runId, eventId: pick.eventId, clipId});
+            if (!current()) { if (alive.current) setMessage("当前剪辑已变化，请重新选择要补入的录像。"); return; }
+            if (quote?.projectId !== project || quote.parentJobId !== jobId || quote.planId !== selectedPlanId
+                || quote.expectedParentReceiptSha256 !== receipt || quote.sourceExtensionRunId !== pick.runId) {
+                throw Error("录像来源或父版本已变化，请重新选择素材。");
+            }
+            const {projectId: _projectId, ...request} = quote;
+            const accepted = await client.submit("revision", request);
+            if (!alive.current) return;
+            const done = await follow(accepted.jobId, () => {});
+            if (!alive.current) return;
+            if (done?.status !== "completed" || done.kind !== "revision" || done.jobId !== accepted.jobId
+                || done.projectId !== project || done.parentJobId !== jobId) {
+                throw Error(done?.error?.message || "未能核对纳入录像的新版本。");
+            }
+            onWorksChanged();
+            if (!current()) { setMessage("录像已纳入新版本，当前编辑已保留。可从作品列表打开新版本。"); return; }
+            const editor = await reopenVersion(done);
+            if (!alive.current) return;
+            if (!editor) throw Error("录像已纳入新版本。请从作品列表重新打开。");
+            client.forgetIntent("revision");
+            onAdvanceGap(pick, done.jobId, clipId);
+            setMessage("录像已纳入方案。请确认是否用带回的片段替换镜头。");
+        } catch (error) { if (alive.current) setMessage(error.message); }
+        finally {
+            extension.current = null;
+            if (alive.current) setBusy(value => value === "extend-source" ? "" : value);
+        }
     };
     const sound = useAudioPreview(player, comparePlan && comparePlan.id !== planId ? SOURCE_ONLY_AUDIO : previewAudio, fps, planVideo, music.tracks, `${project}:${editing.base?.jobId}:${editing.base?.planId}`);
     const thumb = useCallback((item) => (item?.evidenceIds?.[0] ? client.evidenceUrl(project, item.runId, item.evidenceIds[0]) : null), [project]);
@@ -722,9 +776,10 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 <${TopicCoverage} plan=${comparePlan || plan} clips=${!comparePlan && matchesAdoptedEditor ? shownClips : null}
                     preview=${!comparePlan && !!commandRows} onFind=${text => findGap(text, (comparePlan || plan)?.id)} onSeek=${seekClip} />
                 ${activeGap && selectedIndex < 0 && html`<p class="hint" role="status">已带回「${activeGap.topic}」的片段。请在时间轴选择需要替换的镜头。</p>`}
-                ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
+                ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render" || busy === "extend-source"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
                     <${CandidateVisualScore} score=${selectedScore} />
-                    <${ClipInspector} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap} /></fieldset>`
+                    <${ClipInspector} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap}
+                        onExtendGapSource=${extendGapSource} extensionBlocked=${extensionBlocked || !!busy} /></fieldset>`
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
                 <div hidden=${inspTab !== "sound"}>

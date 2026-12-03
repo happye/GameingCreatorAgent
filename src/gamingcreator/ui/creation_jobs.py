@@ -54,9 +54,7 @@ from gamingcreator.ui import narration_jobs, package_jobs, publication_jobs
 from gamingcreator.ui.creation_work_catalog import jobs_in_work
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
 from gamingcreator.ui.revision_jobs import (
-    editable_clips as version_clips,
-)
-from gamingcreator.ui.revision_jobs import (
+    MAX_REVISION_ANCESTORS,
     editor,
     load_chain,
     missing_ad_voice_evidence,
@@ -66,6 +64,9 @@ from gamingcreator.ui.revision_jobs import (
     resolve_overrides,
     revision_receipt_schema,
     save_revision,
+)
+from gamingcreator.ui.revision_jobs import (
+    editable_clips as version_clips,
 )
 from gamingcreator.ui.studio_local_picker import registered_creation_project
 
@@ -287,6 +288,7 @@ class CreationJobs:
                     "subtitleOverrides",
                     "audioMix",
                     "candidateManifestSha256",
+                    "sourceExtensionRunId",
                     "replacements",
                     "insertions",
                     "narration",
@@ -466,6 +468,8 @@ class CreationJobs:
                 )
                 chain = load_chain(self, parent_id, request.get("planId"))
                 if kind == "revision":
+                    if len(chain.ancestry) >= MAX_REVISION_ANCESTORS:
+                        raise fail("creation.conflict", "这条版本链已达保存上限，请从较早版本继续编辑。", True)
                     if request["expectedParentReceiptSha256"] != chain.digest:
                         raise fail("creation.conflict", "父版本已更改，请重新打开编辑器。", True)
                     revised, _ = prepare_revision(self, request, chain)

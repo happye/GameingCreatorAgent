@@ -1806,6 +1806,13 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(
                         200, self.creation_jobs.publication(tail.removesuffix("/publication"))
                     )
+                elif tail.endswith("/source-extension"):
+                    from gamingcreator.ui.source_extension_jobs import quote
+
+                    if set(query) != {"planId", "runId", "eventId", "clipId"}:
+                        raise ValueError("Expected exact plan and search event identity")
+                    self._json(200, quote(self.creation_jobs, tail.removesuffix("/source-extension"),
+                                          query["planId"], query["runId"], query["eventId"], query["clipId"]))
                 elif tail.endswith("/candidates"):
                     from gamingcreator.ui.replacement_jobs import candidates
 

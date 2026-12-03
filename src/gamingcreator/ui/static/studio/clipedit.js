@@ -340,7 +340,7 @@ export function useClipEditor(project, workId = null) {
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
-export function ClipInspector({editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}}) {
+export function ClipInspector({editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
@@ -385,11 +385,11 @@ export function ClipInspector({editing, index, onSeek, basket, manual, gapPick =
             <button class="btn ghost" disabled=${index === editing.clips.length - 1} onClick=${() => editing.ops.move(clip.clipId, 1)}>后移</button>
             <button class="btn ghost danger" disabled=${editing.clips.length <= 1} onClick=${() => editing.ops.remove(clip.clipId)}>删除这段</button>
         </div>
-        ${manual ? null : inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} gapPick=${gapPick} onDismissGap=${onDismissGap} />`}`;
+        ${manual ? null : inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} gapPick=${gapPick} onDismissGap=${onDismissGap} onExtendGapSource=${onExtendGapSource} extensionBlocked=${extensionBlocked} />`}`;
 }
 
 // Replace this clip's footage: basket clips of the same recordings first, then any analysed clip.
-function ReplacePicker({editing, clip, basket, gapPick, onDismissGap}) {
+function ReplacePicker({editing, clip, basket, gapPick, onDismissGap, onExtendGapSource, extensionBlocked}) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
     const [error, setError] = useState("");
@@ -412,6 +412,8 @@ function ReplacePicker({editing, clip, basket, gapPick, onDismissGap}) {
     // Instant events (a moment, not a span) cannot become footage; keep clips of at least half a second.
     const available = list.filter((c) => c.endUs - c.startUs >= 500000 && c.eventId !== clip.eventId && !overlaps(c));
     const returned = gapPick ? available.find(c => c.runId === gapPick.runId && c.eventId === gapPick.eventId) : null;
+    const external = gapPick && Array.isArray(editing.candidates?.sourceRunIds)
+        && !editing.candidates.sourceRunIds.includes(gapPick.runId);
     const shown = available.filter(c => c !== returned && terms.every(t => (c.scriptDraft || "").toLowerCase().includes(t)))
         .sort((a, b) => inBasket(b) - inBasket(a));
     const choice = (c) => html`<div class="hit" key=${c.candidateId}>
@@ -420,7 +422,12 @@ function ReplacePicker({editing, clip, basket, gapPick, onDismissGap}) {
     return html`<div class="field replace-picker"><div class="k">替换这段画面（换成 1× 原速、直接切入）</div>
         ${error ? html`<p class="hint warn">${error}</p>` : !editing.candidates ? html`<p class="note">正在读取可替换的片段…</p>` : html`
             ${returned ? html`<section aria-label="从素材搜索带回的片段"><p class="hint">为「${gapPick.topic}」带回的片段</p>${choice(returned)}</section>`
-                : gapPick ? html`<p class="hint" role="status">带回的片段无法用于替换这个镜头。它可能来自方案未选用的录像、与现有镜头重叠，或区间太短。可以从下方候选中选片。</p>` : null}
+                : external ? html`<section aria-label="从素材搜索带回的片段">
+                    <p class="hint">为「${gapPick.topic}」带回的录像尚未纳入方案。纳入会另存新版本并保留当前剪辑，再由你确认换镜。</p>
+                    <button class="btn ghost" type="button" disabled=${extensionBlocked || gapPick.endUs - gapPick.startUs < 500000} onClick=${() => onExtendGapSource(gapPick)}>把录像纳入方案</button>
+                    ${gapPick.endUs - gapPick.startUs < 500000 ? html`<p class="hint">这条观察的区间太短，请选择至少半秒的片段。</p>` : null}
+                    ${editing.dirty ? html`<p class="hint">请先保存当前修改。</p>` : null}
+                </section>` : gapPick ? html`<p class="hint" role="status">带回的片段无法用于替换这个镜头。它可能与现有镜头重叠，或区间太短。可以从下方候选中选片。</p>` : null}
             <input class="input" type="search" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)} placeholder="按描述筛选" aria-label="筛选替换片段" />
             <div class="hits">${shown.slice(0, 40).map(choice)}
                 ${!shown.length && html`<p class="hint">${returned ? "没有其他可用片段。" : "没有可用的片段。"}</p>`}</div>`}

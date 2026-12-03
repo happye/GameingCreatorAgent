@@ -70,6 +70,8 @@ function App() {
     const [workspace, setWorkspace] = useState(initialLink ? "assets" : prefs.workspace || "assets");
     const [searchSeed, setSearchSeed] = useState(null);
     const [gapPick, setGapPick] = useState(null);
+    const advanceGap = (pick, id, clipId) => setGapPick(current => current === pick
+        ? {...current, clipId, target: {...current.target, id, clipId, kind: "revision"}} : current);
     // Unsaved edit/publish work: leaving the workspace or project asks first (J1 data loss).
     const dirtyRef = useRef(false);
     const onDirtyChange = useCallback((value) => { dirtyRef.current = value; }, []);
@@ -96,7 +98,8 @@ function App() {
     const returnToGap = (run, event) => {
         if (!gapSearch) return;
         const target = gapSearch.target;
-        setGapPick(run && event ? {target, topic: gapSearch.text, runId: run.id, eventId: event.eventId, clipId: target.clipId} : null);
+        setGapPick(run && event ? {target, topic: gapSearch.text, runId: run.id, eventId: event.eventId,
+            startUs: event.startUs, endUs: event.endUs, clipId: target.clipId} : null);
         setSearchSeed(null);
         setOpen({...target, gapReturn: true, at: Date.now()});
         setLayout(value => ({...value, insp: true}));
@@ -622,7 +625,7 @@ function App() {
                     onOpen=${openManualPlan} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
-                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
+                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
                 : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
                     onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}

@@ -54,6 +54,7 @@ from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.ui import narration_jobs
 from gamingcreator.ui.overlay_jobs import public_asset, resolve_assets, resolve_selection
 
+MAX_REVISION_ANCESTORS = 63
 
 @dataclass
 class Chain:
@@ -172,7 +173,7 @@ def load_chain(
     records = []
     seen = set()
     current = job_id
-    for _ in range(64):
+    for _ in range(MAX_REVISION_ANCESTORS + 1):
         if current in seen:
             raise ValueError("Revision ancestry cycle")
         seen.add(current)
@@ -276,13 +277,29 @@ def load_chain(
             )
         if "insertions" in request:
             expected_metadata["insertions"] = request["insertions"]
+        if "sourceExtensionRunId" in request:
+            expected_metadata["sourceExtensionRunId"] = request["sourceExtensionRunId"]
         if metadata != expected_metadata:
             raise ValueError("Revision metadata changed")
         revised = jobs.read(directory / "result/edit-decision.json")
         if is_v4:
-            expected_manifest = build_candidate_manifest(
+            expected_manifest = manifest or build_candidate_manifest(
                 root_sha, root_state["projectId"], root_stored["request"]["runIds"], timelines
             )
+            parent_edl = edl
+            if "sourceExtensionRunId" in request:
+                from gamingcreator.ui.source_extension_jobs import (
+                    check_extension_request,
+                    check_extension_result,
+                    extension_inputs,
+                )
+
+                check_extension_request(request, edl, root_sha)
+                parent_edl, expected_manifest, timelines = extension_inputs(
+                    jobs, root_state["projectId"], root_sha, edl, expected_manifest, timelines,
+                    request["sourceExtensionRunId"],
+                )
+                check_extension_result(edl, revised, root_sha)
             saved_manifest = jobs.read(directory / "result/candidates.json")
             if saved_manifest != expected_manifest or request[
                 "candidateManifestSha256"
@@ -298,7 +315,7 @@ def load_chain(
             ):
                 raise ValueError("Insertion descendants require v5.")
             plan = validator(
-                edl,
+                parent_edl,
                 revised,
                 root_sha,
                 parent_sha,
@@ -309,7 +326,7 @@ def load_chain(
                 timelines,
             )
         else:
-            if manifest is not None:
+            if manifest is not None or "sourceExtensionRunId" in request:
                 raise ValueError("Replacement descendants require v4")
             if revised != build_revision(edl, root_sha, request["clips"]):
                 raise ValueError("Revision differs from its saved request")
@@ -431,7 +448,8 @@ def editor(chain: Chain, job_id: str, *, include_candidate_topics: bool = False)
         ),
         **narration_context,
         **(
-            {"candidateManifestSha256": candidate_manifest_sha(chain.manifest)}
+            {"candidateManifestSha256": candidate_manifest_sha(chain.manifest),
+             "sourceRunIds": chain.manifest["allowedRunIds"]}
             if chain.manifest is not None
             else {}
         ),
@@ -471,6 +489,8 @@ def save_revision(jobs: Any, directory: Path, request: dict[str, Any], chain: Ch
         files["candidates.json"] = manifest
     if "insertions" in request:
         metadata["insertions"] = request["insertions"]
+    if "sourceExtensionRunId" in request:
+        metadata["sourceExtensionRunId"] = request["sourceExtensionRunId"]
     jobs.safe(directory / "result")
     write_creation(
         directory / "result",
@@ -546,7 +566,7 @@ def prepare_revision(
     jobs: Any, request: dict[str, Any], chain: Chain
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     if "candidateManifestSha256" not in request:
-        if "insertions" in request:
+        if "insertions" in request or "sourceExtensionRunId" in request:
             raise ValueError("Insertion operations require a candidate manifest")
         if chain.manifest is not None or "replacements" in request:
             raise ValueError("Replacement descendants require v4")
@@ -556,6 +576,15 @@ def prepare_revision(
     if "replacements" not in request:
         raise ValueError("Replacement operations are required for v4")
     manifest, timelines = manifest_for_chain(jobs, chain)
+    parent_edl = chain.edl
+    if "sourceExtensionRunId" in request:
+        from gamingcreator.ui.source_extension_jobs import check_extension_request, extension_inputs
+
+        check_extension_request(request, chain.edl, chain.root_sha)
+        parent_edl, manifest, timelines = extension_inputs(
+            jobs, chain.project_id, chain.root_sha, chain.edl, manifest, timelines,
+            request["sourceExtensionRunId"],
+        )
     if request["candidateManifestSha256"] != candidate_manifest_sha(manifest):
         raise ValueError("Candidate manifest changed")
     is_v5 = "insertions" in request
@@ -564,7 +593,7 @@ def prepare_revision(
     builder: Any = build_revision_v5 if is_v5 else build_revision_v4
     validator: Any = validate_revision_v5 if is_v5 else validate_revision_v4
     revised = builder(
-        chain.edl,
+        parent_edl,
         chain.root_sha,
         chain.digest,
         request["clips"],
@@ -572,8 +601,12 @@ def prepare_revision(
         *([request["insertions"]] if is_v5 else []),
         manifest,
     )
+    if "sourceExtensionRunId" in request:
+        from gamingcreator.ui.source_extension_jobs import check_extension_result
+
+        check_extension_result(chain.edl, revised, chain.root_sha)
     validator(
-        chain.edl,
+        parent_edl,
         revised,
         chain.root_sha,
         chain.digest,

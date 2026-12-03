@@ -21,11 +21,17 @@ from gamingcreator.ui.revision_jobs import Chain, load_chain
 
 def root_sources(jobs: Any, root_id: str) -> tuple[StoredTimeline, ...]:
     request = jobs.read(jobs.directory(root_id) / "request.json")["request"]
+    return project_sources(jobs, request["projectId"], request["runIds"])
+
+
+def project_sources(
+    jobs: Any, project_id: str, runs: list[str],
+) -> tuple[StoredTimeline, ...]:
 
     async def load() -> tuple[StoredTimeline, ...]:
-        store = await SqliteTimelineStore.open(jobs.project(request["projectId"]), read_only=True)
+        store = await SqliteTimelineStore.open(jobs.project(project_id), read_only=True)
         try:
-            return tuple([await store.load_completed_timeline(run) for run in request["runIds"]])
+            return tuple([await store.load_completed_timeline(run) for run in runs])
         finally:
             await store.close()
 
@@ -42,13 +48,13 @@ def manifest_for_chain(
 ) -> tuple[dict[str, Any], tuple[StoredTimeline, ...]]:
     if chain.report.get("sourceMode") == MANUAL_SOURCE:
         raise ValueError("按内容换镜头或插入镜头需要使用已分析素材生成方案。")
+    if chain.manifest is not None:
+        return chain.manifest, chain.timelines
     request = jobs.read(jobs.directory(chain.root_id) / "request.json")["request"]
     timelines = root_sources(jobs, chain.root_id)
     manifest = build_candidate_manifest(
         chain.root_sha, chain.project_id, request["runIds"], timelines
     )
-    if chain.manifest is not None and manifest != chain.manifest:
-        raise ValueError("Candidate manifest changed")
     return manifest, timelines
 
 
@@ -61,6 +67,7 @@ def candidates(jobs: Any, job_id: str, plan_id: str) -> dict[str, Any]:
     )
     return {
         "candidateManifestSha256": digest,
+        "sourceRunIds": manifest["allowedRunIds"],
         "candidates": [
             public_candidate(c, timelines, job_id, plan_id, digest, topic_evidence=evidence(c))
             for c in manifest["candidates"]

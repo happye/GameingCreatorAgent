@@ -18,6 +18,7 @@ from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.ui.creation_draft_restore import preview as preview_draft
 from gamingcreator.ui.creation_jobs import CreationJobs
 from gamingcreator.ui.replacement_jobs import candidate_video, candidates
+from gamingcreator.ui.source_extension_jobs import quote as source_extension_quote
 
 
 @pytest.fixture
@@ -208,6 +209,56 @@ def test_cross_run_restart_and_v4_descendant(replacements):
     assert finish(jobs, jobs.submit("revision", child)["jobId"])["status"] == "completed"
     receipt = jobs.read(jobs.directory(revision) / "result/receipt.json")
     assert set(receipt["files"]) == {"revision.json", "edit-decision.json", "candidates.json"}
+
+
+def test_extend_saved_candidate_sources_then_replace_and_reopen(replacements, monkeypatch):
+    jobs, _, other = replacements
+    external_id = "e" * 32
+    other.run.run_id = external_id
+    other.events = tuple(replace(event, run_id=external_id) for event in other.events)
+    open_store = SqliteTimelineStore.open
+
+    async def include_external(*args, **kwargs):
+        store = await open_store(*args, **kwargs)
+        original = store.load_completed_timeline
+
+        async def completed(run):
+            return other if run == external_id else await original(run)
+
+        store.load_completed_timeline = completed
+        return store
+
+    monkeypatch.setattr(SqliteTimelineStore, "open", include_external)
+    req = request()
+    req.update(requestId="e" * 32, runIds=["run"])
+    req["brief"]["targetDuration"] = 6
+    root = finish(jobs, jobs.submit("plan", req)["jobId"])["jobId"]
+    plan = "hook-first"
+    original = jobs.edit(root, plan)["clips"]
+    extension = source_extension_quote(jobs, root, plan, external_id, other.events[0].event_id, original[0]["clipId"])
+    assert extension.pop("projectId") == "artifacts/project"
+    assert set(candidates(jobs, root, plan)["sourceRunIds"]) == {"run"}
+    forged = {**extension, "requestId": "7" * 32, "clips": extension["clips"][1:]}
+    with pytest.raises((AppError, ValueError), match="须保留当前剪辑"):
+        jobs.submit("revision", forged)
+    added = finish(jobs, jobs.submit("revision", {**extension, "requestId": "d" * 32})["jobId"])
+    assert added["status"] == "completed", added
+    catalog = candidates(jobs, added["jobId"], plan)
+    assert set(catalog["sourceRunIds"]) == {"run", external_id}
+    reopened = CreationJobs(jobs.repository).edit(added["jobId"], plan)
+    fields = ("clipId", "startUs", "endUs", "runId", "outputStartFrame", "outputFrames")
+    assert [[row[key] for key in fields] for row in reopened["clips"]] == [
+        [row[key] for key in fields] for row in original
+    ]
+    candidate = next(row for row in catalog["candidates"] if row["runId"] == external_id)
+    swap = {key: reopened[key] for key in ("parentJobId", "planId", "expectedParentReceiptSha256")}
+    edits = extension["clips"]
+    edits[0].update(startUs=candidate["startUs"], endUs=candidate["startUs"] + 1_000_000)
+    swap.update(requestId="c" * 32, clips=edits, candidateManifestSha256=catalog["candidateManifestSha256"],
+                replacements=[{"targetClipId": edits[0]["clipId"], "candidateId": candidate["candidateId"]}])
+    result = finish(jobs, jobs.submit("revision", swap)["jobId"])
+    assert result["status"] == "completed", result
+    assert CreationJobs(jobs.repository).edit(result["jobId"], plan)["clips"][0]["runId"] == external_id
 
 
 def test_replacement_topic_evidence_binds_selected_run_without_persisting_projection(replacements):
