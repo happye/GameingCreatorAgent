@@ -125,6 +125,90 @@ def check_selected_analysis(page, project, run):
     page.unroute(path, respond)
 
 
+def check_batch_analysis_recovery(page, project, runs):
+    failed, completed, excluded = runs
+    requests = []
+    recovery = {}
+    terminal = {
+        "schemaVersion": "analysis-batch-v1",
+        "project": project,
+        "batchId": "b" * 32,
+        "status": "finished",
+        "items": [
+            {"runId": failed, "status": "failed", "error": {"message": "响应格式有误"}},
+            {"runId": completed, "status": "finished",
+             "result": {"runId": completed, "status": "completed"}},
+        ],
+    }
+
+    def respond(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if request.method == "POST":
+            requests.append((path, request.post_data_json))
+            return route.fulfill(status=202, json=terminal)
+        if path == "/api/analyze-batch":
+            return route.fulfill(json=terminal) if requests else route.fulfill(status=404)
+        if path == "/api/analyze-recovery" and recovery:
+            return route.fulfill(json=recovery)
+        return route.fulfill(status=404, json={"message": "费用状态未确认，请先核对账本"})
+
+    def tasks(route):
+        response = route.fetch()
+        payload = response.json()
+        task = payload["tasks"][0]
+        if task["runId"] == excluded or (task["runId"] == failed and requests):
+            task["errorCode"] = "provider.schema"
+        route.fulfill(response=response, json=payload)
+
+    page.route("**/api/analyze*", respond)
+    page.route("**/api/tasks?*", tasks)
+    open_batch = page.get_by_role("button", name="批量分析", exact=True)
+    open_batch.click()
+    dialog = page.get_by_role("dialog", name="批量分析")
+    dialog.get_by_role("button", name="全选待分析").click()
+    dialog.get_by_role("button", name="核对所选素材（3）").click()
+    playwright.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("单独确认安全接续")
+    dialog.get_by_label("同意分析以上素材", exact=False).check()
+    dialog.get_by_role("button", name="开始批量分析").click()
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("部分完成 · 1 / 2 段完成 · 1 段失败")
+    dialog.get_by_role("button", name="关闭", exact=True).click()
+    open_batch.click()
+    dialog.get_by_role("button", name="查看接续选项").click()
+    detail = dialog.get_by_label("单条录像的分析接续")
+    playwright.expect(detail.get_by_role("alert")).to_contain_text("费用状态未确认，请先核对账本")
+    playwright.expect(detail.get_by_role("button", name="确认接续", exact=False)).to_have_count(0)
+    source = page.request.get(
+        urlsplit(page.url)._replace(path="/api/tasks", query="", fragment="").geturl(),
+        params={"project": project, "run": failed, "limit": 1},
+    ).json()["tasks"][0]
+    recovery.update({
+        "schemaVersion": "analysis-recovery-quote-v1",
+        "project": project,
+        "runId": failed,
+        "sourceSha256": source["sourceSha256"],
+        "policyVersion": "isolate-schema-v1",
+        "quoteSha256": "e" * 64,
+        "maxCostCny": "5",
+        "remainingCny": "4",
+        "completedStageIds": ["window-1"],
+        "rejectedStageIds": ["window-2"],
+        "plannedWindows": 3,
+        "remainingWindows": 1,
+        "remainingFrames": 9,
+    })
+    detail.get_by_role("button", name="刷新分析状态").click()
+    playwright.expect(detail.get_by_text("接续计划包含未发送的 1 窗", exact=False)).to_be_visible()
+    playwright.expect(detail.get_by_role("button", name="确认接续", exact=False)).to_be_disabled()
+    detail.get_by_role("button", name="返回批量分析").click()
+    playwright.expect(dialog.get_by_role("button", name="查看结果")).to_be_visible()
+    assert len(requests) == 1 and requests[0][0] == "/api/analyze-batch"
+    assert {item["runId"] for item in requests[0][1]["items"]} == {failed, completed}
+    dialog.get_by_role("button", name="关闭", exact=True).click()
+    page.unroute("**/api/tasks?*", tasks)
+    page.unroute("**/api/analyze*", respond)
+
+
 def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparation):  # noqa: F811
     jobs, document, media = preparation
     project = "artifacts/series/recordings"
@@ -282,6 +366,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                 )
             ).to_be_visible()
             check_selected_analysis(page, project, target_run)
+            check_batch_analysis_recovery(page, project, original)
             page.reload()
             playwright.expect(playable_project).to_have_value(project)
             open_project.click()

@@ -2,7 +2,7 @@ import {h} from "../vendor/preact.module.js";
 import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
-import {AnalysisCost, selectedQuote} from "./analysis.js";
+import {AnalysisCost, AnalysisHandoff, selectedQuote} from "./analysis.js";
 
 const html = htm.bind(h);
 const MAX = 20;
@@ -22,9 +22,18 @@ async function readBatch(project, signal, id) {
     catch (error) { if (error.status !== 404 || id) throw error; return null; }
 }
 
-function BatchProgress({batch, names, onResult, onStop}) {
+function BatchProgress({batch, names, onResult, onStop, onInspect}) {
+    const done = batch.items.filter(row => row.status === "finished").length;
+    const failed = batch.items.filter(row => row.status === "failed").length;
+    const stopped = batch.items.filter(row => ["cancelled", "skipped"].includes(row.status)).length;
+    const pending = batch.items.length - done - failed - stopped;
+    const active = ACTIVE.includes(batch.status);
+    const label = batch.status === "finished" && done < batch.items.length ? (done ? "部分完成" : "没有录像完成") : LABELS[batch.status];
     return html`<section aria-label="批量分析进度">
-        <p role="status">批次：${LABELS[batch.status]} · ${batch.items.filter(row => row.status === "finished").length} / ${batch.items.length} 段完成</p>
+        <p role="status">批次：${label} · ${done} / ${batch.items.length} 段完成${failed ? ` · ${failed} 段失败` : ""}${stopped ? ` · ${stopped} 段停止或未发送` : ""}${pending ? ` · ${pending} 段处理中或排队` : ""}</p>
+        ${failed > 0 && html`<p class="hint">${batch.status === "cancelling" ? "正在停止批次，结束后可查看接续选项。"
+            : active ? "正在继续其他已确认的录像。批次结束后可处理失败项。"
+            : "失败项保留已存的进度和费用。点「查看接续选项」核对下一步。"}</p>`}
         <ol class="analysis-batch-list">${batch.items.map(row => html`<li key=${row.runId}>
             <strong>${names.get(row.runId) || row.runId}</strong>
             <span class="badge">${LABELS[row.status] || row.status}</span>
@@ -32,6 +41,8 @@ function BatchProgress({batch, names, onResult, onStop}) {
             ${row.error?.message && html`<p class="hint">${row.error.message}</p>`}
             ${row.result?.status === "completed" && row.result.runId === row.runId
                 && html`<button class="btn ghost" type="button" title="打开这一段的分析结果" onClick=${() => onResult(row.runId)}>查看结果</button>`}
+            ${names.has(row.runId) && ["failed", "cancelled", "skipped"].includes(row.status) && html`<button class="btn ghost" type="button"
+                disabled=${active} onClick=${() => onInspect(row.runId)}>查看接续选项</button>`}
         </li>`)}</ol>
         ${ACTIVE.includes(batch.status) && html`<button class="btn ghost" type="button"
             disabled=${batch.cancellationRequested} title="停止当前任务和后续排队任务" onClick=${onStop}>停止批量分析</button>`}
@@ -41,6 +52,8 @@ function BatchProgress({batch, names, onResult, onStop}) {
 export function BatchAnalysis({project, runs, onClose, onResult}) {
     const [selected, select] = useState([]);
     const [quote, setQuote] = useState(null);
+    const [excluded, setExcluded] = useState([]);
+    const [inspectId, setInspectId] = useState(null);
     const [consent, setConsent] = useState(false);
     const [busy, setBusy] = useState(true);
     const [error, setError] = useState("");
@@ -65,24 +78,28 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
     }, [batch, project]);
 
     const candidates = runs.filter(row => row.preparedPreview && !row.completedEligible);
+    const inspected = runs.find(row => row.id === inspectId);
     const names = new Map(runs.map(row => [row.id, row.sourceName]));
     const total = quote ? quote.reduce((sum, row) => sum + Math.ceil(Number(row.cap) * 100), 0) / 100 : 0;
     const toggle = id => {
-        setError(""); setQuote(null); setConsent(false);
+        setError(""); setQuote(null); setExcluded([]); setConsent(false);
         select(old => old.includes(id) ? old.filter(item => item !== id) : old.length < MAX ? [...old, id] : old);
     };
     const review = async () => {
-        setBusy(true); setError(""); setConsent(false);
+        setBusy(true); setError(""); setExcluded([]); setConsent(false);
         try {
-            const rows = await Promise.all(selected.map(async id => {
+            const checked = await Promise.allSettled(selected.map(async id => {
                 const run = candidates.find(row => row.id === id);
                 if (!run) throw Error("所选素材已更新，请重新勾选。");
                 const task = await client.api("/api/tasks", {project, run: id, limit: 1});
-                try { return {runId: id, ...selectedQuote(task, project, {...run, runId: id})}; }
-                catch (reason) { throw Error(run.sourceName + "：" + reason.message); }
+                const result = selectedQuote(task, project, {...run, runId: id});
+                if (!result.cap) throw Error("这段录像已经完成分析。");
+                return {runId: id, ...result};
             }));
-            if (rows.some(row => !row.cap)) throw Error("有素材已经完成分析，请重新勾选。");
-            setQuote(rows);
+            setExcluded(checked.flatMap((row, index) => row.status === "rejected"
+                ? [{runId: selected[index], message: row.reason.message}] : []));
+            const eligible = checked.flatMap(row => row.status === "fulfilled" ? [row.value] : []);
+            if (eligible.length) setQuote(eligible);
         } catch (reason) { setError(reason.message); }
         finally { setBusy(false); }
     };
@@ -92,7 +109,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         try {
             const items = quote.map(row => ({runId: row.runId, confirmedMaxCny: row.cap}));
             setBatch(verifyBatch(await client.api(endpoint, {}, {body: {project, items, consent: true}}), project));
-            setQuote(null);
+            setQuote(null); setExcluded([]);
         } catch (reason) { setError(reason.message); }
         finally { setBusy(false); }
     };
@@ -106,21 +123,33 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
             <button class="btn ghost" type="button" disabled=${busy} title="关掉窗口后批次继续" onClick=${onClose}>关闭</button>
         </header>
         ${error && html`<p role="alert">${error}</p>`}
-        ${batch ? html`<${BatchProgress} batch=${batch} names=${names} onResult=${onResult} onStop=${stop} />
+        ${inspected ? html`<section aria-label="单条录像的分析接续">
+            <button class="btn ghost" type="button" onClick=${() => setInspectId(null)}>返回批量分析</button>
+            <h3>${inspected.sourceName}</h3>
+            <${AnalysisHandoff} key=${inspected.id} project=${project} direct=${true} onDone=${onResult}
+                row=${{runId: inspected.id, sourceSha256: inspected.sourceSha256, sourceName: inspected.sourceName}} />
+        </section>` : html`${excluded.length > 0 && html`<section aria-label="未纳入本批的录像">
+            <p>以下录像未纳入本次确认，其他可分析的录像可继续。</p>
+            <ul class="analysis-batch-list">${excluded.map(row => html`<li key=${row.runId}>
+                <strong>${names.get(row.runId) || row.runId}</strong><p class="hint">${row.message}</p>
+                ${names.has(row.runId) && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => setInspectId(row.runId)}>查看分析状态</button>`}
+            </li>`)}</ul>
+        </section>`}
+        ${batch ? html`<${BatchProgress} batch=${batch} names=${names} onResult=${onResult} onStop=${stop} onInspect=${setInspectId} />
             ${!ACTIVE.includes(batch.status) && html`<button class="btn ghost" type="button" onClick=${() => { setBatch(null); select([]); }}>选择下一批</button>`}`
-            : quote ? html`<p>按下列顺序上传抽帧，合计最高 ¥${total.toLocaleString("zh-CN")}，按实际使用记账。</p>
+            : quote ? html`<p>按下列顺序逐条分析。每条按时间窗口上传抽帧，合计最高 ¥${total.toLocaleString("zh-CN")}，按实际使用记账。单条失败不重发，其他已确认的录像继续。</p>
                 <ol class="analysis-batch-list">${quote.map(row => html`<li key=${row.runId}><strong>${names.get(row.runId)}</strong>
                     <span class="hint">${row.frames} 张抽帧 · 本条已保存上限 ¥${row.cap}</span></li>`)}</ol>
                 <label class="check"><input type="checkbox" checked=${consent} disabled=${busy} onChange=${event => setConsent(event.currentTarget.checked)} />同意分析以上素材，确认合计最高 ¥${total.toLocaleString("zh-CN")}</label>
                 <div class="actions-row"><button class="btn" type="button" disabled=${busy || !consent} onClick=${start}>开始批量分析</button>
-                    <button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setQuote(null); setConsent(false); }}>返回选择</button></div>`
+                    <button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setQuote(null); setExcluded([]); setConsent(false); }}>返回选择</button></div>`
                 : html`<p>勾选待分析的录像，每批最多 ${MAX} 段。</p>
                     ${candidates.length > 1 && html`<p><button class="btn ghost" type="button" disabled=${busy}
-                        onClick=${() => { select(candidates.slice(0, MAX).map(row => row.id)); setError(""); }}>${candidates.length <= MAX ? "全选待分析" : `选择前 ${MAX} 段`}</button></p>`}
+                        onClick=${() => { select(candidates.slice(0, MAX).map(row => row.id)); setExcluded([]); setError(""); }}>${candidates.length <= MAX ? "全选待分析" : `选择前 ${MAX} 段`}</button></p>`}
                     <ul class="analysis-batch-list">${candidates.map(row => html`<li key=${row.id}><label class="check">
                         <input type="checkbox" checked=${selected.includes(row.id)} disabled=${busy || selected.length >= MAX && !selected.includes(row.id)}
                             onChange=${() => toggle(row.id)} />${row.sourceName}</label></li>`)}</ul>
                     ${!candidates.length && !busy && html`<p class="hint">当前项目没有待分析素材。</p>`}
-                    <div class="actions-row"><button class="btn" type="button" disabled=${busy || !selected.length} onClick=${review}>核对所选素材（${selected.length}）</button></div>`}
+                    <div class="actions-row"><button class="btn" type="button" disabled=${busy || !selected.length} onClick=${review}>核对所选素材（${selected.length}）</button></div>`}`}
     </dialog>`;
 }
