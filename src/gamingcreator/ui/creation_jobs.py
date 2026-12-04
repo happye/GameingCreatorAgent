@@ -307,6 +307,7 @@ class CreationJobs:
                     "localCompletion",
                     "creatorFeedback",
                     "campaignRules",
+                    "template",
                 }
                 if kind == "plan"
                 else set()
@@ -403,6 +404,18 @@ class CreationJobs:
                         request["workId"], request["projectId"]
                     )
                 brief = CreativeBrief.from_json(request["brief"])
+                if "template" in request:
+                    from gamingcreator.application.creative_planner import (
+                        AD_STUDIO_TEMPLATES,
+                        STUDIO_TEMPLATES,
+                    )
+
+                    if (
+                        request["template"] not in STUDIO_TEMPLATES
+                        or "reasoningPreparedHash" in request
+                        or (request["template"] in AD_STUDIO_TEMPLATES and brief.content_type != "ad")
+                    ):
+                        raise ValueError("无效的剪辑方案结构。")
                 if "campaignRules" in request:
                     if brief.content_type != "campaign":
                         raise ValueError("活动要求只能用于活动投稿方案。")
@@ -712,6 +725,8 @@ class CreationJobs:
                 report.get("brief") != request["brief"]
                 or report.get("fps") != request["fps"]
                 or report.get("campaignRules") != request.get("campaignRules")
+                or report.get("selectedTemplate") != request.get("template")
+                or ("template" in request and len(report["plans"]) != 1)
                 or any(
                     segment.get("runId") not in request["runIds"]
                     for plan in report["plans"]
@@ -720,6 +735,8 @@ class CreationJobs:
             ):
                 raise ValueError("Result does not match the persisted request")
             state.update({key: report[key] for key in ("plans", "brief", "fps")})
+            if "template" in request:
+                state["template"] = request["template"]
             state["sourceRunIds"] = request["runIds"]
             if "campaignRules" in request:
                 state["campaignRules"] = report["campaignRules"]
@@ -932,6 +949,7 @@ class CreationJobs:
                     for source, target in (
                         ("clipRanges", "clip_ranges"),
                         ("campaignRules", "campaign_rules"),
+                        ("template", "template"),
                     )
                     if source in request
                 }

@@ -411,7 +411,22 @@ details.group[open] > summary::before { content: "▾ "; }
   .asset-timeline { grid-template-rows: auto auto minmax(0, 1fr); }
 }
 
-.asset-timeline .analysis-track { height: 36px; }
+.asset-timeline .track-area { overflow-y: auto; }
+.asset-timeline .ruler span:first-child { transform: none; }
+.asset-timeline .ruler .source-end { right: 0; transform: none; }
+.asset-timeline .source-track-label { color: var(--ink-2); font-size: var(--t-xs); line-height: 17px; }
+.asset-timeline .source-filmstrip-images { display: grid; height: 47px; overflow: hidden; border-radius: var(--r-1); }
+.asset-timeline .source-filmstrip-images button { position: relative; overflow: hidden; padding: 0; border: 0;
+    border-right: 1px solid var(--line); background: var(--bg-0); color: #fff; }
+.asset-timeline .source-filmstrip-images button:last-child { border-right: 0; }
+.asset-timeline .source-filmstrip-images button:focus-visible { outline-offset: -2px; }
+.asset-timeline .source-filmstrip-images img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.asset-timeline .source-filmstrip-images span { position: absolute; bottom: 0; left: 0; padding: 1px 3px;
+    background: #111b; font: var(--t-xs) var(--font-num); }
+.asset-timeline .source-playhead { top: 36px; }
+.asset-timeline .analysis-track { margin-top: 0; }
+.asset-timeline .analysis-track .analysis-interval { border: 0; height: 14px; bottom: auto; border-radius: 2px;
+  box-shadow: inset -1px 0 var(--bg-0); }
 .analysis-interval { background-color: var(--clip); background-size: cover; }
 .selected-range-track { position: relative; height: 10px; margin-top: 4px; border-radius: 3px; background: var(--bg-0); }
 .selected-range-track span { position: absolute; inset-block: 0; border-radius: 3px; background: var(--accent); }

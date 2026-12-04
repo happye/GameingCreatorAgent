@@ -63,6 +63,20 @@ def test_studio_asset_preview_uses_verified_proxy(tmp_path, monkeypatch):
                 "data-preview-source", "proxy"
             )
             assert video_query(page).get("proxy") == "1"
+            whole_source = page.get_by_role("group", name="整段原片预览")
+            page.wait_for_function(
+                """() => [...document.querySelectorAll('.source-filmstrip button')].length > 1
+                    && [...document.querySelectorAll('.source-filmstrip button')].every(
+                        tile => tile.querySelector('img')?.naturalWidth)"""
+            )
+            tiles = whole_source.get_by_role("button")
+            expect(tiles.first).to_have_attribute("data-start-us", "0")
+            expect(tiles.last).to_have_attribute("data-end-us", str(bundle.asset.duration_us))
+            tiles.last.click()
+            page.wait_for_function(
+                """() => Number(document.querySelector('.asset-timeline .timeline-progress').value)
+                    >= Number(document.querySelector('.source-filmstrip button:last-child').dataset.startUs)"""
+            )
             assert not errors, errors
         finally:
             browser.close()

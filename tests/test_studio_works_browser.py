@@ -107,11 +107,10 @@ def test_root_plan_carries_work_and_late_acceptance_cannot_fill_next_work(studio
     first = new_work(studio)
     page.get_by_label("游戏", exact=True).fill("A")
     page.get_by_label("测试录像", exact=True).check()
-    page.get_by_label("生成后让AI再策划").uncheck()
     pending = []
     page.route("**/api/creation/plans", lambda route: pending.append(route))
-    page.get_by_role("button", name="生成方案", exact=True).click()
-    expect(page.get_by_role("button", name="正在生成…", exact=True)).to_be_visible()
+    page.get_by_role("button", name="预览剪辑方案", exact=True).click()
+    expect(page.get_by_role("button", name="正在准备…", exact=True)).to_be_visible()
     # Process the intercepted request before switching, then deliver it after B exists.
     page.wait_for_timeout(50)
     assert pending[0].request.post_data_json["workId"] == first

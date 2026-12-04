@@ -48,6 +48,7 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
         edit_kinds=None,
         *,
         repository=None,
+        template=None,
     ):
         segment = {
             "runId": "run",
@@ -64,6 +65,7 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                 "mode": "feature_showcase",
                 "ready": True,
                 "gaps": [],
+                "advisories": ["主题缺少已保存文字证据：Boss战"],
                 "scriptStatus": "draft",
                 "segments": [
                     {**segment, "startUs": 0, "endUs": 2_000_000},
@@ -86,7 +88,8 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                     "schemaVersion": "creation-plan-v1",
                     "fps": fps,
                     "brief": json.loads(brief.read_text()),
-                    "plans": plans,
+                    "plans": plans[:1] if template else plans,
+                    **({"selectedTemplate": template} if template else {}),
                 }
             },
             (),
@@ -134,10 +137,13 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             playwright.expect(page.locator(".brief select").first).to_have_value("highlight")
             page.locator(".brief .runs input[type=checkbox]").check()
             page.locator(".brief input.input").first.fill("测试游戏")
-            page.get_by_role("button", name="生成方案").click()
-            playwright.expect(page.locator(".plan")).to_have_count(2)
-            # A plan with gaps cannot be chosen; the ready one is selected and previewable.
-            playwright.expect(page.locator(".plan").nth(1)).to_be_disabled()
+            page.get_by_role("button", name="预览剪辑方案").click()
+            proposal = page.get_by_label("待选方案", exact=True)
+            playwright.expect(proposal).to_contain_text("测试录像")
+            playwright.expect(page.locator(".timeline .clip")).to_have_count(0)
+            playwright.expect(page.get_by_role("button", name="导出成片")).to_be_disabled()
+            page.get_by_role("button", name="选用并打开剪辑").click()
+            playwright.expect(page.locator(".plan")).to_have_count(1)
             playwright.expect(page.locator(".plan").first).to_have_attribute("aria-current", "true")
             playwright.expect(page.locator(".timeline .clip")).to_have_count(2)
             # Subtitle style is offered only for burned subtitles and travels with the export.
@@ -186,7 +192,7 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             playwright.expect(page.locator(".brief input.input").first).to_have_value("测试游戏")
             playwright.expect(page.locator("a[download]")).to_be_visible()
             # Reopening a video brings back its plans, and export stays on screen.
-            playwright.expect(page.locator(".plan")).to_have_count(2)
+            playwright.expect(page.locator(".plan")).to_have_count(1)
             export = page.get_by_role("button", name="导出成片")
             playwright.expect(export).to_be_enabled()
             assert export.evaluate("e => e.getBoundingClientRect().bottom <= innerHeight")
@@ -222,7 +228,7 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             playwright.expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
                 "aria-selected", "true"
             )
-            playwright.expect(page.locator(".plan")).to_have_count(2)
+            playwright.expect(page.locator(".plan")).to_have_count(1)
             playwright.expect(page.locator(f'[data-plan-id="{origin_plan}"] .plan')).to_have_attribute(
                 "aria-current", "true"
             )
@@ -574,7 +580,9 @@ def test_clip_basket_search_add_and_plan_uses_only_basket(service, monkeypatch):
                     "status": "completed",
                     "sourceName": "录像",
                     "completedEligible": True,
-                    "durationUs": 9_000_000,
+                    "durationUs": 6_000_000,
+                    "mediaId": "m",
+                    "sourceSha256": "a" * 64,
                 }
             ]
         }
@@ -592,6 +600,7 @@ def test_clip_basket_search_add_and_plan_uses_only_basket(service, monkeypatch):
         clip_ranges=None,
         *,
         repository=None,
+        template=None,
     ):
         seen.append(list(events))
         assert clip_ranges and len(clip_ranges) == len(events)
@@ -624,6 +633,7 @@ def test_clip_basket_search_add_and_plan_uses_only_basket(service, monkeypatch):
                     "fps": fps,
                     "brief": json.loads(brief.read_text()),
                     "plans": plans,
+                    **({"selectedTemplate": template} if template else {}),
                 }
             },
             (),
@@ -647,7 +657,12 @@ def test_clip_basket_search_add_and_plan_uses_only_basket(service, monkeypatch):
         "runId": "run",
         "timeline": timeline,
         "evidence": [],
-        "media": {"videoUrl": "/api/media?project=x&run=run", "durationUs": 6_000_000},
+        "media": {
+            "id": "m",
+            "sha256": "a" * 64,
+            "videoUrl": "/api/media?project=artifacts%2Fproject&run=run",
+            "durationUs": 6_000_000,
+        },
     }
     monkeypatch.setattr(server_module, "project_runs_payload", runs)
     monkeypatch.setattr(implementation, "execute_plan_creation", planner)
@@ -663,7 +678,7 @@ def test_clip_basket_search_add_and_plan_uses_only_basket(service, monkeypatch):
             page.route(
                 lambda url: "/api/inspect?" in url, lambda route: route.fulfill(json=inspect)
             )
-            # Stage B: after "生成方案" the AI plans once within the budget (model mocked here).
+            # The initial proposal is local. AI suggestions remain an explicit second action.
             actions = []
             page.route(
                 "**/api/creation/reasoning/config",
@@ -697,9 +712,13 @@ def test_clip_basket_search_add_and_plan_uses_only_basket(service, monkeypatch):
             page.get_by_role("button", name="用片段篮生成方案").click()
             playwright.expect(page.locator(".basket-option input")).to_be_checked()
             page.locator(".brief input.input").first.fill("测试游戏")
-            page.get_by_role("button", name="生成方案").click()
+            page.get_by_role("button", name="预览剪辑方案").click()
+            page.get_by_role("button", name="选用并打开剪辑").click()
             playwright.expect(page.locator(".plan")).to_have_count(1)
             assert seen == [["run:m:event:0", "run:m:event:1"]]
+            assert actions == []
+            page.locator(".dynamic-planning > summary").click()
+            page.get_by_role("button", name="让 AI 重新策划").click()
             playwright.expect(page.get_by_label("动态方案预览")).to_contain_text("AI 新手向")
             assert actions == ["prepare_plan", "execute_budget"]
             # The basket survives a reload.

@@ -101,6 +101,7 @@ ASSETS = {
     "/assets/proxy-space.js": ("proxy-space.js", "text/javascript; charset=utf-8"),
     "/assets/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/assets/studio/main.js": ("studio/main.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/source-filmstrip.js": ("studio/source-filmstrip.js", "text/javascript; charset=utf-8"),
     "/assets/studio/api.js": ("studio/api.js", "text/javascript; charset=utf-8"),
     "/assets/studio/manual-selection.js": (
         "studio/manual-selection.js",
@@ -118,12 +119,13 @@ ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/planning.js": ("studio/planning.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/proposal.js": ("studio/proposal.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/activity.js": ("studio/activity.js", "text/javascript; charset=utf-8"),
     "/assets/studio/subtitles.js": ("studio/subtitles.js", "text/javascript; charset=utf-8"),
     "/assets/studio/word_highlights.js": (
         "studio/word_highlights.js",
         "text/javascript; charset=utf-8",
     ),
-    "/assets/studio/activity.js": ("studio/activity.js", "text/javascript; charset=utf-8"),
     "/assets/studio/brief_sentence.js": (
         "studio/brief_sentence.js",
         "text/javascript; charset=utf-8",

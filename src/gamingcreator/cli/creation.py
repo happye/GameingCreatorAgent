@@ -28,6 +28,7 @@ async def execute_plan_creation(
     campaign_rules: dict[str, object] | None = None,
     *,
     repository: Path | None = None,
+    template: str | None = None,
 ) -> dict[str, object]:
     try:
         if not runs or len(runs) != len(set(runs)):
@@ -60,6 +61,7 @@ async def execute_plan_creation(
             if brief.content_type == "live_cut"
             else None,
             visual_samples=visual_samples,
+            template=template,
         )
         report["brief"] = raw
         if campaign_rules is not None:

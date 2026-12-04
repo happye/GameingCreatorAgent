@@ -43,6 +43,8 @@ from gamingcreator.domain.time import SourceRange
 
 # Generic structures keep shots at two seconds or longer instead of slicing every event.
 GENERIC_SHOT_SECONDS = 2
+AD_STUDIO_TEMPLATES = ("ad-evidence-hook", "ad-evidence-demo")
+STUDIO_TEMPLATES = ("recommended", "chronological", "hook-first", *AD_STUDIO_TEMPLATES)
 
 
 def segment_content_key(segment: dict[str, object]) -> tuple[str, str, int, int, int]:
@@ -561,6 +563,33 @@ def _recommendations(
     return recommended, {}, None, {}
 
 
+def _templates_for_selection(
+    recommended: list[PlanTemplate], generic: list[PlanTemplate], template: str | None
+) -> list[PlanTemplate]:
+    if template is None:
+        return [*recommended, *generic]
+    if template == "recommended" and recommended:
+        return recommended[:1]
+    selected = "chronological" if template == "recommended" else template
+    matches = [item for item in [*recommended, *generic] if item[0] == selected]
+    if not matches:
+        raise ValueError("当前素材不足以生成所选结构，请补充素材或换一种结构。")
+    return matches
+
+
+def _hook_template(picked: list[CreationClip], score: Score, selected: bool) -> PlanTemplate:
+    if selected and picked:
+        hook = max(picked, key=score)
+        return (
+            "hook-first",
+            "高分片段先作开场，再按来源顺序",
+            [hook, *(p for p in picked if p is not hook)],
+            None,
+            None,
+        )
+    return "hook-first", "最后一条先作开场，再回溯", picked[-1:] + picked[:-1], None, None
+
+
 def plan_creation(
     brief: CreativeBrief,
     clips: tuple[CreationClip, ...],
@@ -571,6 +600,7 @@ def plan_creation(
     *,
     transcripts: Mapping[str, tuple[TranscriptSegment, ...]] | None = None,
     visual_samples: Mapping[tuple[str, str], VisualSample] | None = None,
+    template: str | None = None,
 ) -> dict[str, object]:
     """Template plans; ``preferences`` (finished videos per plan structure on this machine)
     only reorders the generic structures. An explicit creator choice can recommend any ready
@@ -581,6 +611,8 @@ def plan_creation(
     """
     if type(fps) is not int or not 1 <= fps <= 120:
         raise ValueError("Output fps must be an integer in 1..120.")
+    if template is not None and template not in STUDIO_TEMPLATES:
+        raise ValueError("无效的剪辑方案结构。")
     eligible = eligible_clips(brief, clips, fps)
     highlight_candidates = (
         scoring_candidates(brief, clips, fps) if brief.content_type == "highlight" else []
@@ -610,7 +642,7 @@ def plan_creation(
     )
     generic: list[PlanTemplate] = [
         ("chronological", "按来源顺序展开", picked, None, None),
-        ("hook-first", "最后一条先作开场，再回溯", picked[-1:] + picked[:-1], None, None),
+        _hook_template(picked, total, template == "hook-first" and not highlight_candidates),
         ("reverse", "倒序逐条回顾", list(reversed(picked)), None, None),
     ]
     habits = {
@@ -629,11 +661,15 @@ def plan_creation(
     suggestion = trim_suggestion(edit_kinds) if edit_kinds is not None else None
     trim_applied = bool(suggestion and suggestion["applied"])
     target_frames = brief.target_duration * fps
-    recommended, layouts, highlight, trials = _recommendations(
-        brief, eligible, highlight_candidates, transcripts or {}, fps, total
+    recommended, layouts, highlight, trials = (
+        _recommendations(brief, eligible, highlight_candidates, transcripts or {}, fps, total)
+        if template in (None, "recommended", *AD_STUDIO_TEMPLATES)
+        else ([], {}, None, {})
     )
     plans: list[dict[str, object]] = []
-    for identity, description, ordered, roles, weights in [*recommended, *generic]:
+    for identity, description, ordered, roles, weights in _templates_for_selection(
+        recommended, generic, template
+    ):
         plan_scores = generic_scores if identity in template_order else scores
         layout = layouts.get(identity)
         if layout is not None:
@@ -786,5 +822,6 @@ def plan_creation(
         },
         "fps": fps,
         "plans": kept,
-        **({"candidateCountReason": reason} if reason else {}),
+        **({"selectedTemplate": template} if template is not None else {}),
+        **({"candidateCountReason": reason} if reason and template is None else {}),
     }

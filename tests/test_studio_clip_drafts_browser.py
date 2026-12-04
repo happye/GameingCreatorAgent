@@ -223,8 +223,8 @@ def test_real_work_ui_refresh_restore_then_explicit_save(studio_plan):
     work = new_work(studio)
     page.get_by_label("游戏", exact=True).fill("草稿恢复")
     page.get_by_label("测试录像", exact=True).check()
-    page.get_by_label("生成后让AI再策划").uncheck()
-    page.get_by_role("button", name="生成方案", exact=True).click()
+    page.get_by_role("button", name="预览剪辑方案", exact=True).click()
+    page.get_by_role("button", name="选用并打开剪辑").click()
     expect(page.locator(".timeline .clip")).to_have_count(3)
     page.get_by_role("tab", name="镜头", exact=True).click()
     expect(page.get_by_label("版本保存状态")).to_be_visible()
@@ -340,8 +340,8 @@ def test_restore_pending_get_cannot_land_after_local_synthesis_starts(studio_pla
     work = new_work(studio)
     page.get_by_label("游戏", exact=True).fill("草稿恢复")
     page.get_by_label("测试录像", exact=True).check()
-    page.get_by_label("生成后让AI再策划").uncheck()
-    page.get_by_role("button", name="生成方案", exact=True).click()
+    page.get_by_role("button", name="预览剪辑方案", exact=True).click()
+    page.get_by_role("button", name="选用并打开剪辑").click()
     expect(page.locator(".timeline .clip")).to_have_count(3)
     page.get_by_role("tab", name="镜头", exact=True).click()
     expect(page.get_by_label("版本保存状态")).to_be_visible()
@@ -401,7 +401,7 @@ def test_v1_restore_keeps_original_bytes_until_next_edit(studio_plan):
         const p = structuredClone(ce.drafts.payload);
         p.schemaVersion = draftModule.SCHEMA;
         delete p.subtitleOverrides; delete p.audioMix; delete p.narration;
-        delete p.candidateManifestSha256; delete p.replacements; delete p.overlays;
+        delete p.candidateManifestSha256; delete p.replacements; delete p.overlays; delete p.insertions;
         const raw = JSON.stringify({payload: p, sha256: await draftModule.payloadHash(p)});
         localStorage.setItem(ce.drafts.key, raw); return raw;
     }""")
@@ -415,7 +415,7 @@ def test_v1_restore_keeps_original_bytes_until_next_edit(studio_plan):
     assert s.page.evaluate("localStorage.getItem(ce.drafts.key)") == raw
     assert s.posts == before
     s.page.evaluate("ce.ops.caption(ce.clips[0].clipId, '')")
-    s.page.wait_for_function("() => ce.drafts.payload?.schemaVersion === draftModule.V3_SCHEMA")
+    s.page.wait_for_function("() => ce.drafts.payload?.schemaVersion === draftModule.V4_SCHEMA")
 
 
 def test_v2_caption_envelope_and_delete_restore_atomically(studio_plan):
@@ -518,7 +518,7 @@ def test_legacy_snapshot_candidate_read_does_not_migrate(studio_plan, schema):
         """async schema => {
         const p = structuredClone(ce.drafts.payload);
         p.schemaVersion = draftModule[schema];
-        delete p.candidateManifestSha256; delete p.replacements; delete p.overlays;
+        delete p.candidateManifestSha256; delete p.replacements; delete p.overlays; delete p.insertions;
         if (schema === 'SCHEMA') { delete p.subtitleOverrides; delete p.audioMix; delete p.narration; }
         const raw = JSON.stringify({payload: p, sha256: await draftModule.payloadHash(p)});
         localStorage.setItem(ce.drafts.key, raw); return raw;
@@ -537,7 +537,7 @@ def test_legacy_snapshot_candidate_read_does_not_migrate(studio_plan, schema):
     s.page.wait_for_timeout(350)
     assert s.page.evaluate("localStorage.getItem(ce.drafts.key)") == raw
     s.page.evaluate("ce.ops.caption(ce.clips[0].clipId, '')")
-    s.page.wait_for_function("() => ce.drafts.payload?.schemaVersion === draftModule.V3_SCHEMA")
+    s.page.wait_for_function("() => ce.drafts.payload?.schemaVersion === draftModule.V4_SCHEMA")
 
 
 def test_nan_overlay_preserves_last_recoverable_snapshot(studio_plan):

@@ -120,9 +120,16 @@ def saved_plan(jobs, monkeypatch):
 
     report = plan_creation(brief(), material, 30)
 
-    async def planner(project, runs, brief_path, output, *args, **kwargs):
-        report["brief"] = json.loads(brief_path.read_text())
-        write_creation(output, {"plans.json": report}, ())
+    async def planner(project, runs, brief_path, output, *args, template=None, **kwargs):
+        document = {**report, "brief": json.loads(brief_path.read_text())}
+        if template is not None:
+            selected = next(
+                plan
+                for plan in document["plans"]
+                if plan["ready"] and (template == "recommended" or plan["id"] == template)
+            )
+            document.update(selectedTemplate=template, plans=[selected])
+        write_creation(output, {"plans.json": document}, ())
 
     monkeypatch.setattr(SqliteTimelineStore, "open", open_store)
     monkeypatch.setattr(creation_jobs, "execute_plan_creation", planner)

@@ -8,10 +8,9 @@ import {recordingRuns} from "./recordings.js";
 import {editTimeline, shots, timeline, usePlanPlayer} from "./preview.js";
 import {BeatSnap, ClipInspector, CommandDock, captionProblem, transitionProblem, useClipEditor} from "./clipedit.js";
 import {AudioPanel, narrationProblem, useAudioPreview, useMusicCatalog} from "./audio.js";
-import {ActivityRules} from "./activity.js";
 import {BRIEF_PLATFORMS, BriefSentence, briefPlatforms} from "./brief_sentence.js";
 import {KnowledgeUses, PlanReasoningPanel, TopicCoverage} from "./planning.js";
-import {PlanCompare} from "./compare.js";
+import {PLAN_STYLES, ProposalCard, ProposalComparison, SourcePreview} from "./proposal.js";
 import {ProgramTrack} from "./multitrack.js";
 import {SubtitlePreview, useSubtitlePreview, WordHighlightSwitch, wordHighlightDraft, asrWordsPayload} from "./subtitles.js";
 import {OverlayPanel, OverlayPreview, overlayProblem} from "./overlays.js";
@@ -22,8 +21,8 @@ const html = htm.bind(h);
 const DRAFT = "studio-brief-v1";
 const LAST = "studio-last-job-v1";
 const TYPES = [["feature_showcase", "玩法展示"], ["guide", "攻略"], ["campaign", "活动投稿"], ["commentary", "游戏解说"], ["live_cut", "实况精剪"], ["highlight", "高光"], ["ad", "广告/买量"]];
+const BRIEF_LABELS = {game: "游戏", contentType: "类型", targetDuration: "秒数", platforms: "平台", objective: "创作目标", audience: "受众", tone: "语气", mandatoryTopics: "必讲内容", exclude: "避开内容"};
 const DEFAULTS = {runIds: [], game: "", contentType: "feature_showcase", targetDuration: "60", platforms: ["bilibili"], objective: "整理已有素材中的玩法片段", audience: "新玩家", tone: "清楚简洁", mandatoryTopics: "", exclude: "", fps: "30"};
-const SOURCE_ONLY_AUDIO = {mix: {bgm: null, sourceGainDb: 0, ducking: "off"}};
 const MUSIC_PACE_BY_TYPE = new Map([
     ["feature_showcase", "lively"], ["campaign", "lively"], ["guide", "calm"], ["commentary", "calm"],
     ["live_cut", "cuts"], ["ad", "cuts"], ["highlight", "intense"],
@@ -93,7 +92,7 @@ function useOutputCanvas(stage, width, height) {
     return {width: width * scale, height: height * scale, scale};
 }
 
-export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -101,12 +100,9 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const structureFeedback = useStructureFeedback(scope);
     const [saved, setSaved] = useState("");
     const [planJob, setPlanJob] = useState(null);
-    // Stage B (2026-11-11): after "生成方案" the AI plans once more within the monthly budget.
-    const [aiPlanFor, setAiPlanFor] = useState("");
+    const [proposals, setProposals] = useState([]);
     const [planId, setPlanId] = useState("");
-    const [comparePreview, setComparePreview] = useState(null);
     const [musicPreferences, setMusicPreferences] = useState({});
-    const pendingLocate = useRef(null);
     const [renderJob, setRenderJob] = useState(null);
     const [mode, setMode] = useState("plan");
     const [busy, setBusy] = useState("");
@@ -142,12 +138,31 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         adoptionGuard.current = {view: adoptionView, generation: adoptionGuard.current.generation + 1};
     }
 
-    useEffect(() => { setDraft(readDraft(scope)); setPlanJob(null); setRenderJob(null); setPlanId(""); setMode("plan"); setComparePreview(null); pendingLocate.current = null; }, [project, workId]);
+    useEffect(() => {
+        setDraft(readDraft(scope)); setPlanJob(null); setRenderJob(null); setPlanId(""); setMode("plan"); setProposals([]);
+        const controller = new AbortController();
+        const pending = lastJob(`${scope}:proposal`);
+        if (pending) {
+            setBusy("plan");
+            void client.settle(pending.id, controller.signal).then(job => {
+                if (controller.signal.aborted) return;
+                if (job.projectId === project && job.kind === "plan" && job.status === "completed" && job.template) setProposals([job]);
+                else setMessage(`方案未生成：${job.error?.message || client.jobStatus(job.status)}`);
+            }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); })
+                .finally(() => { if (!controller.signal.aborted) setBusy(value => value === "plan" ? "" : value); });
+        }
+        return () => controller.abort();
+    }, [scope]);
     const update = (patch) => { if (!alive.current) return; const next = {...draft, ...patch}; setDraft(next); setSaved(writeDraft(scope, next) ? "草稿已保存" : "浏览器不允许保存草稿"); };
     // "用片段篮生成方案" in Assets turns the basket option on.
     // Coming from the basket, the target length is the basket's distinct footage (J1: 24 s picked, 10 s target).
     const basketSeconds = distinctSeconds(basket);
     useEffect(() => { if (basketAt) { update({useBasket: true, ...(basket.items.length ? {targetDuration: String(basketSeconds)} : {})}); onBasketSeen(); } }, [basketAt]);
+    useEffect(() => {
+        if (planningSource?.project !== project || !runs.some(run => run.id === planningSource.runId && run.completedEligible)) return;
+        update({useBasket: false, runIds: [planningSource.runId]});
+        onPlanningSourceSeen();
+    }, [planningSource, project, runs]);
     const fromBasket = !!draft.useBasket && basket.items.length > 0;
 
     // Abort polling of a previous job when another one is opened.
@@ -221,17 +236,22 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         if (!draft.game.trim()) return setMessage("请填写游戏名。");
         const brief = {game: draft.game.trim(), contentType: draft.contentType, platforms: draft.platforms, targetDuration: Number(draft.targetDuration),
             objective: draft.objective, audience: draft.audience, tone: draft.tone, mandatoryTopics: list(draft.mandatoryTopics), exclude: list(draft.exclude)};
-        setBusy("plan"); setMessage("正在生成方案…");
+        setBusy("plan"); setMessage("正在准备方案预览…");
         try {
             const preferred = structureFeedback.read();
             const accepted = await client.submit("plan", {projectId: project, ...(workId ? {workId} : {}), runIds, brief, fps: Number(draft.fps),
-                ...(brief.contentType === "campaign" && draft.campaignRules ? {campaignRules: draft.campaignRules} : {}),
+                template: draft.template || "recommended",
                 ...(matchesStructureFeedback(preferred, draft.contentType, draft.platforms[0]) ? {creatorFeedback: preferred.source} : {}), ...(eventIds ? {eventIds,
                 clipRanges: basket.items.map(({runId, eventId, startUs, endUs}) => ({runId, eventId, startUs, endUs}))} : {})});
             if (!alive.current) return;
+            lastJob(`${scope}:proposal`, {id: accepted.jobId});
             const done = await follow(accepted.jobId, () => {});
             if (!alive.current) return;
-            if (done?.status === "completed") { client.forgetIntent("plan"); showPlan(done); setMessage(""); onWorksChanged(); if (draft.aiPlan !== false) setAiPlanFor(done.jobId); }
+            if (done?.status === "completed") {
+                client.forgetIntent("plan");
+                setProposals(rows => [done, ...rows.filter(row => row.template !== done.template)].slice(0, 2));
+                setMessage("方案预览已就绪。查看素材后，可选用并打开剪辑。");
+            }
             else if (done) setMessage(`方案生成失败：${done.error?.message || done.status}`);
         } catch (error) { setMessage(`${error.message}。再次点击会复用同一请求，不会重复创建。`); }
         finally { setBusy(""); }
@@ -265,12 +285,10 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             return clip;
         });
     }, [commandRows, command?.projection, editable, editing.clips]);
-    const comparePlan = comparePreview ? planJob?.plans?.find((item) => item.id === comparePreview.planId) || null : null;
     const items = useMemo(() => {
-        const sourceClips = comparePlan ? null : shownClips;
-        const sourcePlan = comparePlan || plan;
-        return (sourceClips ? editTimeline(sourceClips, fps) : sourcePlan ? timeline(sourcePlan.segments || [], fps) : []).map(item => ({...item, sourceClock: runs.find(run => run.id === item.runId)?.sourceClock}));
-    }, [shownClips, plan, fps, runs, comparePlan]);
+        if (!plan) return [];
+        return (shownClips ? editTimeline(shownClips, fps) : timeline(plan.segments || [], fps)).map(item => ({...item, sourceClock: runs.find(run => run.id === item.runId)?.sourceClock}));
+    }, [shownClips, plan, fps, runs]);
     const changed = useMemo(() => {
         if (!commandRows) return new Set();
         // Highlight clips whose content changed or that moved relative to the others; a deletion
@@ -288,7 +306,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         : editing.base?.jobId === planJob?.jobId);
     const musicType = planJob?.brief?.contentType;
     const defaultMusicPace = MUSIC_PACE_BY_TYPE.get(musicType);
-    const musicDurationUs = defaultMusicPace && plan && editable && matchesAdoptedEditor && !commandPreview && !comparePreview && fps
+    const musicDurationUs = defaultMusicPace && plan && editable && matchesAdoptedEditor && !commandPreview && fps
         ? Math.round(totalFrames * 1e6 / fps) : 0;
     const problem = editable ? captionProblem(editing.subtitleOverrides) || transitionProblem(editing.clips, fps) || narrationProblem(editing.audio, items.length ? items.at(-1).outStartUs + items.at(-1).outDurUs : 0, fps)
         || overlayProblem(editing.overlays, editing.overlayAssets, totalFrames, canvasWidth, canvasHeight) : "";
@@ -367,7 +385,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const activeGap = gapPick && gapPick.target.project === project && gapPick.target.workId === workId
         && gapPick.target.id === editing.base?.jobId && gapPick.target.planId === editing.base?.planId ? gapPick : null;
     const extension = useRef(null);
-    const extensionBlocked = !!editing.dirty || commandPreview || !!comparePreview || audioBusy || overlayBusy;
+    const extensionBlocked = !!editing.dirty || commandPreview || audioBusy || overlayBusy;
     const extensionContext = useRef(null);
     extensionContext.current = {gap: activeGap, base: editing.base, clipId: editing.selectedId, blocked: extensionBlocked};
     useEffect(() => {
@@ -426,42 +444,10 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             if (alive.current) setBusy(value => value === "extend-source" ? "" : value);
         }
     };
-    const sound = useAudioPreview(player, comparePlan && comparePlan.id !== planId ? SOURCE_ONLY_AUDIO : previewAudio, fps, planVideo, music.tracks, `${project}:${editing.base?.jobId}:${editing.base?.planId}`);
+    const sound = useAudioPreview(player, previewAudio, fps, planVideo, music.tracks, `${project}:${editing.base?.jobId}:${editing.base?.planId}`);
     const thumb = useCallback((item) => (item?.evidenceIds?.[0] ? client.evidenceUrl(project, item.runId, item.evidenceIds[0]) : null), [project]);
 
 
-    const locateBlocked = audioBusy ? "声音任务正在处理，完成后可定位预览" : overlayBusy || busy ? "任务正在处理，完成后可定位预览" : "";
-    const locateComparePreview = (target) => {
-        if (!target || locateBlocked) {
-            if (locateBlocked) setMessage(locateBlocked);
-            return;
-        }
-        setMode("plan");
-        pendingLocate.current = target;
-        if (target.planId === planId) {
-            if (comparePreview) setComparePreview(null);
-            else {
-                void player.seek(target.outStartUs, false);
-                pendingLocate.current = null;
-            }
-            return;
-        }
-        setComparePreview(target);
-    };
-    useEffect(() => {
-        const target = pendingLocate.current;
-        if (!target) return;
-        if (target.planId === planId && !comparePreview) {
-            pendingLocate.current = null;
-            void player.seek(target.outStartUs, false);
-            return;
-        }
-        if (comparePreview && comparePreview.planId === target.planId) {
-            pendingLocate.current = null;
-            void player.seek(target.outStartUs, false);
-        }
-    }, [comparePreview, items, player, planId]);
-    useEffect(() => { setComparePreview(null); pendingLocate.current = null; }, [project, workId, planJob, planId]);
 
     const [timelineMessage, setTimelineMessage] = useState("");
     const [timelineBusy, setTimelineBusy] = useState(false);
@@ -542,7 +528,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         finally { setBusy(value => value === "adopt" ? "" : value); }
     };
 
-    const durationBlocked = mode !== "plan" || !!busy || editing.status !== "ready" || editing.dirty || commandPreview || !!comparePreview || audioBusy || overlayBusy;
+    const durationBlocked = mode !== "plan" || !!busy || editing.status !== "ready" || editing.dirty || commandPreview || audioBusy || overlayBusy;
     const completeDuration = async (requestedPlan) => {
         if (durationBlocked || !canCompleteDuration(requestedPlan)) return;
         const generation = adoptionGuard.current.generation;
@@ -599,8 +585,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             void client.api("/api/creation/job-name", {}, {body: {jobId: accepted.jobId, name: workName(draft)}}).then(onWorksChanged).catch(() => {});
             // Remember the render at once, so leaving or reloading reopens it while it runs.
             lastJob(scope, {id: accepted.jobId, kind: "render"});
-            const adoptedFrames = (shownClips || plan?.segments || []).reduce((n, clip) => n + (Number(clip.outputFrames) || 0), 0);
-            const rate = renderSecondsPerSecond, outputSeconds = comparePlan && fps ? adoptedFrames / fps : player.totalUs / 1e6;
+            const rate = renderSecondsPerSecond, outputSeconds = player.totalUs / 1e6;
             const done = await follow(accepted.jobId, (job) => { setRenderJob(job); if (job.status !== "completed") setMessage(renderWaiting(job, rate, outputSeconds)); });
             if (done?.status === "completed") { client.forgetIntent("render"); setMode("result"); setMessage(""); onWorksChanged(); lastJob(scope, {id: done.jobId, kind: "render"}); }
             else if (done) setMessage(`成片生成失败：${done.error?.message || done.status}`);
@@ -643,7 +628,26 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const cls = `work edit${layout.bin ? "" : " no-bin"}${layout.insp ? "" : " no-insp"}`;
     const selectedIndex = editable ? editing.clips.findIndex((c) => c.clipId === editing.selectedId) : -1;
     const selectedClip = editing.clips[selectedIndex];
-    const selectedScore = selectedClip && matchesAdoptedEditor && !comparePlan && !editing.replacements[selectedClip.clipId]
+    const [filledFields, setFilledFields] = useState([]);
+    const sourceFor = id => {
+        const run = runs.find(row => row.id === id);
+        return {name: run?.sourceName || "已登记录像", url: client.choosePreview(run?.videoUrl || client.mediaUrl(project, id), null).url, clock: run?.sourceClock};
+    };
+    const latestProposal = proposals[0];
+    const compareEntries = proposals.length >= 2 ? proposals.map(job => ({plan: job.plans[0], fps: job.fps, show: () => {
+        setProposals(rows => [job, ...rows.filter(row => row.jobId !== job.jobId)]);
+        lastJob(`${scope}:proposal`, {id: job.jobId});
+    }}))
+        : (planJob?.plans || []).filter(p => p.ready).slice(0, 2).map(p => ({plan: p, fps}));
+    const focusBrief = fields => {
+        setFilledFields(fields);
+        const form = document.getElementById("studio-brief-fields");
+        if (form) {
+            form.querySelector(".brief-details").open = true;
+            form.querySelector(`[name="${fields[0]}"]`)?.focus();
+        }
+    };
+    const selectedScore = selectedClip && matchesAdoptedEditor && !editing.replacements[selectedClip.clipId]
         ? selectedClip.score : null;
     const seekClip = (clipId) => { const item = items.find((i) => i.clipId === clipId); if (item) { setMode("plan"); void player.seek(item.outStartUs, true); } };
     return html`<div class=${cls}>
@@ -651,31 +655,36 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
             <div class="panel-body">
                 ${workControls}
-                <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${runs} />
-                <${Brief} project=${project} onAddMedia=${onAddMedia} scope=${scope} runs=${runs} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} />
-                <div class="section-label">方案${planJob ? `（${planJob.plans.length}）` : ""}</div>
+                <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${runs} onApply=${focusBrief} />
+                <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${runs} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
+                ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}
+                    sourceFor=${sourceFor} disabled=${!!busy || overlayBusy || audioBusy || commandPreview}
+                    onAdopt=${() => {
+                        if (editing.dirty && !confirmLeave()) return;
+                        setCommand(null); showPlan(latestProposal, latestProposal.plans[0].id);
+                        lastJob(`${scope}:proposal`, null); setProposals([]); setMessage(""); onWorksChanged();
+                    }} />`}
+                <${ProposalComparison} entries=${compareEntries} sourceName=${id => sourceFor(id).name} />
+                ${planJob && html`<div class="section-label">当前作品方案</div>`}
                 ${planJob && planJob.candidateCountReason ? html`<p class="note">${planJob.candidateCountReason}</p>` : null}
                 ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${text => findGap(text, p.id)}
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
                     durationBlocked=${durationBlocked} onComplete=${() => completeDuration(p)}
                     durationMessage=${durationFeedback?.planId === p.id ? durationFeedback.text : ""}
-                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (editing.dirty && !confirmLeave()) return; setComparePreview(null); setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
-                    : html`<p class="note">填好需求后点“生成方案”。方案只是剪辑清单，生成很快；选中后可以直接预览，不用先渲染。</p>`}
+                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (editing.dirty && !confirmLeave()) return; setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
+                    : null}
                 ${adBatchPlan(planJob, project) && html`<${AdBatches} key=${JSON.stringify([scope, planJob.jobId, planJob.resultReceiptSha256])}
                     project=${project} planJob=${planJob} selectedPlanId=${planId}
                     revisionRefreshId=${editing.base?.kind === "revision" ? editing.base.jobId : ""}
                     dirty=${editing.dirty || commandPreview} disabled=${!!busy || overlayBusy || audioBusy} onChanged=${onWorksChanged} />`}
                 <${StructureFeedback} contentType=${draft.contentType} platform=${draft.platforms[0]} saved=${structureFeedback.saved} plan=${plan} job=${planJob} disabled=${!!busy}
                     update=${value => setSaved(structureFeedback.write(value) ? value ? "结构偏好已保存" : "结构偏好已清除" : "浏览器不允许保存结构偏好")} />
-                ${planJob && planJob.plans.length >= 2 ? html`<${PlanCompare} key=${`${scope}:${planJob.jobId}`} plans=${planJob.plans} adoptedId=${planId} fps=${planJob.fps} compareScope=${`${scope}:${planJob.jobId}`} locateBlocked=${locateBlocked} onLocate=${locateComparePreview} onClose=${() => setComparePreview(null)} />` : planJob ? html`<p class="note">至少还要有两套方案才能对照。</p>` : null}
                 ${planJob && planJob.sourceMode !== "manual" ? html`<${PlanReasoningPanel} key=${`${project}:${planJob.jobId}`} project=${project} jobId=${planJob.jobId}
-                    disabled=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onAdopt=${adoptPlans}
-                    autoStart=${aiPlanFor === planJob.jobId} onAutoStarted=${() => setAiPlanFor("")} />` : null}
+                    disabled=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onAdopt=${adoptPlans} />` : null}
             </div>
         </aside>
         <div class="center">
             <section class="viewer" aria-label="预览窗">
-                ${comparePreview && comparePlan ? html`<p class="note" id="plan-compare-preview-notice">正在预览对照中的方案 ${comparePlan.structure || comparePlan.id}，没有改当前已采用的方案，也没有改未保存的编辑。</p>` : null}
                 <div class="stage" ref=${stage} style=${{position: "relative"}}>
                     <div class="program-frame" hidden=${mode !== "plan" || !items.length} style=${{position: "absolute", overflow: "hidden", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${canvas.width}px`, height: `${canvas.height}px`}}>
                     <video ref=${planVideo} hidden=${mode !== "plan" || !items.length} playsinline preload="metadata" onClick=${() => { if (!previewProblem) player.toggle(); }}></video><video ref=${planVideoNext} hidden=${mode !== "plan" || !items.length} playsinline preload="auto" onClick=${() => { if (!previewProblem) player.toggle(); }}></video>${sound}
@@ -683,12 +692,12 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                         <${SubtitlePreview} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
                             font=${subtitles === "burn" ? subtitleFont : undefined} color=${subtitles === "burn" ? subtitleColor : undefined}
                             wordHighlights=${captionPreview.wordHighlights} subtitleSource=${captionPreview.subtitleSource} />
-                        ${(!comparePlan || comparePlan.id === planId) && html`<${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />`}
+                        <${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />
                     </div>` : null}
                     </div>
                     ${mode === "plan" && (previewProblem || player.error) ? html`<div class="empty">${previewProblem || player.error}</div>` : null}
                     ${mode === "result" && resultSrc ? html`<video ref=${resultVideo} src=${resultSrc} controls playsinline preload="metadata" aria-label="成片预览" title="拖动播放器进度条定位成片"></video>` : null}
-                    ${(mode === "plan" && !items.length) || (mode === "result" && !resultSrc) ? html`<div class="empty">${planJob ? "在左侧选一个方案，即可在这里预览" : "生成方案后，在这里即时预览"}</div>` : null}
+                    ${(mode === "plan" && !items.length) || (mode === "result" && !resultSrc) ? html`<div class="empty">${"在左侧选用方案后，在这里预览剪辑"}</div>` : null}
                 </div>
                 <div class="transport">
                     ${mode === "plan"
@@ -773,8 +782,8 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                         <button class="btn ghost" disabled=${!editing.canRedo || !!busy || commandPreview} title="Ctrl+Shift+Z" onClick=${() => editing.ops.redo()}>重做</button>
                         <button class="btn ghost" disabled=${!editing.dirty || !!busy} onClick=${() => editing.ops.reset()}>撤销修改</button></div>`}</div>`}
                 <div hidden=${inspTab !== "shot"}>
-                <${TopicCoverage} plan=${comparePlan || plan} clips=${!comparePlan && matchesAdoptedEditor ? shownClips : null}
-                    preview=${!comparePlan && !!commandRows} onFind=${text => findGap(text, (comparePlan || plan)?.id)} onSeek=${seekClip} />
+                <${TopicCoverage} plan=${plan} clips=${matchesAdoptedEditor ? shownClips : null}
+                    preview=${!!commandRows} onFind=${text => findGap(text, plan?.id)} onSeek=${seekClip} />
                 ${activeGap && selectedIndex < 0 && html`<p class="hint" role="status">已带回「${activeGap.topic}」的片段。请在时间轴选择需要替换的镜头。</p>`}
                 ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render" || busy === "extend-source"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
                     <${CandidateVisualScore} score=${selectedScore} />
@@ -784,14 +793,14 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 </div>
                 <div hidden=${inspTab !== "sound"}>
                 ${editable ? html`<${AudioPanel} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
-                    shotNarrationDisabled=${!!busy || overlayBusy || !!comparePlan || !matchesAdoptedEditor}
-                    musicSuggestionsDisabled=${!!busy} projectLibraryDisabled=${!!busy || commandPreview || !!comparePlan || !matchesAdoptedEditor} editing=${editing} project=${project}
+                    shotNarrationDisabled=${!!busy || overlayBusy || !matchesAdoptedEditor}
+                    musicSuggestionsDisabled=${!!busy} projectLibraryDisabled=${!!busy || commandPreview || !matchesAdoptedEditor} editing=${editing} project=${project}
                     game=${planJob?.brief?.game || ""} fps=${fps} totalUs=${player.totalUs} music=${music} onBusy=${setAudioBusy} />
                     <${BeatSnap} editing=${editing} blocked=${!!busy || command?.owner === "assistant" || !!commandOverlays} onPreview=${setBeatRows} />`
                     : html`<p class="note">${plan ? "这个方案还不能编辑声音（正在读取或只能导出）。" : "先在左侧选一个方案，再在这里加旁白和配乐。"}</p>`}
                 </div>
                 <div hidden=${inspTab !== "overlay"}>
-                ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} fps=${fps} totalFrames=${totalFrames} canvasWidth=${canvasWidth} canvasHeight=${canvasHeight} onBusy=${setOverlayBusy} disabled=${!!busy || commandPreview || !!comparePlan || !matchesAdoptedEditor} />`
+                ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} fps=${fps} totalFrames=${totalFrames} canvasWidth=${canvasWidth} canvasHeight=${canvasHeight} onBusy=${setOverlayBusy} disabled=${!!busy || commandPreview || !matchesAdoptedEditor} />`
                     : html`<p class="note">选中可编辑的方案后，可以添加定时文字或PNG图片。</p>`}
                 </div>
             </div>
@@ -818,26 +827,31 @@ export function confirmLeave() {
 
 const distinctSeconds = (basket) => Math.max(1, Math.round(basket.uniqueUs / 1e6));
 
-function Brief({project, onAddMedia, scope, runs, draft, update, busy, onGenerate, basket}) {
+function Brief({project, onAddMedia, runs, draft, update, busy, onGenerate, basket, filledFields}) {
     const usable = recordingRuns(runs, draft.runIds), basketSeconds = distinctSeconds(basket);
-    const field = (name, label, props = {}) => html`<label class="form-row">${label}<input class="input" value=${draft[name]} onInput=${(e) => update({[name]: e.currentTarget.value})} ...${props} /></label>`;
-    return html`<form class="brief" onSubmit=${(e) => { e.preventDefault(); void onGenerate(); }}>
+    const [previewId, setPreviewId] = useState(null);
+    const previewRun = usable.find(run => run.id === previewId);
+    const field = (name, label, props = {}) => html`<label class="form-row">${label}<input class="input" name=${name} value=${draft[name]} onInput=${(e) => update({[name]: e.currentTarget.value})} ...${props} /></label>`;
+    return html`<form id="studio-brief-fields" class="brief" onSubmit=${(e) => { e.preventDefault(); void onGenerate(); }}>
+        ${filledFields.length > 0 && html`<p class="note" role="status">已填入 ${filledFields.map(key => BRIEF_LABELS[key]).join("、")}。可以直接在这里修改。</p>`}
         ${basket.items.length ? html`<label class="check basket-option"><input type="checkbox" checked=${!!draft.useBasket} onChange=${(e) => update({useBasket: e.currentTarget.checked})} />
             <span>只用片段篮里的 ${basket.items.length} 段（共 ${(basket.totalUs / 1e6).toFixed(0)} 秒${basket.uniqueUs < basket.totalUs - 500000 ? `，去掉重叠后 ${basketSeconds} 秒` : ""}）</span></label>
             ${draft.useBasket && Math.abs(basketSeconds - Number(draft.targetDuration)) >= 2 ? html`<p class="hint warn" role="status" aria-label="时长提示">目标 ${draft.targetDuration} 秒，片段篮有 ${basketSeconds} 秒不重复的画面：${basketSeconds > Number(draft.targetDuration) ? "方案只会用其中一部分" : "方案会偏短"}。
                 <button type="button" class="btn ghost" onClick=${() => update({targetDuration: String(basketSeconds)})}>改为 ${basketSeconds} 秒</button></p>` : null}` : null}
-        <fieldset class="runs" disabled=${!!draft.useBasket && basket.items.length > 0}><legend>录像${draft.useBasket && basket.items.length ? "（按片段篮自动选择）" : ""}</legend>
-            ${usable.map((run) => html`<label class="check"><input type="checkbox" checked=${draft.runIds.includes(run.id)}
-                onChange=${(e) => update({runIds: e.currentTarget.checked ? [...draft.runIds, run.id] : draft.runIds.filter((id) => id !== run.id)})} /><span>${run.sourceName}</span></label>`)}
+        <fieldset class="runs"><legend>录像${draft.useBasket && basket.items.length ? "（按片段篮自动选择）" : ""}</legend>
+            ${usable.map((run) => html`<div class="actions-row" key=${run.id}><label class="check"><input type="checkbox" checked=${draft.runIds.includes(run.id)} disabled=${!!draft.useBasket && basket.items.length > 0}
+                onChange=${(e) => update({runIds: e.currentTarget.checked ? [...draft.runIds, run.id] : draft.runIds.filter((id) => id !== run.id)})} /><span>${run.sourceName}</span></label>
+                <button type="button" class="btn ghost" aria-label=${`预览录像 ${run.sourceName}`} onClick=${() => setPreviewId(previewId === run.id ? null : run.id)}>预览</button></div>`)}
+            ${previewRun && html`<${SourcePreview} key=${previewRun.id} source=${{name: previewRun.sourceName, url: previewRun.videoUrl || client.mediaUrl(project, previewRun.id)}} onClose=${() => setPreviewId(null)} />`}
             ${!usable.length && html`<p class="note">${runs.length ? "生成语义方案需要已分析的素材。" : "添加视频，开始准备项目素材。"}</p>`}
             ${project && onAddMedia && html`<button class="btn ghost" type="button" onClick=${onAddMedia}>添加素材</button>`}
         </fieldset>
         ${field("game", "游戏", {placeholder: "例如：漫画群星：大集结", maxLength: 500})}
         <div class="pair">
-            <label class="form-row">类型<select class="select" value=${draft.contentType} onChange=${(e) => update({contentType: e.currentTarget.value})}>${TYPES.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
+            <label class="form-row">类型<select class="select" name="contentType" aria-label="类型" value=${draft.contentType} onChange=${(e) => update({contentType: e.currentTarget.value, template: "recommended"})}>${TYPES.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
             ${field("targetDuration", "秒数", {type: "number", min: 1, max: 86400})}
         </div>
-        <label class="form-row">平台<select class="select" value=${draft.platforms[0]} onChange=${(e) => {
+        <label class="form-row">平台<select class="select" name="platforms" aria-label="平台" value=${draft.platforms[0]} onChange=${(e) => {
             const primary = e.currentTarget.value;
             update({platforms: [primary, ...draft.platforms.slice(1).filter(id => id !== primary)]});
         }}>${BRIEF_PLATFORMS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
@@ -848,10 +862,23 @@ function Brief({project, onAddMedia, scope, runs, draft, update, busy, onGenerat
                 })} /><span>${label}</span>
             </label>`)}
         </details>
-        <${ActivityRules} key=${scope} draft=${draft} update=${update} />
-        <label class="check"><input type="checkbox" aria-label="生成后让AI再策划" checked=${draft.aiPlan !== false} onChange=${(e) => update({aiPlan: e.currentTarget.checked})} />
-            <span>生成后让 AI 按需求和素材再策划 1–3 套（月度预算内自动，通常几分钱）</span></label>
-        <button class="btn wide" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在生成…" : "生成方案"}</button>
+        <details class="group brief-details"><summary>创作目标、受众和内容要求</summary>
+            ${field("objective", "创作目标", {maxLength: 500})}
+            ${field("audience", "受众", {maxLength: 500})}
+            ${field("tone", "语气", {maxLength: 500})}
+            ${field("mandatoryTopics", "必讲内容", {placeholder: "用逗号分隔"})}
+            ${field("exclude", "避开内容", {placeholder: "用逗号分隔"})}
+        </details>
+        ${draft.contentType === "campaign" && html`<details class="group"><summary>活动规则备忘（可选）</summary>
+            <label class="form-row">投稿前要人工核对的事项<textarea class="input" rows="3" maxLength="1000" value=${draft.campaignNotes || ""}
+                onInput=${e => update({campaignNotes: e.currentTarget.value})} /></label>
+            <p class="hint">随需求草稿保存。投稿平台和时长请在上方填写。</p>
+        </details>`}
+        <label class="form-row">剪辑结构<select class="select" aria-label="剪辑结构" value=${draft.template || "recommended"} onChange=${e => update({template: e.currentTarget.value})}>
+            ${PLAN_STYLES.map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+            ${draft.contentType === "ad" && html`<option value="ad-evidence-demo">广告演示版</option>`}
+        </select></label>
+        <button class="btn wide" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在准备…" : "预览剪辑方案"}</button>
     </form>`;
 }
 

@@ -223,8 +223,8 @@ def test_recordings_deduplicate_search_scope_and_keep_selected_ranges(assets_pag
     expect(page.locator(".brief .runs input")).to_have_count(2)
     page.locator(".brief input.input").first.fill("甲游戏")
     with page.expect_response("**/api/creation/plans"):
-        page.get_by_role("button", name="生成方案").click()
-    expect(page.get_by_role("button", name="生成方案")).to_be_enabled()
+        page.get_by_role("button", name="预览剪辑方案").click()
+    expect(page.get_by_role("button", name="预览剪辑方案")).to_be_enabled()
     assert posted[0]["clipRanges"] == [
         {"runId": "first", "eventId": "first:m:event:0", "startUs": 0, "endUs": 4_000_000}
     ]

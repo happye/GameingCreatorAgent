@@ -35,9 +35,10 @@ const billingText = (billing) => !billing ? "" : billing.unresolvedAttempts || b
     ? `AI 实际费用未知，仍按 ¥${billing.reservedCny} 计入预算；不会自动重试。`
     : `AI 本次约 ¥${Number(billing.knownCostCny).toFixed(4)}（按价目估算，以提供方账单为准）。`;
 
-export function BriefSentence({draft, update, runs = [], project = "", workId = null}) {
+export function BriefSentence({draft, update, runs = [], project = "", workId = null, onApply}) {
     const pendingKey = `${PENDING_KEY}:${project}${workId ? `:work:${workId}` : ""}`;
     const [text, setText] = useState(() => savedPending(pendingKey)?.sentence || ""), [result, setResult] = useState(null), [message, setMessage] = useState("");
+    const [parsedText, setParsedText] = useState("");
     const [busy, setBusy] = useState(false), [available, setAvailable] = useState(false), [pending, setPending] = useState(() => savedPending(pendingKey));
     const [localOnly, setLocalOnly] = useState(() => savedPending(pendingKey)?.localOnly === true);
     const generation = useRef(0);
@@ -57,7 +58,9 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
         const recognized = brief.recognized.length ? `识别到：${brief.recognized.join("；")}` : "没有识别到时长、类型、平台等";
         return {brief, extra, line: `AI 理解：${recognized}。${brief.notes ? `AI 备注：${brief.notes}。` : ""}其余保持不变。`};
     };
-    const show = (parsed, line, extra = "") => { setResult(parsed); setMessage(`${line}${extra ? ` ${extra}` : ""}`); };
+    const show = (parsed, line, extra = "", sentence = text.trim()) => {
+        setResult(parsed); setParsedText(sentence); setMessage(`${line}${extra ? ` ${extra}` : ""}`);
+    };
     const parse = async () => {
         if (!text.trim() || busy) return;
         const mine = ++generation.current, current = () => generation.current === mine;
@@ -108,7 +111,7 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
             setPending(null);
             setLocalOnly(false);
             setText(pending.sentence);
-            if (ai.brief) show(ai.brief, ai.line, ai.extra); else setMessage(`AI 没有给出可用结果（不会自动重试）。${ai.extra}`);
+            if (ai.brief) show(ai.brief, ai.line, ai.extra, pending.sentence); else setMessage(`AI 没有给出可用结果（不会自动重试）。${ai.extra}`);
         } catch (error) { if (generation.current === mine) setMessage(`暂未取回 AI 结果：${error.message}`); }
         finally { if (generation.current === mine) setBusy(false); }
     };
@@ -116,14 +119,21 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
         sessionStorage.setItem(pendingKey, JSON.stringify({...pending, localOnly: true}));
         setLocalOnly(true); setResult(null); setMessage("已切换本机规则；旧 AI 请求保留供读取，不会重新调用。");
     };
-    const apply = () => { update(patchFor(result.fields, draft)); setResult(null); setMessage("已填入下方需求，可继续修改后生成方案。"); };
+    const apply = () => {
+        const patch = patchFor(result.fields, draft);
+        if (patch.contentType && patch.contentType !== draft.contentType) patch.template = "recommended";
+        update(patch);
+        onApply?.(Object.keys(patch).filter(key => key !== "template"));
+    };
+    const stale = !!result && parsedText !== text.trim();
     return html`<div class="field brief-sentence"><div class="k">一句话需求（${available && !localOnly ? "AI 理解，预算内自动调用" : "本机规则，不调用模型"}）</div>
         <textarea class="input" rows="2" maxlength="500" disabled=${busy || (!!pending && !localOnly)} aria-label="一句话需求" placeholder="例如：给新玩家做个《游戏名》1分钟玩法展示，发B站，讲角色、技能和玩法思路"
-            value=${text} onInput=${(e) => { generation.current += 1; setText(e.currentTarget.value); setResult(null); setMessage(""); if (!localOnly) setPending(null); setBusy(false); }}></textarea>
+            value=${text} onInput=${(e) => setText(e.currentTarget.value)}></textarea>
         <div class="actions-row"><button type="button" class="btn ghost" disabled=${!text.trim() || busy || (!!pending && !localOnly)} onClick=${parse}>${busy ? "解析中…" : "解析"}</button>
             ${pending ? html`<button type="button" class="btn ghost" disabled=${busy} onClick=${recover}>读取本次 AI 结果（不重新调用）</button>` : null}
             ${pending && !localOnly ? html`<button type="button" class="btn ghost" disabled=${busy} onClick=${useLocal}>继续本机规则（保留 AI 记录）</button>` : null}
-            ${result ? html`<button type="button" class="btn" onClick=${apply}>填入需求</button>` : null}</div>
+            ${result ? html`<button type="button" class="btn" disabled=${stale} onClick=${apply}>填入需求</button>` : null}</div>
         <p class="hint" role="status" aria-label="一句话需求状态">${message}</p>
+        ${stale && html`<p class="hint">以上是上次解析结果。点「解析」更新。</p>`}
     </div>`;
 }

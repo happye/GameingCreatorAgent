@@ -45,6 +45,7 @@ export function WorksWorkspace({project, open, leave, isOpenConsumed = () => fal
     useEffect(() => {
         const mine = ++generation.current;
         setReady(false);
+        if (!project) return;
         void (async () => {
             let catalogMessage = "";
             const {works} = await api("/api/creation/works", {projectId: project}).catch(error => {
