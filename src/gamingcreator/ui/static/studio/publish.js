@@ -342,6 +342,8 @@ function CoverField({savedSrc, preview, thumbs, coverFrame, coverTitle, titleErr
 function LocalPackageFiles({project, pkg}) {
     const [saved, setSaved] = useState(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
     const path = saved?.path || pkg.localPath;
+    const zipUrl = `${jobPath(pkg.jobId)}/package-files/package.zip?download=1`;
+    const zipName = pkg.downloadName || "package.zip";
     const save = async () => {
         setBusy(true); setMessage("");
         try {
@@ -350,9 +352,31 @@ function LocalPackageFiles({project, pkg}) {
         } catch (error) { setMessage(error.message); }
         finally { setBusy(false); }
     };
+    const downloadZip = async (event) => {
+        if (busy) { event.preventDefault(); return; }
+        if (typeof window.showSaveFilePicker !== "function") return;
+        event.preventDefault();
+        setBusy(true); setMessage("");
+        try {
+            const file = await window.showSaveFilePicker({
+                suggestedName: zipName,
+                types: [{description: "ZIP 压缩包", accept: {"application/zip": [".zip"]}}],
+            });
+            const response = await fetch(zipUrl);
+            if (!response.ok || !response.body || response.headers.get("Content-Type") !== "application/zip") {
+                throw new Error("无法读取此平台包。请检查包状态后重试。");
+            }
+            await response.body.pipeTo(await file.createWritable());
+            setMessage(`已保存 ZIP：${file.name}`);
+        } catch (error) {
+            setMessage(error.name === "AbortError" ? "没有保存 ZIP。可以再次选择位置，或保存到本机导出目录。"
+                : `${error.message} 也可以保存到本机导出目录。`);
+        } finally { setBusy(false); }
+    };
     return html`<div class="field">
         ${path && html`<p class="hint" style=${{overflowWrap: "anywhere"}}>${saved ? "导出文件" : "本机生成文件"} ${path}</p>`}
         <div class="actions-row">
+            <a class="btn" href=${zipUrl} download=${zipName} onClick=${downloadZip} aria-disabled=${busy}>下载平台包（zip）</a>
             <button type="button" class="btn" disabled=${busy} onClick=${save}>${busy ? "正在保存…" : "保存到本机导出目录"}</button>
             ${path && html`<button type="button" class="btn ghost" onClick=${() => void client.copyText(
                 saved?.directory || path, () => setMessage("已复制本机路径。"), () => setMessage(saved?.directory || path)
@@ -360,6 +384,14 @@ function LocalPackageFiles({project, pkg}) {
         </div>
         ${message && html`<p class="hint" role="status">${message}</p>`}
     </div>`;
+}
+
+function PlatformAccounts({platforms}) {
+    return html`<details class="field">
+        <summary>投稿账号（原型）</summary>
+        <p class="hint">平台包可以直接下载。正式投稿需要连接对应的账号。</p>
+        <ul>${platforms.map(id => html`<li key=${id}>${PLATFORMS[id] || id} · 未登录 · 暂未开放连接</li>`)}</ul>
+    </details>`;
 }
 
 export function PublishWorkspace({project, workId, works, open, leave, onWorksChanged, layout, filterControls = null, onDirtyChange = () => {}, onOpenReference = () => {}}) {
@@ -736,6 +768,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${saved && !selected.length ? html`<span class="hint" role="status" aria-label="平台包状态">至少勾选一个平台</span>` : null}
                         <span class="hint">${["titleMaxChars", "descriptionMaxChars", "tagMaxCount"].filter((k) => limits[k]).map((k) => `${CHECKS[k]}≤${limits[k]}`).join(" · ")}</span>
                     </div>
+                    ${profiles.length > 0 && html`<${PlatformAccounts} platforms=${selected.length ? selected : profiles.map(p => p.Platform)} />`}
                     ${saved && selected.length > 0 && html`<details>
                         <summary>调整各平台时长和文案（可选）</summary>
                         <p class="hint">用顿号分隔多个关键词可拼接对应镜头，时长设为上限，留空采用匹配镜头总时长。开场和结尾各最多显示 2 秒。</p>
@@ -788,8 +821,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         <${CampaignChecks} rules=${pub.campaignRules} media=${pkg.validation?.facts} tags=${pkg.profile?.Fields?.publicationCopy?.tags ?? pub.tags}
                             platforms=${[pkg.profile?.Platform]} platformNames=${PLATFORMS} title="平台包活动要求" />
                         <${LocalPackageFiles} key=${pkg.jobId} project=${project} pkg=${pkg} />
-                        <div class="actions-row"><a class="btn ghost" href=${`${jobPath(pkg.jobId)}/package-files/package.zip?download=1`} download=${pkg.downloadName || "package.zip"}>下载平台包（zip）</a>
-                            <a class="btn ghost" href=${`${jobPath(pkg.jobId)}/package-files/video.mp4?download=1`} download="video.mp4">只下载视频</a>
+                        <div class="actions-row"><a class="btn ghost" href=${`${jobPath(pkg.jobId)}/package-files/video.mp4?download=1`} download="video.mp4">只下载视频</a>
                             <button type="button" class="btn ghost" onClick=${() => {
                                 const link = client.studioJobLink(project, pkg.jobId);
                                 void client.copyText(link, () => setMessage("已复制平台包链接。"), () => setMessage(link));

@@ -223,6 +223,23 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             # Click the link and read bytes from the real media HTTP handler.
             link = page.get_by_role("link", name="下载平台包（zip）")
             playwright.expect(link).to_have_attribute("download", "package.zip")
+            page.get_by_text("投稿账号（原型）", exact=True).click()
+            playwright.expect(page.get_by_text("B站 · 未登录 · 暂未开放连接")).to_be_visible()
+            page.evaluate("""() => {
+                window.showSaveFilePicker = async ({suggestedName}) => {
+                    const directory = await navigator.storage.getDirectory();
+                    return directory.getFileHandle(suggestedName, {create: true});
+                };
+            }""")
+            link.click()
+            playwright.expect(page.get_by_text("已保存 ZIP：package.zip")).to_be_visible()
+            saved = page.evaluate("""async () => {
+                const directory = await navigator.storage.getDirectory();
+                const handle = await directory.getFileHandle("package.zip");
+                return Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+            }""")
+            assert bytes(saved) == package_bytes
+            page.evaluate("() => { window.showSaveFilePicker = undefined; }")
             with page.expect_download() as downloaded:
                 link.click()
             download = downloaded.value
