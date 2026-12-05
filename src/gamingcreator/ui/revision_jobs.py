@@ -56,6 +56,7 @@ from gamingcreator.ui.overlay_jobs import public_asset, resolve_assets, resolve_
 
 MAX_REVISION_ANCESTORS = 63
 
+
 @dataclass
 class Chain:
     root_id: str
@@ -296,7 +297,12 @@ def load_chain(
 
                 check_extension_request(request, edl, root_sha)
                 parent_edl, expected_manifest, timelines = extension_inputs(
-                    jobs, root_state["projectId"], root_sha, edl, expected_manifest, timelines,
+                    jobs,
+                    root_state["projectId"],
+                    root_sha,
+                    edl,
+                    expected_manifest,
+                    timelines,
                     request["sourceExtensionRunId"],
                 )
                 check_extension_result(edl, revised, root_sha)
@@ -448,8 +454,10 @@ def editor(chain: Chain, job_id: str, *, include_candidate_topics: bool = False)
         ),
         **narration_context,
         **(
-            {"candidateManifestSha256": candidate_manifest_sha(chain.manifest),
-             "sourceRunIds": chain.manifest["allowedRunIds"]}
+            {
+                "candidateManifestSha256": candidate_manifest_sha(chain.manifest),
+                "sourceRunIds": chain.manifest["allowedRunIds"],
+            }
             if chain.manifest is not None
             else {}
         ),
@@ -471,8 +479,15 @@ def save_revision(jobs: Any, directory: Path, request: dict[str, Any], chain: Ch
         metadata["subtitleOverrides"] = request["subtitleOverrides"]
     resolve_audio(jobs, request, chain.audio_mix)
     frames = revised["segments"][-1]["outputStartFrame"] + revised["segments"][-1]["outputFrames"]
-    narration_jobs.resolve(jobs, request, chain.narration, chain.project_id, frames, chain.plan.fps,
-                           placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised))
+    narration_jobs.resolve(
+        jobs,
+        request,
+        chain.narration,
+        chain.project_id,
+        frames,
+        chain.plan.fps,
+        placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
+    )
     resolve_selection(OverlayAssetLibrary(jobs.repository), request, chain.overlays, frames)
     if "audioMix" in request:
         metadata["audioMix"] = request["audioMix"]
@@ -582,7 +597,12 @@ def prepare_revision(
 
         check_extension_request(request, chain.edl, chain.root_sha)
         parent_edl, manifest, timelines = extension_inputs(
-            jobs, chain.project_id, chain.root_sha, chain.edl, manifest, timelines,
+            jobs,
+            chain.project_id,
+            chain.root_sha,
+            chain.edl,
+            manifest,
+            timelines,
             request["sourceExtensionRunId"],
         )
     if request["candidateManifestSha256"] != candidate_manifest_sha(manifest):

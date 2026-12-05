@@ -413,7 +413,10 @@ class CreationJobs:
                     if (
                         request["template"] not in STUDIO_TEMPLATES
                         or "reasoningPreparedHash" in request
-                        or (request["template"] in AD_STUDIO_TEMPLATES and brief.content_type != "ad")
+                        or (
+                            request["template"] in AD_STUDIO_TEMPLATES
+                            and brief.content_type != "ad"
+                        )
                     ):
                         raise ValueError("无效的剪辑方案结构。")
                 if "campaignRules" in request:
@@ -482,7 +485,11 @@ class CreationJobs:
                 chain = load_chain(self, parent_id, request.get("planId"))
                 if kind == "revision":
                     if len(chain.ancestry) >= MAX_REVISION_ANCESTORS:
-                        raise fail("creation.conflict", "这条版本链已达保存上限，请从较早版本继续编辑。", True)
+                        raise fail(
+                            "creation.conflict",
+                            "这条版本链已达保存上限，请从较早版本继续编辑。",
+                            True,
+                        )
                     if request["expectedParentReceiptSha256"] != chain.digest:
                         raise fail("creation.conflict", "父版本已更改，请重新打开编辑器。", True)
                     revised, _ = prepare_revision(self, request, chain)
@@ -499,7 +506,12 @@ class CreationJobs:
                         OverlayAssetLibrary(self.repository), request, chain.overlays, frames
                     )
                     narration_jobs.resolve(
-                        self, request, chain.narration, chain.project_id, frames, chain.plan.fps,
+                        self,
+                        request,
+                        chain.narration,
+                        chain.project_id,
+                        frames,
+                        chain.plan.fps,
                         placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
                     )
                 elif self.read(self.directory(parent_id) / "status.json")["kind"] != "revision":

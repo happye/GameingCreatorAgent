@@ -77,15 +77,25 @@ def rebind_window_events(
     rows = []
     for event in events:
         payload = event_payload(event)
-        payload["evidenceIds"] = sorted(references[evidence_id] for evidence_id in event.evidence_ids)
+        payload["evidenceIds"] = sorted(
+            references[evidence_id] for evidence_id in event.evidence_ids
+        )
         rows.append(payload)
     return remint_events(rows, run_id=run_id, media_id=media_id)
 
 
 def supports_cross_run_reuse(config: AnalysisConfig) -> bool:
-    return config.schema_version == 2 and config.provider == "deepseek" and config.vision_prompt_version in (
-        "phase0-vision-v2", "phase0-vision-v3", "phase0-vision-v4",
-        "phase0-vision-v5", "phase0-vision-v6",
+    return (
+        config.schema_version == 2
+        and config.provider == "deepseek"
+        and config.vision_prompt_version
+        in (
+            "phase0-vision-v2",
+            "phase0-vision-v3",
+            "phase0-vision-v4",
+            "phase0-vision-v5",
+            "phase0-vision-v6",
+        )
     )
 
 

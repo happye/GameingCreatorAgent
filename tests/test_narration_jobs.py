@@ -778,7 +778,12 @@ def test_local_segment_attaches_then_splices_with_saved_shot_identity(narrated, 
     placement = original["narrationAsset"]["segmentPlacement"]
     start = before["clips"][1]["outputStartFrame"]
     assert all(placement[key] == value for key, value in request["segment"].items())
-    assert (placement["startFrame"], placement["shotStartFrame"], placement["gainDb"], placement["ducking"]) == (start, start, 0, "off")
+    assert (
+        placement["startFrame"],
+        placement["shotStartFrame"],
+        placement["gainDb"],
+        placement["ducking"],
+    ) == (start, start, 0, "off")
     attached = payload(jobs, root, "8")
     attached["clips"] = [
         {key: row[key] for key in ("clipId", "startUs", "outputFrames")} for row in before["clips"]

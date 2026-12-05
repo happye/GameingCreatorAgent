@@ -94,7 +94,13 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
     narration, artifact = chain.narration, chain.narration_asset
     if "narration" in request:
         narration = narration_jobs.resolve(
-            jobs, request, chain.narration, chain.project_id, plan.frames, plan.fps, read_only=True,
+            jobs,
+            request,
+            chain.narration,
+            chain.project_id,
+            plan.frames,
+            plan.fps,
+            read_only=True,
             placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
         )
         if narration != chain.narration:

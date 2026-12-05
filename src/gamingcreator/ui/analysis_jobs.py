@@ -307,10 +307,16 @@ class AnalysisJobs:
                 quote = plan.quote_sha256
                 missing = len(plan.origins)
                 return {
-                    "schemaVersion": "analysis-window-reuse-quote-v1", "project": project_reference,
-                    "runId": run_id, "sourceSha256": plan.target.asset.sha256, "eligible": quote is not None,
-                    "windows": plan.total, "quoteSha256": quote,
-                    "message": "" if quote else f"已核对 {missing}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
+                    "schemaVersion": "analysis-window-reuse-quote-v1",
+                    "project": project_reference,
+                    "runId": run_id,
+                    "sourceSha256": plan.target.asset.sha256,
+                    "eligible": quote is not None,
+                    "windows": plan.total,
+                    "quoteSha256": quote,
+                    "message": ""
+                    if quote
+                    else f"已核对 {missing}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
                 }
             finally:
                 await store.close()
@@ -322,11 +328,16 @@ class AnalysisJobs:
 
         if type(document) is not dict or set(document) != {"project", "runId", "quoteSha256"}:
             raise _input("本机复用需要项目、运行和核对记录。")
-        project_reference, run_id, quote = (document[key] for key in ("project", "runId", "quoteSha256"))
+        project_reference, run_id, quote = (
+            document[key] for key in ("project", "runId", "quoteSha256")
+        )
         if (
-            type(project_reference) is not str or not project_reference.strip()
-            or type(run_id) is not str or not re.fullmatch(r"[a-f0-9]{32}", run_id)
-            or type(quote) is not str or not re.fullmatch(r"[a-f0-9]{64}", quote)
+            type(project_reference) is not str
+            or not project_reference.strip()
+            or type(run_id) is not str
+            or not re.fullmatch(r"[a-f0-9]{32}", run_id)
+            or type(quote) is not str
+            or not re.fullmatch(r"[a-f0-9]{64}", quote)
         ):
             raise _input("本机复用核对记录无效，请刷新状态。")
         project = resolve_project(self.repository, project_reference)
@@ -341,7 +352,9 @@ class AnalysisJobs:
             finally:
                 await store.close()
 
-        job = _Job(uuid4().hex, project, run_id, "0", asyncio.run(prepare()), reuse_quote_sha256=quote)
+        job = _Job(
+            uuid4().hex, project, run_id, "0", asyncio.run(prepare()), reuse_quote_sha256=quote
+        )
         return self._submit_job(job, project_reference)
 
     def submit(self, document: object) -> dict[str, object]:
@@ -622,7 +635,9 @@ class AnalysisJobs:
             with self._lock:
                 job.loop = asyncio.get_running_loop()
                 if job.reuse_quote_sha256 is not None:
-                    invocation = execute_reuse(job.prepared, self.repository, job.reuse_quote_sha256)
+                    invocation = execute_reuse(
+                        job.prepared, self.repository, job.reuse_quote_sha256
+                    )
                 elif job.recovery_quote_sha256 is not None:
                     invocation = execute_analyze(
                         job.prepared,
@@ -631,7 +646,9 @@ class AnalysisJobs:
                         recovery_quote_sha256=job.recovery_quote_sha256,
                     )
                 else:
-                    invocation = execute_analyze(job.prepared, self.repository, allow_reanalysis=False)
+                    invocation = execute_analyze(
+                        job.prepared, self.repository, allow_reanalysis=False
+                    )
                 job.task = asyncio.create_task(invocation)
                 if job.cancel_requested:
                     job.task.cancel()

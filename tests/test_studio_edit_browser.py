@@ -229,9 +229,9 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                 "aria-selected", "true"
             )
             playwright.expect(page.locator(".plan")).to_have_count(1)
-            playwright.expect(page.locator(f'[data-plan-id="{origin_plan}"] .plan')).to_have_attribute(
-                "aria-current", "true"
-            )
+            playwright.expect(
+                page.locator(f'[data-plan-id="{origin_plan}"] .plan')
+            ).to_have_attribute("aria-current", "true")
             assert not errors
             browser.close()
     finally:

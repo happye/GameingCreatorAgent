@@ -25,7 +25,9 @@ def root_sources(jobs: Any, root_id: str) -> tuple[StoredTimeline, ...]:
 
 
 def project_sources(
-    jobs: Any, project_id: str, runs: list[str],
+    jobs: Any,
+    project_id: str,
+    runs: list[str],
 ) -> tuple[StoredTimeline, ...]:
 
     async def load() -> tuple[StoredTimeline, ...]:

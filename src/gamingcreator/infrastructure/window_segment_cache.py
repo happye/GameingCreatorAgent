@@ -68,27 +68,39 @@ class WindowSegmentCache:
 
     def store(self, key: dict[str, str], events: tuple[SemanticEvent, ...]) -> Path:
         payload = {"events": [event_payload(event) for event in events]}
-        return self._write(self.path_for(key), {
-            "schemaVersion": SCHEMA,
-            "key": key,
-            "fingerprint": fingerprint(key),
-            "payload": payload,
-        })
+        return self._write(
+            self.path_for(key),
+            {
+                "schemaVersion": SCHEMA,
+                "key": key,
+                "fingerprint": fingerprint(key),
+                "payload": payload,
+            },
+        )
 
     def store_origin(self, key: dict[str, str], origin: WindowReuse) -> None:
-        self._write(self.path_for(key), {
-            "schemaVersion": ORIGIN_SCHEMA,
-            "key": key,
-            "fingerprint": fingerprint(key),
-            "payload": asdict(origin),
-        })
+        self._write(
+            self.path_for(key),
+            {
+                "schemaVersion": ORIGIN_SCHEMA,
+                "key": key,
+                "fingerprint": fingerprint(key),
+                "payload": asdict(origin),
+            },
+        )
 
     def load_origin(self, key: dict[str, str]) -> WindowReuse | None:
         payload = self._read(key, ORIGIN_SCHEMA)
         if payload is None:
             return None
         ids = payload.get("source_event_ids")
-        names = ("source_run_id", "source_stage_id", "source_invocation_id", "fingerprint", "events_sha256")
+        names = (
+            "source_run_id",
+            "source_stage_id",
+            "source_invocation_id",
+            "fingerprint",
+            "events_sha256",
+        )
         if (
             not isinstance(ids, list)
             or not all(isinstance(item, str) for item in ids)
@@ -96,8 +108,12 @@ class WindowSegmentCache:
         ):
             return None
         return WindowReuse(
-            payload["source_run_id"], payload["source_stage_id"], payload["source_invocation_id"],
-            payload["fingerprint"], payload["events_sha256"], tuple(ids),
+            payload["source_run_id"],
+            payload["source_stage_id"],
+            payload["source_invocation_id"],
+            payload["fingerprint"],
+            payload["events_sha256"],
+            tuple(ids),
         )
 
     @staticmethod

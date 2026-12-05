@@ -223,7 +223,9 @@ def resolve(
         if inherited is None or inherited.asset_job_id != selection.asset_job_id:
             from gamingcreator.ui.narration_segment_jobs import check_attachment
 
-            check_attachment(jobs.read(source.receipt_path), selection, request, placement_context, fps)
+            check_attachment(
+                jobs.read(source.receipt_path), selection, request, placement_context, fps
+            )
         try:
             validate_narration_fit(selection, source.sample_count, source.sample_rate, frames, fps)
         except ValueError as error:

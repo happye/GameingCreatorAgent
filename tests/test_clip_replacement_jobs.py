@@ -235,7 +235,9 @@ def test_extend_saved_candidate_sources_then_replace_and_reopen(replacements, mo
     root = finish(jobs, jobs.submit("plan", req)["jobId"])["jobId"]
     plan = "hook-first"
     original = jobs.edit(root, plan)["clips"]
-    extension = source_extension_quote(jobs, root, plan, external_id, other.events[0].event_id, original[0]["clipId"])
+    extension = source_extension_quote(
+        jobs, root, plan, external_id, other.events[0].event_id, original[0]["clipId"]
+    )
     assert extension.pop("projectId") == "artifacts/project"
     assert set(candidates(jobs, root, plan)["sourceRunIds"]) == {"run"}
     forged = {**extension, "requestId": "7" * 32, "clips": extension["clips"][1:]}
@@ -254,11 +256,20 @@ def test_extend_saved_candidate_sources_then_replace_and_reopen(replacements, mo
     swap = {key: reopened[key] for key in ("parentJobId", "planId", "expectedParentReceiptSha256")}
     edits = extension["clips"]
     edits[0].update(startUs=candidate["startUs"], endUs=candidate["startUs"] + 1_000_000)
-    swap.update(requestId="c" * 32, clips=edits, candidateManifestSha256=catalog["candidateManifestSha256"],
-                replacements=[{"targetClipId": edits[0]["clipId"], "candidateId": candidate["candidateId"]}])
+    swap.update(
+        requestId="c" * 32,
+        clips=edits,
+        candidateManifestSha256=catalog["candidateManifestSha256"],
+        replacements=[
+            {"targetClipId": edits[0]["clipId"], "candidateId": candidate["candidateId"]}
+        ],
+    )
     result = finish(jobs, jobs.submit("revision", swap)["jobId"])
     assert result["status"] == "completed", result
-    assert CreationJobs(jobs.repository).edit(result["jobId"], plan)["clips"][0]["runId"] == external_id
+    assert (
+        CreationJobs(jobs.repository).edit(result["jobId"], plan)["clips"][0]["runId"]
+        == external_id
+    )
 
 
 def test_replacement_topic_evidence_binds_selected_run_without_persisting_projection(replacements):

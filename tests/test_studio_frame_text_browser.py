@@ -118,16 +118,20 @@ def test_studio_rescans_unverified_text_and_exports_literal_matches(tmp_path):
             playwright.expect(basket.locator(".hit-main")).to_contain_text(line)
             basket.locator(".hit-main").click()
             playwright.expect(viewer).to_contain_text("仅播放画面文字片段")
-            playwright.expect(basket.get_by_role("button", name="用片段篮生成方案")).to_be_disabled()
+            playwright.expect(
+                basket.get_by_role("button", name="用片段篮生成方案")
+            ).to_be_disabled()
             with page.expect_response("**/api/creation/manual-plans") as started:
                 basket.get_by_role("button", name="用片段篮直接剪辑").click()
             assert started.value.ok
-            assert started.value.request.post_data_json["clips"] == [{
-                "runId": run_id,
-                "sourceSha256": bundle.asset.sha256,
-                "startUs": 0,
-                "endUs": min(2_500_000, bundle.asset.duration_us),
-            }]
+            assert started.value.request.post_data_json["clips"] == [
+                {
+                    "runId": run_id,
+                    "sourceSha256": bundle.asset.sha256,
+                    "startUs": 0,
+                    "endUs": min(2_500_000, bundle.asset.duration_us),
+                }
+            ]
             playwright.expect(page.locator(".timeline .clip")).to_have_count(1, timeout=15000)
         finally:
             browser.close()

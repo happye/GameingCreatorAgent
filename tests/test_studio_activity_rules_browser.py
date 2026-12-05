@@ -116,7 +116,9 @@ def studio(planning, monkeypatch):  # noqa: F811
 def test_campaign_note_is_manual_and_restores_after_reload(studio):
     page, expect = studio.page, studio.expect
     posts = []
-    page.on("request", lambda request: posts.append(request.url) if request.method == "POST" else None)
+    page.on(
+        "request", lambda request: posts.append(request.url) if request.method == "POST" else None
+    )
     page.get_by_label("类型", exact=True).select_option("campaign")
     summary = page.get_by_text("活动规则备忘（可选）", exact=True)
     summary.click()

@@ -81,17 +81,30 @@ def test_window_digest_changes_with_frame_bytes() -> None:
 def test_reusable_window_rebinds_only_the_same_ordered_source_frames() -> None:
     def frame(identity: str, time_us: int, sha: str) -> EvidenceReference:
         return EvidenceReference(
-            identity, "media", "image", SourceInstant(time_us, 10_000_000),
-            Path(f"{identity}.jpg"), sha * 64, "t1",
+            identity,
+            "media",
+            "image",
+            SourceInstant(time_us, 10_000_000),
+            Path(f"{identity}.jpg"),
+            sha * 64,
+            "t1",
         )
 
     source = (frame("s1", 100, "a"), frame("s2", 500, "b"))
     target = (frame("t1", 100, "a"), frame("t2", 500, "b"))
     source_events = remint_events(
-        [{"sourceRange": {"startUs": 100, "endUs": 500, "durationUs": 10_000_000},
-          "observableFacts": ["向右移动"], "mechanicTags": [], "evidenceIds": ["s2", "s1"],
-          "modality": "visual", "uncertainty": None}],
-        run_id="source", media_id="media",
+        [
+            {
+                "sourceRange": {"startUs": 100, "endUs": 500, "durationUs": 10_000_000},
+                "observableFacts": ["向右移动"],
+                "mechanicTags": [],
+                "evidenceIds": ["s2", "s1"],
+                "modality": "visual",
+                "uncertainty": None,
+            }
+        ],
+        run_id="source",
+        media_id="media",
     )
     assert reusable_window_digest(source) == reusable_window_digest(target)
     rebound = rebind_window_events(source_events, source, target, run_id="target", media_id="media")
