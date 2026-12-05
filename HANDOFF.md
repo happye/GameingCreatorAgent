@@ -4,7 +4,7 @@
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
 
-12 月用户验收优先。两条指定录像全长实帧和分析轨、需求回填、预览后选用和真实 MP4 已走查。批量接续按原账本与显式确认，真实模型发送未做。Edge 写出七项真实 ZIP，原生保存弹窗仍待点选复验。账号为未连接原型。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
+素材导入完成自动更新列表。`test03` 的《异人之下》29/30 窗可从分析卡回看缺口并转手动选段，专项补窗待实现。Edge 实测真实 MP4 和七项 ZIP，原生保存弹窗待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
 
 P024 实拍从 1V1 缺口找素材、带回原镜头、保存重开。漫画群星旧方案也可带回同项目已分析的《代号 Atom》，先另存保留剪辑的来源扩充版本，再确认换镜并重开。零模型调用。证据 `.cache/scratch/studio-gap-external-20261203/`。
 

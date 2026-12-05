@@ -110,6 +110,7 @@ function App() {
     const preparedPreviewIntent = useRef(null);
     const [projectDialog, setProjectDialog] = useState(null);
     const [runsRefreshAt, setRunsRefreshAt] = useState(0);
+    const [importProgress, setImportProgress] = useState(null);
     const [runs, setRuns] = useState([]), [runsLoaded, setRunsLoaded] = useState(false);
     const runsScope = useRef(null);
     const [runId, setRunId] = useState("");
@@ -332,6 +333,28 @@ function App() {
         });
         reloadWorks();
     }, [project, runsRefreshAt]);
+
+    const activeImport = importProgress?.project === project ? importProgress : null;
+    const addedImportRuns = (activeImport?.progress?.items || [])
+        .filter(row => ["prepared", "analysis_started"].includes(row.status)).map(row => row.runId).join(":");
+    useEffect(() => {
+        if (addedImportRuns) setRunsRefreshAt(n => n + 1);
+    }, [project, addedImportRuns]);
+    const importDialogOpen = ["import", "history"].includes(projectDialog?.kind) && projectDialog.path === project;
+    useEffect(() => {
+        if (!activeImport?.live || importDialogOpen) return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            void client.preparationJob(project, activeImport.jobId, controller.signal).then(next => {
+                if (!controller.signal.aborted && next.project === project && next.jobId === activeImport.jobId) setImportProgress(next);
+            }).catch(error => {
+                if (!controller.signal.aborted) {
+                    setImportProgress({...activeImport, live: false, readError: error.message});
+                }
+            });
+        }, 750);
+        return () => { clearTimeout(timer); controller.abort(); };
+    }, [activeImport, importDialogOpen, project]);
 
     useEffect(() => {
         setView(null); setSelected(null); setLocalRange(null); setTime(0);
@@ -599,7 +622,7 @@ function App() {
         <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"})}} />
         ${workspace === "assets"
             ? html`<div class=${work + " assets-work"}>
-                <${Bin} project=${project} runs=${runs} runsLoaded=${runsLoaded} runId=${runId} setRunId=${id => {
+                <${Bin} project=${project} runs=${runs} runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${id => {
                         preparedPreviewIntent.current = null;
                         if (id === runId) return;
                         setPendingEvent(null); setSelected(null); setLocalRange(null); clearTranscript();
@@ -644,7 +667,8 @@ function App() {
                     ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} onClose=${() => setProjectDialog(null)}
                         onDone=${returnToAnalysis} />`
                     : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
-                onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`}
+                onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
+                onProgress=${job => { if (job.project === project) setImportProgress(job); }} />`}
     </div>`;
 }
 
@@ -751,8 +775,9 @@ function videoFacts({width, height, durationSeconds, sizeBytes}) {
     return [`${shape} ${width}×${height}`, clock, sizeBytes ? `${(sizeBytes / 1048576).toFixed(1)} MB` : null].filter(Boolean).join(" · ");
 }
 
-function Bin({project, runs, runsLoaded = false, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
+function Bin({project, runs, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
     const groups = Object.keys(KIND).map((kind) => [kind, works.filter((job) => job.kind === kind)]).filter(([, list]) => list.length);
+    const importing = (importProgress?.progress?.items || []).filter(row => !runs.some(run => run.id === row.runId));
     return html`<aside class="panel media-bin" hidden=${hidden} aria-label="素材箱">
         <div class="panel-head">素材箱</div>
         <div class="panel-body">
@@ -763,8 +788,13 @@ function Bin({project, runs, runsLoaded = false, runId, setRunId, works, onOpen,
             </div>`}
             <div class="section-label">原始录像（${groupRecordings(runs).length} 个文件）</div>
             <div class="recordings-list">${groupRecordings(runs).map((group) =>
-                html`<${Recording} key=${group.runs[0].id} group=${group} runId=${runId} onSelect=${setRunId} />`)}</div>
-            ${!runs.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
+                html`<${Recording} key=${group.runs[0].id} group=${group} runId=${runId} onSelect=${setRunId} />`)}
+                ${importing.map(row => html`<div class="row" key=${row.id}><span class="name">${row.sourceName}</span>
+                    <span class="meta">${row.status === "prepared" ? "正在加入列表" : importProgress.live ? "本机准备中" : "准备未完成"}</span></div>`)}</div>
+            ${importProgress?.live && html`<p class="hint" role="status">正在准备导入的录像。完成后会自动更新列表。</p>`}
+            ${importProgress?.readError && html`<p class="hint" role="alert">暂时无法刷新导入进度。请打开「导入记录」。</p>`}
+            ${importing.length > 0 && !importProgress.live && !importProgress.readError && html`<p class="hint">未完成的录像可在「导入记录」继续。</p>`}
+            ${!runs.length && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
                 <strong>第一次使用：三步出片</strong>
                 <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}需要语义选段时，可在导入记录核对分析任务。</li>
                 <li>回到这里，在左上角“搜索片段”挑画面放进片段篮。</li><li>到“剪辑”填需求、生成方案，再导出成片和发布包。</li></ol>

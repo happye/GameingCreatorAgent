@@ -319,11 +319,15 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             for index in (2, 3):
                 dialog.get_by_role("checkbox", name=f"实机视频 {index}", exact=True).check()
             playwright.expect(dialog.get_by_label("已选视频").locator("li")).to_have_count(3)
+            playwright.expect(
+                dialog.get_by_text("这一步不调用分析模型", exact=False)
+            ).to_be_visible()
             dialog.get_by_role("button", name="添加到此项目").click()
             playwright.expect(dialog.get_by_text("部分准备完成", exact=False)).to_be_visible(
                 timeout=15000
             )
             playwright.expect(dialog.get_by_label("以前导入的素材")).to_have_count(0)
+            playwright.expect(dialog.get_by_role("button", name="重试未完成录像")).to_be_enabled()
             original = dialog.locator("[data-run]").evaluate_all(
                 "rows => rows.map(r => r.dataset.run)"
             )
@@ -333,6 +337,9 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                 f"{base}/api/media-batches", params={"project": project}
             ).json()["batches"][0]["batchId"]
             dialog.get_by_role("button", name="关闭", exact=True).click()
+            page.get_by_role("tab", name="素材", exact=True).click()
+            playwright.expect(page.locator(".media-bin .recordings-list button.row").first).to_be_enabled()
+            assert len(posts) == 1
             page.reload()
             open_project.click()
             browser_dialog.get_by_role("button", name="series 浏览文件夹").click()

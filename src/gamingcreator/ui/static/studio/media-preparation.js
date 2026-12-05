@@ -114,9 +114,9 @@ function ProgressRows({project, items, saved = false, onPreview, disabled}) {
         ${Number.isSafeInteger(row.result?.imageCount) ? html`<span> · ${row.result.imageCount} 张画面 · ${row.result.audioAvailable ? "已保存音轨" : "没有音轨"}</span>` : null}
         ${row.message ? html`<p class="hint">${row.message}</p>` : null}
         ${!saved && !row.verifiedThisInvocation && !["pending", "running"].includes(row.status) ? html`<span class="hint"> · 本次尚未重新核对</span>` : null}
-        ${row.status === "prepared" && onPreview && html`<button class="btn ghost" type="button" disabled=${disabled}
+        ${["prepared", "analysis_started"].includes(row.status) && onPreview && html`<button class="btn ghost" type="button" disabled=${disabled}
             onClick=${() => onPreview(row.runId)}>预览原片</button>`}
-        ${row.status === "prepared" && row.result?.coverageFits === true && row.result.nextCommand
+        ${saved && row.status === "prepared" && row.result?.coverageFits === true && row.result.nextCommand
             ? html`<${AnalysisHandoff} key=${JSON.stringify([project, row.runId, row.sourceSha256, row.sourceName, row.result])} project=${project} row=${row} onDone=${onPreview} />` : null}
     </li>`)}</ul>`;
 }
@@ -160,7 +160,7 @@ function keepSearchInPicker(event) {
 }
 
 export function SelectedAnalysis({project, run, onClose, onDone}) {
-    const row = {runId: run.id, sourceSha256: run.sourceSha256, sourceName: run.sourceName};
+    const row = {runId: run.id, sourceSha256: run.sourceSha256, sourceName: run.sourceName, sourceClock: run.sourceClock};
     return html`<${ProjectDialog} title="分析素材" onClose=${onClose}>
         <p>${run.sourceName}</p>
         <${AnalysisHandoff} key=${run.id} project=${project} row=${row} onDone=${onDone} direct=${true} />
@@ -354,7 +354,7 @@ function VideoLocations({entries, toggle, disabled}) {
     </section>`;
 }
 
-export function ImportRecordings({project: scope, history = false, onClose, onOpenProject}) {
+export function ImportRecordings({project: scope, history = false, onClose, onOpenProject, onProgress}) {
     const [entries, setEntries] = useState([]);
     const [showVideos, setShowVideos] = useState(false);
     const picker = useRef(null);
@@ -368,8 +368,10 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
     const hasPrepared = rows => rows.some(row => ["prepared", "analysis_started"].includes(row.status));
     const ready = hasPrepared(items) || history && catalog?.batches.some(batch => batch.readable && hasPrepared(batch.items));
     const canSubmit = !locked && !!catalog && entries.length > 0;
+    const failed = job?.batchId && !active && items.some(row => !["prepared", "analysis_started"].includes(row.status));
 
     useEffect(() => () => picker.current?.abort(), []);
+    useEffect(() => { if (job) onProgress?.(job); }, [job]);
     const chooseVideos = async () => {
         if (picker.current || locked) return;
         const controller = new AbortController();
@@ -419,6 +421,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
     };
     return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening || picking}>
         <p class="project-path">${scope}</p>
+        <p class="hint">导入会在本机读取视频、提取预览画面和音轨。准备好的录像会出现在「原始录像」，这一步不调用分析模型。</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
             ${!history && html`<div class="actions-row">
                 <button class="btn" type="button" disabled=${locked} onClick=${chooseVideos}
@@ -441,7 +444,9 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                 ${!history && entries.length > 0 && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}
                     onClick=${() => void write(signal => client.cancelPreparation(scope, job.jobId, signal), job.jobId, job.batchId)}>停止本地准备</button>`}
-                ${ready && html`<button class="btn ghost" type="button" disabled=${locked} onClick=${() => void open()}>打开素材页</button>`}
+                ${ready && html`<button class="btn ghost" type="button" disabled=${writing || opening || picking} onClick=${() => void open()}>打开素材页</button>`}
+                ${!history && failed && html`<button class="btn ghost" type="button" disabled=${locked || checking || !catalog}
+                    onClick=${() => submit(job.batchId)}>重试未完成录像</button>`}
             </div>
         </form>
         ${(writing || job || (checking && scope)) && html`<p role="status">${writing ? "正在提交…" : checking ? "正在读取导入记录…" : STATES[job.status]}
@@ -449,7 +454,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
         ${error || stateError || job?.error?.message ? html`<p role="alert">${error || stateError || job.error.message}</p>` : null}
         ${stateError && html`<button class="btn ghost" type="button" disabled=${checking || writing}
             onClick=${() => void read(catalog?.offset || 0)}>重新读取</button>`}
-        ${items.length ? html`<${ProgressRows} project=${scope} items=${items} disabled=${locked} onPreview=${open} />` : null}
+        ${items.length ? html`<${ProgressRows} project=${scope} items=${items} disabled=${writing || opening || picking} onPreview=${open} />` : null}
         ${history && html`<${PreparationHistory} catalog=${catalog} job=${job}
             disabled=${locked || checking} onResume=${submit} onPreview=${open} read=${read} />`}
     <//>`;

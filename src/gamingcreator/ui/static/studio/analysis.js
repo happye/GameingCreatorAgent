@@ -3,6 +3,7 @@ import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {analysisJumpRun, analysisStartBody} from "./analysis_flow.js";
+import {SourcePreview} from "./proposal.js";
 
 const html = htm.bind(h);
 const ACTIVE = ["queued", "running", "cancelling"];
@@ -159,11 +160,19 @@ async function follow(project, job, controller, setState) {
     }
 }
 
-function gapText(job) {
-    const count = job?.task?.coverageGapSummary?.rejectedCount;
-    if (job?.error?.code !== "analysis.coverage_gap" && job?.task?.phase !== "analysis_coverage_gap") return "";
-    if (!Number.isSafeInteger(count) || count <= 0) return "有窗口被拒绝，整段还不能当已分析使用。处理办法要你自己定，这里不代选。";
-    return `有 ${count} 个窗口被拒绝，整段还不能当已分析使用。处理办法要你自己定，这里不代选。`;
+function CoverageGap({project, row, task, onDone}) {
+    const [preview, setPreview] = useState(null);
+    const {completedVisionWindows, plannedWindows} = task?.progress || {};
+    const summary = task?.coverageGapSummary;
+    return html`<section aria-label="分析覆盖缺口">
+        <p role="status">${Number.isSafeInteger(plannedWindows) ? `已完成 ${completedVisionWindows} / ${plannedWindows} 个窗口。` : ""}剩余缺口来自已发送但被拒绝的窗口，常规接续只处理尚未发送的窗口。</p>
+        <p class="hint">按缺口补分析暂未接通。现在可预览原片、手动选段和剪辑。整段内容检索需先补齐缺口。</p>
+        ${(summary?.rejectedWindows || []).filter(window => Number.isSafeInteger(window.startUs) && Number.isSafeInteger(window.endUs) && window.endUs > window.startUs).map(window => html`<div key=${window.stageId}>
+            <button type="button" class="btn ghost" onClick=${() => setPreview(window)}>预览缺口 ${(window.startUs / 1e6).toFixed(2)}–${(window.endUs / 1e6).toFixed(2)} 秒</button>
+        </div>`)}
+        ${preview && html`<${SourcePreview} key=${preview.stageId} source=${{...preview, name: row.sourceName, url: client.mediaUrl(project, row.runId), clock: row.sourceClock}} onClose=${() => setPreview(null)} />`}
+        ${onDone && html`<button type="button" class="btn" onClick=${() => onDone(row.runId)}>回到原片，手动选段</button>`}
+    </section>`;
 }
 
 export function AnalysisCost({cost}) {
@@ -180,13 +189,11 @@ function AnalysisStatus({job, onCancel, onDone}) {
     const progress = job.task?.progress;
     const windows = Number.isSafeInteger(progress?.completedVisionWindows) && Number.isSafeInteger(progress?.plannedWindows)
         ? `已完成 ${progress.completedVisionWindows} / ${progress.plannedWindows} 个窗口` : "";
-    const gap = gapText(job);
     const localReuse = job.mode === "reuse";
     return html`<div data-analysis-status=${job.status}>
         <p role="status">${LABELS[job.status] || job.status}${windows ? `。${windows}` : ""}</p>
         <${AnalysisCost} cost=${job.task?.cost} />
         ${job.error?.message ? html`<p role="alert">${job.error.message}</p>` : null}
-        ${gap ? html`<p class="hint">${gap} <a class="link" href="/">到旧版素材工作台查看覆盖缺口</a></p>` : null}
         ${ACTIVE.includes(job.status) ? html`<p class="hint">${localReuse
             ? "正在本机复用已有结果。关掉窗口不会自动停止。"
             : "关掉窗口不会自动停止。已经发出的画面调用仍会计费，不会自动再跑。"}</p>
@@ -218,8 +225,12 @@ async function loadQuote(project, row, active, setState, direct) {
         let quote = null;
         let quoteError = "";
         const task = document?.tasks?.[0];
-        const recovery = direct && document?.project === project && task?.runId === row.runId
-            && task.sourceSha256 === row.sourceSha256 && requiresRecovery(task);
+        const matchesTask = document?.project === project && task?.runId === row.runId && task.sourceSha256 === row.sourceSha256;
+        if (matchesTask && task.phase === "analysis_coverage_gap") {
+            setState({coverageGap: task, cost: task.cost});
+            return;
+        }
+        const recovery = matchesTask && requiresRecovery(task);
         try {
             if (!recovery) quote = direct ? selectedQuote(document, project, row) : checkedHandoff(document, project, row);
             else if (!job || !ACTIVE.includes(job.status)) {
@@ -240,11 +251,11 @@ async function loadQuote(project, row, active, setState, direct) {
         const visibleJob = job && (ACTIVE.includes(job.status) || job.status === "failed" || job.error);
         const cost = document?.project === project && task?.runId === row.runId
             && task.sourceSha256 === row.sourceSha256 ? task.cost : null;
-        const coverageGap = gapText({task});
         if (!quote && !visibleJob) {
-            setState({error: `核对分析任务失败。${quoteError}`, cost, coverageGap, checkingReuse});
+            setState({error: `核对分析任务失败。${quoteError}`, cost, checkingReuse});
         } else {
-            setState({...(quote || {}), job, cost, checkingReuse, error: recovery && quoteError ? `无法安全接续。${quoteError}` : ""});
+            setState({...(quote || {}), job, cost, checkingReuse,
+                error: quoteError && !ACTIVE.includes(job?.status) ? `${recovery ? "无法安全接续。" : ""}${quoteError}` : ""});
         }
         if (checkingReuse) {
             const reuse = await loadReuse(project, row, task, controller.signal);
@@ -303,6 +314,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
         return () => active.current?.abort();
     }, [project, row.runId, row.sourceSha256, direct]);
     const running = !!state.job && ACTIVE.includes(state.job.status);
+    const gap = state.coverageGap || (state.job?.task?.phase === "analysis_coverage_gap" ? state.job.task : null);
     const start = (reuse = false) => {
         if (writing.current || running) return;
         writing.current = true;
@@ -318,8 +330,8 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
         ${state.checking ? html`<p role="status">正在核对分析任务…</p>` : null}
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
         ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
-        ${!state.job && html`<${AnalysisCost} cost=${state.cost} />
-            ${state.coverageGap && html`<p class="hint">${state.coverageGap}</p>`}`}
+        ${!state.job && html`<${AnalysisCost} cost=${state.cost} />`}
+        ${gap && html`<${CoverageGap} project=${project} row=${row} task=${gap} onDone=${onDone} />`}
         ${state.done && onDone ? html`<p role="status">这段已经分析完了。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
         ${state.checkingReuse && html`<p class="hint" role="status">正在查找可复用的本地分析…</p>`}

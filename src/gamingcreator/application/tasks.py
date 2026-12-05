@@ -32,6 +32,7 @@ def build_coverage_gap_task_summary(project: Path | None, run_id: str) -> dict[s
         "coverageLoaded": False,
         "coveragePath": None,
         "rejectedStageIds": [],
+        "rejectedWindows": [],
         "rejectedCount": 0,
         "completedEligible": False,
         "coverageGapsCleared": False,
@@ -51,6 +52,7 @@ def build_coverage_gap_task_summary(project: Path | None, run_id: str) -> dict[s
             "coveragePath": str(coverage_path.resolve()),
             "rejectedStageIds": rejected,
             "rejectedCount": len(rejected),
+            "rejectedWindows": inventory["rejectedWindows"],
             "completedEligible": inventory.get("completedEligible") is True,
         }
     )

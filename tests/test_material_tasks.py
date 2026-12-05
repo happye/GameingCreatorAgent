@@ -425,6 +425,7 @@ def test_coverage_gap_task_summary_loads_rejected_stages(tmp_path):
     assert summary["optionChosen"] is None
     assert summary["rejectedStageIds"] == ["vision-000021", "vision-000248"]
     assert summary["rejectedCount"] == 2
+    assert [row["stageId"] for row in summary["rejectedWindows"]] == summary["rejectedStageIds"]
     assert "A_retain_gaps" in summary["userDecisionsPending"]
 
 
