@@ -20,14 +20,16 @@ const read = () => { try { return JSON.parse(localStorage.getItem(STORE) || "{}"
 const write = (value) => { try { localStorage.setItem(STORE, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } };
 export const factsOf = (event) => event.displayFacts || event.observableFacts || [];
 export const basketItemKey = item => item.kind === "source-range" ? item.rangeKey : item.eventId;
+const partialOrigin = "部分分析";
+const partialRun = run => run?.preparedPreview === true && run.errorCode === "analysis.coverage_gap";
 
-function validSourceRange(run, startUs, endUs) {
-    return !!run?.completedEligible && /^[a-f0-9]{32}$/.test(run.id) && /^[a-f0-9]{64}$/.test(run.sourceSha256)
+function validSourceRange(run, startUs, endUs, origin) {
+    return (run?.completedEligible || (origin === partialOrigin && partialRun(run))) && /^[a-f0-9]{32}$/.test(run.id) && /^[a-f0-9]{64}$/.test(run.sourceSha256)
         && globalThis.SourceClock.intervalReplayable(run.sourceClock, startUs, endUs) && manualFrames(startUs, endUs) >= 1;
 }
 
 export function sourceRangeItem(run, {startUs, endUs, fact, origin}) {
-    if (!validSourceRange(run, startUs, endUs)) return null;
+    if (!validSourceRange(run, startUs, endUs, origin)) return null;
     return {kind: "source-range", rangeKey: `${origin}:${run.id}:${run.sourceSha256}:${startUs}:${endUs}`,
         origin, runId: run.id, runName: run.sourceName || "", sourceSha256: run.sourceSha256, sourceDurationUs: run.durationUs,
         startUs, endUs, fact};
@@ -35,7 +37,7 @@ export function sourceRangeItem(run, {startUs, endUs, fact, origin}) {
 
 export function sourceRangeRun(item, runs) {
     const run = runs.find(row => row.id === item.runId);
-    return validSourceRange(run, item.startUs, item.endUs) && item.sourceSha256 === run.sourceSha256
+    return validSourceRange(run, item.startUs, item.endUs, item.origin) && item.sourceSha256 === run.sourceSha256
         && item.sourceDurationUs === run.durationUs ? run : null;
 }
 
@@ -103,17 +105,24 @@ function useAllTimelines(project, runs) {
     const [state, setState] = useState({loading: false, loaded: false, rows: []});
     const load = useCallback(async () => {
         const request = generation.current;
-        const usable = runs.filter((r) => r.completedEligible);
+        const usable = runs.filter((r) => r.completedEligible || partialRun(r));
         setState((s) => ({...s, loading: true}));
         const rows = [];
+        let coverage = null;
         for (const run of usable) {
-            const key = `${project}|${run.id}`;
-            if (!cache.current.has(key)) cache.current.set(key, client.inspect(project, run.id).catch(() => null));
+            const partial = !run.completedEligible && partialRun(run);
+            const key = `${project}|${run.id}|${partial}`;
+            if (!cache.current.has(key)) cache.current.set(key, client.inspect(project, run.id, undefined, partial).catch(() => null));
             const view = await cache.current.get(key);
             if (!client.matchesInspection(view, project, run)) continue;
+            if (partial) {
+                const report = view.partialCoverage;
+                if (!Number.isSafeInteger(report?.verifiedWindows) || !Number.isSafeInteger(report?.plannedWindows)) continue;
+                coverage = report;
+            }
             for (const row of viewRows(run, view)) rows.push(row);
         }
-        if (request === generation.current) setState({loading: false, loaded: true, rows});
+        if (request === generation.current) setState({loading: false, loaded: true, rows, coverage});
     }, [project, runs]);
     // A different project or recording list invalidates what was loaded.
     useEffect(() => { generation.current += 1; setState({loading: false, loaded: false, rows: []}); return () => { generation.current += 1; }; }, [project, runs]);
@@ -208,7 +217,7 @@ function useSentenceSearch(project, runs, availableRuns, query, scope, mode) {
     return {result: result?.context === context ? result : null, submit};
 }
 
-function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}, basket, onShow, onShowTranscript, onPickGap}) {
+function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript, matchFact}, basket, onShow, onShowTranscript, onPickGap}) {
     const time = timecode(event?.startUs ?? candidate.startUs);
     const prefix = `${candidate ? `第 ${candidate.rank} 名 · ` : ""}${(run.sourceName || "").slice(0, 14)} · ${time}`;
     const selected = event ? clipSelection(event, event.sourceDurationUs) : null;
@@ -217,6 +226,16 @@ function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript}
     const transcriptText = transcript && [candidate.displayFacts, candidate.observableFacts]
         .find((facts) => Array.isArray(facts) && typeof facts[0] === "string" && facts[0].trim())?.[0];
     const spokenRange = transcript ? sourceRangeItem(run, {...candidate, origin: "语音转录", fact: transcriptText || "语音转录片段"}) : null;
+    if (event && !run.completedEligible && partialRun(run)) {
+        const fact = matchFact || factsOf(event)[0] || "部分分析片段";
+        const item = sourceRangeItem(run, {...event, origin: partialOrigin, fact});
+        return html`<div class="hit" data-event-id=${event.eventId}>
+            <button class="hit-main" aria-label="回看部分分析片段" type="button" onClick=${() => onShowTranscript(run, {...event, origin: partialOrigin})}>
+                <span class="hit-text"><span class="meta">${prefix} · 部分分析</span>${fact}</span>
+            </button>
+            ${item && html`<${SourceRangeBasketButton} basket=${basket} item=${item} />`}
+        </div>`;
+    }
     return html`<div class="hit" data-rank=${candidate?.rank} data-run-id=${run.id} data-event-id=${event?.eventId ?? candidate?.eventId}>
         ${unavailable ? html`<span class="hit-text"><span class="meta">${prefix}</span>${unavailable}</span>` : transcript ? html`
             <button class="hit-main" type="button" aria-label="回看语音转录片段" title=${transcriptText || "仅命中语音转录"}
@@ -256,13 +275,18 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const searchText = query.trim();
     const sentenceMode = mode === "sentence";
     const usable = scopedRuns.filter((run) => run.completedEligible);
+    const partial = scope === "current" && scopedRuns.some(run => !run.completedEligible && partialRun(run));
+    const literalAvailable = usable.length > 0 || partial;
     const availableRuns = scope === "all" ? runs.filter((run) => run.completedEligible) : usable;
     const sentence = useSentenceSearch(project, usable, availableRuns, searchText, scope, mode);
     useEffect(() => { if (!sentenceMode && searchText && !all.loaded && !all.loading) void all.load(); }, [sentenceMode, searchText, all.loaded, all.loading, all.load]);
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = useMemo(() => (terms.length ? all.rows.filter(({event}) => {
-        const text = [...factsOf(event), ...(event.mechanicTags || []), event.uncertainty || ""].join(" ").toLowerCase();
-        return terms.every((t) => text.includes(t));
+    const hits = useMemo(() => (terms.length ? all.rows.flatMap(row => {
+        const facts = factsOf(row.event);
+        const text = (partial ? facts : [...facts, ...(row.event.mechanicTags || []), row.event.uncertainty || ""]).join(" ").toLowerCase();
+        if (!terms.every(term => text.includes(term))) return [];
+        const matchFact = partial ? facts.find(fact => terms.some(term => fact.toLowerCase().includes(term))) : null;
+        return [{...row, matchFact}];
     }) : []), [all.rows, query]);
     return html`<div class="clip-search">
         <label class="form-row">搜索范围<select class="select" aria-label="搜索范围" value=${scope} onChange=${(e) => setScope(e.currentTarget.value)}>
@@ -275,7 +299,8 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
         <input class="input" type="search" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
             onKeyDown=${(e) => { if (sentenceMode && e.key === "Enter" && !e.isComposing && !sentence.result?.loading) { e.preventDefault(); void sentence.submit(); } }}
             placeholder=${sentenceMode ? "例如：角色开大招击倒对手" : "搜索片段，例如：跳跃 金币"} aria-label="搜索片段" />
-        ${!usable.length ? html`<p class="note">${unanalyzedSearchNote()}</p>` : null}
+        ${partial ? html`<p class="note">当前录像有分析缺口。关键词匹配只读已核验窗口，命中可入篮并直接剪辑。${all.coverage ? ` 已核验 ${all.coverage.verifiedWindows}/${all.coverage.plannedWindows} 窗。` : ""}</p>`
+            : !usable.length ? html`<p class="note">${unanalyzedSearchNote()}</p>` : null}
         ${sentenceMode ? html`
             <button class="btn" type="button" onClick=${sentence.submit} disabled=${!searchText || !project || !usable.length || !!sentence.result?.loading}>一句话搜索</button>
             ${sentence.result?.review && html`<${SearchReview} key=${sentence.result.review.searchId}
@@ -284,10 +309,10 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
                 ${sentence.result.loading ? html`<p class="note">正在本机搜索片段…</p>` : sentence.result.error ? html`<p class="note" role="alert">${sentence.result.error}</p>`
                     : html`<p class="hint">${sentence.result.hits.length ? `找到 ${sentence.result.hits.length} 条候选，按检索排名显示，请回看确认。` : "没有找到合适的片段，试试描述可见动作，或切换录像范围。"}</p>`}
                 ${(sentence.result.hits || []).map((hit) => html`<${SearchHit} key=${hit.candidate.candidateId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />`)}
-            </div>` : null}` : terms.length && usable.length ? html`<div class="hits">
+            </div>` : null}` : terms.length && literalAvailable ? html`<div class="hits">
             ${all.loading || !all.loaded ? html`<p class="note">正在读取所有录像的分析片段…</p>`
-                : html`<p class="hint">${hits.length ? `找到 ${hits.length} 段（按分析描述匹配，未经人工核对）` : "没有匹配的片段，换个词试试。"}</p>`}
-            ${hits.slice(0, 60).map((hit) => html`<${SearchHit} key=${hit.event.eventId} hit=${hit} basket=${basket} onShow=${onShow} onPickGap=${onPickGap} />`)}
+                : html`<p class="hint">${partial && !all.coverage ? "无法读取部分分析，请刷新录像状态后重试。" : hits.length ? `找到 ${hits.length} 段（按分析描述匹配，未经人工核对）` : "没有匹配的片段，换个词试试。"}</p>`}
+            ${hits.slice(0, 60).map((hit) => html`<${SearchHit} key=${hit.event.eventId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />`)}
         </div>` : null}
     </div>`;
 }
@@ -304,7 +329,7 @@ function basketClips(items, runs) {
         const run = byId.get(runId);
         const sourceRange = item.kind === "source-range";
         // Older baskets identified the recording by its original run ID and source duration.
-        if (!validSourceRange(run, startUs, endUs)
+        if (!validSourceRange(run, startUs, endUs, item.origin)
             || ((sourceRange || item.sourceSha256 !== undefined) && item.sourceSha256 !== run.sourceSha256)
             || ((sourceRange || item.sourceDurationUs !== undefined) && item.sourceDurationUs !== run.durationUs)) return [];
         clips.push({runId, sourceSha256: run.sourceSha256, startUs, endUs});
@@ -337,7 +362,7 @@ export function BasketList({basket, project, game, runs, onShow, onUse, onOpen})
                 <button class="icon-btn" aria-label="移出片段篮" title="移出片段篮" disabled=${plan.busy} onClick=${() => basket.remove(basketItemKey(item))}>×</button>
             </div>`)}
             <p class="hint">${basket.hasSourceRanges
-                ? "点开可回看。画面文字和语音转录选段可直接剪辑，在剪辑页调整入出点。"
+                ? "点开可回看。原片选段可直接剪辑，在剪辑页调整入出点。"
                 : "短观察点建议取前后画面作为选段；点开可回看并调整入点、出点。描述只对应分析区间，扩展画面请回看确认。"}</p>
             <div class="actions-row">
                 <button class="btn" onClick=${onUse} disabled=${plan.busy || basket.hasSourceRanges}>用片段篮生成方案</button>

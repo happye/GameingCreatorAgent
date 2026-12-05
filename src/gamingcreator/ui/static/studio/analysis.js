@@ -166,7 +166,7 @@ function CoverageGap({project, row, task, onDone}) {
     const summary = task?.coverageGapSummary;
     return html`<section aria-label="分析覆盖缺口">
         <p role="status">${Number.isSafeInteger(plannedWindows) ? `已完成 ${completedVisionWindows} / ${plannedWindows} 个窗口。` : ""}剩余缺口来自已发送但被拒绝的窗口，常规接续只处理尚未发送的窗口。</p>
-        <p class="hint">按缺口补分析暂未接通。现在可预览原片、手动选段和剪辑。整段内容检索需先补齐缺口。</p>
+        <p class="hint">回到素材页可对当前录像用关键词搜索已核验窗口，命中可入篮直接剪辑。按缺口补分析暂未接通。</p>
         ${(summary?.rejectedWindows || []).filter(window => Number.isSafeInteger(window.startUs) && Number.isSafeInteger(window.endUs) && window.endUs > window.startUs).map(window => html`<div key=${window.stageId}>
             <button type="button" class="btn ghost" onClick=${() => setPreview(window)}>预览缺口 ${(window.startUs / 1e6).toFixed(2)}–${(window.endUs / 1e6).toFixed(2)} 秒</button>
         </div>`)}

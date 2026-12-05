@@ -2,11 +2,14 @@
 
 import json
 import mimetypes
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 
 from gamingcreator.application.acceptance_readiness import build_acceptance_readiness
+from gamingcreator.application.analysis import vision_windows
+from gamingcreator.application.analysis_reliability import verified_partial_events
 from gamingcreator.application.browser_source_clock import runtime_clock_document
 from gamingcreator.application.coverage_gap_report import build_coverage_gap_report
 from gamingcreator.application.detail_query import loads_constraint, query_options
@@ -499,6 +502,7 @@ async def inspect_run(
     top_k: int = 10,
     project_reference: str | None = None,
     detail_profile: str = "v1",
+    partial: bool = False,
 ) -> dict[str, object]:
     """Read events from SQLite, then search only when that run is already completed."""
     refinement_identity = refinement_identity_for_profile(detail_profile)
@@ -509,6 +513,24 @@ async def inspect_run(
         timeline = await store.load_timeline(
             run_id, require_completed=run.status == RunStatus.COMPLETED
         )
+        partial_coverage: dict[str, int] | None = None
+        if partial:
+            if run.status != RunStatus.FAILED or run.error_code != "analysis.coverage_gap":
+                raise AppError(
+                    "retrieval.partial_unavailable",
+                    "这条录像没有可核验的部分分析。",
+                    ExitCode.INPUT,
+                )
+            bundle = await store.load_media_bundle(run_id)
+            windows = vision_windows(bundle, run.configuration.analysis)
+            events, count = await verified_partial_events(
+                store,
+                timeline,
+                windows,
+                await store.vision_stage_event_ids(run_id, in_response_order=True),
+            )
+            partial_coverage = {"verifiedWindows": count, "plannedWindows": len(windows)}
+            timeline = replace(timeline, events=events)
         reuse_sources = await store.window_reuse_sources(run_id)
     finally:
         await store.close()
@@ -530,6 +552,8 @@ async def inspect_run(
         abstention = None if reason is None else str(reason)
     view = inspection_view(timeline, candidates, artifact, abstention_reason=abstention)
     payload = view_payload(view)
+    if partial_coverage is not None:
+        payload["partialCoverage"] = partial_coverage
     if reuse_sources:
         payload["visionWindowReuse"] = [
             {"sourceRunId": source_run_id, "windows": count}

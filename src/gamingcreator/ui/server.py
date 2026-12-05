@@ -101,7 +101,10 @@ ASSETS = {
     "/assets/proxy-space.js": ("proxy-space.js", "text/javascript; charset=utf-8"),
     "/assets/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/assets/studio/main.js": ("studio/main.js", "text/javascript; charset=utf-8"),
-    "/assets/studio/source-filmstrip.js": ("studio/source-filmstrip.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/source-filmstrip.js": (
+        "studio/source-filmstrip.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/api.js": ("studio/api.js", "text/javascript; charset=utf-8"),
     "/assets/studio/manual-selection.js": (
         "studio/manual-selection.js",
@@ -1532,7 +1535,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 query = _query(self.path)
                 if set(query) != {"project", "run"}:
                     raise ValueError("Expected reuse project and run.")
-                self._json(200, self.analysis_jobs.window_reuse_quote(query["project"], query["run"]))
+                self._json(
+                    200, self.analysis_jobs.window_reuse_quote(query["project"], query["run"])
+                )
                 return
             if path == "/api/analyze":
                 query = _query(self.path)
@@ -1813,8 +1818,17 @@ class InspectionHandler(BaseHTTPRequestHandler):
 
                     if set(query) != {"planId", "runId", "eventId", "clipId"}:
                         raise ValueError("Expected exact plan and search event identity")
-                    self._json(200, quote(self.creation_jobs, tail.removesuffix("/source-extension"),
-                                          query["planId"], query["runId"], query["eventId"], query["clipId"]))
+                    self._json(
+                        200,
+                        quote(
+                            self.creation_jobs,
+                            tail.removesuffix("/source-extension"),
+                            query["planId"],
+                            query["runId"],
+                            query["eventId"],
+                            query["clipId"],
+                        ),
+                    )
                 elif tail.endswith("/candidates"):
                     from gamingcreator.ui.replacement_jobs import candidates
 
@@ -2101,6 +2115,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         top_k=top,
                         project_reference=query.get("project"),
                         detail_profile=query.get("detailProfile", "v1"),
+                        **({"partial": True} if query.get("partial") == "1" else {}),
                     )
                 )
                 self._json(200, inspection_payload)

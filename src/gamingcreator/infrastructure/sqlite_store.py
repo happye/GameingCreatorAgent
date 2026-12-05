@@ -1256,7 +1256,9 @@ class SqliteTimelineStore:
 
         return await self._call(load)
 
-    async def candidate_window_origin_runs(self, source_sha256: str, excluded: str) -> tuple[str, ...]:
+    async def candidate_window_origin_runs(
+        self, source_sha256: str, excluded: str
+    ) -> tuple[str, ...]:
         def load() -> tuple[str, ...]:
             rows = self._db.execute(
                 """SELECT r.run_id FROM analysis_runs AS r JOIN media_assets AS m USING(media_id)
@@ -1270,12 +1272,14 @@ class SqliteTimelineStore:
 
         return await self._call(load)
 
-    async def vision_stage_event_ids(self, run_id: str) -> dict[str, tuple[str, ...]]:
+    async def vision_stage_event_ids(
+        self, run_id: str, *, in_response_order: bool = False
+    ) -> dict[str, tuple[str, ...]]:
         def load() -> dict[str, tuple[str, ...]]:
             grouped: dict[str, list[str]] = {}
+            order = "rowid" if in_response_order else "start_us, event_id"
             for row in self._db.execute(
-                """SELECT stage_id, event_id FROM semantic_events WHERE run_id=?
-                   ORDER BY stage_id, start_us, event_id""",
+                f"SELECT stage_id, event_id FROM semantic_events WHERE run_id=? ORDER BY stage_id, {order}",
                 (run_id,),
             ):
                 grouped.setdefault(row["stage_id"], []).append(row["event_id"])

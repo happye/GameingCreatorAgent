@@ -645,7 +645,9 @@ def test_next_hard_failure_stops_and_records_remaining_coverage(tmp_path, monkey
             async def broken(run_id, stage_id, events, transcripts, output_hash, *, reuse=None):
                 if stage_id == "vision-000002":
                     raise AppError("storage.injected", "offline injected", ExitCode.STORAGE)
-                return await original(run_id, stage_id, events, transcripts, output_hash, reuse=reuse)
+                return await original(
+                    run_id, stage_id, events, transcripts, output_hash, reuse=reuse
+                )
 
             monkeypatch.setattr(store, "persist_timeline", broken)
         try:
@@ -781,6 +783,10 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
                 and current.configuration == original.configuration
             )
             assert current.status == RunStatus.FAILED
+            partial = await inspect_run(project, RUN_ID, "", tmp_path, partial=True)
+            assert partial["partialCoverage"] == {"verifiedWindows": 2, "plannedWindows": 3}
+            assert partial["completedEligible"] is False and partial["searchEligible"] is False
+            assert partial["timeline"] and transport.calls == 3
             with pytest.raises(AppError):
                 await store.load_completed_timeline(RUN_ID)
             with pytest.raises(AppError) as gap:

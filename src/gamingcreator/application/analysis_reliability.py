@@ -293,10 +293,9 @@ async def verified_reused_events(
     if source is None:
         source = await store.load_timeline(origin.source_run_id, require_completed=False)
         sources[origin.source_run_id] = source
-    if (
-        source.run.asset.sha256 != target.asset.sha256
-        or stored_identity(source.run.configuration) != stored_identity(target.configuration)
-    ):
+    if source.run.asset.sha256 != target.asset.sha256 or stored_identity(
+        source.run.configuration
+    ) != stored_identity(target.configuration):
         raise ValueError("window_segment_cache.identity")
     attempts = tuple(item for item in source.invocations if item.stage_id == origin.source_stage_id)
     if len(attempts) != 1 or attempts[0].invocation_id != origin.source_invocation_id:
@@ -307,8 +306,12 @@ async def verified_reused_events(
         raise ValueError("window_segment_cache.source_frames")
     frames = {item.evidence_id: item for item in source.evidence}
     source_window = tuple(frames[item] for item in ids)
-    _require_success(source.run, source_window, origin.source_stage_id, attempts, source.invocations)
-    checkpoint = next((row for row in source.checkpoints if row.stage_id == origin.source_stage_id), None)
+    _require_success(
+        source.run, source_window, origin.source_stage_id, attempts, source.invocations
+    )
+    checkpoint = next(
+        (row for row in source.checkpoints if row.stage_id == origin.source_stage_id), None
+    )
     if (
         checkpoint is None
         or checkpoint.status != StageStatus.COMPLETED
@@ -351,7 +354,10 @@ async def _require_window_completion(
     except (AppError, ValueError, KeyError):
         pass
     raise AppError(
-        "analysis.isolation_ineligible", "复用窗口的原分析回执无法核对。", ExitCode.STORAGE, run.run_id
+        "analysis.isolation_ineligible",
+        "复用窗口的原分析回执无法核对。",
+        ExitCode.STORAGE,
+        run.run_id,
     )
 
 
@@ -401,7 +407,11 @@ async def write_coverage(
                 "stageId": stage,
                 "status": status,
                 "invocationVerified": verified and origin is None,
-                **({"reuseVerified": True, "reusedFromRunId": origin.source_run_id} if origin else {}),
+                **(
+                    {"reuseVerified": True, "reusedFromRunId": origin.source_run_id}
+                    if origin
+                    else {}
+                ),
                 "attempted": any(item.stage_id == stage for item in invocations),
                 "checkpointStatus": None if row is None else row.status.value,
                 "stopCode": None if row is None else row.error_code,
@@ -437,6 +447,47 @@ async def write_coverage(
             "storage.coverage", "覆盖记录保存失败，任务仍未完成。", ExitCode.STORAGE, run.run_id
         ) from None
     return eligible
+
+
+async def verified_partial_events(
+    store: TimelineStore,
+    timeline: StoredTimeline,
+    windows: tuple[tuple[EvidenceReference, ...], ...],
+    stage_event_ids: dict[str, tuple[str, ...]],
+) -> tuple[tuple[SemanticEvent, ...], int]:
+    """Read independently verified completed windows without promoting the run."""
+    run = timeline.run
+    validate_policy(run, timeline.checkpoints, POLICY, False)
+    checkpoints = {row.stage_id: row for row in timeline.checkpoints}
+    sources: dict[str, StoredTimeline] = {}
+    accepted_ids: set[str] = set()
+    count = 0
+    for index, window in enumerate(windows):
+        stage = f"vision-{index:06d}"
+        row = checkpoints.get(stage)
+        events = stage_event_ids.get(stage, ())
+        if (
+            row is None
+            or row.status != StageStatus.COMPLETED
+            or row.input_hash != digest([frame.evidence_id for frame in window])
+            or row.output_hash != digest(list(events))
+        ):
+            continue
+        try:
+            await _require_window_completion(
+                store,
+                run,
+                window,
+                row,
+                tuple(item for item in timeline.invocations if item.stage_id == stage),
+                timeline.invocations,
+                sources,
+            )
+        except AppError:
+            continue
+        accepted_ids.update(events)
+        count += 1
+    return tuple(event for event in timeline.events if event.event_id in accepted_ids), count
 
 
 # ---------------------------------------------------------------------------
