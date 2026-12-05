@@ -8,6 +8,7 @@ import threading
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -24,6 +25,8 @@ from gamingcreator.application.tasks import task_payload, tasks_payload
 from gamingcreator.cli.main import execute_analyze
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
+from gamingcreator.ui.analysis_gap_repair import execute_gap_repair, get_repair_state
 from gamingcreator.ui.analysis_window_reuse import execute_reuse, reuse_plan
 
 SCHEMA_VERSION = "analysis-job-v1"
@@ -199,6 +202,20 @@ async def _read_task(project: Path, run_id: str) -> dict[str, object] | None:
         await store.close()
 
 
+async def _read_gap(
+    project: Path, run_id: str, *, include_source: bool = False
+) -> tuple[dict[str, object], Path | None]:
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        view = await get_repair_state(store, project, run_id)
+        video = None
+        if include_source and view.get("status") == "ready":
+            video = (await store.load_run(run_id)).asset.source_path
+        return view, video
+    finally:
+        await store.close()
+
+
 async def _prepare_batch(project: Path, items: list[tuple[str, str]]) -> list[_Job]:
     jobs = []
     for run_id, cap in items:
@@ -242,6 +259,13 @@ def _cancelled(error: AppError) -> bool:
 
 
 @dataclass
+class _GapStart:
+    original_run_id: str
+    quote_sha256: str
+    ready_view: dict[str, object]
+
+
+@dataclass
 class _Job:
     job_id: str
     project: Path
@@ -250,6 +274,7 @@ class _Job:
     prepared: PreparedAnalyze
     recovery_quote_sha256: str | None = None
     reuse_quote_sha256: str | None = None
+    gap: _GapStart | None = None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
     task: asyncio.Task[AnalyzeOutcome] | None = None
@@ -280,6 +305,106 @@ class AnalysisJobs:
         self._jobs: dict[str, _Job] = {}
         self._batches: dict[str, _Batch] = {}
         self._closed = False
+
+    def _gap_job(self, project: Path, run_id: str) -> _Job | None:
+        return next(
+            (
+                job
+                for job in reversed(self._jobs.values())
+                if job.project == project and job.gap and job.gap.original_run_id == run_id
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _gap_job_view(job: _Job, project_reference: str) -> dict[str, object]:
+        assert job.gap is not None
+        return {
+            **job.gap.ready_view,
+            "project": project_reference,
+            "status": "running" if job.status not in TERMINAL else "failed",
+            "quoteSha256": None,
+            "error": job.error,
+        }
+
+    def gap_state(self, project_reference: str, run_id: str) -> dict[str, object]:
+        from gamingcreator.ui.server import resolve_project
+
+        if not re.fullmatch(r"[a-f0-9]{32}", run_id):
+            raise _input("补窗运行标识无效。")
+        project = resolve_project(self.repository, project_reference)
+        with self._lock:
+            job = self._gap_job(project, run_id)
+            if job and job.status not in TERMINAL:
+                return self._gap_job_view(job, project_reference)
+        view, _ = asyncio.run(_read_gap(project, run_id))
+        if view["status"] in {"pending", "running"}:
+            view = self._read_nonlocal_gap(project, run_id, view)
+        if job and job.error and not view.get("error"):
+            view["error"] = job.error
+        return {**view, "project": project_reference}
+
+    @staticmethod
+    def _read_nonlocal_gap(
+        project: Path, run_id: str, fallback: dict[str, object]
+    ) -> dict[str, object]:
+        if not (project / ".analysis-writer.lock").is_file():
+            return fallback
+        owner = ProjectWriterLock(project)
+        try:
+            owner.acquire()
+        except AppError:
+            return fallback
+        try:
+            view, _ = asyncio.run(_read_gap(project, run_id))
+            if view["status"] in {"pending", "running"}:
+                view["status"] = "interrupted"
+                view["error"] = {"message": "补分析曾被中断，请查看已保存费用；刷新不会重新发送。"}
+            return view
+        finally:
+            owner.close()
+
+    def submit_gap(self, document: object) -> dict[str, object]:
+        from gamingcreator.ui.server import resolve_project
+
+        if type(document) is not dict or "quoteSha256" not in document:
+            raise _input("请先核对本次补分析的费用。")
+        fields = document.copy()
+        quote = fields.pop("quoteSha256")
+        project_reference, run_id, confirmed = _request(fields)
+        if (
+            not re.fullmatch(r"[a-f0-9]{32}", run_id)
+            or type(quote) is not str
+            or not re.fullmatch(r"[a-f0-9]{64}", quote)
+        ):
+            raise _input("补分析确认无效，请刷新状态。")
+        project = resolve_project(self.repository, project_reference)
+        with self._lock:
+            previous = self._gap_job(project, run_id)
+            if previous and previous.status not in TERMINAL:
+                return self._gap_job_view(previous, project_reference)
+        view, video = asyncio.run(_read_gap(project, run_id, include_source=True))
+        if view.get("status") != "ready":
+            return {**view, "project": project_reference}
+        if view.get("quoteSha256") != quote or view.get("maxCostCny") != confirmed or video is None:
+            raise _input("补分析条件已变化，请重新核对费用。", "analysis.gap_quote_stale")
+        child = view.get("repairRunId")
+        if type(child) is not str or not re.fullmatch(r"[a-f0-9]{32}", child) or child == run_id:
+            raise _input("补分析版本标识无效。")
+        job = _Job(
+            uuid4().hex,
+            project,
+            child,
+            confirmed,
+            PreparedAnalyze(video, project, None, None, child),
+            gap=_GapStart(run_id, quote, view),
+        )
+        with self._lock:
+            previous = self._gap_job(project, run_id)
+            if previous and previous.status not in TERMINAL:
+                return self._gap_job_view(previous, project_reference)
+            self._launch_job(job)
+            return self._gap_job_view(job, project_reference)
 
     def recovery_quote(self, project_reference: str, run_id: str) -> dict[str, object]:
         from gamingcreator.ui.server import resolve_project
@@ -378,18 +503,21 @@ class AnalysisJobs:
 
     def _submit_job(self, job: _Job, project_reference: str) -> dict[str, object]:
         with self._lock:
-            if self._closed:
-                raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
-            if self._live(job.project):
-                raise _busy()
-            self._evict()
-            self._jobs[job.job_id] = job
-            job.thread = threading.Thread(
-                target=self._run, args=(job,), name=f"analysis-{job.job_id}", daemon=True
-            )
-            job.thread.start()
+            self._launch_job(job)
             view = self._view(job, project_reference)
         return self._with_task(view, job.project, job.run_id)
+
+    def _launch_job(self, job: _Job) -> None:
+        if self._closed:
+            raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
+        if self._live(job.project):
+            raise _busy()
+        self._evict()
+        self._jobs[job.job_id] = job
+        job.thread = threading.Thread(
+            target=self._run, args=(job,), name=f"analysis-{job.job_id}", daemon=True
+        )
+        job.thread.start()
 
     def submit_batch(self, document: object) -> dict[str, object]:
         project_reference, items = _batch_request(document)
@@ -634,7 +762,15 @@ class AnalysisJobs:
                 raise _input("保存的分析素材已变更，该项没有发送。")
             with self._lock:
                 job.loop = asyncio.get_running_loop()
-                if job.reuse_quote_sha256 is not None:
+                if job.gap is not None:
+                    invocation = execute_gap_repair(
+                        job.project,
+                        self.repository,
+                        job.gap.original_run_id,
+                        job.gap.quote_sha256,
+                        Decimal(job.confirmed),
+                    )
+                elif job.reuse_quote_sha256 is not None:
                     invocation = execute_reuse(
                         job.prepared, self.repository, job.reuse_quote_sha256
                     )

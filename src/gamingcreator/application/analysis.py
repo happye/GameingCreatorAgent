@@ -60,6 +60,7 @@ from gamingcreator.application.window_segments import (
     cache_key,
     fingerprint,
     remint_events,
+    reusable_window_digest,
     reuse_window_key,
     settings_digest,
     supports_cross_run_reuse,
@@ -92,6 +93,8 @@ class AnalysisPorts:
     segment_cache: SegmentCache | None = None
     admit: Callable[[str, MediaAsset], None] | None = None
     offline_origins: Mapping[str, WindowReuse] | None = None
+    repair_windows: Mapping[str, str] | None = None
+    repair_source_run_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +298,10 @@ async def prepare_media(
         if prepared.resume != run_id or prepared.retry_uncertain:
             raise AppError("input.prepare", "素材准备不重试远端分析。", ExitCode.INPUT, run_id)
         stored = await store.load_run(run_id)
+        if stored.configuration.repair_source_run_id is not None:
+            raise AppError(
+                "input.repair_run", "补分析版本请从原录像的补分析入口查看。", ExitCode.INPUT, run_id
+            )
         configuration, asset = stored.configuration, stored.asset
         version = _pipeline_version(configuration.analysis)
         if (
@@ -527,6 +534,43 @@ async def _record_asr(
     )
 
 
+async def _check_repair_windows(
+    ports: AnalysisPorts,
+    run_id: str,
+    windows: tuple[tuple[EvidenceReference, ...], ...],
+) -> None:
+    if ports.repair_windows is None:
+        return
+    run = await ports.store.load_run(run_id)
+    indexed = {f"vision-{i:06d}": window for i, window in enumerate(windows)}
+    targets = ports.repair_windows
+    origins = ports.offline_origins or {}
+    if (
+        not targets
+        or not origins
+        or (targets.keys() | origins.keys()) != indexed.keys()
+        or (targets.keys() & origins.keys())
+        or any(reusable_window_digest(indexed[stage]) != key for stage, key in targets.items())
+    ):
+        raise AppError(
+            "analysis.repair_windows_changed",
+            "补分析的抽帧或窗口已变化，未发送。",
+            ExitCode.STORAGE,
+            run_id,
+        )
+    cached_sources: dict[str, StoredTimeline] = {}
+    for stage, origin in origins.items():
+        try:
+            await verified_reused_events(ports.store, run, indexed[stage], origin, cached_sources)
+        except (AppError, OSError, ValueError, KeyError) as error:
+            raise AppError(
+                "analysis.repair_windows_changed",
+                "无法核对原分析的成功窗口，未发送补分析请求。",
+                ExitCode.STORAGE,
+                run_id,
+            ) from error
+
+
 async def _run_pipeline(
     prepared: PreparedAnalyze,
     ports: AnalysisPorts,
@@ -580,6 +624,8 @@ async def _run_pipeline(
             image_width=image_width,
             context=remaining(),
         )
+        if ports.repair_windows is not None:
+            await _check_repair_windows(ports, run_id, vision_windows(bundle, config))
         if "asr" not in completed_stages:
             if config.schema_version == 2:
                 windows = vision_windows(bundle, config)
@@ -721,7 +767,15 @@ async def _run_pipeline(
                     cached_rows = None
                     origin = None
                     reused: tuple[SemanticEvent, ...] | None = None
-                    if offline_origins is not None:
+                    if ports.repair_windows is not None and stage_id in ports.repair_windows:
+                        if stage_id in prior_attempts:
+                            raise AppError(
+                                "analysis.repair_already_attempted",
+                                "此补分析窗口已有调用记录。",
+                                ExitCode.INPUT,
+                                run_id,
+                            )
+                    elif offline_origins is not None:
                         origin = offline_origins.get(stage_id)
                         if (
                             origin is not None
@@ -805,7 +859,12 @@ async def _run_pipeline(
                         )
                     fresh = []
                     direct = None
-                    if policy_run and origin is None:
+                    if ports.repair_windows is not None and stage_id in ports.repair_windows:
+                        assert reuse_run is not None
+                        direct = await verify_successful_window(
+                            ports.store, reuse_run, window, stage_id
+                        )
+                    elif policy_run and origin is None:
                         direct = await verify_successful_window(
                             ports.store, policy_run, window, stage_id
                         )
@@ -952,6 +1011,12 @@ async def run_new_analysis(
     timeout_seconds: float = 3600,
 ) -> AnalyzeOutcome:
     configuration = _run_configuration(prepared)
+    if ports.repair_source_run_id is not None:
+        if not ports.repair_windows or ports.repair_source_run_id == run_id:
+            raise AppError("input.repair_run", "补分析缺少独立运行身份。", ExitCode.INPUT, run_id)
+        configuration = replace(configuration, repair_source_run_id=ports.repair_source_run_id)
+    elif ports.repair_windows is not None:
+        raise AppError("input.repair_run", "补分析缺少原始运行身份。", ExitCode.INPUT, run_id)
     config = configuration.analysis
     await ports.store.create_run(run_id, asset, configuration)
     if ports.admit is not None:
@@ -1018,6 +1083,10 @@ async def resume_analysis(
             _write_export(project, timeline)
         return AnalyzeOutcome(
             run_id, timeline.run.asset.media_id, len(timeline.events), len(timeline.transcripts)
+        )
+    if stored.configuration.repair_source_run_id is not None:
+        raise AppError(
+            "input.repair_run", "补分析版本请从原录像的补分析入口查看。", ExitCode.INPUT, run_id
         )
     configuration = stored.configuration
     window_pipeline = configuration.analysis.schema_version == 2

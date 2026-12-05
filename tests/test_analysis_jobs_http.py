@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import threading
 import time
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from test_inspection_http import get, workspace
@@ -14,6 +16,7 @@ from test_material_tasks_http import unknown_attempt
 
 from gamingcreator.application.analysis import AnalyzeOutcome
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 
 
 def post(base, path, value):
@@ -28,6 +31,99 @@ def post(base, path, value):
 
 def _body(project, run_id, cap="5", consent=True):
     return {"project": project, "runId": run_id, "confirmedMaxCny": cap, "consent": consent}
+
+
+def test_gap_analysis_requires_same_origin_current_quote_and_one_job(tmp_path, monkeypatch):
+    project, _ = seed_tasks(tmp_path / "artifacts", 1)
+    parent, child = "c" * 32, "d" * 32
+    reference, quote = "artifacts/project", "e" * 64
+    started, release, completed = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+
+    async def read(check_project, run_id, *, include_source=False):
+        assert check_project == project.resolve() and run_id == parent
+        return {
+            "schemaVersion": "analysis-gap-repair-v1",
+            "runId": parent,
+            "sourceSha256": "a" * 64,
+            "status": "completed" if completed.is_set() else "ready",
+            "quoteSha256": None if completed.is_set() else quote,
+            "repairRunId": child,
+            "maxCostCny": "0.02",
+        }, project / "source.mp4" if include_source else None
+
+    async def execute(check_project, repository, run_id, fingerprint, confirmed):
+        calls.append((check_project, repository, run_id, fingerprint, confirmed))
+        started.set()
+        assert await asyncio.to_thread(release.wait, 5)
+        completed.set()
+        return AnalyzeOutcome(child, "media", 2, 0)
+
+    monkeypatch.setattr("gamingcreator.ui.analysis_jobs._read_gap", read)
+    monkeypatch.setattr("gamingcreator.ui.analysis_jobs.execute_gap_repair", execute)
+    endpoint = "/api/analyze-gap"
+    query = urlencode({"project": reference, "run": parent})
+    body = {**_body(reference, parent, cap="0.02"), "quoteSha256": quote}
+    with workspace(tmp_path) as base:
+        assert json.loads(get(base, f"{endpoint}?{query}")[2])["status"] == "ready"
+        assert post(base, endpoint, body)[0] == 403
+
+        def confirm(value):
+            return get(
+                base,
+                endpoint,
+                data=json.dumps(value).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json", "Origin": base},
+            )
+
+        assert confirm({**body, "consent": False})[0] == 400
+        assert confirm({**body, "confirmedMaxCny": "0.01"})[0] == 400
+        assert confirm({**body, "quoteSha256": "f" * 64})[0] == 400
+        assert not calls
+        try:
+            assert confirm(body)[0] == 202
+            assert started.wait(5)
+            duplicate = json.loads(confirm(body)[2])
+            assert duplicate["status"] == "running" and duplicate["quoteSha256"] is None
+            assert json.loads(get(base, f"{endpoint}?{query}")[2])["status"] == "running"
+        finally:
+            release.set()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = json.loads(get(base, f"{endpoint}?{query}")[2])
+            if state["status"] == "completed":
+                break
+            time.sleep(0.02)
+        assert state["status"] == "completed" and state["repairRunId"] == child
+        assert json.loads(confirm(body)[2])["status"] == "completed"
+    assert calls == [(project.resolve(), tmp_path.resolve(), parent, quote, Decimal("0.02"))]
+
+
+def test_gap_status_distinguishes_another_writer_from_interruption(tmp_path, monkeypatch):
+    project, _ = seed_tasks(tmp_path / "artifacts", 1)
+    parent, child = "c" * 32, "d" * 32
+
+    async def read(check_project, run_id, *, include_source=False):
+        assert check_project == project.resolve() and run_id == parent and not include_source
+        return {
+            "status": "running",
+            "repairRunId": child,
+            "task": {"cost": {"unknownAttempts": 1}},
+        }, None
+
+    monkeypatch.setattr("gamingcreator.ui.analysis_jobs._read_gap", read)
+    route = "/api/analyze-gap?" + urlencode({"project": "artifacts/project", "run": parent})
+    owner = ProjectWriterLock(project)
+    with workspace(tmp_path) as base:
+        owner.acquire()
+        try:
+            assert json.loads(get(base, route)[2])["status"] == "running"
+        finally:
+            owner.close()
+        interrupted = json.loads(get(base, route)[2])
+    assert interrupted["status"] == "interrupted"
+    assert interrupted["task"]["cost"]["unknownAttempts"] == 1
 
 
 def _wait(base, project, job_id, timeout=8.0):

@@ -127,6 +127,81 @@ def check_selected_analysis(page, project, run):
     page.unroute(path, respond)
 
 
+def check_gap_repair(page, project, run, derivative):
+    stage = {"stageId": "vision-000002", "startUs": 7000000, "endUs": 11000000, "frames": 9}
+    sent = []
+    state = {"status": "ready"}
+    source = {}
+
+    def task_response(route):
+        response = route.fetch()
+        payload = response.json()
+        task = payload["tasks"][0]
+        source["sha"] = task["sourceSha256"]
+        task.update(
+            phase="analysis_coverage_gap",
+            progress={"completedVisionWindows": 29, "plannedWindows": 30},
+            coverageGapSummary={"rejectedWindows": [stage]},
+        )
+        route.fulfill(response=response, json=payload)
+
+    def repair_response(route):
+        if route.request.method == "POST":
+            sent.append(route.request.post_data_json)
+            state["status"] = "running"
+            route.abort()  # The request may have succeeded while its response was lost.
+            return
+        assert parse_qs(urlsplit(route.request.url).query) == {"project": [project], "run": [run]}
+        route.fulfill(
+            json={
+                "schemaVersion": "analysis-gap-repair-v1",
+                "project": project,
+                "runId": run,
+                "sourceSha256": source["sha"],
+                "repairRunId": derivative,
+                "quoteSha256": "b" * 64,
+                "maxCostCny": "0.5",
+                "targets": [stage],
+                **state,
+            }
+        )
+
+    task_pattern = "**/api/tasks?*"
+    repair_pattern = "**/api/analyze-gap*"
+    page.route(task_pattern, task_response)
+    page.route(repair_pattern, repair_response)
+    open_card = page.get_by_label("时间轴", exact=True).get_by_role("button", name="分析素材")
+    dialog = page.get_by_role("dialog", name="分析素材")
+    open_card.click()
+    repair = dialog.get_by_label("缺口补分析")
+    confirm = repair.get_by_role("button", name="确认补分析", exact=False)
+    playwright.expect(confirm).to_be_disabled()
+    assert not sent
+    repair.get_by_role("checkbox", name="同意发送上述画面", exact=False).check()
+    confirm.click()
+    playwright.expect(repair).to_contain_text("正在补分析")
+    assert sent == [
+        {
+            "project": project,
+            "runId": run,
+            "quoteSha256": "b" * 64,
+            "confirmedMaxCny": "0.5",
+            "consent": True,
+        }
+    ]
+    dialog.get_by_role("button", name="关闭", exact=True).click()
+    state["status"] = "completed"
+    open_card.click()
+    repair.get_by_role("button", name="打开补全后的分析", exact=True).click()
+    playwright.expect(dialog).to_have_count(0)
+    playwright.expect(
+        page.locator(f'section.viewer video[src*="run={derivative}"]')
+    ).to_be_visible()
+    assert len(sent) == 1
+    page.unroute(task_pattern, task_response)
+    page.unroute(repair_pattern, repair_response)
+
+
 def check_batch_analysis_recovery(page, project, runs):
     failed, completed, excluded = runs
     requests = []
@@ -404,6 +479,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                 )
             ).to_be_visible()
             check_selected_analysis(page, project, target_run)
+            check_gap_repair(page, project, target_run, original[0])
             check_batch_analysis_recovery(page, project, original)
             page.reload()
             playwright.expect(playable_project).to_have_value(project)

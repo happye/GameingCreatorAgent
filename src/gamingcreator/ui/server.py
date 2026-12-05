@@ -735,6 +735,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/asr-words-cancel",
                     "/api/analyze",
                     "/api/analyze-reuse",
+                    "/api/analyze-gap",
                     "/api/analyze-cancel",
                     "/api/analyze-batch",
                     "/api/analyze-batch-cancel",
@@ -779,6 +780,14 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/analyze-reuse":
                 self._json(202, self.analysis_jobs.submit_window_reuse(value))
+                return
+            if path == "/api/analyze-gap":
+                if self.headers.get("Origin") is None:
+                    self._json(
+                        403, {"code": "input.origin", "message": "请在本机工作台确认补分析。"}
+                    )
+                    return
+                self._json(202, self.analysis_jobs.submit_gap(value))
                 return
             if path in {"/api/analyze-batch", "/api/analyze-batch-cancel"}:
                 if self.headers.get("Origin") is None:
@@ -1530,6 +1539,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 if set(query) != {"project", "run"}:
                     raise ValueError("Expected recovery project and run.")
                 self._json(200, self.analysis_jobs.recovery_quote(query["project"], query["run"]))
+                return
+            if path == "/api/analyze-gap":
+                query = _query(self.path)
+                if set(query) != {"project", "run"}:
+                    raise ValueError("Expected gap repair project and run.")
+                self._json(200, self.analysis_jobs.gap_state(query["project"], query["run"]))
                 return
             if path == "/api/analyze-reuse":
                 query = _query(self.path)

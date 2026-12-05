@@ -46,6 +46,7 @@ class RunConfiguration:
     pipeline_version: str
     pipeline_hash: str
     required_stages: tuple[str, ...] = ("media", "vision")
+    repair_source_run_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

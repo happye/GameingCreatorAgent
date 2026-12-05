@@ -189,6 +189,8 @@ def _config_json(config: RunConfiguration) -> str:
     ):
         raise _error("storage.invalid_config")
     _digest(config.pipeline_hash)
+    if config.repair_source_run_id is not None:
+        _id(config.repair_source_run_id)
     for stage in config.required_stages:
         _id(stage)
     analysis_data = asdict(analysis)
@@ -238,6 +240,11 @@ def _config_json(config: RunConfiguration) -> str:
             "pipeline_version": config.pipeline_version,
             "pipeline_hash": config.pipeline_hash,
             "required_stages": config.required_stages,
+            **(
+                {"repair_source_run_id": config.repair_source_run_id}
+                if config.repair_source_run_id
+                else {}
+            ),
         }
     )
 
@@ -429,6 +436,7 @@ class SqliteTimelineStore:
             row["pipeline_version"],
             row["pipeline_hash"],
             tuple(json.loads(row["required_stages_json"])),
+            data.get("repair_source_run_id"),
         )
         if (
             hashlib.sha256(row["config_json"].encode()).hexdigest() != row["config_hash"]

@@ -70,7 +70,7 @@ class ReusePlan:
         )
 
 
-def _saved_origin(
+def saved_window_origin(
     timeline: StoredTimeline,
     stage: str,
     stage_events: tuple[str, ...],
@@ -114,7 +114,7 @@ async def _pick_origin(
                 return cached
     for source_id, stage_ids in saved.items():
         with suppress(AppError, KeyError, OSError, ValueError):
-            origin = _saved_origin(
+            origin = saved_window_origin(
                 sources[source_id], stage, stage_ids.get(stage, ()), fingerprint(key)
             )
             if origin is not None:

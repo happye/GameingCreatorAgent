@@ -4,7 +4,7 @@
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
 
-连续导入两批，首读漏项也会自动出现在列表。`test03` 已实测 29/30 窗的关键词搜索、回看、入篮和 MP4。拒绝窗为同帧边界，专项补窗待实现。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
+连续导入自动更新。`test03` 可使用已核验的 29 窗。隔离副本用模拟响应补第 3 窗，存为 30/30 新版本，可检索。账本保留，真实发送待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
 
 P024 实拍从 1V1 缺口找素材、带回原镜头、保存重开。漫画群星旧方案也可带回同项目已分析的《代号 Atom》，先另存保留剪辑的来源扩充版本，再确认换镜并重开。零模型调用。证据 `.cache/scratch/studio-gap-external-20261203/`。
 

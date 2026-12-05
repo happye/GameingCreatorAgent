@@ -160,17 +160,114 @@ async function follow(project, job, controller, setState) {
     }
 }
 
+const REPAIR_STATUS = {ready: "费用待确认", running: "正在补分析", completed: "补分析已完成",
+    failed: "补分析失败", interrupted: "补分析已中断", blocked: "当前无法补分析",
+    pending: "补分析已登记，尚未完成", cancelled: "补分析已取消"};
+
+function checkedGapRepair(document, project, row) {
+    if (document?.schemaVersion !== "analysis-gap-repair-v1" || document.project !== project
+        || document.runId !== row.runId || document.sourceSha256 !== row.sourceSha256
+        || !Object.hasOwn(REPAIR_STATUS, document.status)
+        || (document.status === "completed" && (!validRun(document.repairRunId) || document.repairRunId === row.runId))) {
+        throw new Error("补分析状态与当前录像不符，请重新核对。");
+    }
+    if (document.status === "ready") {
+        const {quoteSha256, maxCostCny, targets} = document;
+        if (typeof quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quoteSha256)
+            || typeof maxCostCny !== "string" || !Number.isFinite(Number(maxCostCny)) || Number(maxCostCny) <= 0
+            || !Array.isArray(targets) || !targets.length || targets.some(target => !target
+                || !/^vision-\d{6}$/.test(target.stageId) || !Number.isSafeInteger(target.startUs)
+                || !Number.isSafeInteger(target.endUs) || target.startUs < 0 || target.endUs <= target.startUs
+                || !Number.isSafeInteger(target.frames) || target.frames <= 0)
+            || new Set(targets.map(target => target.stageId)).size !== targets.length) {
+            throw new Error("无法核对补分析的窗口或费用上限。");
+        }
+    }
+    return document;
+}
+
+function useGapRepair(project, row) {
+    const active = useRef(null);
+    const writing = useRef(false);
+    const [state, setState] = useState({checking: true});
+    const request = async (body) => {
+        active.current?.abort();
+        const controller = new AbortController();
+        active.current = controller;
+        const {signal} = controller;
+        const update = value => { if (!signal.aborted) setState(value); };
+        const read = async payload => checkedGapRepair(await client.api("/api/analyze-gap",
+            payload ? {} : {project, run: row.runId}, {body: payload, signal}), project, row);
+        update({checking: true});
+        try {
+            let repair;
+            try { repair = await read(body); }
+            catch (error) {
+                if (!body || signal.aborted) throw error;
+                repair = await read();
+                if (repair.status === "ready") {
+                    update({repair, error: `确认未完成，已重新核对状态。${error.message}`});
+                    return;
+                }
+            }
+            update({repair});
+            while (repair.status === "running" && !signal.aborted) {
+                await delay(750, signal);
+                repair = await read();
+                update({repair});
+            }
+        } catch (error) {
+            update({error: `暂时无法核对补分析。${error.message}`});
+        }
+    };
+    useLayoutEffect(() => {
+        void request();
+        return () => active.current?.abort();
+    }, [project, row.runId, row.sourceSha256]);
+    const confirm = () => {
+        if (writing.current || !state.consent || state.repair?.status !== "ready") return;
+        const {quoteSha256, maxCostCny} = state.repair;
+        writing.current = true;
+        void request({project, runId: row.runId, quoteSha256, confirmedMaxCny: maxCostCny, consent: true})
+            .finally(() => { writing.current = false; });
+    };
+    return {...state, confirm, refresh: () => void request(), consentTo: consent => setState(previous => ({...previous, consent}))};
+}
+
+function GapRepair({project, row, onDone}) {
+    const state = useGapRepair(project, row);
+    const {repair} = state;
+    return html`<div aria-label="缺口补分析">
+        ${state.checking && html`<p role="status">正在核对补分析状态…</p>`}
+        ${state.error && html`<p role="alert">${state.error}</p>`}
+        ${repair && html`<p role="status">${REPAIR_STATUS[repair.status]}</p>`}
+        ${repair?.error?.message && html`<p class="hint">${repair.error.message}</p>`}
+        ${repair?.status === "ready" && html`<div>
+            <p class="hint">只发送下列缺口。已核验的窗口在本机带入新版本，原分析与账本保留。</p>
+            <ul>${repair.targets.map(target => html`<li key=${target.stageId}>${(target.startUs / 1e6).toFixed(2)}–${(target.endUs / 1e6).toFixed(2)} 秒，${target.frames} 张画面</li>`)}</ul>
+            <p class="hint">费用上限按最坏情况预留。本机套餐用量按新版本的整条原片时长计入。</p>
+            <label class="check"><input type="checkbox" checked=${!!state.consent} onChange=${e => state.consentTo(e.currentTarget.checked)} />同意发送上述画面，确认本次补分析费用上限 ¥${repair.maxCostCny}。</label>
+            <button type="button" class="btn" disabled=${!state.consent} onClick=${state.confirm}>确认补分析（最高 ¥${repair.maxCostCny}）</button>
+        </div>`}
+        ${repair?.status === "running" && html`<p class="hint">可以关掉面板。重开时会自动读取进度。</p>`}
+        ${repair?.task?.cost && html`<${AnalysisCost} cost=${repair.task.cost} />`}
+        ${repair?.status === "completed" && onDone && html`<button type="button" class="btn" onClick=${() => onDone(repair.repairRunId)}>打开补全后的分析</button>`}
+        ${!state.checking && repair?.status !== "running" && repair?.status !== "completed" && html`<button type="button" class="btn ghost" onClick=${state.refresh}>刷新补分析状态</button>`}
+    </div>`;
+}
+
 function CoverageGap({project, row, task, onDone}) {
     const [preview, setPreview] = useState(null);
     const {completedVisionWindows, plannedWindows} = task?.progress || {};
     const summary = task?.coverageGapSummary;
     return html`<section aria-label="分析覆盖缺口">
         <p role="status">${Number.isSafeInteger(plannedWindows) ? `已完成 ${completedVisionWindows} / ${plannedWindows} 个窗口。` : ""}剩余缺口来自已发送但被拒绝的窗口，常规接续只处理尚未发送的窗口。</p>
-        <p class="hint">回到素材页可对当前录像用关键词搜索已核验窗口，命中可入篮直接剪辑。按缺口补分析暂未接通。</p>
+        <p class="hint">回到素材页可对当前录像用关键词搜索已核验窗口，命中可入篮直接剪辑。</p>
         ${(summary?.rejectedWindows || []).filter(window => Number.isSafeInteger(window.startUs) && Number.isSafeInteger(window.endUs) && window.endUs > window.startUs).map(window => html`<div key=${window.stageId}>
             <button type="button" class="btn ghost" onClick=${() => setPreview(window)}>预览缺口 ${(window.startUs / 1e6).toFixed(2)}–${(window.endUs / 1e6).toFixed(2)} 秒</button>
         </div>`)}
         ${preview && html`<${SourcePreview} key=${preview.stageId} source=${{...preview, name: row.sourceName, url: client.mediaUrl(project, row.runId), clock: row.sourceClock}} onClose=${() => setPreview(null)} />`}
+        <${GapRepair} key=${`${project}:${row.runId}`} project=${project} row=${row} onDone=${onDone} />
         ${onDone && html`<button type="button" class="btn" onClick=${() => onDone(row.runId)}>回到原片，手动选段</button>`}
     </section>`;
 }
