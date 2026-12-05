@@ -300,7 +300,9 @@ def test_unknown_asset_clock_does_not_claim_precise_addressing(assets_page):
     expect = pytest.importorskip("playwright.sync_api").expect
     expect(page.get_by_text("无法精确定位片段，可观看整段录像", exact=True)).to_be_visible()
     page.locator(".timeline .clip").click()
-    expect(page.locator(".viewer .tc").first).to_contain_text("源时间未校准")
+    expect(page.get_by_label("预览窗", exact=True)).to_have_attribute(
+        "data-source-clock", "unavailable"
+    )
     expect(page.get_by_text("片段寻址不可用", exact=True)).to_be_visible()
 
 

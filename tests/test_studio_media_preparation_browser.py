@@ -108,7 +108,9 @@ def check_selected_analysis(page, project, run):
         )
 
     page.route(path, respond)
-    page.get_by_role("button", name="分析素材", exact=True).click()
+    page.get_by_label("时间轴", exact=True).get_by_role(
+        "button", name="分析素材", exact=True
+    ).click()
     dialog = page.get_by_role("dialog", name="分析素材")
     start = dialog.get_by_role("button", name="确认本次调用", exact=False)
     playwright.expect(start).to_be_disabled()
@@ -136,8 +138,11 @@ def check_batch_analysis_recovery(page, project, runs):
         "status": "finished",
         "items": [
             {"runId": failed, "status": "failed", "error": {"message": "响应格式有误"}},
-            {"runId": completed, "status": "finished",
-             "result": {"runId": completed, "status": "completed"}},
+            {
+                "runId": completed,
+                "status": "finished",
+                "result": {"runId": completed, "status": "completed"},
+            },
         ],
     }
 
@@ -171,7 +176,9 @@ def check_batch_analysis_recovery(page, project, runs):
     playwright.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("单独确认安全接续")
     dialog.get_by_label("同意分析以上素材", exact=False).check()
     dialog.get_by_role("button", name="开始批量分析").click()
-    playwright.expect(dialog.get_by_role("status")).to_contain_text("部分完成 · 1 / 2 段完成 · 1 段失败")
+    playwright.expect(dialog.get_by_role("status")).to_contain_text(
+        "部分完成 · 1 / 2 段完成 · 1 段失败"
+    )
     dialog.get_by_role("button", name="关闭", exact=True).click()
     open_batch.click()
     dialog.get_by_role("button", name="查看接续选项").click()
@@ -182,21 +189,23 @@ def check_batch_analysis_recovery(page, project, runs):
         urlsplit(page.url)._replace(path="/api/tasks", query="", fragment="").geturl(),
         params={"project": project, "run": failed, "limit": 1},
     ).json()["tasks"][0]
-    recovery.update({
-        "schemaVersion": "analysis-recovery-quote-v1",
-        "project": project,
-        "runId": failed,
-        "sourceSha256": source["sourceSha256"],
-        "policyVersion": "isolate-schema-v1",
-        "quoteSha256": "e" * 64,
-        "maxCostCny": "5",
-        "remainingCny": "4",
-        "completedStageIds": ["window-1"],
-        "rejectedStageIds": ["window-2"],
-        "plannedWindows": 3,
-        "remainingWindows": 1,
-        "remainingFrames": 9,
-    })
+    recovery.update(
+        {
+            "schemaVersion": "analysis-recovery-quote-v1",
+            "project": project,
+            "runId": failed,
+            "sourceSha256": source["sourceSha256"],
+            "policyVersion": "isolate-schema-v1",
+            "quoteSha256": "e" * 64,
+            "maxCostCny": "5",
+            "remainingCny": "4",
+            "completedStageIds": ["window-1"],
+            "rejectedStageIds": ["window-2"],
+            "plannedWindows": 3,
+            "remainingWindows": 1,
+            "remainingFrames": 9,
+        }
+    )
     detail.get_by_role("button", name="刷新分析状态").click()
     playwright.expect(detail.get_by_text("接续计划包含未发送的 1 窗", exact=False)).to_be_visible()
     playwright.expect(detail.get_by_role("button", name="确认接续", exact=False)).to_be_disabled()
@@ -338,7 +347,9 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             ).json()["batches"][0]["batchId"]
             dialog.get_by_role("button", name="关闭", exact=True).click()
             page.get_by_role("tab", name="素材", exact=True).click()
-            playwright.expect(page.locator(".media-bin .recordings-list button.row").first).to_be_enabled()
+            playwright.expect(
+                page.locator(".media-bin .recordings-list button.row").first
+            ).to_be_enabled()
             assert len(posts) == 1
             page.reload()
             open_project.click()
@@ -350,6 +361,21 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             assert len(posts) == 1
 
             media.bad.remove(bad)
+            stale_reads = []
+
+            def delay_publication(route):
+                response = route.fetch()
+                payload = response.json()
+                runs = payload.get("runs", [])
+                if not stale_reads and any(
+                    run["id"] == original[1] and run["preparedPreview"] for run in runs
+                ):
+                    stale_reads.append(True)
+                    payload["runs"] = [run for run in runs if run["id"] != original[1]]
+                    return route.fulfill(response=response, json=payload)
+                return route.fulfill(response=response)
+
+            page.route("**/api/runs?*", delay_publication)
             batch.get_by_role("button", name="继续导入").click()
             playwright.expect(batch.locator('[data-preparation-state="prepared"]')).to_have_count(
                 3, timeout=15000
@@ -358,6 +384,11 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
                 "rows => rows.map(r => r.dataset.run)"
             )
             assert posts[1] == {"project": project, "resume": batch_id, "timeoutSeconds": 3600}
+            playwright.expect(page.locator(".media-bin .recordings-list button.row")).to_have_count(
+                3
+            )
+            assert stale_reads == [True]
+            page.unroute("**/api/runs?*", delay_publication)
             check_analysis_handoff(page, batch, project, original[0])
             target_run = original[-1]
             batch.locator(f'[data-run="{target_run}"]').get_by_role(

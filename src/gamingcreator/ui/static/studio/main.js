@@ -308,6 +308,9 @@ function App() {
         return () => controller.abort();
     }, []);
 
+    const activeImport = importProgress?.project === project ? importProgress : null;
+    const addedImportRuns = (activeImport?.progress?.items || [])
+        .filter(row => ["prepared", "analysis_started"].includes(row.status)).map(row => row.runId).join(":");
     useEffect(() => {
         if (runsScope.current !== project) {
             runsScope.current = project;
@@ -316,30 +319,34 @@ function App() {
         }
         if (!project) return;
         setStatus("正在读取录像…");
-        latestRuns((signal) => client.runs(project, signal)).then((result) => {
-            if (result.aborted) return;
+        let disposed = false, timer = null;
+        const readyIds = addedImportRuns ? addedImportRuns.split(":") : [];
+        const read = async (attempt = 0) => {
+            const result = await latestRuns(signal => client.runs(project, signal));
+            if (disposed || result.aborted) return;
+            const intent = preparedPreviewIntent.current;
+            const requestedRun = intent?.project === project ? intent.runId : null;
+            const expected = requestedRun ? [...readyIds, requestedRun] : readyIds;
+            const missing = !result.ok || expected.some(id => !result.value.runs.some(r => r.id === id && canPreviewRun(r)));
+            if (expected.length && missing && attempt < 4) {
+                timer = setTimeout(() => void read(attempt + 1), 500 * (attempt + 1));
+            }
             if (!result.ok) return setStatus(result.error.message);
             const list = result.value.runs;
             setRuns(list); setRunsLoaded(true);
             const usable = list.filter(canPreviewRun);
-            const intent = preparedPreviewIntent.current;
-            const requestedRun = intent?.project === project ? intent.runId : null;
-            if (requestedRun) preparedPreviewIntent.current = null;
-            setRunId((previous) => (usable.find((r) => r.id === requestedRun)
+            const previewRun = requestedRun && usable.find(r => r.id === requestedRun);
+            if (previewRun) preparedPreviewIntent.current = null;
+            setRunId((previous) => (previewRun
                 || usable.find((r) => r.id === previous)
                 || usable.find((r) => project === prefs.project && r.id === prefs.runId)
                 || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
             setStatus(usable.length ? "" : "这个项目还没有可预览的录像。");
-        });
+        };
+        void read();
         reloadWorks();
-    }, [project, runsRefreshAt]);
-
-    const activeImport = importProgress?.project === project ? importProgress : null;
-    const addedImportRuns = (activeImport?.progress?.items || [])
-        .filter(row => ["prepared", "analysis_started"].includes(row.status)).map(row => row.runId).join(":");
-    useEffect(() => {
-        if (addedImportRuns) setRunsRefreshAt(n => n + 1);
-    }, [project, addedImportRuns]);
+        return () => { disposed = true; clearTimeout(timer); };
+    }, [project, runsRefreshAt, addedImportRuns]);
     const importDialogOpen = ["import", "history"].includes(projectDialog?.kind) && projectDialog.path === project;
     useEffect(() => {
         if (!activeImport?.live || importDialogOpen) return;
@@ -986,7 +993,7 @@ function Timeline({clock, sourceUrl, onAnalysis, onManualSelection, onPlanSource
                     ${analysis.intervals.map(({event, lane}) => {
                         return html`<button key=${event.eventId} class=${`clip analysis-interval${inBasket.has(event.eventId) ? " in-basket" : ""}`} aria-current=${selected?.eventId === event.eventId} title=${`${timecode(event.startUs)} – ${timecode(event.endUs)} · ${event.displayFacts?.[0] || ""}`}
                             data-start-us=${event.startUs} data-end-us=${event.endUs}
-                            style=${{left: `${event.startUs * scale}px`, width: `${(event.endUs - event.startUs) * scale}px`, top: `${lane * 16 + 1}px`}}
+                            style=${{left: `${event.startUs * scale}px`, width: `${event.startUs === event.endUs ? 3 : (event.endUs - event.startUs) * scale}px`, top: `${lane * 16 + 1}px`}}
                             onClick=${() => onSelect(event)} aria-label=${`片段 ${event.startTimecode}`}></button>`;
                     })}
                 </div>`}
