@@ -1,16 +1,103 @@
 """The Studio preserves ranked slots and only offers actions for verified clips."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import test_preview_clock_align_browser as clock_fixture
 from test_benchmark_source_clock_browser import synthesize
 from test_detail_inspection import refuse_sends
+from test_detail_query import publish_v2_fixture
 from test_inspection_http import workspace
 from test_preview_clock_align_browser import _seed_from_file, seed_playable_project
 
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
+
+
+def test_studio_checks_details_across_recordings_without_a_prior_search(tmp_path, monkeypatch):
+    refuse_sends(monkeypatch)
+    configuration = clock_fixture.CONFIG
+    monkeypatch.setattr(
+        clock_fixture,
+        "CONFIG",
+        replace(
+            configuration,
+            analysis=replace(
+                configuration.analysis,
+                schema_version=2,
+                price_version="fixture-price-v1",
+                vision_prompt_hash="c" * 64,
+            ),
+        ),
+    )
+    original_event = clock_fixture.event_fixture
+
+    def include_first_frame(*args, **kwargs):
+        event = original_event(*args, **kwargs)
+        return replace(event, source_range=replace(event.source_range, start_us=0))
+
+    monkeypatch.setattr(clock_fixture, "event_fixture", include_first_frame)
+    first_id, other_id = "a" * 32, "b" * 32
+    first, other = tmp_path / "first.mp4", tmp_path / "other.mp4"
+    synthesize(first, "zero")
+    synthesize(other, "nonzero")
+    project, _, timeline = _seed_from_file(tmp_path, first, run_id=first_id, source_name=first.name)
+    _seed_from_file(tmp_path, other, run_id=other_id, source_name=other.name)
+    publish_v2_fixture(project, timeline)
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1366, "height": 860})
+            ranked_requests = []
+            page.on(
+                "request",
+                lambda request: (
+                    ranked_requests.append(request.url)
+                    if request.url.endswith("/api/search-project")
+                    else None
+                ),
+            )
+            page.goto(f"{base}/studio")
+            search = page.locator(".clip-search")
+            search.get_by_label("搜索方式").select_option("detail")
+            scope = search.get_by_label("搜索范围")
+            scope.select_option("all")
+            details = search.locator(".search-detail-check")
+            playwright.expect(details).to_contain_text("核对 2 段已完整分析的录像")
+            details.get_by_label("细节描述").fill("白发")
+            details.get_by_role("button", name="解析细节条件").click()
+            details.get_by_label("精分析版本").select_option("v2")
+            confirm = details.get_by_role("button", name="确认核对所选录像")
+            with page.expect_response("**/api/match-project-details") as pending:
+                confirm.click()
+            response = pending.value
+            assert response.ok
+            body = response.request.post_data_json
+            assert set(body["runs"]) == {first_id, other_id}
+            assert body["status"] == "full" and body["snapshot"] is None and body["limit"] == 10
+            report = response.json()
+            assert report["paidRequestsSent"] == 0 and report["ordinarySearches"] == 0
+            playwright.expect(details.get_by_role("status")).to_have_text(
+                "符合 1 · 部分符合 0 · 不符合 0 · 未核验 1"
+            )
+            hit = details.locator(".hit")
+            playwright.expect(hit).to_have_attribute("data-run-id", first_id)
+            playwright.expect(hit).to_have_attribute("data-detail-status", "full")
+            hit.locator(".hit-main").click()
+            playwright.expect(
+                page.get_by_label("预览窗").get_by_label("预览进度")
+            ).to_have_attribute("min", str(timeline.events[0].source_range.start_us))
+            hit.get_by_role("button", name="加入片段篮").click()
+            playwright.expect(page.locator(".basket .hit")).to_have_count(1)
+            scope.select_option("current")
+            playwright.expect(details).to_contain_text("核对 1 段已完整分析的录像")
+            playwright.expect(details.locator(".hit")).to_have_count(0)
+            playwright.expect(details.get_by_label("细节描述")).to_have_value("")
+            assert ranked_requests == []
+        finally:
+            browser.close()
 
 
 def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeypatch):
