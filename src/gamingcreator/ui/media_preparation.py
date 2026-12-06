@@ -16,11 +16,6 @@ from uuid import uuid4
 
 from gamingcreator.application.entitlements import EntitlementError
 from gamingcreator.application.media_batch import MediaBatchPlan
-from gamingcreator.cli.main import (
-    _media_preparation_config,
-    execute_prepare_media_batch,
-    require_resumable_project,
-)
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.entitlement_usage import (
     preparation_key,
@@ -30,6 +25,11 @@ from gamingcreator.infrastructure.entitlement_usage import (
 from gamingcreator.infrastructure.local_files import LocalInputReader
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles
+from gamingcreator.infrastructure.media_preparation_runtime import (
+    execute_prepare_media_batch,
+    require_media_preparation_config,
+    require_resumable_project,
+)
 
 PROFILES = {
     "frames": "config.example.json",
@@ -181,7 +181,7 @@ class MediaPreparationJobs:
                 ) from None
             try:
                 plan, _, _ = MediaBatchFiles(project, batch_id).load()
-                _media_preparation_config(plan.config)
+                require_media_preparation_config(plan.config)
             except (OSError, ValueError, AppError):
                 raise _invalid("原批次资料无法核对，请保留文件并检查后再继续。") from None
             arguments["resume"] = batch_id
@@ -207,7 +207,7 @@ class MediaPreparationJobs:
                 if (self.repository / ".gamingcreator-app.json").is_file():
                     config_directory /= "docs/references/media-preparation"
                 config_path = config_directory / PROFILES[profile]
-                _media_preparation_config(LocalInputReader().load_config(config_path))
+                require_media_preparation_config(LocalInputReader().load_config(config_path))
                 config_bytes = config_path.read_bytes()
             except (InvalidOperation, ValueError, OSError, AppError):
                 raise _invalid("准备方案或以后每段分析上限无效。") from None

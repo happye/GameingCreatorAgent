@@ -10,7 +10,7 @@ P024 实拍从 1V1 缺口找素材、带回原镜头、保存重开。漫画群�
 
 第 3 批按镜头旁白已从 Edge 实拍验证相邻两段合成、改一段、保存重开、MP4 与 SRT。产物在 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`，声音和创作质量留待人评。
 
-《奇迹暖暖》和《饥困荒野》实拍批量准备已验证停止、刷新、继续及打开分析卡。原批次与录像 ID 保留，首段直接复用，零视觉发送。证据 `.cache/scratch/studio-prepare-resume-bcef6f/`。
+共用准备服务实测两段录像依次出现、停止后刷新续跑且保留原 ID。见[验收记录](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)。
 
 按第 2 批继续。Edge 实拍验证语音、画面文字可回看、入篮并在刷新后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后仍可查看原分析、定位 88 秒并直接剪辑。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。分析接续真发与正式人评待做。
 

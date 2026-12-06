@@ -131,3 +131,4 @@ Edge 导入《奇迹暖暖》和《饥困荒野》。试验让第二条在开始
 - Edge 实拍从素材页把《异人之下》带进剪辑，预览两条录像、解析和回填需求、回读活动备忘。生成途中刷新仍可找回待选方案。先后查看按原片和高分开场方案，回到按原片方案选用并导出。零模型调用。证据 `.cache/scratch/studio-user-feedback-20261205/evidence.json`。
 - 默认设置的 Edge 从发布页写出 12,856,759 字节 B 站 ZIP，七项均通过校验。自动化以真实浏览器私有可写文件代替 Windows 保存路径选取。后端完整性校验和本机导出目录入口保留。B 站账号原型显示未登录。证据 `.cache/scratch/studio-publish-feedback-20261204-default/evidence.json`。
 - 12 月 6 日，Edge 在原 `test03` 读回 29/30 和补窗所需 9 帧；另在发布页走浏览器原生附件下载分支，保存 12,856,759 字节的 B 站 ZIP，七项均通过校验。两个复验只使用读取请求。证据 `.cache/scratch/studio-shared-runtime-9fe5fe/evidence.json`。
+- 12 月 6 日，Studio 改用共用准备服务后，Edge 实拍复验两段录像陆续进入列表，点开第二段即可播放。另测停止、刷新、续跑，原批次和两个录像 ID 一致。使用隔离本机用量账本和自动提供的原片路径，实际由 FFmpeg 准备。证据 `.cache/scratch/studio-shared-prepare-visible-9e28eb/` 与 `.cache/scratch/studio-shared-prepare-resume-38c039/`。

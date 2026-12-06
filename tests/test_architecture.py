@@ -48,11 +48,6 @@ def test_imports_follow_layer_direction_and_domain_has_no_io_dependencies() -> N
             "execute_bind_benchmark",
             "execute_freeze_benchmark",
         },
-        "ui/media_preparation.py": {
-            "_media_preparation_config",
-            "execute_prepare_media_batch",
-            "require_resumable_project",
-        },
         "ui/service.py": {
             "execute_project_detail_match",
             "execute_project_search",

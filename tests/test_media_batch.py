@@ -17,7 +17,7 @@ from test_analyze_v2 import window_bundle
 
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.infrastructure import analysis_runtime
+from gamingcreator.infrastructure import analysis_runtime, media_preparation_runtime
 from gamingcreator.infrastructure.ffmpeg_media import write_manifest
 from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -112,7 +112,7 @@ def batch(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     media = CopyMedia(bundles)
-    monkeypatch.setattr(cli, "FfmpegMediaProcessor", lambda repository: media)
+    monkeypatch.setattr(media_preparation_runtime, "FfmpegMediaProcessor", lambda _: media)
     monkeypatch.setattr(cli, "execute_search", forbidden)
     for name in ("LocalAsrProvider", "HttpxVisionTransport", "BudgetLedger"):
         monkeypatch.setattr(analysis_runtime, name, forbidden)
@@ -145,7 +145,9 @@ async def task_snapshot(project, rows):
         await store.close()
 
 
-def test_bad_middle_item_continues_and_repaired_item_reuses_frozen_batch(batch, monkeypatch):
+def test_bad_middle_item_continues_and_repaired_item_reuses_frozen_batch(
+    batch, monkeypatch, capsys
+):
     project, input_path, config_path, media, execute = batch
 
     async def scenario():
@@ -153,6 +155,15 @@ def test_bad_middle_item_continues_and_repaired_item_reuses_frozen_batch(batch, 
         media.bad.add(sources[1])
         first = await execute()
         assert first["status"] == "partial" and first["exitCode"] == 2
+        progress = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+        assert progress[0] == {
+            "schemaVersion": "media-batch-progress-v1",
+            "batchId": first["batchId"],
+            "status": "running",
+            "finishedItems": 0,
+            "totalItems": 3,
+        }
+        assert progress[-1] == progress[0] | {"status": "partial", "finishedItems": 3}
         assert [row["status"] for row in first["items"]] == ["prepared", "failed", "prepared"]
         files = MediaBatchFiles(project, first["batchId"])
         plan, state, _ = files.load()
@@ -374,13 +385,13 @@ def test_trace_appearing_before_the_batch_lock_is_refused_under_the_lock(batch, 
         with pytest.raises(KeyboardInterrupt):
             await execute()
         monkeypatch.setattr(cli.SqliteTimelineStore, "open", original)
-        acquire = cli.MediaBatchFiles.acquire
+        acquire = MediaBatchFiles.acquire
 
         def acquire_after_another_writer(files):
             (project / "runs").mkdir()
             acquire(files)
 
-        monkeypatch.setattr(cli.MediaBatchFiles, "acquire", acquire_after_another_writer)
+        monkeypatch.setattr(MediaBatchFiles, "acquire", acquire_after_another_writer)
         monkeypatch.setattr(media, "probe", forbidden)
         with pytest.raises(AppError) as refused:
             await execute(resume=next((project / "media-batches").iterdir()).name)
@@ -522,13 +533,13 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from test_media_batch import CopyMedia, forbidden
 from gamingcreator.cli import main as cli
-from gamingcreator.infrastructure import analysis_runtime
+from gamingcreator.infrastructure import analysis_runtime, media_preparation_runtime
 class WaitingMedia(CopyMedia):
     async def preprocess(self, source, output, parameters, context):
         Path(sys.argv[5]).write_text(context.run_id)
         await asyncio.Event().wait()
 media = WaitingMedia(pickle.loads(Path(sys.argv[2]).read_bytes()))
-cli.FfmpegMediaProcessor = lambda repository: media
+media_preparation_runtime.FfmpegMediaProcessor = lambda repository: media
 analysis_runtime.LocalAsrProvider = forbidden
 analysis_runtime.HttpxVisionTransport = forbidden
 analysis_runtime.BudgetLedger = forbidden

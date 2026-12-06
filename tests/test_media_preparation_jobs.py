@@ -66,11 +66,14 @@ def hashes(root):
     }
 
 
-def test_three_prepared_tasks_live_progress_and_fresh_manager_reads_saved_history(preparation):
+def test_three_prepared_tasks_live_progress_and_fresh_manager_reads_saved_history(
+    preparation, capsys
+):
     jobs, document, media = preparation
     job = jobs.submit(document)
     done = wait_job(jobs, job)
     assert done["status"] == "finished"
+    assert "media-batch-progress-v1" not in capsys.readouterr().err
     assert done["progress"]["batchId"] == done["batchId"]
     assert [row["status"] for row in done["progress"]["items"]] == ["prepared"] * 3
     assert {row["sourceName"] for row in done["progress"]["items"]} == {
