@@ -149,3 +149,38 @@ def test_browser_cost_history_keeps_reservations_and_escapes_metadata(tmp_path, 
         finally:
             browser.close()
     assert snapshot(project) == before
+
+
+def test_studio_completed_recording_opens_read_only_detail_ledger(tmp_path, monkeypatch):
+    playwright = pytest.importorskip("playwright.sync_api")
+    project, _, timeline = seed_project(tmp_path)
+    cost_fixture(project, timeline, known=False)
+    refuse_sends(monkeypatch)
+    before = snapshot(project)
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            paid_requests = []
+            page.on(
+                "request",
+                lambda request: (
+                    paid_requests.append(request.url) if request.method == "POST" else None
+                ),
+            )
+            page.goto(base + "/studio?" + urlencode({"project": "artifacts/project"}))
+            page.get_by_role("button", name="分析记录", exact=True).click()
+            dialog = page.get_by_role("dialog", name="分析素材")
+            history = (
+                dialog.locator("details")
+                .filter(has=page.get_by_text("精分析费用记录", exact=True))
+                .first
+            )
+            with page.expect_request(lambda request: "/api/detail-cost-history?" in request.url):
+                history.locator("summary").first.click()
+            playwright.expect(history).to_contain_text("1 次费用未知 · 预留 ¥2")
+            playwright.expect(history).to_contain_text("占用 ¥2")
+            assert not paid_requests
+        finally:
+            browser.close()
+    assert snapshot(project) == before

@@ -281,6 +281,56 @@ export function AnalysisCost({cost}) {
         ${unknown === null ? "" : unknown ? `另有 ${unknown} 次费用未确认。` : ""}</p>`;
 }
 
+const detailMoney = value => typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? `¥${value}` : "未知";
+const detailStates = {planned: "待核对发送状态", completed: "完成", failed: "失败", cancelled: "取消", recorded: "历史记录"};
+
+function DetailCostSummary({title, data, reconciled}) {
+    return html`<section class="field">
+        <strong>${title}</strong>
+        <p class="hint">${data.attemptCount} 次尝试 · 已知估价 ${detailMoney(data.knownEstimatedCostCny)} · 占用 ${detailMoney(data.commitmentCny)}</p>
+        ${data.unknownCostCount > 0 && html`<p class="hint">${data.unknownCostCount} 次费用未知 · 预留 ${detailMoney(data.unknownReservedCny)}</p>`}
+        ${reconciled?.confirmedNoChargeCount > 0 && html`<p class="hint">${reconciled.confirmedNoChargeCount} 次经人工核实未扣费。核对后占用 ${detailMoney(reconciled.reconciledCommitmentCny)}。</p>`}
+    </section>`;
+}
+
+function DetailCostHistory({project, runId}) {
+    const active = useRef(null);
+    const [report, setReport] = useState(null);
+    const [error, setError] = useState("");
+    const [limit, setLimit] = useState(5);
+    useLayoutEffect(() => () => active.current?.abort(), []);
+    const load = async () => {
+        active.current?.abort();
+        const controller = new AbortController();
+        active.current = controller;
+        setError("");
+        try {
+            const value = await client.api("/api/detail-cost-history", {project, run: runId}, {signal: controller.signal});
+            if (value.schemaVersion !== "detail-refinement-cost-history-v1" || value.runId !== runId
+                || value.currency !== "CNY" || !value.summary || !value.sharedCommitment || !Array.isArray(value.attempts)) {
+                throw Error("费用记录和当前录像对不上。");
+            }
+            if (!controller.signal.aborted) setReport(value);
+        } catch (reason) {
+            if (!controller.signal.aborted) setError(reason.message);
+        }
+    };
+    return html`<details class="group" onToggle=${event => { if (event.currentTarget.open && !report) void load(); }}>
+        <summary>精分析费用记录</summary>
+        ${error ? html`<p role="alert">${error}</p><button class="btn ghost" type="button" onClick=${load}>重试读取</button>`
+            : !report ? html`<p class="hint" role="status">正在读取费用记录…</p>` : html`
+                <${DetailCostSummary} title="此录像的精分析版本" data=${report.summary} reconciled=${report.humanBillingSummary} />
+                <${DetailCostSummary} title="项目的全部精分析" data=${report.sharedCommitment} reconciled=${report.sharedHumanBillingSummary} />
+                ${report.attempts.slice(-limit).reverse().map(attempt => html`<details class="field">
+                    <summary>${detailStates[attempt.status] || "待核对"} · 第 ${attempt.attemptNo} 次 · 估价 ${detailMoney(attempt.estimatedCostCny)}</summary>
+                    <p class="hint">原预留 ${detailMoney(attempt.reservationCny)}${attempt.errorCode ? ` · ${attempt.errorCode}` : ""}</p>
+                    ${attempt.metadata?.actualModel && html`<p class="hint">模型 ${attempt.metadata.actualModel} · 请求编号 ${attempt.metadata.requestId || "未记录"}</p>`}
+                </details>`)}
+                ${report.attempts.length > limit && html`<button class="btn ghost" type="button" onClick=${() => setLimit(n => n + 5)}>显示更早 5 次</button>`}
+                ${report.attemptsTruncated && html`<p class="hint">共 ${report.totalAttemptCount} 次。较早的记录已纳入金额汇总。</p>`}`}
+    </details>`;
+}
+
 function AnalysisStatus({job, onCancel, onDone}) {
     const jump = analysisJumpRun(job);
     const progress = job.task?.progress;
@@ -428,6 +478,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
         ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
         ${!state.job && html`<${AnalysisCost} cost=${state.cost} />`}
+        ${direct && html`<${DetailCostHistory} key=${`${project}:${row.runId}`} project=${project} runId=${row.runId} />`}
         ${gap && html`<${CoverageGap} project=${project} row=${row} task=${gap} onDone=${onDone} />`}
         ${state.done && onDone ? html`<p role="status">这段已经分析完了。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
