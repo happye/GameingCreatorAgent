@@ -206,6 +206,7 @@ def check_batch_analysis_recovery(page, project, runs):
     failed, completed, excluded = runs
     requests = []
     recovery = {}
+    status_available = False
     terminal = {
         "schemaVersion": "analysis-batch-v1",
         "project": project,
@@ -220,15 +221,24 @@ def check_batch_analysis_recovery(page, project, runs):
             },
         ],
     }
+    running = {
+        **terminal,
+        "status": "running",
+        "items": [{"runId": failed, "status": "running"}, {"runId": completed, "status": "queued"}],
+    }
 
     def respond(route):
         request = route.request
         path = urlsplit(request.url).path
         if request.method == "POST":
             requests.append((path, request.post_data_json))
-            return route.fulfill(status=202, json=terminal)
+            return route.fulfill(status=202, json=running)
         if path == "/api/analyze-batch":
-            return route.fulfill(json=terminal) if requests else route.fulfill(status=404)
+            if not requests:
+                return route.fulfill(status=404)
+            if not status_available:
+                return route.fulfill(status=503, json={"message": "分析状态暂不可用"})
+            return route.fulfill(json=terminal)
         if path == "/api/analyze-recovery" and recovery:
             return route.fulfill(json=recovery)
         return route.fulfill(status=404, json={"message": "费用状态未确认，请先核对账本"})
@@ -251,9 +261,12 @@ def check_batch_analysis_recovery(page, project, runs):
     playwright.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("单独确认安全接续")
     dialog.get_by_label("同意分析以上素材", exact=False).check()
     dialog.get_by_role("button", name="开始批量分析").click()
+    playwright.expect(dialog.get_by_role("alert")).to_contain_text("正在重试。分析状态暂不可用")
+    status_available = True
     playwright.expect(dialog.get_by_role("status")).to_contain_text(
         "部分完成 · 1 / 2 段完成 · 1 段失败"
     )
+    playwright.expect(dialog.get_by_role("alert")).to_have_count(0)
     dialog.get_by_role("button", name="关闭", exact=True).click()
     open_batch.click()
     dialog.get_by_role("button", name="查看接续选项").click()

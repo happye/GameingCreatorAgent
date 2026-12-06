@@ -57,6 +57,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
     const [consent, setConsent] = useState(false);
     const [busy, setBusy] = useState(true);
     const [error, setError] = useState("");
+    const [pollError, setPollError] = useState("");
     const [batch, setBatch] = useState(null);
     const dialog = useRef(null);
     useEffect(() => { dialog.current?.showModal(); }, []);
@@ -71,8 +72,10 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         if (!batch || !ACTIVE.includes(batch.status)) return;
         const controller = new AbortController();
         const timer = setTimeout(() => readBatch(project, controller.signal, batch.batchId)
-            .then(setBatch).catch(reason => {
-                if (!controller.signal.aborted) { setError(reason.message); setBatch({...batch}); }
+            .then(next => {
+                if (!controller.signal.aborted) { setPollError(""); setBatch(next); }
+            }).catch(reason => {
+                if (!controller.signal.aborted) { setPollError(reason.message); setBatch({...batch}); }
             }), 1200);
         return () => { clearTimeout(timer); controller.abort(); };
     }, [batch, project]);
@@ -114,7 +117,10 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         finally { setBusy(false); }
     };
     const stop = async () => {
-        try { setBatch(verifyBatch(await client.api(endpoint + "-cancel", {}, {body: {project, batch: batch.batchId}}), project)); }
+        try {
+            setBatch(verifyBatch(await client.api(endpoint + "-cancel", {}, {body: {project, batch: batch.batchId}}), project));
+            setPollError("");
+        }
         catch (reason) { setError(reason.message); }
     };
     return html`<dialog class="project-dialog batch-analysis-dialog" aria-label="批量分析" ref=${dialog}
@@ -123,6 +129,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
             <button class="btn ghost" type="button" disabled=${busy} title="关掉窗口后批次继续" onClick=${onClose}>关闭</button>
         </header>
         ${error && html`<p role="alert">${error}</p>`}
+        ${pollError && html`<p role="alert">暂时无法刷新批量分析进度，正在重试。${pollError}</p>`}
         ${inspected ? html`<section aria-label="单条录像的分析接续">
             <button class="btn ghost" type="button" onClick=${() => setInspectId(null)}>返回批量分析</button>
             <h3>${inspected.sourceName}</h3>
