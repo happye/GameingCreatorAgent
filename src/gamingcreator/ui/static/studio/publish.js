@@ -341,42 +341,69 @@ function CoverField({savedSrc, preview, thumbs, coverFrame, coverTitle, titleErr
 
 function LocalPackageFiles({project, pkg}) {
     const [saved, setSaved] = useState(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+    const [recover, setRecover] = useState(false);
+    const operation = useRef(false);
     const path = saved?.path || pkg.localPath;
     const zipUrl = `${jobPath(pkg.jobId)}/package-files/package.zip?download=1`;
     const zipName = pkg.downloadName || "package.zip";
-    const save = async () => {
-        setBusy(true); setMessage("");
+    const runSave = async (action) => {
+        if (operation.current) return;
+        operation.current = true;
+        setBusy(true);
+        setMessage("");
+        try {
+            await action();
+        } finally {
+            operation.current = false;
+            setBusy(false);
+        }
+    };
+    const save = () => runSave(async () => {
         try {
             setSaved(await client.api("/api/creation/package-export", {}, {body: {projectId: project, jobId: pkg.jobId}}));
             setMessage("已保存到本机导出目录。");
-        } catch (error) { setMessage(error.message); }
-        finally { setBusy(false); }
-    };
-    const downloadZip = async (event) => {
-        if (busy) { event.preventDefault(); return; }
+        } catch (error) {
+            setRecover(true);
+            setMessage(`保存到本机导出目录失败：${error.message}。可以重试，或直接交给浏览器下载 ZIP。`);
+        }
+    });
+    const downloadZip = (event) => {
+        if (operation.current) { event.preventDefault(); return; }
         if (typeof window.showSaveFilePicker !== "function") return;
         event.preventDefault();
-        setBusy(true); setMessage("");
-        try {
-            const file = await window.showSaveFilePicker({
-                suggestedName: zipName,
-                types: [{description: "ZIP 压缩包", accept: {"application/zip": [".zip"]}}],
-            });
-            const response = await fetch(zipUrl);
-            if (!response.ok || !response.body || response.headers.get("Content-Type") !== "application/zip") {
-                throw new Error("无法读取此平台包。请检查包状态后重试。");
+        void runSave(async () => {
+            let phase = "select";
+            try {
+                const file = await window.showSaveFilePicker({
+                    suggestedName: zipName,
+                    types: [{description: "ZIP 压缩包", accept: {"application/zip": [".zip"]}}],
+                });
+                phase = "read";
+                const response = await fetch(zipUrl);
+                if (!response.ok || !response.body || response.headers.get("Content-Type") !== "application/zip") {
+                    throw new Error("无法读取此平台包。请检查包状态后重试。");
+                }
+                phase = "write";
+                await response.body.pipeTo(await file.createWritable());
+                setRecover(false);
+                setMessage(`已保存 ZIP：${file.name}`);
+            } catch (error) {
+                setRecover(true);
+                const reason = phase === "select" ? (error?.name === "AbortError" ? "已取消选择保存位置。" : "无法打开保存位置。")
+                    : phase === "read" ? "无法读取此平台包。请检查包状态后重试。" : "无法将 ZIP 写入所选位置。";
+                setMessage(`${reason}可以直接交给浏览器下载 ZIP，或保存到本机导出目录。`);
             }
-            await response.body.pipeTo(await file.createWritable());
-            setMessage(`已保存 ZIP：${file.name}`);
-        } catch (error) {
-            setMessage(error.name === "AbortError" ? "没有保存 ZIP。可以再次选择位置，或保存到本机导出目录。"
-                : `${error.message} 也可以保存到本机导出目录。`);
-        } finally { setBusy(false); }
+        });
     };
     return html`<div class="field">
         ${path && html`<p class="hint" style=${{overflowWrap: "anywhere"}}>${saved ? "导出文件" : "本机生成文件"} ${path}</p>`}
         <div class="actions-row">
             <a class="btn" href=${zipUrl} download=${zipName} onClick=${downloadZip} aria-disabled=${busy}>下载平台包（zip）</a>
+            ${recover && html`<a class="btn ghost" href=${zipUrl} download=${zipName} aria-disabled=${busy}
+                onClick=${event => {
+                    if (operation.current) { event.preventDefault(); return; }
+                    setMessage("已交给浏览器下载。若下载未开始，可以保存到本机导出目录。");
+                }}>直接下载 ZIP</a>`}
             <button type="button" class="btn" disabled=${busy} onClick=${save}>${busy ? "正在保存…" : "保存到本机导出目录"}</button>
             ${path && html`<button type="button" class="btn ghost" onClick=${() => void client.copyText(
                 saved?.directory || path, () => setMessage("已复制本机路径。"), () => setMessage(saved?.directory || path)

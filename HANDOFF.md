@@ -4,7 +4,7 @@
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
 
-Edge 实测从素材页为两段原片生成代理，预览可切回原片。细节核对、证据和项目缺口已接通。`test03` 仍有 29 窗，模拟补齐 30/30，真实发送待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
+Edge 实测两段原片生成代理，以及模拟选址拒绝后的直接下载 ZIP 与本机导出。`test03` 仍有 29 窗，模拟补齐 30/30，真实发送待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
 
 P024 实拍从 1V1 缺口找素材、带回原镜头、保存重开。漫画群星旧方案也可带回同项目已分析的《代号 Atom》，先另存保留剪辑的来源扩充版本，再确认换镜并重开。零模型调用。证据 `.cache/scratch/studio-gap-external-20261203/`。
 

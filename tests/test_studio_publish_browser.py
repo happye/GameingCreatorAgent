@@ -66,7 +66,17 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
         path = request.url.split("://", 1)[1].split("/", 1)[1]
         path = "/" + path.split("?", 1)[0]
         if path == f"/api/creation/jobs/{PKG}/package-files/package.zip":
+            posted.setdefault("zip_requests", []).append(request.method)
             return route.continue_()
+        if path == "/api/creation/package-export":
+            posted["local_export"] = request.post_data_json
+            return route.fulfill(
+                json={
+                    "filename": "bilibili-package.zip",
+                    "path": str(exported_path),
+                    "directory": str(exported_path.parent),
+                }
+            )
         if path == "/api/creation/jobs":
             jobs = [
                 {
@@ -160,6 +170,7 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             return route.fulfill(json=package)
         return route.continue_()
 
+    exported_path = service.repository / "artifacts/project/exports/bilibili-package.zip"
     server = create_server("127.0.0.1", 0, service.repository)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
@@ -225,6 +236,57 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             playwright.expect(link).to_have_attribute("download", "package.zip")
             page.get_by_text("投稿账号（原型）", exact=True).click()
             playwright.expect(page.get_by_text("B站 · 未登录 · 暂未开放连接")).to_be_visible()
+            direct = page.get_by_role("link", name="直接下载 ZIP")
+            local = page.get_by_role("button", name="保存到本机导出目录")
+            playwright.expect(direct).to_have_count(0)
+            page.evaluate("""() => {
+                window.showSaveFilePicker = async () => { throw new DOMException("cancel", "AbortError"); };
+            }""")
+            link.click()
+            playwright.expect(page.get_by_text("已取消选择保存位置。", exact=False)).to_be_visible()
+            playwright.expect(direct).to_be_visible()
+            playwright.expect(local).to_be_enabled()
+            assert "zip_requests" not in posted and "local_export" not in posted
+
+            page.evaluate("""() => {
+                window.pickerDenied = 0;
+                window.showSaveFilePicker = async () => {
+                    window.pickerDenied++;
+                    throw new DOMException("denied", "NotAllowedError");
+                };
+            }""")
+            link.click()
+            playwright.expect(page.get_by_text("无法打开保存位置。", exact=False)).to_be_visible()
+            with page.expect_download() as browser_fallback:
+                direct.click()
+            assert browser_fallback.value.suggested_filename == "package.zip"
+            assert browser_fallback.value.path().read_bytes() == package_bytes
+            assert page.evaluate("window.pickerDenied") == 1 and "local_export" not in posted
+
+            page.evaluate("""() => {
+                window.showSaveFilePicker = async () => ({
+                    name: "package.zip",
+                    async createWritable() {
+                        return new WritableStream({write() { throw new Error("test stream failure"); }});
+                    },
+                });
+            }""")
+            archive_route = "**/package-files/package.zip?*"
+            page.route(archive_route, lambda route: route.fulfill(status=404, body=""), times=1)
+            link.click()
+            playwright.expect(page.get_by_text("无法读取此平台包。", exact=False)).to_be_visible()
+            link.click()
+            playwright.expect(
+                page.get_by_text("无法将 ZIP 写入所选位置。", exact=False)
+            ).to_be_visible()
+            playwright.expect(direct).to_be_visible()
+            local.click()
+            playwright.expect(
+                page.get_by_text("已保存到本机导出目录。", exact=True)
+            ).to_be_visible()
+            playwright.expect(page.get_by_text(str(exported_path), exact=False)).to_be_visible()
+            assert posted["local_export"] == {"projectId": "artifacts/project", "jobId": PKG}
+
             page.evaluate("""() => {
                 window.showSaveFilePicker = async ({suggestedName}) => {
                     const directory = await navigator.storage.getDirectory();
