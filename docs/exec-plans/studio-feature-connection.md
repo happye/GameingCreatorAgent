@@ -132,3 +132,5 @@ Edge 导入《奇迹暖暖》和《饥困荒野》。试验让第二条在开始
 - 默认设置的 Edge 从发布页写出 12,856,759 字节 B 站 ZIP，七项均通过校验。自动化以真实浏览器私有可写文件代替 Windows 保存路径选取。后端完整性校验和本机导出目录入口保留。B 站账号原型显示未登录。证据 `.cache/scratch/studio-publish-feedback-20261204-default/evidence.json`。
 - 12 月 6 日，Edge 在原 `test03` 读回 29/30 和补窗所需 9 帧；另在发布页走浏览器原生附件下载分支，保存 12,856,759 字节的 B 站 ZIP，七项均通过校验。两个复验只使用读取请求。证据 `.cache/scratch/studio-shared-runtime-9fe5fe/evidence.json`。
 - 12 月 6 日，Studio 改用共用准备服务后，Edge 实拍复验两段录像陆续进入列表，点开第二段即可播放。另测停止、刷新、续跑，原批次和两个录像 ID 一致。使用隔离本机用量账本和自动提供的原片路径，实际由 FFmpeg 准备。证据 `.cache/scratch/studio-shared-prepare-visible-9e28eb/` 与 `.cache/scratch/studio-shared-prepare-resume-38c039/`。
+- 12 月 6 日，在原片的隔离项目中复验分析运行服务迁移。Edge 保留 29 窗，只给本地模拟响应送出 9 张画面，补齐后可搜索，真实项目与套餐账本校验一致。证据 `.cache/scratch/studio-shared-gap-proof-b00178/`。
+- 12 月 6 日，Edge 在隔离项目预览《异人之下》的按原片顺序和高分开场方案。两列各显示两处差异，切换时仍是待选方案，用户选用后才生成剪辑时间轴，只有所选方案发起渲染。移除已经没有 Studio 入口的旧长对照代码。证据 `.cache/scratch/studio-simple-compare-762dd0/`。

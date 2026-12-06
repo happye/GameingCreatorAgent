@@ -143,7 +143,6 @@ ASSETS = {
         "studio/structure_feedback.js",
         "text/javascript; charset=utf-8",
     ),
-    "/assets/studio/compare.js": ("studio/compare.js", "text/javascript; charset=utf-8"),
     "/assets/studio/multitrack.js": ("studio/multitrack.js", "text/javascript; charset=utf-8"),
     "/assets/studio/clip_drafts.js": ("studio/clip_drafts.js", "text/javascript; charset=utf-8"),
     "/assets/studio/clipedit.js": ("studio/clipedit.js", "text/javascript; charset=utf-8"),

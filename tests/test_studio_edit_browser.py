@@ -81,6 +81,25 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                 "segments": [{**segment, "startUs": 0, "endUs": 2_000_000}],
             },
         ]
+        if template == "hook-first":
+            plans = [
+                {
+                    "id": "hook-first",
+                    "structure": "高分开场预案",
+                    "ready": True,
+                    "gaps": [],
+                    "scriptStatus": "draft",
+                    "segments": [
+                        {
+                            **segment,
+                            "startUs": start,
+                            "endUs": start + 1_000_000,
+                            "scriptDraft": f"高分镜头 {number}",
+                        }
+                        for number, start in enumerate(range(500_000, 7_000_000, 2_000_000), 1)
+                    ],
+                }
+            ]
         write_creation(
             output,
             {
@@ -124,25 +143,49 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             assert rates == [None, 2]
             page.get_by_role("tab", name="剪辑").click()
             # P019: one sentence fills only the fields it states, after an explicit click.
-            page.get_by_label("一句话需求", exact=True).fill(
-                "给新玩家做《句子游戏》30秒高光，发抖音"
-            )
+            sentence = page.get_by_label("一句话需求", exact=True)
+            original = "给新玩家做《句子游戏》30秒高光，发抖音"
+            sentence.fill(original)
             page.get_by_role("button", name="解析", exact=True).click()
-            playwright.expect(page.get_by_role("status", name="一句话需求状态")).to_contain_text(
-                "时长：30 秒"
-            )
-            page.get_by_role("button", name="填入需求").click()
+            parsed = page.get_by_role("status", name="一句话需求状态")
+            playwright.expect(parsed).to_contain_text("时长：30 秒")
+            sentence.fill(original.replace("30秒", "45秒"))
+            playwright.expect(parsed).to_contain_text("时长：30 秒")
+            fill_brief = page.get_by_role("button", name="填入需求")
+            playwright.expect(fill_brief).to_be_disabled()
+            sentence.fill(original)
+            fill_brief.click()
             playwright.expect(page.locator(".brief input.input").first).to_have_value("句子游戏")
             playwright.expect(page.get_by_label("秒数")).to_have_value("30")
             playwright.expect(page.locator(".brief select").first).to_have_value("highlight")
             page.locator(".brief .runs input[type=checkbox]").check()
             page.locator(".brief input.input").first.fill("测试游戏")
-            page.get_by_role("button", name="预览剪辑方案").click()
+            preview = page.get_by_role("button", name="预览剪辑方案")
+            with page.expect_response(
+                lambda r: r.request.method == "POST" and r.url.endswith("/api/creation/plans")
+            ) as first:
+                preview.click()
+            first_plan_job_id = first.value.json()["jobId"]
             proposal = page.get_by_label("待选方案", exact=True)
             playwright.expect(proposal).to_contain_text("测试录像")
             playwright.expect(page.locator(".timeline .clip")).to_have_count(0)
             playwright.expect(page.get_by_role("button", name="导出成片")).to_be_disabled()
-            page.get_by_role("button", name="选用并打开剪辑").click()
+            page.get_by_label("剪辑结构", exact=True).select_option("hook-first")
+            preview.click()
+            playwright.expect(proposal).to_have_attribute("data-plan-id", "hook-first")
+            compare = page.locator("details").filter(has_text="对照两个方案")
+            compare.get_by_text("对照两个方案", exact=True).click()
+            playwright.expect(compare).to_contain_text("4 个位置不同，显示最早的 2 个差异")
+            playwright.expect(compare.locator(".pair .hint")).to_have_count(4)
+            playwright.expect(compare).to_contain_text("高分镜头 1")
+            playwright.expect(compare).to_contain_text("测试录像 0.00–2.00 秒")
+            playwright.expect(compare).not_to_contain_text("高分镜头 3")
+            compare.get_by_role("button", name="查看这套方案").click()
+            playwright.expect(proposal).to_have_attribute("data-plan-id", "showcase")
+            playwright.expect(page.locator(".plan")).to_have_count(0)
+            playwright.expect(page.locator(".timeline .clip")).to_have_count(0)
+            playwright.expect(page.get_by_role("button", name="导出成片")).to_be_disabled()
+            proposal.get_by_role("button", name="选用并打开剪辑").click()
             playwright.expect(page.locator(".plan")).to_have_count(1)
             playwright.expect(page.locator(".plan").first).to_have_attribute("aria-current", "true")
             playwright.expect(page.locator(".timeline .clip")).to_have_count(2)
@@ -157,6 +200,7 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             ) as submitted:
                 page.get_by_role("button", name="导出成片").click()
             body = json.loads(submitted.value.post_data)
+            assert body["planJobId"] == first_plan_job_id and body["planId"] == "showcase"
             assert body["subtitleMode"] == "burn" and body["subtitleStyle"] == "boxed"
             playwright.expect(page.locator("a[download]")).to_have_attribute(
                 "href", re.compile(r"^/api/creation/jobs/[0-9a-f]{32}/video\?download=1$")
