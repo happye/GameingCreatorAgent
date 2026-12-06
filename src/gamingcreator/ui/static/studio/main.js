@@ -13,6 +13,7 @@ import {SourceFilmstrip} from "./source-filmstrip.js";
 import {FrameText} from "./frame-text.js";
 import {ManualSelection} from "./manual-selection.js";
 import {BatchAnalysis} from "./batch-analysis.js";
+import {ProjectCoverageGaps} from "./analysis.js";
 import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
@@ -666,6 +667,8 @@ function App() {
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
+                        ${project && html`<${ProjectCoverageGaps} key=${project} project=${project} runs=${activeRuns}
+                            onInspect=${run => setProjectDialog({kind: "analysis", path: project, run})} />`}
                         <${BasketList} key=${project} basket=${basket} project=${project} game=${game}
                             availableItems=${availableBasketItems} canUsePlan=${planItems.length > 0}
                             runs=${runsScope.current === project && runsLoaded ? activeRuns : null} onOpen=${openManualPlan}

@@ -281,6 +281,55 @@ export function AnalysisCost({cost}) {
         ${unknown === null ? "" : unknown ? `另有 ${unknown} 次费用未确认。` : ""}</p>`;
 }
 
+const gapPageSize = 20;
+
+export function ProjectCoverageGaps({project, runs, onInspect}) {
+    const [state, setState] = useState(null);
+    const active = useRef(null);
+    useLayoutEffect(() => () => active.current?.abort(), []);
+    const load = async (offset = 0) => {
+        active.current?.abort();
+        const controller = new AbortController();
+        active.current = controller;
+        setState({loading: true, offset});
+        try {
+            const report = await client.api("/api/coverage-gap-report", {project, offset, limit: gapPageSize}, {signal: controller.signal});
+            const page = report?.page;
+            if (report?.schemaVersion !== "coverage-gap-report-v1" || report.project !== project
+                || report.snapshotOnly !== true || report.coverageGapsCleared !== false || report.optionChosen !== null
+                || !Array.isArray(report.runs) || report.runs.length > gapPageSize || page?.offset !== offset
+                || page.limit !== gapPageSize || !Number.isSafeInteger(page.total) || typeof page.hasMore !== "boolean") {
+                throw Error("缺口报告与当前项目或页码不符。");
+            }
+            if (!controller.signal.aborted) setState({report, offset});
+        } catch (error) {
+            if (!controller.signal.aborted) setState({error: error.message, offset});
+        }
+    };
+    const report = state?.report;
+    return html`<details class="group" onToggle=${event => { if (event.currentTarget.open && !state) void load(); }}>
+        <summary>项目分析缺口</summary>
+        ${state?.loading && html`<p role="status">正在读取缺口…</p>`}
+        ${state?.error && html`<p role="alert">${state.error}</p><button class="btn ghost" type="button" onClick=${() => void load(state.offset)}>重试读取</button>`}
+        ${report && html`
+            <p class="hint">本页 ${report.runs.length} 个有缺口的分析任务${report.page.total ? ` · 第 ${Math.floor(state.offset / gapPageSize) + 1} / ${Math.ceil(report.page.total / gapPageSize)} 页` : ""}。</p>
+            ${report.runs.map(entry => {
+                const run = runs.find(row => row.id === entry.runId);
+                const summary = entry.windowSummary?.runId === entry.runId ? entry.windowSummary : null;
+                return html`<div class="field" key=${entry.runId}>
+                    <strong>${run?.sourceName || entry.sourceName || "录像"}</strong>
+                    <p class="hint">${summary ? `完成 ${summary.counts.completed} 窗 · 被拒 ${summary.counts.rejected} 窗 · 未处理 ${summary.counts.unexecuted} 窗` : "当前记录没有可读的逐窗明细。"}</p>
+                    ${run && html`<button class="btn ghost" type="button" onClick=${() => onInspect(run)}>查看分析与补窗选项</button>`}
+                </div>`;
+            })}
+            <div class="actions-row">
+                ${state.offset > 0 && html`<button class="btn ghost" type="button" onClick=${() => void load(state.offset - gapPageSize)}>上一页</button>`}
+                ${report.page.hasMore && html`<button class="btn ghost" type="button" onClick=${() => void load(state.offset + gapPageSize)}>下一页</button>`}
+                <button class="btn ghost" type="button" onClick=${() => void load(state.offset)}>刷新缺口</button>
+            </div>`}
+    </details>`;
+}
+
 const detailMoney = value => typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? `¥${value}` : "未知";
 const detailStates = {planned: "待核对发送状态", completed: "完成", failed: "失败", cancelled: "取消", recorded: "历史记录"};
 

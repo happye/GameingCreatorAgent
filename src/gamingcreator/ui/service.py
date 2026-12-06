@@ -469,11 +469,16 @@ async def project_coverage_gap_report_payload(
         tasks_document = await tasks_payload(store, limit=limit, offset=offset)
         reference = project_reference if project_reference is not None else str(project)
         coverage_path = Path(coverage) if coverage else None
-        return build_coverage_gap_report(
+        report = build_coverage_gap_report(
             tasks_document,
-            project=reference,
+            project=project,
             coverage=coverage_path,
         )
+        report["project"] = reference
+        report["page"] = {
+            key: tasks_document[key] for key in ("offset", "limit", "total", "hasMore")
+        }
+        return report
     finally:
         await store.close()
 

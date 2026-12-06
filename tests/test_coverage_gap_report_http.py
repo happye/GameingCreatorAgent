@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from urllib.parse import urlencode
 
+import pytest
 from test_detail_query import snapshot
 from test_inspection_http import get, workspace
 from test_material_tasks import seed_tasks
 from test_material_tasks_http import refuse_work
 
 from gamingcreator.application.coverage_gap_report import COVERAGE_GAP_REPORT_VERSION
+from gamingcreator.application.storage import RunStatus
+from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 
 def _minimal_coverage(*, run_id: str = "gap-run") -> dict:
@@ -96,3 +100,44 @@ def test_workbench_static_exposes_coverage_gap_controls():
     assert "coverageGapsCleared !== false" in js
     assert "coverage-gap-report-v1" in js
     assert "coverageGapSummary" in js
+
+
+def test_studio_project_gap_report_resolves_relative_project_and_opens_analysis(
+    tmp_path, monkeypatch
+):
+    project, _ = seed_tasks(tmp_path / "artifacts", 2)
+    run_id = "run-001"
+
+    async def record_gap():
+        store = await SqliteTimelineStore.open(project)
+        try:
+            await store.stop_run(run_id, RunStatus.FAILED, "analysis.coverage_gap")
+        finally:
+            await store.close()
+
+    asyncio.run(record_gap())
+    path = project / "runs" / run_id / "analysis_coverage.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_minimal_coverage(run_id=run_id)), encoding="utf-8")
+    refuse_work(monkeypatch)
+    before = snapshot(project)
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        status, _, raw = get(base, "/api/coverage-gap-report?project=artifacts/project&limit=1")
+        report = json.loads(raw)
+        assert status == 200 and report["project"] == "artifacts/project"
+        assert report["page"] == {"offset": 0, "limit": 1, "total": 2, "hasMore": True}
+        assert report["rejectedStageCount"] == 1
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.goto(base + "/studio")
+            page.get_by_text("项目分析缺口", exact=True).click()
+            playwright.expect(
+                page.get_by_text("完成 1 窗 · 被拒 1 窗 · 未处理 0 窗")
+            ).to_be_visible()
+            page.get_by_role("button", name="查看分析与补窗选项").click()
+            playwright.expect(page.get_by_role("dialog", name="分析素材")).to_be_visible()
+        finally:
+            browser.close()
+    assert snapshot(project) == before
