@@ -8,6 +8,7 @@ import * as client from "./api.js";
 import {unanalyzedSearchNote} from "./guidance.js";
 import {maxClips, useManualPlan} from "./manual-selection.js";
 import {clipSelection, recordingRuns} from "./recordings.js";
+import {SearchDetailCheck} from "./search-detail-check.js";
 import {SearchReview} from "./search-review.js";
 
 const html = htm.bind(h);
@@ -217,9 +218,9 @@ function useSentenceSearch(project, runs, availableRuns, query, scope, mode) {
     return {result: result?.context === context ? result : null, submit};
 }
 
-function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript, matchFact}, basket, onShow, onShowTranscript, onPickGap}) {
+function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript, matchFact}, detail, basket, onShow, onShowTranscript, onPickGap}) {
     const time = timecode(event?.startUs ?? candidate.startUs);
-    const prefix = `${candidate ? `第 ${candidate.rank} 名 · ` : ""}${(run.sourceName || "").slice(0, 14)} · ${time}`;
+    const prefix = `${candidate ? `第 ${candidate.rank} 名 · ` : ""}${(run.sourceName || "").slice(0, 14)} · ${time}${detail ? ` · ${detail.label}` : ""}`;
     const selected = event ? clipSelection(event, event.sourceDurationUs) : null;
     const picked = !!event && basket.ids.has(event.eventId);
     const label = picked ? "移出片段篮" : "加入片段篮";
@@ -236,7 +237,7 @@ function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript,
             ${item && html`<${SourceRangeBasketButton} basket=${basket} item=${item} />`}
         </div>`;
     }
-    return html`<div class="hit" data-rank=${candidate?.rank} data-run-id=${run.id} data-event-id=${event?.eventId ?? candidate?.eventId}>
+    return html`<div class="hit" data-rank=${candidate?.rank} data-run-id=${run.id} data-event-id=${event?.eventId ?? candidate?.eventId} data-detail-status=${detail?.status}>
         ${unavailable ? html`<span class="hit-text"><span class="meta">${prefix}</span>${unavailable}</span>` : transcript ? html`
             <button class="hit-main" type="button" aria-label="回看语音转录片段" title=${transcriptText || "仅命中语音转录"}
                 onClick=${() => onShowTranscript(run, candidate)}>
@@ -251,6 +252,19 @@ function SearchHit({hit: {run, event, thumb, candidate, unavailable, transcript,
                 onClick=${() => basket.toggle(event, run, thumb)}>${picked ? "✓" : "+"}</button>
             ${onPickGap && html`<button class="btn ghost" type="button" onClick=${() => onPickGap(run, event)}>带回原方案</button>`}`}
     </div>`;
+}
+
+function SentenceHits({result, basket, onShow, onShowTranscript, onPickGap}) {
+    const [details, setDetails] = useState(null);
+    const hits = result.hits || [];
+    return html`
+        ${result.review && hits.length > 0 && html`<${SearchDetailCheck} search=${result.review} hits=${hits} onResult=${setDetails} />`}
+        <div class="hits" aria-live="polite">
+            ${result.loading ? html`<p class="note">正在本机搜索片段…</p>` : result.error ? html`<p class="note" role="alert">${result.error}</p>`
+                : html`<p class="hint">${hits.length ? `找到 ${hits.length} 条候选，按检索排名显示，请回看确认。` : "没有找到合适的片段，试试描述可见动作，或切换录像范围。"}</p>`}
+            ${hits.map(hit => html`<${SearchHit} key=${hit.candidate.candidateId} hit=${hit} detail=${details?.get(hit.candidate.candidateId)}
+                basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />`)}
+        </div>`;
 }
 
 export function SourceRangeBasketButton({basket, item}) {
@@ -305,11 +319,9 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
             <button class="btn" type="button" onClick=${sentence.submit} disabled=${!searchText || !project || !usable.length || !!sentence.result?.loading}>一句话搜索</button>
             ${sentence.result?.review && html`<${SearchReview} key=${sentence.result.review.searchId}
                 search=${sentence.result.review} hits=${sentence.result.hits} onShow=${onShow} onShowTranscript=${onShowTranscript} />`}
-            ${usable.length && sentence.result ? html`<div class="hits" aria-live="polite">
-                ${sentence.result.loading ? html`<p class="note">正在本机搜索片段…</p>` : sentence.result.error ? html`<p class="note" role="alert">${sentence.result.error}</p>`
-                    : html`<p class="hint">${sentence.result.hits.length ? `找到 ${sentence.result.hits.length} 条候选，按检索排名显示，请回看确认。` : "没有找到合适的片段，试试描述可见动作，或切换录像范围。"}</p>`}
-                ${(sentence.result.hits || []).map((hit) => html`<${SearchHit} key=${hit.candidate.candidateId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />`)}
-            </div>` : null}` : terms.length && literalAvailable ? html`<div class="hits">
+            ${usable.length && sentence.result ? html`<${SentenceHits}
+                key=${sentence.result.review ? `${sentence.result.review.searchId}:${sentence.result.review.searchSha256}` : "unsaved"}
+                result=${sentence.result} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />` : null}` : terms.length && literalAvailable ? html`<div class="hits">
             ${all.loading || !all.loaded ? html`<p class="note">正在读取所有录像的分析片段…</p>`
                 : html`<p class="hint">${partial && !all.coverage ? "无法读取部分分析，请刷新录像状态后重试。" : hits.length ? `找到 ${hits.length} 段（按分析描述匹配，未经人工核对）` : "没有匹配的片段，换个词试试。"}</p>`}
             ${hits.slice(0, 60).map((hit) => html`<${SearchHit} key=${hit.event.eventId} hit=${hit} basket=${basket} onShow=${onShow} onShowTranscript=${onShowTranscript} onPickGap=${onPickGap} />`)}

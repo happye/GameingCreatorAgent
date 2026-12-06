@@ -51,6 +51,36 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
         "eventId": "unverified-event",
     }
     posts = []
+    detail_posts = []
+    delayed = []
+
+    def detail_response(route):
+        request = route.request.post_data_json
+        detail_posts.append(request)
+        result = {
+            "schemaVersion": "search-detail-query-v1",
+            "project": reference,
+            "search": {"searchId": "1" * 32},
+            "searchSha256": "2" * 64,
+            "refinementProfile": request["profile"],
+            "matches": [
+                {
+                    **{key: row[key] for key in ("rank", "runId", "candidateId", "eventId")},
+                    "status": status,
+                    "availability": "visual_event" if row["eventId"] else "transcript_only",
+                    "match": match,
+                }
+                for row, status, match in (
+                    (first, "full", {"refinementPayloadHash": "3" * 64}),
+                    (transcript, "unverified", None),
+                    (mismatched, "unverified", {"refinementPayloadHash": None}),
+                )
+            ],
+        }
+        if len(detail_posts) == 1:
+            route.fulfill(json=result)
+        else:
+            delayed.append((route, result))
 
     def respond(route):
         request = route.request.post_data_json
@@ -74,6 +104,7 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
         try:
             page = browser.new_page(viewport={"width": 1366, "height": 860})
             page.route("**/api/search-project", respond)
+            page.route("**/api/match-search-details", detail_response)
             page.goto(f"{base}/studio")
             search = page.locator(".clip-search")
             query = search.get_by_role("searchbox")
@@ -102,6 +133,38 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             unavailable = search.locator('[data-rank="3"]')
             playwright.expect(unavailable).to_contain_text("无法核对这段画面的时间线")
             playwright.expect(unavailable.get_by_role("button")).to_have_count(0)
+            details = search.locator(".search-detail-check")
+            assert details.get_attribute("open") is None
+            details.get_by_text("按细节条件核对", exact=True).click()
+            details.get_by_label("细节描述").fill("白发，拿铁")
+            details.get_by_role("button", name="解析细节条件").click()
+            playwright.expect(details).to_contain_text("未解析：拿铁")
+            playwright.expect(details).to_contain_text("已识别为")
+            confirm = details.get_by_role("button", name="确认核对已有候选")
+            details.get_by_label("精分析版本").select_option("v2")
+            playwright.expect(confirm).to_be_disabled()
+            assert detail_posts == []
+            details.get_by_label("只核对已识别的条件").check()
+            confirm.click()
+            playwright.expect(verified).to_have_attribute("data-detail-status", "full")
+            playwright.expect(verified).to_contain_text("符合条件")
+            playwright.expect(voice).to_contain_text("仅有语音，未核验")
+            playwright.expect(unavailable).to_contain_text("缺少该版本的精分析")
+            assert detail_posts == [
+                {
+                    "project": reference,
+                    "searchId": "1" * 32,
+                    "searchSha256": "2" * 64,
+                    "profile": "v2",
+                    "constraint": {
+                        "schemaVersion": "actor-detail-query-schema-v1",
+                        "version": "actor-detail-query-v1",
+                        "vocabularyVersion": "actor-detail-vocabulary-v1",
+                        "actorAll": [{"kind": "hair_color", "partGroup": "hair", "value": "white"}],
+                        "environmentAll": [],
+                    },
+                }
+            ]
             verified.get_by_role("button", name="加入片段篮").click()
             playwright.expect(page.locator(".basket .hit")).to_have_count(1)
             review = search.locator(".search-review")
@@ -170,11 +233,22 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             playwright.expect(basket.locator(".hit-main").nth(1)).to_contain_text(
                 "语音：准备进入下一场。"
             )
+            with page.expect_request("**/api/match-search-details"):
+                confirm.click()
+            playwright.expect(details.get_by_role("status")).to_have_text("正在核对已保存的细节…")
+            assert len(delayed) == 1
             query.fill("另一个查询")
             playwright.expect(search.locator(".hit")).to_have_count(0)
             playwright.expect(review).to_have_count(0)
+            playwright.expect(details).to_have_count(0)
+            try:
+                delayed[0][0].fulfill(json=delayed[0][1])
+            except playwright.Error:
+                # Unmount may have already closed the request downstream.
+                pass
             search.get_by_role("button", name="一句话搜索", exact=True).click()
             playwright.expect(search.locator(".hit")).to_have_count(3)
+            playwright.expect(search.locator("[data-detail-status]")).to_have_count(0)
             playwright.expect(review).to_have_count(0)
             assert len(posts) == 2
             page.reload()
