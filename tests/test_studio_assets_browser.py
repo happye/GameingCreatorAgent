@@ -63,12 +63,13 @@ def assets_page(service, monkeypatch, tmp_path, request):  # noqa: F811
             "completedEligible": identity != "failed",
             "status": "failed" if identity == "failed" else "completed",
             "durationUs": clock["durationUs"],
+            **({"sourceClock": clock} if kind == "removal" else {}),
         }
         for identity, title, sha in (
             ("first", "甲游戏PV", "a"),
             ("duplicate", "甲游戏PV", "a"),
             ("failed", "甲游戏PV", "a"),
-            ("second", "乙游戏实机", "b"),
+            ("b" * 32 if kind == "removal" else "second", "乙游戏实机", "b"),
         )
     ]
 
@@ -227,6 +228,102 @@ def test_recordings_deduplicate_search_scope_and_keep_selected_ranges(assets_pag
     expect(page.get_by_role("button", name="预览剪辑方案")).to_be_enabled()
     assert posted[0]["clipRanges"] == [
         {"runId": "first", "eventId": "first:m:event:0", "startUs": 0, "endUs": 4_000_000}
+    ]
+
+
+@pytest.mark.parametrize("assets_page", ["removal"], indirect=True)
+def test_recording_removal_is_project_scoped_and_reversible(assets_page):
+    page, posted = assets_page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    changes = []
+    removed = False
+
+    def update(route):
+        nonlocal removed
+        body = route.request.post_data_json
+        changes.append(body)
+        if len(changes) == 1:
+            return route.fulfill(status=409, json={"message": "素材状态暂时无法保存"})
+        removed = body["removed"]
+        return route.fulfill(json={"sourceSha256": body["sourceSha256"], "removed": removed})
+
+    def run_list(route):
+        response = route.fetch()
+        body = response.json()
+        if removed:
+            for run in body["runs"]:
+                if run["sourceSha256"] == "a" * 64:
+                    run["removed"] = True
+        route.fulfill(status=response.status, json=body)
+
+    page.route("**/api/studio/materials", update)
+    page.route("**/api/runs?*", run_list)
+    expect(page.locator(".recording")).to_have_count(2)
+    expect(page.get_by_role("button", name="分析记录", exact=True)).to_be_visible()
+    page.get_by_label("搜索片段").fill("跳跃")
+    page.locator(".clip-search .hit").first.get_by_role("button", name="加入片段篮").click()
+    page.evaluate(
+        """() => {
+            const key = "studio-basket-v1";
+            const contents = JSON.parse(localStorage.getItem(key));
+            const [item] = contents["artifacts/project"];
+            Object.assign(item, {kind: "source-range", origin: "画面文字", rangeKey: "saved-range"});
+            localStorage.setItem(key, JSON.stringify(contents));
+        }"""
+    )
+    page.reload()
+    expect(page.locator(".basket .hit")).to_contain_text("画面文字")
+    remove = page.get_by_role("button", name="从项目移除… 甲游戏PV")
+    confirm = page.get_by_role("button", name="确认移除")
+    remove.click()
+    expect(
+        page.get_by_text("本地原文件、分析记录和已保存的剪辑会保留。", exact=False)
+    ).to_be_visible()
+    page.get_by_role("button", name="取消", exact=True).click()
+    assert not changes
+    remove.click()
+    confirm.click()
+    expect(page.get_by_text("移除失败：素材状态暂时无法保存")).to_be_visible()
+    expect(page.locator(".recording")).to_have_count(2)
+    confirm.click()
+    expect(page.locator(".recording")).to_have_count(1)
+    expect(page.locator(".recording")).to_contain_text("乙游戏实机")
+    expect(page.locator(".basket .hit")).to_have_count(1)
+    page.get_by_label("搜索范围").select_option("all")
+    page.get_by_label("搜索片段").fill("跳跃")
+    expect(page.locator(".clip-search .hit")).to_have_count(1)
+    expect(page.locator(".clip-search .hit")).to_contain_text("乙游戏实机")
+    page.locator(".clip-search .hit").get_by_role("button", name="加入片段篮").click()
+    expect(page.locator(".basket .hit")).to_have_count(2)
+    page.route(
+        "**/api/creation/manual-plans",
+        lambda route: route.fulfill(status=409, json={"message": "测试仅核对剪辑请求"}),
+    )
+    with page.expect_request("**/api/creation/manual-plans") as manual:
+        page.get_by_role("button", name="用片段篮直接剪辑").click()
+    clips = manual.value.post_data_json["clips"]
+    assert [clip["runId"] for clip in clips] == ["b" * 32]
+    expect(page.get_by_text("测试仅核对剪辑请求")).to_be_visible()
+    page.get_by_role("button", name="用片段篮生成方案").click()
+    expect(page.locator(".brief .runs input")).to_have_count(1)
+    expect(page.locator(".basket-option input")).to_be_checked()
+    page.locator(".brief input.input").first.fill("乙游戏")
+    with page.expect_response("**/api/creation/plans"):
+        page.get_by_role("button", name="预览剪辑方案").click()
+    assert posted[-1]["runIds"] == ["b" * 32]
+    page.get_by_role("tab", name="素材").click()
+    page.wait_for_function(
+        """() => JSON.parse(localStorage.getItem("studio-v1"))?.workspace === "assets" """
+    )
+    page.reload()
+    expect(page.locator(".recording")).to_have_count(1)
+    page.get_by_text("已移除素材（1）", exact=True).click()
+    page.get_by_role("button", name="恢复 甲游戏PV").click()
+    expect(page.locator(".recording")).to_have_count(2)
+    expect(page.locator(".basket .hit")).to_have_count(2)
+    assert changes == [
+        {"project": "artifacts/project", "sourceSha256": "a" * 64, "removed": value}
+        for value in (True, True, False)
     ]
 
 

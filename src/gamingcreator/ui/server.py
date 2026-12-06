@@ -54,7 +54,9 @@ from gamingcreator.ui.media_preparation import MediaPreparationJobs
 from gamingcreator.ui.overlay_jobs import register_asset
 from gamingcreator.ui.runtime_identity import runtime_identity
 from gamingcreator.ui.service import (
+    attach_material_visibility,
     attach_run_previews,
+    change_studio_material,
     detail_costs,
     inspect_run,
     match_details,
@@ -723,6 +725,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/studio/local-picker",
                     "/api/studio/native-videos",
                     "/api/studio/projects",
+                    "/api/studio/materials",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
                     "/api/detect-shots",
@@ -1175,6 +1178,26 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(200, studio_native_videos(self.repository, value))
                 else:
                     self._json(200, studio_video_locations(self.repository, value))
+                return
+            if path == "/api/studio/materials":
+                if self.headers.get("Origin") is None:
+                    self._json(403, {"code": "input.origin", "message": "请从本机工作台操作素材。"})
+                    return
+                if (
+                    type(value) is not dict
+                    or set(value) != {"project", "sourceSha256", "removed"}
+                    or type(value["project"]) is not str
+                    or type(value["sourceSha256"]) is not str
+                    or type(value["removed"]) is not bool
+                ):
+                    raise ValueError("Expected exact material visibility fields.")
+                project = resolve_project(self.repository, value["project"])
+                self._json(
+                    200,
+                    asyncio.run(
+                        change_studio_material(project, value["sourceSha256"], value["removed"])
+                    ),
+                )
                 return
             if path == "/api/prepare-media-batch":
                 if type(value) is not dict:
@@ -2020,13 +2043,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 return
             project = resolve_project(self.repository, query.get("project", ""))
             if path == "/api/runs":
+                runs = attach_material_visibility(
+                    project, asyncio.run(project_runs_payload(project))
+                )
                 self._json(
                     200,
-                    attach_run_previews(
-                        asyncio.run(project_runs_payload(project)),
-                        self.repository,
-                        query.get("project"),
-                    ),
+                    attach_run_previews(runs, self.repository, query.get("project")),
                 )
             elif path == "/api/tasks":
                 handoff = query.get("handoff")

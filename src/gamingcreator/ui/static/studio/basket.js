@@ -344,10 +344,11 @@ function duplicateManualRange(clips) {
     return new Set(intervals).size < intervals.length;
 }
 
-export function BasketList({basket, project, game, runs, onShow, onUse, onOpen}) {
-    const clips = useMemo(() => basketClips(basket.items, runs), [basket.items, runs]);
+export function BasketList({basket, availableItems, canUsePlan, project, game, runs, onShow, onUse, onOpen}) {
+    const clips = useMemo(() => basketClips(availableItems, runs), [availableItems, runs]);
     const plan = useManualPlan(project, game, clips, onOpen);
-    const blocked = !runs ? "等待当前项目的录像列表。" : basket.items.length > maxClips
+    const blocked = !runs ? "等待当前项目的录像列表。" : !availableItems.length
+        ? "恢复素材后即可使用这些片段。" : availableItems.length > maxClips
         ? `直接剪辑最多支持 ${maxClips} 段，请移出部分片段。` : !clips.length
             ? "有片段的原片或入出点无法使用。请调整选段到实际画面内并保留至少一帧，或重新选择片段。"
             : duplicateManualRange(clips) ? "有片段使用同一个原片区间，请调整入出点或移出其中一段。" : "";
@@ -364,8 +365,10 @@ export function BasketList({basket, project, game, runs, onShow, onUse, onOpen})
             <p class="hint">${basket.hasSourceRanges
                 ? "点开可回看。原片选段可直接剪辑，在剪辑页调整入出点。"
                 : "短观察点建议取前后画面作为选段；点开可回看并调整入点、出点。描述只对应分析区间，扩展画面请回看确认。"}</p>
+            ${availableItems.length > 0 && availableItems.length < basket.items.length &&
+                html`<p class="hint">剪辑和新方案只用可用片段。已移除素材的片段会留在篮里。</p>`}
             <div class="actions-row">
-                <button class="btn" onClick=${onUse} disabled=${plan.busy || basket.hasSourceRanges}>用片段篮生成方案</button>
+                <button class="btn" onClick=${onUse} disabled=${plan.busy || !runs || !canUsePlan}>用片段篮生成方案</button>
                 <button class="btn" type="button" onClick=${plan.submit} disabled=${plan.busy || !!blocked}
                     title="按片段篮顺序把当前入出点放入剪辑时间轴">用片段篮直接剪辑</button>
                 <button class="btn ghost" onClick=${basket.clear} disabled=${plan.busy}>清空</button>

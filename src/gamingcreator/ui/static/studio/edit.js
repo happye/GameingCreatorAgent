@@ -92,7 +92,7 @@ function useOutputCanvas(stage, width, height) {
     return {width: width * scale, height: height * scale, scale};
 }
 
-export function EditWorkspace({project, workId = null, workControls = null, runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -159,10 +159,10 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const basketSeconds = distinctSeconds(basket);
     useEffect(() => { if (basketAt) { update({useBasket: true, ...(basket.items.length ? {targetDuration: String(basketSeconds)} : {})}); onBasketSeen(); } }, [basketAt]);
     useEffect(() => {
-        if (planningSource?.project !== project || !runs.some(run => run.id === planningSource.runId && run.completedEligible)) return;
+        if (planningSource?.project !== project || !availableRuns.some(run => run.id === planningSource.runId && run.completedEligible)) return;
         update({useBasket: false, runIds: [planningSource.runId]});
         onPlanningSourceSeen();
-    }, [planningSource, project, runs]);
+    }, [planningSource, project, availableRuns]);
     const fromBasket = !!draft.useBasket && basket.items.length > 0;
 
     // Abort polling of a previous job when another one is opened.
@@ -231,7 +231,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const generate = async () => {
         const eventIds = fromBasket ? basket.items.map((i) => i.eventId) : null;
         const runIds = fromBasket ? [...new Set(basket.items.map((i) => i.runId))]
-            : recordingRuns(runs.filter((r) => draft.runIds.includes(r.id)), draft.runIds).map((r) => r.id);
+            : recordingRuns(availableRuns.filter((r) => draft.runIds.includes(r.id)), draft.runIds).map((r) => r.id);
         if (!runIds.length) return setMessage("先在上面勾选至少一段录像。");
         if (!draft.game.trim()) return setMessage("请填写游戏名。");
         const brief = {game: draft.game.trim(), contentType: draft.contentType, platforms: draft.platforms, targetDuration: Number(draft.targetDuration),
@@ -655,8 +655,8 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
             <div class="panel-body">
                 ${workControls}
-                <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${runs} onApply=${focusBrief} />
-                <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${runs} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
+                <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${availableRuns} onApply=${focusBrief} />
+                <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
                 ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}
                     sourceFor=${sourceFor} disabled=${!!busy || overlayBusy || audioBusy || commandPreview}
                     onAdopt=${() => {

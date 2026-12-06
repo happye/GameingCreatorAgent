@@ -1264,6 +1264,17 @@ class SqliteTimelineStore:
 
         return await self._call(load)
 
+    async def has_registered_source(self, source_sha256: str) -> bool:
+        def load() -> bool:
+            row = self._db.execute(
+                """SELECT 1 FROM analysis_runs AS r JOIN media_assets AS m USING(media_id)
+                   WHERE m.content_hash=? LIMIT 1""",
+                (source_sha256,),
+            ).fetchone()
+            return row is not None
+
+        return await self._call(load)
+
     async def candidate_window_origin_runs(
         self, source_sha256: str, excluded: str
     ) -> tuple[str, ...]:

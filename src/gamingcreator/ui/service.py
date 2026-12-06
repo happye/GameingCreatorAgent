@@ -56,6 +56,11 @@ from gamingcreator.infrastructure.retrieval_runtime import (
     execute_search_detail_match,
 )
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.studio_materials import (
+    SOURCE_SHA,
+    removed_sources,
+    set_source_removed,
+)
 from gamingcreator.ui.media import MediaResource
 from gamingcreator.ui.screen_text_search import screen_text_group_for_search
 
@@ -306,6 +311,31 @@ async def project_runs_payload(
         return {"runs": rows}
     finally:
         await store.close()
+
+
+def attach_material_visibility(project: Path, payload: dict[str, object]) -> dict[str, object]:
+    hidden = removed_sources(project)
+    rows = payload.get("runs")
+    if hidden and isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, dict) and row.get("sourceSha256") in hidden:
+                row["removed"] = True
+    return payload
+
+
+async def change_studio_material(
+    project: Path, source_sha256: str, removed: bool
+) -> dict[str, object]:
+    if not SOURCE_SHA.fullmatch(source_sha256):
+        raise AppError("input.source", "素材身份无效。", ExitCode.INPUT)
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        if not await store.has_registered_source(source_sha256):
+            raise AppError("input.source", "这个项目没有这段素材。", ExitCode.INPUT)
+    finally:
+        await store.close()
+    set_source_removed(project, source_sha256, removed)
+    return {"sourceSha256": source_sha256, "removed": removed}
 
 
 async def project_search_payload(

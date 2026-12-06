@@ -1,4 +1,4 @@
-// Studio shell: design system, workspaces, the read-only Assets workspace
+// Studio shell: design system, workspaces, the Assets workspace
 // (recordings → viewer + event timeline + inspector) and the Edit workspace (edit.js).
 import {h, render} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
@@ -6,7 +6,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import "../source-clock.js";
 import "../preview-preference.js";
-import {BasketList, ClipSearch, sourceRangeItem, sourceRangeRun, useBasket} from "./basket.js";
+import {BasketList, ClipSearch, sourceRangeItem, sourceRangeRun, uniqueLength, useBasket} from "./basket.js";
 import {ImportRecordings, NewStudioProject, OpenStudioProject, SelectedAnalysis} from "./media-preparation.js";
 import {LocalShotSegments, ShotMarkers, ShotStatus, useShotBoundaries} from "./shot-boundaries.js";
 import {SourceFilmstrip} from "./source-filmstrip.js";
@@ -113,9 +113,12 @@ function App() {
     const [importProgress, setImportProgress] = useState(null);
     const [runs, setRuns] = useState([]), [runsLoaded, setRunsLoaded] = useState(false);
     const runsScope = useRef(null);
+    const materialChanges = useRef(0);
+    const activeRuns = useMemo(() => runs.filter(row => !row.removed), [runs]);
+    const removedRuns = useMemo(() => runs.filter(row => row.removed), [runs]);
     const [runId, setRunId] = useState("");
     const [view, setView] = useState(null);
-    const currentRun = runs.find((row) => row.id === runId);
+    const currentRun = activeRuns.find((row) => row.id === runId);
     const sourceView = view && currentRun && client.matchesInspection(view, project, currentRun) ? view : null;
     const [localRange, setLocalRange] = useState(null);
     const [works, setWorks] = useState([]);
@@ -322,26 +325,29 @@ function App() {
         let disposed = false, timer = null;
         const readyIds = addedImportRuns ? addedImportRuns.split(":") : [];
         const read = async (attempt = 0) => {
+            const materialVersion = materialChanges.current;
             const result = await latestRuns(signal => client.runs(project, signal));
-            if (disposed || result.aborted) return;
+            if (disposed || result.aborted || materialVersion !== materialChanges.current) return;
             const intent = preparedPreviewIntent.current;
             const requestedRun = intent?.project === project ? intent.runId : null;
             const expected = requestedRun ? [...readyIds, requestedRun] : readyIds;
-            const missing = !result.ok || expected.some(id => !result.value.runs.some(r => r.id === id && canPreviewRun(r)));
+            const missing = !result.ok || expected.some(id => !result.value.runs.some(r => r.id === id && (r.removed || canPreviewRun(r))));
             if (expected.length && missing && attempt < 4) {
                 timer = setTimeout(() => void read(attempt + 1), 500 * (attempt + 1));
             }
             if (!result.ok) return setStatus(result.error.message);
             const list = result.value.runs;
             setRuns(list); setRunsLoaded(true);
-            const usable = list.filter(canPreviewRun);
+            const usable = list.filter(r => !r.removed && canPreviewRun(r));
             const previewRun = requestedRun && usable.find(r => r.id === requestedRun);
-            if (previewRun) preparedPreviewIntent.current = null;
+            const removedRequest = requestedRun && list.find(r => r.id === requestedRun && r.removed);
+            if (previewRun || removedRequest) preparedPreviewIntent.current = null;
             setRunId((previous) => (previewRun
                 || usable.find((r) => r.id === previous)
                 || usable.find((r) => project === prefs.project && r.id === prefs.runId)
                 || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
-            setStatus(usable.length ? "" : "这个项目还没有可预览的录像。");
+            setStatus(removedRequest ? "这段录像已从项目移除。可以在「已移除素材」中恢复。"
+                : usable.length ? "" : "这个项目还没有可预览的录像。");
         };
         void read();
         reloadWorks();
@@ -418,19 +424,37 @@ function App() {
         video.current?.pause();
         setTranscriptHit(null);
     };
+    const selectRun = id => {
+        preparedPreviewIntent.current = null;
+        if (id === runId) return;
+        setPendingEvent(null); setSelected(null); setLocalRange(null); clearTranscript();
+        video.current?.pause(); pendingSeek.current?.();
+        setRunId(id);
+    };
+    const changeMaterial = async (sourceSha256, removed) => {
+        const result = await client.api("/api/studio/materials", {}, {body: {project, sourceSha256, removed}});
+        if (result?.sourceSha256 !== sourceSha256 || result.removed !== removed) throw new Error("返回的素材状态与请求不一致。");
+        if (runsScope.current !== project) return;
+        materialChanges.current += 1;
+        setRuns(rows => rows.map(row => row.sourceSha256 === sourceSha256 ? {...row, removed} : row));
+        if (removed) setRunId(id => runs.some(row => row.id === id && row.sourceSha256 === sourceSha256) ? "" : id);
+        setRunsRefreshAt(n => n + 1);
+    };
     // A search hit or basket item opens its recording, then selects the clip once loaded.
     const showEvent = (runIdToShow, eventId, range = null) => {
+        if (!activeRuns.some(row => row.id === runIdToShow)) return setStatus("录像当前不可选，可在「已移除素材」中检查。");
         clearTranscript(); setLocalRange(null); setWorkspace("assets"); setRunId(runIdToShow);
         setPendingEvent({project, runId: runIdToShow, eventId, range});
     };
     const showTranscript = (run, candidate) => {
+        if (!activeRuns.some(row => row.id === run.id)) return setStatus("录像当前不可选，可在「已移除素材」中检查。");
         pendingSeek.current?.(); video.current?.pause();
         setSelected(null); setPendingEvent(null); setRunId(run.id);
         setTranscriptHit({project, run, startUs: candidate.startUs, endUs: candidate.endUs, origin: candidate.origin || "语音转录"});
     };
     const showBasketItem = (item) => {
         if (item.kind !== "source-range") return showEvent(item.runId, item.eventId, item);
-        const run = runsScope.current === project && sourceRangeRun(item, runs);
+        const run = runsScope.current === project && sourceRangeRun(item, activeRuns);
         if (run) showTranscript(run, item);
         else setStatus("片段篮中的原片或入出点无法核对，请重新选段。");
     };
@@ -458,7 +482,13 @@ function App() {
     const analysisView = currentRun?.completedEligible ? sourceView : null;
     const activeSelection = analysisView ? selected : null;
     const toggleBasket = (event) => { if (event && currentRun?.completedEligible) basket.toggle(event, currentRun, thumbOf(event)); };
-    const planBasket = basket.hasSourceRanges ? {...basket, items: [], totalUs: 0, uniqueUs: 0} : basket;
+    const removedRunIds = new Set(removedRuns.map(row => row.id));
+    const removedSourceIds = new Set(removedRuns.map(row => row.sourceSha256));
+    const availableBasketItems = basket.items.filter(item => !removedRunIds.has(item.runId)
+        && !(item.sourceSha256 && removedSourceIds.has(item.sourceSha256)));
+    const planItems = availableBasketItems.some(item => item.kind === "source-range") ? [] : availableBasketItems;
+    const planBasket = planItems.length === basket.items.length ? basket : {...basket, items: planItems,
+        totalUs: planItems.reduce((total, item) => total + item.endUs - item.startUs, 0), uniqueUs: uniqueLength(planItems)};
 
     // A number, not the list: passing the list re-rendered the edit page on every list refresh.
     const secondsPerSecond = useMemo(() => (worksProject === project ? renderRate(works) : null), [works, worksProject, project]);
@@ -629,20 +659,16 @@ function App() {
         <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"})}} />
         ${workspace === "assets"
             ? html`<div class=${work + " assets-work"}>
-                <${Bin} project=${project} runs=${runs} runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${id => {
-                        preparedPreviewIntent.current = null;
-                        if (id === runId) return;
-                        setPendingEvent(null); setSelected(null); setLocalRange(null); clearTranscript();
-                        video.current?.pause(); pendingSeek.current?.();
-                        setRunId(id);
-                    }} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
+                <${Bin} key=${project} project=${project} runs=${activeRuns} removedRuns=${removedRuns} onMaterialChange=${changeMaterial}
+                    runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
-                        <${ClipSearch} project=${project} runs=${runs} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
+                        <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
                         <${BasketList} key=${project} basket=${basket} project=${project} game=${game}
-                            runs=${runsScope.current === project && runsLoaded ? runs : null} onOpen=${openManualPlan}
+                            availableItems=${availableBasketItems} canUsePlan=${planItems.length > 0}
+                            runs=${runsScope.current === project && runsLoaded ? activeRuns : null} onOpen=${openManualPlan}
                             onShow=${showBasketItem} onUse=${() => { setBasketAt(Date.now()); setWorkspace("edit"); }} />`} />
                 <div class="center">
                     <${Viewer} key=${JSON.stringify([project, runId])} onSeek=${seekPreview} togglePlayback=${togglePlayback} onClockInvalid=${() => setClock(null)} clock=${preview.view === sourceView ? clock : null} media=${sourceView?.media} preview=${preview.view === sourceView ? preview : null} sourceName=${currentRun?.sourceName} preferProxy=${preferProxy} proxyHttpFailed=${proxyHttpFailed} proxyFailReason=${proxyFailReason.current} onPreferPreview=${(checked) => { if (view?.media?.id) { PreviewPreference.set(view.media.id, checked); if (checked) { httpFailed.current.delete(view.media.id); proxyFailReason.current = null; } } setPreviewPreferAt((n) => n + 1); }} onProxyHttpError=${(el) => { const id = view?.media?.id; if (!id || httpFailed.current.has(id)) return; httpFailed.current.add(id); proxyFailReason.current = (SourceClock.proxyLoadReason && SourceClock.proxyLoadReason(el)) || "proxy_http_failed"; setHttpFailAt((n) => n + 1); }} videoRef=${video} onPreviewMetadata=${setAttachedPreview} time=${time} setTime=${setTime} selected=${transcriptRange || (localRange?.runId === runId ? localRange : null) || (activeSelection === unboundSelection ? null : activeSelection)} rangeOrigin=${transcript?.origin} onFullSource=${() => { clearTranscript(); setSelected(null); setLocalRange(null); }} />
@@ -653,12 +679,12 @@ function App() {
                 <${Inspector} sourceClock=${sourceSeekReady ? clock : null} onSeekEvidence=${seekSourceMarker}
                     manualSelection=${project && html`<${ManualSelection} key=${project} project=${project}
                     game=${game}
-                    run=${currentRun} runs=${runs} clock=${clock} ready=${sourceSeekReady}
+                    run=${currentRun} runs=${activeRuns} clock=${clock} ready=${sourceSeekReady}
                     capture=${captureManualPosition} timecode=${timecode}
                     onOpen=${openManualPlan} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
-                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
+                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
                 : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
                     onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}
@@ -668,7 +694,7 @@ function App() {
             : projectDialog?.kind === "new"
                 ? html`<${NewStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`
                 : projectDialog?.kind === "batch"
-                    ? html`<${BatchAnalysis} key=${projectDialog.path} project=${projectDialog.path} runs=${runs}
+                    ? html`<${BatchAnalysis} key=${projectDialog.path} project=${projectDialog.path} runs=${activeRuns}
                         onClose=${() => setProjectDialog(null)} onResult=${returnToAnalysis} />`
                     : projectDialog?.kind === "analysis"
                     ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} onClose=${() => setProjectDialog(null)}
@@ -782,9 +808,26 @@ function videoFacts({width, height, durationSeconds, sizeBytes}) {
     return [`${shape} ${width}×${height}`, clock, sizeBytes ? `${(sizeBytes / 1048576).toFixed(1)} MB` : null].filter(Boolean).join(" · ");
 }
 
-function Bin({project, runs, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
+function Bin({project, runs, removedRuns, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
+    const [confirming, setConfirming] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [materialMessage, setMaterialMessage] = useState(null);
+    const change = async (group, removed) => {
+        setBusy(true); setMaterialMessage(null);
+        try {
+            await onMaterialChange(group.key, removed);
+            setConfirming(null);
+            setMaterialMessage({text: removed ? "已从项目移除录像。" : "已恢复录像。"});
+        } catch (error) {
+            setMaterialMessage({error: true, text: `${removed ? "移除" : "恢复"}失败：${error.message}`});
+        } finally { setBusy(false); }
+    };
     const groups = Object.keys(KIND).map((kind) => [kind, works.filter((job) => job.kind === kind)]).filter(([, list]) => list.length);
-    const importing = (importProgress?.progress?.items || []).filter(row => !runs.some(run => run.id === row.runId));
+    const active = groupRecordings(runs), removed = groupRecordings(removedRuns);
+    const registeredIds = new Set([...runs, ...removedRuns].map(run => run.id));
+    const removedSources = new Set(removed.map(group => group.key));
+    const importing = (importProgress?.progress?.items || []).filter(row =>
+        !registeredIds.has(row.runId) && !removedSources.has(row.sourceSha256));
     return html`<aside class="panel media-bin" hidden=${hidden} aria-label="素材箱">
         <div class="panel-head">素材箱</div>
         <div class="panel-body">
@@ -793,15 +836,25 @@ function Bin({project, runs, runsLoaded = false, importProgress, runId, setRunId
                 <button class="btn ghost" type="button" title="勾选多段录像，确认后按顺序分析" onClick=${onBatch}>批量分析</button>
                 <button class="btn ghost" type="button" title="查看导入任务和历史" onClick=${onHistory}>导入记录</button>
             </div>`}
-            <div class="section-label">原始录像（${groupRecordings(runs).length} 个文件）</div>
-            <div class="recordings-list">${groupRecordings(runs).map((group) =>
-                html`<${Recording} key=${group.runs[0].id} group=${group} runId=${runId} onSelect=${setRunId} />`)}
+            <div class="section-label">原始录像（${active.length} 个文件）</div>
+            <div class="recordings-list">${active.map(group => html`<${Recording} key=${group.key} group=${group} runId=${runId} onSelect=${setRunId}
+                busy=${busy} confirming=${confirming === group.key} onRemove=${project && group.runs[0].sourceSha256 && (() => { setConfirming(group.key); setMaterialMessage(null); })}
+                onConfirm=${() => change(group, true)} onCancel=${() => setConfirming(null)} />`)}
                 ${importing.map(row => html`<div class="row" key=${row.id}><span class="name">${row.sourceName}</span>
                     <span class="meta">${row.status === "prepared" ? "正在加入列表" : importProgress.live ? "本机准备中" : "准备未完成"}</span></div>`)}</div>
             ${importProgress?.live && html`<p class="hint" role="status">正在准备导入的录像。完成后会自动更新列表。</p>`}
             ${importProgress?.readError && html`<p class="hint" role="alert">暂时无法刷新导入进度。请打开「导入记录」。</p>`}
             ${importing.length > 0 && !importProgress.live && !importProgress.readError && html`<p class="hint">未完成的录像可在「导入记录」继续。</p>`}
-            ${!runs.length && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
+            ${materialMessage && html`<p class="note" role=${materialMessage.error ? "alert" : "status"}>${materialMessage.text}</p>`}
+            ${removed.length > 0 && html`<details class="group">
+                <summary>已移除素材（${removed.length}）</summary>
+                ${removed.map(group => html`<div class="actions-row" key=${group.key}>
+                    <span>${group.runs[0].sourceName}</span>
+                    <button class="btn ghost" type="button" disabled=${busy}
+                        aria-label=${`恢复 ${group.runs[0].sourceName}`} onClick=${() => change(group, false)}>恢复</button>
+                </div>`)}
+            </details>`}
+            ${!runs.length && !removed.length && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
                 <strong>第一次使用：三步出片</strong>
                 <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}需要语义选段时，可在导入记录核对分析任务。</li>
                 <li>回到这里，在左上角“搜索片段”挑画面放进片段篮。</li><li>到“剪辑”填需求、生成方案，再导出成片和发布包。</li></ol>
@@ -825,7 +878,7 @@ function Bin({project, runs, runsLoaded = false, importProgress, runId, setRunId
     </aside>`;
 }
 
-function Recording({group, runId, onSelect}) {
+function Recording({group, runId, onSelect, busy, confirming, onRemove, onConfirm, onCancel}) {
     const run = group.runs.find((r) => r.id === runId) || group.runs.find((r) => r.completedEligible) || group.runs.find(canPreviewRun) || group.runs[0];
     return html`<div class="recording">
         <button class="row" aria-current=${group.runs.some((r) => r.id === runId)} disabled=${!canPreviewRun(run)} title=${run.sourceName + (run.completedEligible ? " · 可按内容查找片段" : run.preparedPreview ? " · 可预览原片或手动剪辑" : "")}
@@ -834,6 +887,14 @@ function Recording({group, runId, onSelect}) {
             ${group.runs.map((version, i) => html`<button class="row" disabled=${!canPreviewRun(version)} aria-current=${version.id === runId}
                 onClick=${() => onSelect(version.id)}><span class="name">${version.analysisProfile || "分析"} · ${i + 1}</span><span class="meta">${version.completedEligible ? "查看" : version.status === "failed" ? "分析未完成" : version.preparedPreview ? "预览原片" : "未完成"}</span></button>`)}
         </details>`}
+        ${onRemove && (confirming ? html`<div class="note">
+            <p>将「${run.sourceName}」从项目素材列表移除？本地原文件、分析记录和已保存的剪辑会保留。正在进行的分析会继续。</p>
+            <div class="actions-row">
+                <button class="btn" type="button" disabled=${busy} onClick=${onConfirm}>确认移除</button>
+                <button class="btn ghost" type="button" disabled=${busy} onClick=${onCancel}>取消</button>
+            </div>
+        </div>` : html`<button class="btn ghost" type="button" disabled=${busy}
+            aria-label=${`从项目移除… ${run.sourceName}`} onClick=${onRemove}>从项目移除…</button>`)}
     </div>`;
 }
 
@@ -963,8 +1024,9 @@ function Timeline({clock, sourceUrl, onAnalysis, onManualSelection, onPlanSource
             ${onPlanSource && html`<button class="btn" type="button" onClick=${onPlanSource}>用这段录像做方案</button>`}
             ${onManualSelection && html`<button class="btn ghost" type="button" aria-controls="manual-selection"
                 title="标记入点和出点，把素材放入剪辑时间轴" onClick=${onManualSelection}>手动选段</button>`}
-            ${localOnly && html`<button class="btn ghost" type="button" title="查看费用并开始分析当前录像，用于按画面内容搜索"
-                onClick=${onAnalysis}>分析素材</button>`}
+            ${localOnly ? html`<button class="btn ghost" type="button" title="查看费用并开始分析当前录像，用于按画面内容搜索"
+                onClick=${onAnalysis}>分析素材</button>` : sourceView && html`<button class="btn ghost" type="button" title="查看精分析进度和费用"
+                onClick=${onAnalysis}>分析记录</button>`}
             <button class=${localOnly ? "btn shot-detect" : "btn ghost shot-detect"} type="button"
                 title=${localOnly ? "免费扫描镜头切换，把录像分成可点播的片段" : "标出原片的镜头切换位置"} disabled=${!sourceView || shots.status === "scanning"} onClick=${shots.detect}>${localOnly ? "本机分片" : "检测镜头切换"}</button>
             <button class="icon-btn" title="缩小时间轴" aria-label="缩小时间轴" onClick=${() => setZoom(Math.max(1, zoom / 2))} disabled=${zoom <= 1}>－</button>
