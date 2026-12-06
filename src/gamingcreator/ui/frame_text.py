@@ -14,11 +14,11 @@ from gamingcreator.application.screen_text_reports import (
     frames_digest,
     scanned_frames,
 )
-from gamingcreator.cli.local_reports import load_saved_timeline
-from gamingcreator.cli.ocr_frames import build_run_ocr_report
-from gamingcreator.cli.shot_boundaries import saved_frames
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.local_files import read_bounded, write_exclusive_text
+from gamingcreator.infrastructure.local_reports import load_saved_timeline
+from gamingcreator.infrastructure.ocr_reports import build_run_ocr_report
+from gamingcreator.infrastructure.shot_reports import saved_frames
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 DENSITIES = ("quick", "full")

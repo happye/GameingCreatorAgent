@@ -11,8 +11,8 @@ from gamingcreator.application.shot_boundaries import (
     ShotDetector,
     shot_timeline_digest,
 )
-from gamingcreator.cli.shot_boundaries import build_run_shot_report, saved_frames
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.shot_reports import build_run_shot_report, saved_frames
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 MAX_CACHED_REPORT_BYTES = 16 * 1024 * 1024

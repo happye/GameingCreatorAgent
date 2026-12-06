@@ -9,9 +9,9 @@ from gamingcreator.application.screen_text_reports import (
     ScreenTextSource,
     collect_screen_text_group,
 )
-from gamingcreator.cli.local_reports import load_saved_timeline
-from gamingcreator.cli.shot_boundaries import saved_frames
 from gamingcreator.domain.errors import AppError
+from gamingcreator.infrastructure.local_reports import load_saved_timeline
+from gamingcreator.infrastructure.shot_reports import saved_frames
 from gamingcreator.ui.frame_text import frame_text_cache_path
 
 

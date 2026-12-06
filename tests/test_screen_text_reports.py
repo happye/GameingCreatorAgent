@@ -440,7 +440,7 @@ def test_missing_reports_return_empty_group_and_leave_original_search_alone(tmp_
     def boom(*_args, **_kwargs):
         raise AssertionError("missing reports must not start a new OCR task")
 
-    monkeypatch.setattr("gamingcreator.cli.ocr_frames.build_run_ocr_report", boom)
+    monkeypatch.setattr("gamingcreator.infrastructure.ocr_reports.build_run_ocr_report", boom)
     monkeypatch.setattr("gamingcreator.ui.frame_text.scan_frame_text_payload", boom)
     names_before = sorted(path.name for path in tmp_path.iterdir())
     sources = (_source("run-1"),)

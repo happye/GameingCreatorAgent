@@ -26,7 +26,7 @@ def _forbid_ocr(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("search must not start a new OCR task")
 
-    monkeypatch.setattr("gamingcreator.cli.ocr_frames.build_run_ocr_report", boom)
+    monkeypatch.setattr("gamingcreator.infrastructure.ocr_reports.build_run_ocr_report", boom)
     monkeypatch.setattr("gamingcreator.ui.frame_text.scan_frame_text_payload", boom)
 
 
