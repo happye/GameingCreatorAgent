@@ -16,6 +16,7 @@ import {BatchAnalysis} from "./batch-analysis.js";
 import {ProjectCoverageGaps} from "./analysis.js";
 import {EventDetailCheck} from "./search-detail-check.js";
 import {ProxyBatchTools} from "./proxy-batch.js";
+import {PanelResizers} from "./panel-layout.js";
 import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
@@ -28,6 +29,16 @@ const WORKSPACES = [["assets", "素材"], ["edit", "剪辑"], ["deliver", "发�
 const KIND = {render: "成片", plan: "方案", revision: "剪辑版本", publication: "封面与文案", package: "平台预览包", narration: "旁白"};
 const canPreviewRun = run => run.completedEligible || run.preparedPreview;
 const canOpenWork = (job) => job.status === "completed" && ["plan", "revision", "render", "publication", "package"].includes(job.kind);
+const jobArea = kind => ["publication", "package"].includes(kind) ? "deliver" : "edit";
+
+function WorkspacePage({id, active, children}) {
+    const panel = useRef(null);
+    useLayoutEffect(() => {
+        if (!active) panel.current?.querySelectorAll("video, audio").forEach(media => media.pause());
+    }, [active]);
+    return html`<div ref=${panel} class="studio-workspace" data-workspace=${id} hidden=${!active}
+        style=${{display:"contents"}} onPlayCapture=${event => { if (!active) event.target.pause?.(); }}>${children}</div>`;
+}
 
 function readJobLink() {
     const params = new URLSearchParams(location.search);
@@ -76,38 +87,51 @@ function App() {
     const [gapPick, setGapPick] = useState(null);
     const advanceGap = (pick, id, clipId) => setGapPick(current => current === pick
         ? {...current, clipId, target: {...current.target, id, clipId, kind: "revision"}} : current);
-    // Unsaved edit/publish work: leaving the workspace or project asks first (J1 data loss).
-    const dirtyRef = useRef(false);
-    const onDirtyChange = useCallback((value) => { dirtyRef.current = value; }, []);
-    const leave = useCallback((fn) => {
-        if (dirtyRef.current && !confirmLeave()) return false;
-        dirtyRef.current = false;
+    const dirtyRef = useRef({edit: false, deliver: false});
+    const editorLocation = useRef(null);
+    const onEditorLocation = useCallback(value => { editorLocation.current = value; }, []);
+    const onEditDirty = useCallback(value => { dirtyRef.current.edit = value; }, []);
+    const onDeliverDirty = useCallback(value => { dirtyRef.current.deliver = value; }, []);
+    const leave = useCallback((fn, area = null) => {
+        const dirty = area ? dirtyRef.current[area] : Object.values(dirtyRef.current).some(Boolean);
+        if (dirty && !confirmLeave()) return false;
         pendingLink.current = null;
         setLinkStatus("");
         fn();
         return true;
     }, []);
+    const leaveEdit = useCallback(fn => leave(fn, "edit"), [leave]);
+    const leaveDeliver = useCallback(fn => leave(fn, "deliver"), [leave]);
     useEffect(() => {
-        const warn = (event) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ""; } };
+        const warn = (event) => { if (Object.values(dirtyRef.current).some(Boolean)) { event.preventDefault(); event.returnValue = ""; } };
         window.addEventListener("beforeunload", warn);
         return () => window.removeEventListener("beforeunload", warn);
     }, []);
-    const findMaterial = useCallback((text, target) => { leave(() => {
+    const findMaterial = useCallback((text, target) => {
         setGapPick(null); setSearchSeed({text, target, at: Date.now()}); setWorkspace("assets");
-    }); }, [leave]);
+    }, []);
     const [layout, setLayout] = useState({bin: prefs.bin !== false, insp: prefs.insp !== false});
     const [projects, setProjects] = useState([]);
     const [project, setProject] = useState("");
+    const visits = useRef({project, areas: new Set()});
+    if (visits.current.project !== project) visits.current = {project, areas: new Set()};
+    visits.current.areas.add(workspace);
     const gapSearch = searchSeed?.target?.project === project ? searchSeed : null;
     const returnToGap = (run, event) => {
         if (!gapSearch) return;
         const target = gapSearch.target;
-        setGapPick(run && event ? {target, topic: gapSearch.text, runId: run.id, eventId: event.eventId,
-            startUs: event.startUs, endUs: event.endUs, clipId: target.clipId} : null);
-        setSearchSeed(null);
-        setOpen({...target, gapReturn: true, at: Date.now()});
-        setLayout(value => ({...value, insp: true}));
-        setWorkspace("edit");
+        const current = editorLocation.current;
+        const sameEditor = current && ["project", "workId", "id", "planId"].every(key => current[key] === target[key]);
+        const navigate = () => {
+            setGapPick(run && event ? {target, topic: gapSearch.text, runId: run.id, eventId: event.eventId,
+                startUs: event.startUs, endUs: event.endUs, clipId: target.clipId} : null);
+            setSearchSeed(null);
+            if (!sameEditor) setOpen(old => ({...old, edit: {...target, gapReturn: true, at: Date.now()}}));
+            setLayout(value => ({...value, insp: true}));
+            setWorkspace("edit");
+        };
+        if (sameEditor) navigate();
+        else leaveEdit(navigate);
     };
     const projectNavigation = useRef(0);
     const preparedPreviewIntent = useRef(null);
@@ -165,12 +189,13 @@ function App() {
     const [attachedPreview, setAttachedPreview] = useState(null);
     const [status, setStatus] = useState("正在读取项目…");
     const [time, setTime] = useState(0);
-    const [open, setOpen] = useState(null);
+    const [open, setOpen] = useState({});
     const editPublication = useRef(null);
     const onEditPublication = useCallback((target) => { editPublication.current = target; }, []);
     const applyOpen = useCallback((job, projectId) => {
-        setOpen({id: job.jobId, kind: job.kind, planId: job.planId || job.editor?.planId, project: projectId, at: Date.now()});
-        setWorkspace(["publication", "package"].includes(job.kind) ? "deliver" : "edit");
+        const area = jobArea(job.kind);
+        setOpen(old => ({...old, [area]: {id: job.jobId, kind: job.kind, planId: job.planId || job.editor?.planId, project: projectId, at: Date.now()}}));
+        setWorkspace(area);
     }, []);
     const [pendingEvent, setPendingEvent] = useState(null);
     const [transcriptHit, setTranscriptHit] = useState(null);
@@ -329,7 +354,7 @@ function App() {
         if (runsScope.current !== project) {
             runsScope.current = project;
             setRuns([]); setRunsLoaded(false); setView(null); setSelected(null); setWorks([]);
-            setOpen(current => current?.project === project ? current : null);
+            setOpen(current => Object.fromEntries(Object.entries(current).filter(([, intent]) => intent?.project === project)));
         }
         if (!project) return;
         setStatus("正在读取录像…");
@@ -411,6 +436,7 @@ function App() {
 
     const changeProject = (target) => {
         preparedPreviewIntent.current = null;
+        dirtyRef.current = {edit: false, deliver: false};
         clearTranscript(); setPendingEvent(null);
         setSearchSeed(null); setGapPick(null);
         setRunId(""); setProject(target);
@@ -420,7 +446,7 @@ function App() {
         const {projects: list} = await client.projects(signal);
         await includeExistingProject(list, target, signal);
         if (signal?.aborted) return false;
-        return leave(() => {
+        const navigate = () => {
             projectNavigation.current += 1;
             setProjects(list);
             if (target === project) {
@@ -429,7 +455,10 @@ function App() {
             } else changeProject(target);
             preparedPreviewIntent.current = runIdToPreview ? {project: target, runId: runIdToPreview} : null;
             setWorkspace(destination);
-        });
+        };
+        if (target !== project) return leave(navigate);
+        navigate();
+        return true;
     };
 
     const clearTranscript = () => {
@@ -521,21 +550,21 @@ function App() {
     const openPublication = useCallback((jobId, selectedWorkId) => {
         setWorkSelections(old => ({...old, [project]: selectedWorkId || ""}));
         reloadWorks();
-        setOpen(jobId ? {id: jobId, kind: "render", project, at: Date.now()} : null);
+        setOpen(old => ({...old, deliver: jobId ? {id: jobId, kind: "render", project, at: Date.now()} : null}));
         setWorkspace("deliver");
     }, [project, reloadWorks]);
     const publishRender = useCallback((jobId, selectedWorkId) => {
-        leave(() => openPublication(jobId, selectedWorkId));
-    }, [leave, openPublication]);
-    const changeWorkspace = (target) => target !== workspace && leave(() => {
-        clearTranscript();
+        leaveDeliver(() => openPublication(jobId, selectedWorkId));
+    }, [leaveDeliver, openPublication]);
+    const changeWorkspace = (target) => {
+        if (target === workspace) return;
         const edit = editPublication.current;
-        if (target === "deliver" && workspace === "edit" && edit?.project === project) {
+        if (target === "deliver" && !visits.current.areas.has("deliver") && edit?.project === project) {
             openPublication(edit.jobId, edit.workId);
         } else setWorkspace(target);
-    });
+    };
     const openWork = useCallback((job) => {
-        if (canOpenWork(job)) leave(() => applyOpen(job, project));
+        if (canOpenWork(job)) leave(() => applyOpen(job, project), jobArea(job.kind));
     }, [project, leave, applyOpen]);
     const openManualPlan = job => { reloadWorks(); refreshCatalog(); openWork(job); };
     const game = projects.find(item => item.path === project)?.name || project.split("/").filter(Boolean).at(-1);
@@ -662,7 +691,7 @@ function App() {
         <select class="select" aria-label="按作品查看" value=${workId} disabled=${!project} onChange=${e => {
             const next = e.currentTarget.value;
             if (next === workId) return;
-            if (!leave(() => { setOpen(null); setWorkSelections(old => ({...old, [project]: next})); })) e.currentTarget.value = workId;
+            if (!leaveDeliver(() => { setOpen(old => ({...old, deliver: null})); setWorkSelections(old => ({...old, [project]: next})); })) e.currentTarget.value = workId;
         }}>
             <option value="">全部作品</option>
             ${workId && !catalog.some(item => item.workId === workId) ? html`<option value=${workId}>作品 ${workId.slice(0, 8)}</option>` : null}
@@ -671,8 +700,8 @@ function App() {
         <p class="hint" role="status">${filterStatus || (workCatalog.project === project ? workCatalog.status : "正在读取作品目录…")}</p>`;
     return html`<div class="shell">
         <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"})}} />
-        ${workspace === "assets"
-            ? html`<div class=${work + " assets-work"}>
+        ${visits.current.areas.has("assets") && html`<${WorkspacePage} key="assets" id="assets" active=${workspace === "assets"}>
+            <div class=${work + " assets-work"}>
                 <${Bin} key=${project} project=${project} runs=${activeRuns} removedRuns=${removedRuns} onMaterialChange=${changeMaterial}
                     runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
@@ -700,11 +729,13 @@ function App() {
                     run=${currentRun} runs=${activeRuns} clock=${clock} ready=${sourceSeekReady}
                     capture=${captureManualPosition} timecode=${timecode}
                     onOpen=${openManualPlan} />`} project=${project} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
-            </div>`
-            : workspace === "edit"
-                ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
-                : html`<${PublishWorkspace} key=${scope} project=${project} workId=${workId} works=${visibleJobs} open=${open?.project === project ? open : null} leave=${leave} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDirtyChange} filterControls=${filterControls}
-                    onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}
+            </div><//>`}
+        ${visits.current.areas.has("edit") && html`<${WorkspacePage} key="edit" id="edit" active=${workspace === "edit"}>
+            <${WorksWorkspace} key=${project} active=${workspace === "edit"} onCatalogChanged=${refreshCatalog} leave=${leaveEdit} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open.edit?.project === project ? open.edit : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onEditDirty} onEditorLocation=${onEditorLocation} renderSecondsPerSecond=${secondsPerSecond} /><//>`}
+        ${visits.current.areas.has("deliver") && html`<${WorkspacePage} key="deliver" id="deliver" active=${workspace === "deliver"}>
+            <${PublishWorkspace} key=${scope} active=${workspace === "deliver"} project=${project} workId=${workId} works=${visibleJobs} open=${open.deliver?.project === project ? open.deliver : null} leave=${leaveDeliver} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDeliverDirty} filterControls=${filterControls}
+                onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} /><//>`}
+        <${PanelResizers} layout=${layout} workspace=${workspace} />
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}

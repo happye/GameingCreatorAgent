@@ -193,15 +193,17 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             playwright.expect(page.get_by_label("AI文案状态")).to_contain_text("已填入")
             assert posted["reasoning"] == ["prepare_copy", "execute_budget"]
             title.fill("三分钟看懂玩法")
-            # Unsaved copy: leaving Publish asks first; cancelling keeps the edit.
+            # Draft copy survives switching to other workspaces.
             asked = []
-            page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+            page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
             page.get_by_role("tab", name="剪辑").click()
-            playwright.expect(page.get_by_role("tab", name="发布")).to_have_attribute(
+            playwright.expect(page.get_by_role("tab", name="剪辑")).to_have_attribute(
                 "aria-selected", "true"
             )
+            page.get_by_role("tab", name="素材").click()
+            page.get_by_role("tab", name="发布").click()
             playwright.expect(title).to_have_value("三分钟看懂玩法")
-            assert asked
+            assert not asked
             cover_title = page.get_by_role("textbox", name=re.compile("^封面标题"))
             cover_title.fill("三分钟实战")
             page.get_by_role("button", name="保存发布信息").click()

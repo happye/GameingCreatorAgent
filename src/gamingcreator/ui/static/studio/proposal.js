@@ -8,7 +8,7 @@ const title = plan => plan.title || plan.structure;
 const segmentKey = row => row ? JSON.stringify([row.runId, row.startUs, row.endUs, row.outputFrames, row.scriptDraft]) : "";
 export const PLAN_STYLES = [["recommended", "按作品类型推荐"], ["chronological", "按原片顺序"], ["hook-first", "高分片段先开场"]];
 
-export function SourcePreview({source, onClose}) {
+export function SourcePreview({source, onClose, central = false, onPlay}) {
     const [error, setError] = useState(false);
     const bounded = source.startUs != null;
     const clock = bounded && globalThis.SourceClock?.clockCandidates({sourceClock: source.clock})[0];
@@ -19,10 +19,15 @@ export function SourcePreview({source, onClose}) {
     return html`<div class="field" aria-label="原片预览">
         <div class="actions-row"><strong>${source.name}</strong><button type="button" class="btn ghost" onClick=${onClose}>关闭预览</button></div>
         ${source.startUs != null && html`<p class="hint">原片 ${seconds(source.startUs)}–${seconds(source.endUs)} 秒</p>`}
-        <video src=${source.url} controls playsinline preload="metadata" aria-label=${`预览 ${source.name}`} style=${{width: "100%", maxHeight: "220px"}}
+        <video src=${source.url} controls playsinline preload="metadata" aria-label=${`预览 ${source.name}`} style=${central ? null : {width: "100%", maxHeight: "220px"}}
             onLoadedMetadata=${e => { if (canSeek) e.currentTarget.currentTime = start; }}
+            onSeeking=${e => {
+                const video = e.currentTarget;
+                if (central && canSeek && (video.currentTime < start - 0.001 || video.currentTime > end)) video.currentTime = start;
+            }}
             onPlay=${e => {
                 const video = e.currentTarget;
+                onPlay?.(video);
                 if (canSeek && (video.currentTime < start || video.currentTime >= end)) video.currentTime = start;
             }}
             onTimeUpdate=${e => { if (canSeek && e.currentTarget.currentTime >= end) e.currentTarget.pause(); }}
@@ -38,8 +43,8 @@ function previewStats(plan, fps) {
         sources: new Set(rows.map(row => row.runId)).size};
 }
 
-export function ProposalCard({job, plan, sourceFor, onAdopt, disabled}) {
-    const [source, setSource] = useState(null), [limit, setLimit] = useState(4);
+export function ProposalCard({job, plan, sourceFor, onPreview, canComparePreview, onAdopt, disabled}) {
+    const [limit, setLimit] = useState(4);
     const {rows, total, sources} = previewStats(plan, job.fps);
     return html`<article class="field" aria-label="待选方案" data-plan-id=${plan.id}>
         <strong>${title(plan)}</strong>
@@ -47,11 +52,11 @@ export function ProposalCard({job, plan, sourceFor, onAdopt, disabled}) {
         <p>画面按下列顺序裁接。保留原声，配乐、旁白和叠加视频待添加。文案是每段的描述草稿。</p>
         <ol>${rows.slice(0, limit).map(row => html`<li>
             <strong>${row.role || "镜头"}</strong> · ${sourceFor(row.runId).name} · ${seconds(row.startUs)}–${seconds(row.endUs)} 秒
-            <button type="button" class="btn ghost" onClick=${() => setSource({...row, ...sourceFor(row.runId)})}>看片段</button>
+            <button type="button" class="btn ghost" onClick=${() => onPreview(row, false)}>看片段</button>
+            ${canComparePreview && html`<button type="button" class="btn ghost" onClick=${() => onPreview(row, true)}>并排预览</button>`}
             ${row.scriptDraft && html`<p class="hint">文案草稿 ${row.scriptDraft}</p>`}
         </li>`)}</ol>
         ${rows.length > limit && html`<button type="button" class="btn ghost" onClick=${() => setLimit(limit + 4)}>显示后 4 段</button>`}
-        ${source && html`<${SourcePreview} key=${segmentKey(source)} source=${source} onClose=${() => setSource(null)} />`}
         ${(plan.gaps || []).length > 0 && html`<p class="note">${plan.gaps.join("；")}</p>`}
         <button type="button" class="btn" disabled=${disabled || !plan.ready} onClick=${onAdopt}>选用并打开剪辑</button>
     </article>`;

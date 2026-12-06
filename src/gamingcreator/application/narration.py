@@ -4,6 +4,15 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+MAX_NARRATION_CHARACTERS = 10000
+
+
+def validate_narration_text(text: str) -> None:
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_NARRATION_CHARACTERS:
+        raise ValueError("Narration text must contain 1..10000 characters.")
+    if any(unicodedata.category(char).startswith("C") and char not in "\n\r\t" for char in text):
+        raise ValueError("Narration text contains unsupported control characters.")
+
 
 @dataclass(frozen=True, slots=True)
 class LocalVoice:
@@ -28,13 +37,7 @@ class NarrationRequest:
                 )
             if any(unicodedata.category(char).startswith("C") for char in value):
                 raise ValueError("Narration identities contain control characters.")
-        if not isinstance(self.text, str) or not self.text.strip() or len(self.text) > 10000:
-            raise ValueError("Narration text must contain 1..10000 characters.")
-        if any(
-            unicodedata.category(char).startswith("C") and char not in "\n\r\t"
-            for char in self.text
-        ):
-            raise ValueError("Narration text contains unsupported control characters.")
+        validate_narration_text(self.text)
 
 
 @dataclass(frozen=True, slots=True)

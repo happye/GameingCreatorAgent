@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from pathlib import Path
@@ -68,7 +69,7 @@ def studio_plan(service, engine, monkeypatch):  # noqa: F811
             pw.expect(page.locator(".timeline .clip").first).to_be_visible(timeout=60000)
             pw.expect(page.get_by_role("status", name="版本保存状态")).to_be_visible(timeout=60000)
             page.get_by_role("tab", name="声音", exact=True).click()
-            pw.expect(page.get_by_role("button", name="起草旁白稿", exact=True)).to_be_visible()
+            pw.expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_visible()
             yield SimpleNamespace(
                 page=page,
                 expect=pw.expect,
@@ -87,14 +88,27 @@ def studio_plan(service, engine, monkeypatch):  # noqa: F811
         thread.join()
 
 
-def test_handwrite_count_copy_download_and_no_tasks(studio_plan):
+def import_txt_draft(page, text="原始旁白"):
+    page.get_by_role("button", name="导入旁白稿", exact=True).click()
+    page.get_by_label("选择旁白文件", exact=True).set_input_files(
+        {
+            "name": "旁白稿.txt",
+            "mimeType": "text/plain",
+            "buffer": text.encode(),
+        }
+    )
+    box = page.get_by_role("textbox", name="旁白稿", exact=True)
+    box.wait_for(state="visible")
+    return box
+
+
+def test_imported_draft_count_copy_download_and_no_synthesis(studio_plan):
     page, expect = studio_plan.page, studio_plan.expect
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     posts_before = list(studio_plan.posts)
 
-    page.get_by_role("button", name="手写旁白稿", exact=True).click()
-    expect(page.get_by_role("textbox", name="旁白稿")).to_be_visible()
-    expect(page.locator(".audio-panel .hint").first).to_contain_text("手写")
+    import_txt_draft(page)
+    expect(page.get_by_label("旁白来源状态")).to_contain_text("可编辑后用本机声音合成")
 
     page.get_by_role("textbox", name="旁白稿").fill("中A😀")
     expect(page.get_by_label("旁白字符数")).to_have_text("3 字")
@@ -132,8 +146,7 @@ def test_handwrite_count_copy_download_and_no_tasks(studio_plan):
 
 def test_clipboard_failure_keeps_text(studio_plan):
     page, expect = studio_plan.page, studio_plan.expect
-    page.get_by_role("button", name="手写旁白稿", exact=True).click()
-    page.get_by_role("textbox", name="旁白稿").fill("保持原文")
+    import_txt_draft(page, "保持原文")
     page.evaluate(
         """() => {
         navigator.clipboard.writeText = async () => { throw new Error('denied'); };
@@ -142,6 +155,44 @@ def test_clipboard_failure_keeps_text(studio_plan):
     page.get_by_role("button", name="草稿复制旁白稿").click()
     expect(page.locator('p.note[role="status"]').filter(has_text="无法自动复制")).to_be_visible()
     expect(page.get_by_role("textbox", name="旁白稿")).to_have_value("保持原文")
+
+
+def test_import_narration_document_edits_cancels_and_ignores_a_late_file(studio_plan):
+    page, expect = studio_plan.page, studio_plan.expect
+    page.get_by_role("button", name="导入旁白稿", exact=True).click()
+    draft = page.get_by_role("textbox", name="旁白稿", exact=True)
+    expect(draft).to_have_count(0)
+    raw = "新旁白一行。\n可继续编辑。".encode()
+    upload = page.get_by_label("选择旁白文件", exact=True)
+    with page.expect_response("**/api/creation/narration-draft-import") as imported:
+        upload.set_input_files({"name": "旁白稿.txt", "mimeType": "text/plain", "buffer": raw})
+    assert imported.value.ok
+    assert imported.value.request.post_data_json == {
+        "filename": "旁白稿.txt",
+        "dataBase64": base64.b64encode(raw).decode(),
+    }
+    expect(draft).to_have_value(raw.decode())
+    draft.fill("保留用户修改")
+    page.evaluate(
+        """() => {
+        const original = window.fetch;
+        window.narrationImportWait = [];
+        window.fetch = (url, options) => String(url).includes('/narration-draft-import')
+            ? new Promise(resolve => narrationImportWait.push(resolve)) : original(url, options);
+    }"""
+    )
+    upload.set_input_files({"name": "迟到.md", "mimeType": "text/markdown", "buffer": b"late"})
+    page.wait_for_function("() => narrationImportWait.length === 1")
+    page.get_by_role("button", name="取消选择旁白来源").click()
+    expect(upload).to_have_count(0)
+    page.evaluate(
+        """() => narrationImportWait[0](new Response(JSON.stringify({text: "不能覆盖"}), {
+        status: 200, headers: {'Content-Type': 'application/json'}
+    }))"""
+    )
+    expect(page.get_by_label("旁白来源状态")).to_contain_text("当前稿件保留")
+    expect(draft).to_have_value("保留用户修改")
+    assert not any(url.endswith("/api/creation/narrations") for url in studio_plan.posts)
 
 
 def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
@@ -167,7 +218,7 @@ def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
             : original(url, options);
     }"""
     )
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     page.wait_for_function("() => window.pendingDrafts?.length === 1")
     page.evaluate(
         """(payload) => {
@@ -197,7 +248,7 @@ def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
     page.get_by_role("button", name="清除本机草稿", exact=True).click()
     page.reload()
     page.get_by_role("tab", name="声音", exact=True).click()
-    expect(page.get_by_role("button", name="起草旁白稿", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_visible()
     page.evaluate(
         """() => {
         const original = window.fetch;
@@ -207,7 +258,7 @@ def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
             : original(url, options);
     }"""
     )
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     page.wait_for_function("() => window.pendingDrafts?.length === 1")
     page.get_by_role("tab", name="素材", exact=True).click()
     page.evaluate(
@@ -223,7 +274,7 @@ def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
     )
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("tab", name="声音", exact=True).click()
-    expect(page.get_by_role("button", name="起草旁白稿", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_visible()
     expect(page.get_by_role("textbox", name="旁白稿")).to_have_count(0)
 
 
@@ -320,8 +371,7 @@ def test_r04_whitespace_only_disables_copy_download(studio_plan):
     """R04: trim-empty disables buttons; spaced text keeps raw bytes on copy/download."""
     page = studio_plan.page
     EVIDENCE_R2.mkdir(parents=True, exist_ok=True)
-    page.get_by_role("button", name="手写旁白稿", exact=True).click()
-    box = page.get_by_role("textbox", name="旁白稿")
+    box = import_txt_draft(page)
     box.fill(" \n\t")
     copy_btn = page.get_by_role("button", name="草稿复制旁白稿")
     dl_btn = page.get_by_role("button", name="草稿下载旁白TXT")
@@ -361,14 +411,14 @@ def test_r08_draft_identity_switch_protection(studio_plan):
         };
     }"""
     )
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
     # Unmount EditWorkspace (bumps draftEpoch), then reopen sound and start B.
     page.get_by_role("tab", name="素材", exact=True).click()
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("tab", name="声音", exact=True).click()
-    expect(page.get_by_role("button", name="起草旁白稿", exact=True)).to_be_visible()
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_visible()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
     page.evaluate("() => __draftGate[0].reject(new TypeError('late draft fail A'))")
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")

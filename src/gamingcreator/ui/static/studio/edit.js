@@ -92,7 +92,7 @@ function useOutputCanvas(stage, width, height) {
     return {width: width * scale, height: height * scale, scale};
 }
 
-export function EditWorkspace({project, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -101,6 +101,11 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     const [saved, setSaved] = useState("");
     const [planJob, setPlanJob] = useState(null);
     const [proposals, setProposals] = useState([]);
+    const [proposalView, setProposalView] = useState(null);
+    const latestProposal = proposals[0];
+    const proposalScope = JSON.stringify([scope, latestProposal?.jobId, latestProposal?.plans?.[0]?.id]);
+    const rawPreviews = proposalView?.scope === proposalScope ? proposalView.rows : [];
+    const previewingProposal = rawPreviews.length > 0;
     const [planId, setPlanId] = useState("");
     const [musicPreferences, setMusicPreferences] = useState({});
     const [renderJob, setRenderJob] = useState(null);
@@ -128,9 +133,13 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         ? current : rows ? {rows, projection, owner: "beat"} : null), []);
     const [commandOverlays, setCommandOverlays] = useState(null);
     const commandPreview = !!commandRows || !!commandOverlays;
-    // Tell the shell about unsaved work so leaving this workspace asks first.
-    useEffect(() => { onDirtyChange(!!editing.dirty || commandPreview); }, [editing.dirty, commandPreview]);
-    useEffect(() => () => onDirtyChange(false), []);
+    useLayoutEffect(() => { onDirtyChange(!!editing.dirty || commandPreview); }, [editing.dirty, commandPreview]);
+    useLayoutEffect(() => () => onDirtyChange(false), []);
+    const editorJobId = editing.base?.planId === planId ? editing.base.jobId : planJob?.jobId;
+    useLayoutEffect(() => {
+        onEditorLocation?.({project, workId, id: editorJobId, planId});
+        return () => onEditorLocation?.(null);
+    }, [onEditorLocation, project, workId, editorJobId, planId]);
     // A monotonic edit generation preserves changes even after an A/B/A roundtrip.
     const adoptionView = [project, workId, planJob?.jobId, planId, editing.clips, editing.subtitleOverrides, editing.audio, editing.replacements, editing.overlays, commandRows, commandOverlays];
     const adoptionGuard = useRef({view: adoptionView, generation: 0});
@@ -181,9 +190,13 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         setPlanId(first ? first.id : "");
     }, [project]);
 
+    const seenOpen = useRef(null);
     useEffect(() => {
+        if (!active || seenOpen.current === (open || scope)) return;
+        seenOpen.current = open || scope;
         const target = open || lastJob(scope);
         if (!target) return;
+        setProposalView(null);
         setMessage("正在打开…");
         void follow(target.id, (job) => {
             if (job.kind === "render" && ["pending", "running"].includes(job.status)) {
@@ -210,7 +223,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 }).catch(() => {});
             }
         });
-    }, [open, project]);
+    }, [active, open, scope]);
 
     // A saved version reopens with its edits, and with the plan job it started from.
     const reopenVersion = async (job, remember = true) => {
@@ -369,6 +382,11 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         return client.choosePreview(run?.videoUrl || client.mediaUrl(project, runId), null).url;
     }, [project, runs, playable]);
     const player = usePlanPlayer(planVideo, items, urlFor, planVideoNext, previewProblem);
+    useLayoutEffect(() => {
+        if (active) return;
+        player.stop(); resultVideo.current?.pause();
+        stage.current?.querySelectorAll(".proposal-previews video").forEach(video => video.pause());
+    }, [active, player.stop]);
     const captionPreview = useSubtitlePreview(project, editing, shownClips, subtitles, wordHighlight, command?.projection);
     const previewNarration = command?.projection?.narration;
     const previewAudio = useMemo(() => previewNarration ? {...editing.audio, narration: previewNarration} : editing.audio,
@@ -563,6 +581,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
 
     const exportVideo = async () => {
         if (!plan?.ready || !planJob || problem) return;
+        setProposalView(null);
         const [width, height] = size.split(",").map(Number);
         // Unsaved edits become a version first; the video is always rendered from a saved state.
         // Compare preview must not change the adopted plan or the render source.
@@ -608,6 +627,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     // Layout effect: the listener must see the new selection before the next key arrives
     // (a Delete pressed right after a click acted on the stale, empty selection).
     useLayoutEffect(() => {
+        if (!active || previewingProposal) return;
         const onKey = (event) => {
             if (event.target.closest("input, textarea, select, [contenteditable]")) return;
             // Undo/redo edit the timeline, not the player, so they also work while the result shows.
@@ -623,7 +643,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); void player.seek(player.outUs + (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 5e6 : 1e6), player.playing); }
         };
         addEventListener("keydown", onKey); return () => removeEventListener("keydown", onKey);
-    }, [player, mode, items, editing, editable, commandPreview, busy]);
+    }, [active, player, mode, items, editing, editable, commandPreview, busy, previewingProposal]);
 
     const cls = `work edit${layout.bin ? "" : " no-bin"}${layout.insp ? "" : " no-insp"}`;
     const selectedIndex = editable ? editing.clips.findIndex((c) => c.clipId === editing.selectedId) : -1;
@@ -633,8 +653,17 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         const run = runs.find(row => row.id === id);
         return {name: run?.sourceName || "已登记录像", url: client.choosePreview(run?.videoUrl || client.mediaUrl(project, id), null).url, clock: run?.sourceClock};
     };
-    const latestProposal = proposals[0];
+    const previewSourceKey = row => JSON.stringify([proposalScope, row.runId, row.startUs, row.endUs]);
+    const openProposalSource = (row, add) => {
+        player.stop(); resultVideo.current?.pause();
+        setProposalView(current => {
+            const rows = add && current?.scope === proposalScope ? current.rows : [];
+            if (rows.some(item => previewSourceKey(item) === previewSourceKey(row)) || rows.length >= 2) return current;
+            return {scope: proposalScope, rows: [...rows, row]};
+        });
+    };
     const compareEntries = proposals.length >= 2 ? proposals.map(job => ({plan: job.plans[0], fps: job.fps, show: () => {
+        setProposalView(null);
         setProposals(rows => [job, ...rows.filter(row => row.jobId !== job.jobId)]);
         lastJob(`${scope}:proposal`, {id: job.jobId});
     }}))
@@ -649,7 +678,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
     };
     const selectedScore = selectedClip && matchesAdoptedEditor && !editing.replacements[selectedClip.clipId]
         ? selectedClip.score : null;
-    const seekClip = (clipId) => { const item = items.find((i) => i.clipId === clipId); if (item) { setMode("plan"); void player.seek(item.outStartUs, true); } };
+    const seekClip = (clipId) => { const item = items.find((i) => i.clipId === clipId); if (item) { setProposalView(null); setMode("plan"); void player.seek(item.outStartUs, true); } };
     return html`<div class=${cls}>
         <aside class="panel" hidden=${!layout.bin} aria-label="需求与方案">
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
@@ -659,9 +688,10 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                 <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
                 ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}
                     sourceFor=${sourceFor} disabled=${!!busy || overlayBusy || audioBusy || commandPreview}
+                    onPreview=${openProposalSource} canComparePreview=${rawPreviews.length === 1}
                     onAdopt=${() => {
                         if (editing.dirty && !confirmLeave()) return;
-                        setCommand(null); showPlan(latestProposal, latestProposal.plans[0].id);
+                        setProposalView(null); setCommand(null); showPlan(latestProposal, latestProposal.plans[0].id);
                         lastJob(`${scope}:proposal`, null); setProposals([]); setMessage(""); onWorksChanged();
                     }} />`}
                 <${ProposalComparison} entries=${compareEntries} sourceName=${id => sourceFor(id).name} />
@@ -686,7 +716,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
         <div class="center">
             <section class="viewer" aria-label="预览窗">
                 <div class="stage" ref=${stage} style=${{position: "relative"}}>
-                    <div class="program-frame" hidden=${mode !== "plan" || !items.length} style=${{position: "absolute", overflow: "hidden", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${canvas.width}px`, height: `${canvas.height}px`}}>
+                    <div class="program-frame" hidden=${previewingProposal || mode !== "plan" || !items.length} style=${{position: "absolute", overflow: "hidden", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${canvas.width}px`, height: `${canvas.height}px`}}>
                     <video ref=${planVideo} hidden=${mode !== "plan" || !items.length} playsinline preload="metadata" onClick=${() => { if (!previewProblem) player.toggle(); }}></video><video ref=${planVideoNext} hidden=${mode !== "plan" || !items.length} playsinline preload="auto" onClick=${() => { if (!previewProblem) player.toggle(); }}></video>${sound}
                     ${editable ? html`<div class="overlay-scale" style=${{position: "absolute", pointerEvents: "none", left: 0, top: 0, width: `${canvasWidth}px`, height: `${canvasHeight}px`, transform: `scale(${canvas.scale})`}}>
                         <${SubtitlePreview} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
@@ -695,12 +725,22 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                         <${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />
                     </div>` : null}
                     </div>
-                    ${mode === "plan" && (previewProblem || player.error) ? html`<div class="empty">${previewProblem || player.error}</div>` : null}
-                    ${mode === "result" && resultSrc ? html`<video ref=${resultVideo} src=${resultSrc} controls playsinline preload="metadata" aria-label="成片预览" title="拖动播放器进度条定位成片"></video>` : null}
-                    ${(mode === "plan" && !items.length) || (mode === "result" && !resultSrc) ? html`<div class="empty">${"在左侧选用方案后，在这里预览剪辑"}</div>` : null}
+                    ${!previewingProposal && mode === "plan" && (previewProblem || player.error) ? html`<div class="empty">${previewProblem || player.error}</div>` : null}
+                    ${mode === "result" && resultSrc ? html`<video ref=${resultVideo} hidden=${previewingProposal} src=${resultSrc} controls playsinline preload="metadata" aria-label="成片预览" title="拖动播放器进度条定位成片"></video>` : null}
+                    ${!previewingProposal && ((mode === "plan" && !items.length) || (mode === "result" && !resultSrc)) ? html`<div class="empty">在左侧选用方案后，在这里预览剪辑</div>` : null}
+                    ${previewingProposal && html`<div class=${rawPreviews.length === 2 ? "proposal-previews pair" : "proposal-previews"} aria-label="候选片段预览">
+                        ${rawPreviews.map(row => html`<${SourcePreview} key=${previewSourceKey(row)} central=${true}
+                            source=${{...row, ...sourceFor(row.runId)}} onClose=${() => setProposalView(current => ({
+                                ...current, rows: current.rows.filter(item => item !== row),
+                            }))} onPlay=${video => {
+                                for (const other of video.closest(".proposal-previews").querySelectorAll("video")) {
+                                    if (other !== video) other.pause();
+                                }
+                            }} />`)}
+                    </div>`}
                 </div>
                 <div class="transport">
-                    ${mode === "plan"
+                    ${previewingProposal ? html`<span class="badge">候选片段 · 原片</span>` : mode === "plan"
                         ? html`<button class="icon-btn" disabled=${!items.length} onClick=${player.toggle}>${player.playing ? "暂停" : "预览方案"}</button>
                             <span class="tc">${timecode(player.outUs)} / ${timecode(player.totalUs)}</span>
                             <input class="preview-progress" type="range" min="0" max=${Math.max(0, Math.round(player.totalUs * fps / 1e6) - 1)}
@@ -711,7 +751,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
                             ${player.proxyHttpFallback ? html`<span class="hint" role="status" data-preview-clock-reason=${player.proxyFailReason || "proxy_http_failed"}>${SourceClock.previewClockReason(player.proxyFailReason || "proxy_http_failed")}</span>` : previewClockNotice ? html`<span class="hint" role="status" data-preview-clock-reason=${previewClockNotice}>${SourceClock.previewClockReason(previewClockNotice)}</span>` : null}`
                         : html`<span class="badge">成片</span>`}
                     <span class="spacer"></span>
-                    ${result ? html`<div class="tabs"><button aria-selected=${mode === "plan"} onClick=${() => setMode("plan")}>方案预览</button><button aria-selected=${mode === "result"} onClick=${() => { player.stop(); setMode("result"); }}>成片</button></div>` : null}
+                    ${result ? html`<div class="tabs"><button aria-selected=${!previewingProposal && mode === "plan"} onClick=${() => { setProposalView(null); setMode("plan"); }}>方案预览</button><button aria-selected=${!previewingProposal && mode === "result"} onClick=${() => { setProposalView(null); player.stop(); setMode("result"); }}>成片</button></div>` : null}
                     ${result && resultDownload ? html`<a class="btn ghost" href=${resultDownload} download=${fileName(renderJob.name || (draft.workName || "").trim() || `gamingcreator-${renderJob.jobId.slice(0, 8)}`)}>下载 MP4（${(result.sizeBytes / 1048576).toFixed(1)} MB）</a>` : null}
                     ${result ? html`<button type="button" class="btn" onClick=${() => onPublish(renderJob.jobId)}>去发布：写标题和封面</button>` : null}
                     ${plan && exportBlocker && !busy ? html`<span class="hint" role="status" aria-label="导出状态">${exportBlocker}</span>` : null}
@@ -720,7 +760,7 @@ export function EditWorkspace({project, workId = null, workControls = null, runs
             </section>
             <${ProgramTrack} items=${items} totalUs=${player.totalUs} outUs=${player.outUs} thumb=${thumb} selectedId=${editing.selectedId} changed=${changed} preview=${!!commandRows} lanes=${editable ? audioLanes(previewAudio, music.tracks, fps, player.totalUs) : []}
                 onLane=${() => setInspTab("sound")}
-                onPick=${(item) => { editing.setSelectedId(item.clipId || ""); setInspTab("shot"); setMode("plan"); void player.seek(item.outStartUs, false); }}
+                onPick=${(item) => { setProposalView(null); editing.setSelectedId(item.clipId || ""); setInspTab("shot"); setMode("plan"); void player.seek(item.outStartUs, false); }}
                 onTrim=${editable && !commandPreview && !busy ? (id, field, seconds) => editing.ops.trim(id, field, seconds) : null}
                 project=${project} sourceGainDb=${editable ? editing.audio?.mix?.sourceGainDb ?? 0 : 0}
                 envelope=${editable && !commandPreview && !busy ? {points: editing.audio.mix.sourceEnvelope || [], fps, totalFrames: Math.round(player.totalUs * fps / 1e6), onChange: editing.ops.envelope} : null}

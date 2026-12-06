@@ -14,14 +14,14 @@ async function requestId(body) {
     return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
-export function usePackageBatches({project, pub, profiles, selected, disabled, startBlocked, onChanged}) {
+export function usePackageBatches({project, pub, enabled = true, profiles, selected, disabled, startBlocked, onChanged}) {
     const key = JSON.stringify([project, pub?.publicationJobId, pub?.publicationReceiptSha256]);
     const [state, setState] = useState({key, batches: [], busy: false, error: ""});
     const latest = useRef(null), refresh = useRef(null), signature = useRef("");
     latest.current = {key, disabled, startBlocked, onChanged};
     useLayoutEffect(() => { signature.current = ""; setState({key, batches: [], busy: false, error: ""}); }, [key]);
     useEffect(() => {
-        if (!pub?.publicationJobId) return;
+        if (!enabled || !pub?.publicationJobId) return;
         const controller = new AbortController(); let stopped = false, timer;
         const tick = async () => {
             let running = false;
@@ -41,7 +41,7 @@ export function usePackageBatches({project, pub, profiles, selected, disabled, s
         };
         refresh.current = tick; void tick();
         return () => { stopped = true; clearTimeout(timer); controller.abort(); refresh.current = null; };
-    }, [key]);
+    }, [key, enabled]);
     const run = async (url, body) => {
         if (latest.current.key !== key || latest.current.disabled || state.busy || (url === path && latest.current.startBlocked)) return;
         setState(s => ({...s, busy: true, error: ""}));

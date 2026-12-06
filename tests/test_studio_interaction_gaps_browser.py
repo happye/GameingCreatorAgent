@@ -112,17 +112,41 @@ def test_layout_toggle_and_resize_keep_dirty_edits(studio_audio):
         toggle.click()
         expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_label("镜头字幕", exact=True)).to_have_value("布局保留字幕")
-    page.set_viewport_size({"width": 900, "height": 720})
     page.set_viewport_size({"width": 1440, "height": 1000})
-    expect(page.get_by_label("镜头字幕", exact=True)).to_have_value("布局保留字幕")
-    expect(page.get_by_text("有未保存的修改", exact=True)).to_be_visible()
-    dialogs = []
-    page.once("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+    left = page.get_by_role("separator", name="调整左侧面板宽度")
+    right = page.get_by_role("separator", name="调整右侧面板宽度")
+    left.wait_for()
+    before = int(left.get_attribute("aria-valuenow"))
+    rect = left.bounding_box()
+    assert rect is not None
+    x, y = rect["x"] + rect["width"] / 2, rect["y"] + 40
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 48, y, steps=6)
+    page.mouse.up()
+    expect(left).to_have_attribute("aria-valuenow", str(before + 48))
+    right_before = int(right.get_attribute("aria-valuenow"))
+    right.press("ArrowLeft")
+    expect(right).to_have_attribute("aria-valuenow", str(right_before + 16))
+    page.set_viewport_size({"width": 900, "height": 720})
+    page.wait_for_function(
+        """() => document.querySelector('[data-workspace="edit"] .work > .center')
+            .getBoundingClientRect().width >= 350"""
+    )
     page.get_by_role("tab", name="素材", exact=True).click()
-    expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
+    expect(page.get_by_role("tab", name="素材", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    assert dialogs and "未保存" in dialogs[0]
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    expect(left).to_have_attribute("aria-valuenow", str(before + 48))
+    expect(right).to_have_attribute("aria-valuenow", str(right_before + 16))
+    expect(page.get_by_label("镜头字幕", exact=True)).to_have_value("布局保留字幕")
+    expect(page.get_by_text("有未保存的修改", exact=True)).to_be_visible()
+    assert (
+        page.evaluate('JSON.parse(localStorage.getItem("studio-panel-widths-v1")).bin')
+        == before + 48
+    )
 
 
 def test_envelope_points_survive_zoom_and_scroll(studio_audio):

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import wave
+
 import pytest
 from test_creation_jobs import service  # noqa: F401
 from test_narration_jobs import engine  # noqa: F401
@@ -103,3 +105,29 @@ def test_pointerup_after_mid_drag_edits_does_not_write_stale_state(studio_audio)
     )
     expect(inlet).not_to_have_value(before)
     assert narration_start_frame(page) == 15
+
+
+def test_import_and_remove_music_from_sound_panel(studio_audio, tmp_path):
+    page = studio_audio
+    track = tmp_path / "本机试听.wav"
+    with wave.open(str(track), "wb") as audio:
+        audio.setparams((1, 2, 16_000, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x00\x10\x00\xf0" * 8_000)
+
+    page.get_by_role("tab", name="声音", exact=True).click()
+    page.get_by_label("我有权在作品中使用这首音乐").check()
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="导入并使用本机音乐", exact=True).click()
+    with page.expect_response("**/api/creation/music") as registered:
+        chooser.value.set_files(track)
+    assert registered.value.ok, registered.value.text()
+    selected = page.get_by_role("combobox", name="配乐", exact=True)
+    track_id = registered.value.json()["trackId"]
+    expect(selected).to_have_value(track_id)
+    expect(page.get_by_role("button", name="移除配乐")).to_be_visible()
+    page.get_by_role("tab", name="素材", exact=True).click()
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    expect(selected).to_have_value(track_id)
+    page.get_by_role("button", name="移除配乐", exact=True).click()
+    expect(selected).to_have_value("")
+    expect(selected.locator("option", has_text="本机试听")).to_have_count(1)

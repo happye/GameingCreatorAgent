@@ -66,9 +66,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 .entitlement-usage dd { margin: 0; }
 .entitlement-usage dt { color: var(--ink-2); }
 
-.work { display: grid; grid-template-columns: var(--bin-w) minmax(0, 1fr) var(--insp-w); min-height: 0; }
-.work.no-bin { grid-template-columns: 0 minmax(0, 1fr) var(--insp-w); }
-.work.no-insp { grid-template-columns: var(--bin-w) minmax(0, 1fr) 0; }
+.work { display: grid; grid-template-columns: var(--resized-bin, var(--bin-w)) minmax(0, 1fr) var(--resized-insp, var(--insp-w)); min-height: 0; }
+.work.no-bin { grid-template-columns: 0 minmax(0, 1fr) var(--resized-insp, var(--insp-w)); }
+.work.no-insp { grid-template-columns: var(--resized-bin, var(--bin-w)) minmax(0, 1fr) 0; }
 .work.no-bin.no-insp { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .panel { background: var(--bg-1); min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .panel + .panel { border-left: 1px solid var(--line); }
@@ -368,6 +368,25 @@ details.group[open] > summary::before { content: "▾ "; }
   border: 1px solid var(--line); border-radius: var(--r-3);
 }
 .work .center { gap: var(--s-2); }
+.panel-resizers { position: absolute; inset: 0; pointer-events: none; }
+.panel-resizer {
+  position: fixed; z-index: 3; width: 8px; transform: translateX(-50%);
+  cursor: col-resize; pointer-events: auto; touch-action: none;
+}
+.panel-resizer::after {
+  content: ""; position: absolute; top: calc(50% - 15px); left: calc(50% - 1px);
+  width: 2px; height: 30px; border-radius: 2px; background: var(--ink-3);
+}
+.panel-resizer:hover::after, .panel-resizer:focus-visible::after, .panel-resizer:active::after {
+  background: var(--accent);
+}
+.viewer .proposal-previews {
+  display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0;
+  background: var(--bg-0); padding: var(--s-2); gap: var(--s-2);
+}
+.viewer .proposal-previews.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.proposal-previews > .field { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.proposal-previews video { flex: 1; width: 100%; min-height: 0; object-fit: contain; }
 .panel-head, .asset-timeline > .panel-head { height: 40px; color: var(--ink-1); font-size: var(--t-md);
   font-weight: 650; letter-spacing: 0; }
 .timeline { grid-template-rows: 40px minmax(0, 1fr); }

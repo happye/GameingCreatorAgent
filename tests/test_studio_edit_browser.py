@@ -13,6 +13,7 @@ from test_clip_replacement_jobs import framed_replacements, replacements  # noqa
 from test_creation_jobs import service  # noqa: F401
 from test_creation_revision_jobs import revisions  # noqa: F401
 from test_narration_jobs import engine, narrated  # noqa: F401
+from test_studio_narration_tools_browser import import_txt_draft
 
 from gamingcreator.ui.server import create_server
 
@@ -168,11 +169,24 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             first_plan_job_id = first.value.json()["jobId"]
             proposal = page.get_by_label("待选方案", exact=True)
             playwright.expect(proposal).to_contain_text("测试录像")
+            central = page.get_by_role("region", name="预览窗")
+            raw = central.get_by_label("候选片段预览").locator("video")
+            proposal.get_by_role("button", name="看片段", exact=True).first.click()
+            playwright.expect(raw).to_have_count(1)
+            playwright.expect(raw.first).to_be_visible()
+            proposal.get_by_role("button", name="并排预览").nth(1).click()
+            playwright.expect(raw).to_have_count(2)
+            playwright.expect(raw.nth(1)).to_be_visible()
+            central.get_by_role("button", name="关闭预览").first.click()
+            playwright.expect(raw).to_have_count(1)
             playwright.expect(page.locator(".timeline .clip")).to_have_count(0)
-            playwright.expect(page.get_by_role("button", name="导出成片")).to_be_disabled()
+            playwright.expect(
+                page.get_by_role("button", name="导出成片", exact=True)
+            ).to_be_disabled()
             page.get_by_label("剪辑结构", exact=True).select_option("hook-first")
             preview.click()
             playwright.expect(proposal).to_have_attribute("data-plan-id", "hook-first")
+            playwright.expect(raw).to_have_count(0)
             compare = page.locator("details").filter(has_text="对照两个方案")
             compare.get_by_text("对照两个方案", exact=True).click()
             playwright.expect(compare).to_contain_text("4 个位置不同，显示最早的 2 个差异")
@@ -184,7 +198,9 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             playwright.expect(proposal).to_have_attribute("data-plan-id", "showcase")
             playwright.expect(page.locator(".plan")).to_have_count(0)
             playwright.expect(page.locator(".timeline .clip")).to_have_count(0)
-            playwright.expect(page.get_by_role("button", name="导出成片")).to_be_disabled()
+            playwright.expect(
+                page.get_by_role("button", name="导出成片", exact=True)
+            ).to_be_disabled()
             proposal.get_by_role("button", name="选用并打开剪辑").click()
             playwright.expect(page.locator(".plan")).to_have_count(1)
             playwright.expect(page.locator(".plan").first).to_have_attribute("aria-current", "true")
@@ -324,7 +340,9 @@ def test_edit_clip_save_version_and_command(revisions, monkeypatch):  # noqa: F8
             playwright.expect(page.get_by_label("版本保存状态")).to_have_text(
                 "修改镜头、声音或叠加后可保存新版本"
             )
-            playwright.expect(page.get_by_role("button", name="保存版本")).to_be_disabled()
+            playwright.expect(
+                page.get_by_role("button", name="保存版本", exact=True)
+            ).to_be_disabled()
             # Step undo/redo: Delete a shot, Ctrl+Z brings it back clean, Ctrl+Shift+Z redoes.
             count = clips.count()
             clips.nth(1).click()
@@ -424,7 +442,7 @@ def test_edit_clip_save_version_and_command(revisions, monkeypatch):  # noqa: F8
             playwright.expect(page.get_by_label("时间线下载状态")).to_have_text("请先保存版本")
             # With a clip selected, sound and export stay one tab away.
             page.get_by_role("tab", name="声音").click()
-            playwright.expect(page.get_by_role("button", name="起草旁白稿")).to_be_visible()
+            playwright.expect(page.get_by_role("button", name="导入旁白稿")).to_be_visible()
             page.get_by_role("tab", name="镜头").click()
             page.get_by_role("button", name="保存版本").click()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
@@ -438,34 +456,37 @@ def test_edit_clip_save_version_and_command(revisions, monkeypatch):  # noqa: F8
             playwright.expect(page.get_by_label("版本保存状态")).to_have_text(
                 "请先应用或取消创作助手的改动"
             )
-            playwright.expect(page.get_by_role("button", name="保存版本")).to_be_disabled()
+            playwright.expect(
+                page.get_by_role("button", name="保存版本", exact=True)
+            ).to_be_disabled()
             # Export says why it is unavailable, visibly, not only in a tooltip.
             playwright.expect(page.get_by_role("status", name="导出状态")).to_have_text(
                 "先应用或取消一句话修改"
             )
-            playwright.expect(page.get_by_role("button", name="导出成片")).to_be_disabled()
+            playwright.expect(
+                page.get_by_role("button", name="导出成片", exact=True)
+            ).to_be_disabled()
             page.get_by_role("button", name="应用").click()
             playwright.expect(page.get_by_role("status", name="导出状态")).to_have_count(0)
             playwright.expect(page.get_by_text("有未保存的修改")).to_be_visible()
-            # Leaving with unsaved edits asks first; cancelling keeps the work (J1 data loss).
+            # Ordinary tabs retain dirty edits. Hidden editors cannot handle Delete.
             dialogs = []
-            page.once("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
-            page.get_by_role("tab", name="素材").click()
-            playwright.expect(page.get_by_role("tab", name="剪辑")).to_have_attribute(
-                "aria-selected", "true"
-            )
-            playwright.expect(page.get_by_text("有未保存的修改")).to_be_visible()
-            assert dialogs and "未保存" in dialogs[0]
-            page.once("dialog", lambda d: d.accept())
+            current_clips = page.locator('[data-workspace="edit"] .timeline .clip')
+            clip_count = current_clips.count()
+            current_clips.first.click()
+            page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
             page.get_by_role("tab", name="素材").click()
             playwright.expect(page.get_by_role("tab", name="素材")).to_have_attribute(
                 "aria-selected", "true"
             )
-            # Nothing unsaved now: switching back and forth never asks.
-            page.on("dialog", lambda d: (dialogs.append("unexpected"), d.dismiss()))
+            page.keyboard.press("Delete")
             page.get_by_role("tab", name="剪辑").click()
+            playwright.expect(page.get_by_text("有未保存的修改")).to_be_visible()
+            playwright.expect(current_clips).to_have_count(clip_count)
             page.get_by_role("tab", name="发布").click()
-            assert "unexpected" not in dialogs
+            page.get_by_role("tab", name="剪辑").click()
+            playwright.expect(page.get_by_text("有未保存的修改")).to_be_visible()
+            assert not dialogs
             assert not errors
             browser.close()
     finally:
@@ -513,7 +534,7 @@ def test_narration_draft_synthesize_and_save(narrated, monkeypatch):  # noqa: F8
             playwright.expect(page.get_by_role("tab", name="声音")).to_have_attribute(
                 "aria-selected", "true"
             )
-            page.get_by_role("button", name="起草旁白稿").click()
+            import_txt_draft(page)
             page.get_by_role("textbox", name="旁白稿", exact=True).fill("测试旁白")
             page.get_by_role("button", name="合成旁白").click()
             playwright.expect(page.locator(".lane.voice")).to_contain_text("秒")
@@ -587,7 +608,7 @@ def test_cloud_voice_confirms_cost_before_paying(narrated, monkeypatch):  # noqa
             playwright.expect(page.get_by_role("tab", name="声音")).to_have_attribute(
                 "aria-selected", "true"
             )
-            page.get_by_role("button", name="起草旁白稿").click()
+            import_txt_draft(page)
             page.get_by_role("textbox", name="旁白稿", exact=True).fill("测试旁白")
             voices = page.get_by_label("声音", exact=False).first
             playwright.expect(voices).to_have_value("v1")

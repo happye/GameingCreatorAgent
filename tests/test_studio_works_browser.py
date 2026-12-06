@@ -148,9 +148,10 @@ def test_cross_origin_cannot_create_work(studio):  # noqa: F811
 def test_open_intent_is_consumed_when_switching_work_and_tabs(studio):  # noqa: F811
     page, expect = studio.page, studio.expect
     page.get_by_role("tab", name="素材", exact=True).click()
-    bin_panel = page.get_by_label("素材箱", exact=True)
-    bin_panel.locator("details.group").filter(has_text="方案").locator("summary").click()
-    bin_panel.locator("button.row").first.click()
+    bin_panel = page.locator('[data-workspace="assets"]').get_by_label("素材箱", exact=True)
+    plans = bin_panel.locator("details.group").filter(has_text="方案")
+    plans.locator("summary").click()
+    plans.locator("button.row").first.click()
     expect(page.get_by_label("当前作品")).to_have_value("")
     work_id = new_work(studio)
     page.get_by_label("游戏", exact=True).fill("往返保留作品")
@@ -160,8 +161,8 @@ def test_open_intent_is_consumed_when_switching_work_and_tabs(studio):  # noqa: 
     expect(page.get_by_label("游戏", exact=True)).to_have_value("往返保留作品")
     # A new navigation intent to that same old job must still work.
     page.get_by_role("tab", name="素材", exact=True).click()
-    bin_panel.locator("details.group").filter(has_text="方案").locator("summary").click()
-    bin_panel.locator("button.row").first.click()
+    expect(plans).to_have_js_property("open", True)
+    plans.locator("button.row").first.click()
     expect(page.get_by_label("当前作品")).to_have_value("")
 
 

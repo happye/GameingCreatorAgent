@@ -421,7 +421,7 @@ function PlatformAccounts({platforms}) {
     </details>`;
 }
 
-export function PublishWorkspace({project, workId, works, open, leave, onWorksChanged, layout, filterControls = null, onDirtyChange = () => {}, onOpenReference = () => {}}) {
+export function PublishWorkspace({project, workId, works, open, leave, onWorksChanged, layout, active = true, filterControls = null, onDirtyChange = () => {}, onOpenReference = () => {}}) {
     const renders = works.filter((j) => j.kind === "render" && j.status === "completed");
     const savedPublications = workId ? works.filter(job => job.kind === "publication" && job.status === "completed") : [];
     const savedPackages = workId ? works.filter(job => job.kind === "package" && job.status === "completed") : [];
@@ -515,7 +515,10 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const dirty = pub && (form.title !== pub.title || form.description !== pub.description
         || formTags.length !== pub.tags.length || formTags.some((tag, i) => tag !== pub.tags[i])
         || coverChanged);
-    useLayoutEffect(() => { onDirtyChange(!!dirty); }, [dirty, onDirtyChange]);
+    const draftKey = JSON.stringify([project, pub?.publicationJobId, pub?.publicationReceiptSha256]);
+    const hasPlatformDraft = platformDraft.key === draftKey
+        && Object.keys(platformDraft.values).length > 0;
+    useLayoutEffect(() => { onDirtyChange(!!dirty || hasPlatformDraft); }, [dirty, hasPlatformDraft, onDirtyChange]);
     useLayoutEffect(() => () => onDirtyChange(false), [onDirtyChange]);
     const videoSrc = pub ? client.sameOrigin(pub.videoUrl, `${jobPath(pub.renderJobId)}/video`) || "" : "";
     const thumbs = useCoverCandidates(videoSrc, pub?.frames || 0, fps);
@@ -649,7 +652,6 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     };
 
     const saved = !!pub?.publicationJobId && !dirty;
-    const draftKey = JSON.stringify([project, pub?.publicationJobId, pub?.publicationReceiptSha256]);
     const drafts = platformDraft.key === draftKey ? platformDraft.values : {};
     const resetPlatformPreview = () => {
         shortEnd.current = null;
@@ -727,7 +729,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             closing: draft.closing?.trim() ? draft.closing : copy.closing,
         });
     };
-    const queue = usePackageBatches({project, pub, profiles: chosen, selected, disabled: !!busy || !saved, startBlocked: !selectionReady || !!packageError,
+    const queue = usePackageBatches({project, pub, enabled: active, profiles: chosen, selected, disabled: !!busy || !saved, startBlocked: !selectionReady || !!packageError,
         onChanged: () => { const generation = epoch.current; if (pub?.publicationJobId) void restore(pub, generation).catch(e => { if (epoch.current === generation) setMessage(e.message); }); }});
     const coverSrc = pub?.publicationJobId && !coverChanged ? `${jobPath(pub.publicationJobId)}/publication-files/cover.png` : null;
     const localCover = coverPreview?.src === videoSrc && coverPreview.frame === form.coverFrame ? coverPreview.url : "";

@@ -25,6 +25,7 @@ from gamingcreator.infrastructure.ffmpeg_fullres import FfmpegFullResolutionFram
 from gamingcreator.infrastructure.ffmpeg_shots import FfmpegShotDetector
 from gamingcreator.infrastructure.knowledge_store import KnowledgeStore
 from gamingcreator.infrastructure.music_library import MusicLibrary
+from gamingcreator.infrastructure.narration_draft_import import UPLOAD_LIMIT, read_narration_draft
 from gamingcreator.infrastructure.overlay_assets import OverlayAssetLibrary
 from gamingcreator.infrastructure.proxy_inventory import (
     proxy_space_csv,
@@ -157,6 +158,7 @@ ASSETS = {
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
     "/assets/studio/basket.js": ("studio/basket.js", "text/javascript; charset=utf-8"),
     "/assets/studio/proxy-batch.js": ("studio/proxy-batch.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/panel-layout.js": ("studio/panel-layout.js", "text/javascript; charset=utf-8"),
     "/assets/studio/search-detail-check.js": (
         "studio/search-detail-check.js",
         "text/javascript; charset=utf-8",
@@ -661,6 +663,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 "/api/creation/packages": 131_072,
                 # Four platform copies can each include a 5,000-character description.
                 "/api/creation/package-batches": 524_288,
+                "/api/creation/narration-draft-import": UPLOAD_LIMIT,
                 "/api/knowledge": 14_680_064,
                 # A music file of up to 30 MB arrives base64-encoded inside JSON.
                 "/api/creation/music": 41_943_040,
@@ -702,6 +705,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/creation/timeline-bundle",
                     "/api/creation/narrations",
                     "/api/creation/narration-cancel",
+                    "/api/creation/narration-draft-import",
                     "/api/creation/subtitle-preview",
                     "/api/creation/draft-restore-preview",
                     "/api/creation/timeline-commands",
@@ -1117,6 +1121,29 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 if not isinstance(value, dict) or set(value) != {"jobId"}:
                     raise ValueError("Expected narration job identity")
                 self._json(200, self.creation_jobs.cancel_narration(value["jobId"]))
+                return
+            if path == "/api/creation/narration-draft-import":
+                if self.headers.get("Origin") is None:
+                    self._json(403, {"code": "input.origin", "message": "请从工作台导入旁白稿。"})
+                    return
+                if (
+                    not isinstance(value, dict)
+                    or set(value) != {"filename", "dataBase64"}
+                    or not isinstance(value["filename"], str)
+                    or len(value["filename"]) > 512
+                    or not isinstance(value["dataBase64"], str)
+                ):
+                    raise ValueError("请选择一个旁白稿文件。")
+                self._json(
+                    200,
+                    asyncio.run(
+                        read_narration_draft(
+                            self.repository,
+                            value["filename"],
+                            value["dataBase64"],
+                        )
+                    ),
+                )
                 return
             if path == "/api/creation/manual-plans":
                 if self.headers.get("Origin") is None:

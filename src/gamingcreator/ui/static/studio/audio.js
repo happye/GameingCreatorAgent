@@ -16,6 +16,16 @@ const GAINS = [0, -3, -6, -12, -18, -24];
 const sameOrigin = (url) => { try { const u = new URL(url, location.origin); return u.origin === location.origin ? u.pathname + u.search : null; } catch { return null; } };
 export const musicUrl = (track) => `/api/creation/music/${encodeURIComponent(track.trackId)}/audio?${new URLSearchParams({receipt: track.trackReceiptSha256})}`;
 const codepoints = (value) => [...String(value ?? "")].length;
+const NARRATION_IMPORT_BYTES = 10 * 1048576;
+
+function readBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+        reader.onerror = () => reject(new Error("读取文件失败"));
+        reader.readAsDataURL(file);
+    });
+}
 
 
 const downloadTxt = (value) => {
@@ -631,7 +641,11 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const [note, setNote] = useState("");
     const [working, setWorking] = useState("");
     const [declared, setDeclared] = useState(false);
+    const musicFile = useRef(null);
     const [draftMode, setDraftMode] = useState("");
+    const [sourceMode, setSourceMode] = useState("");
+    const [sourceNote, setSourceNote] = useState("");
+    const [importing, setImporting] = useState(false);
     const [original, setOriginal] = useState(null);
     const [revisionOpen, setRevisionOpen] = useState(false);
     const [revisionText, setRevisionText] = useState("");
@@ -641,6 +655,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const draftEpoch = useRef(0);
     const synthEpoch = useRef(0);
     const revisionEpoch = useRef(0);
+    const importRequest = useRef(null);
+    const startAIOnOpen = useRef(false);
     const mounted = useRef(true);
     const scopeRef = useRef({project: "", jobId: "", planId: "", assetJobId: ""});
     const editGeneration = useRef({clips: editing.clips, audio, version: 0});
@@ -651,6 +667,9 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const baseJobId = editing.base?.jobId || "";
     const planId = editing.base?.planId || "";
     const attachedAssetJobId = audio.narration?.assetJobId || "";
+    const importScope = JSON.stringify([project, baseJobId, planId, attachedAssetJobId]);
+    const currentImportScope = useRef(importScope);
+    currentImportScope.current = importScope;
     const currentDraftKey = draftKey(project, baseJobId, planId, revisionOpen ? attachedAssetJobId : "");
     const attachedDraftKey = draftKey(project, baseJobId, planId, attachedAssetJobId || "");
     const projectLibraryScope = JSON.stringify([project, baseJobId, planId, editing.editor?.expectedParentReceiptSha256]);
@@ -669,6 +688,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
             draftEpoch.current += 1;
             synthEpoch.current += 1;
             revisionEpoch.current += 1;
+            importRequest.current?.abort();
         };
     }, []);
 
@@ -690,12 +710,17 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         draftEpoch.current += 1;
         synthEpoch.current += 1;
         revisionEpoch.current += 1;
+        importRequest.current?.abort();
+        startAIOnOpen.current = false;
         scopeRef.current = {project, jobId: baseJobId, planId, assetJobId: attachedAssetJobId};
         busyEpoch.current += 1;
         setScript(null);
         setText("");
         setNote("");
         setDraftMode("");
+        setSourceMode("");
+        setSourceNote("");
+        setImporting(false);
         setOriginal(null);
         setWorking("");
         setRevisionOpen(false);
@@ -735,10 +760,10 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
 
     const fillAttachedDraft = (data) => {
         const loaded = readDraft(localStorage, attachedDraftKey);
-        if (!loaded.ok) { setRevisionNote(loaded.reason); return; }
+        if (!loaded.ok) { setRevisionNote(loaded.reason); return false; }
         const previous = revisionOpen ? revisionText : loaded.draft?.text || "";
         if (previous.trim() && previous !== data.text
-            && !confirm("替换当前待合成稿？当前修改将丢失，正在使用的音轨保持原样。")) return;
+            && !confirm("替换当前待合成稿？当前修改将丢失，正在使用的音轨保持原样。")) return false;
         const chosen = voices.find(v => v.voiceId === (revisionOpen ? revisionVoiceId : loaded.draft?.voiceId || voiceId) && !v.paid)
             || voices.find(v => v.voiceId === audio.asset?.voice?.voiceId && !v.paid)
             || voices.find(v => !v.paid && (v.language === "804" || /chinese|中文/i.test(v.description)))
@@ -749,6 +774,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         setOriginal({text: data.text, citations: data.citations || []});
         persistAttachedDraft(data.text, chosen?.voiceId || "");
         setRevisionNote("已填入待合成稿；请核对来源，再明确点击本机重新合成。旧音轨仍有效。");
+        return true;
     };
 
     const draft = async () => {
@@ -773,7 +799,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         }
     };
 
-    const ai = useNarrationAI({editing, commandPreview, working: !!working, project,
+    const ai = useNarrationAI({editing, commandPreview, working: !!working || sourceMode === "import" || sourceMode === "closed", project,
         text: audio.narration ? revisionText : text, fallback: draft, adopt: (data) => {
         draftEpoch.current += 1;
         if (audio.narration) { fillAttachedDraft(data); return; }
@@ -783,15 +809,72 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         setNote("已填入 AI 旁白草稿，请核对后用本机声音试听。");
     }});
 
-    const startHandwritten = () => {
+    const stopImport = () => {
+        importRequest.current?.abort();
+        setImporting(false);
+    };
+
+    const changeSource = (mode) => {
+        startAIOnOpen.current = false;
+        stopImport();
         draftEpoch.current += 1;
-        setDraftMode("handwritten");
-        setScript(null);
-        setText("");
-        setOriginal(null);
-        setNote("手写旁白稿：不会自动起草，也不会发起语音任务。");
-        busy("");
-        persistFreeDraft("", voiceId);
+        if (working === "script") busy("");
+        setSourceMode(mode);
+        setSourceNote(mode === "closed" ? "已退出旁白来源编辑，当前稿件保留。" : "");
+        if (mode === "ai") {
+            if (sourceMode === "" || sourceMode === "ai") void ai.start();
+            else startAIOnOpen.current = true;
+        }
+    };
+
+    useEffect(() => {
+        if (sourceMode !== "ai" || !startAIOnOpen.current) return;
+        startAIOnOpen.current = false;
+        void ai.start();
+    }, [sourceMode]);
+
+    const importDraft = async (file) => {
+        if (!file) return;
+        if (!/\.(txt|md|pdf|docx)$/i.test(file.name) || file.size > NARRATION_IMPORT_BYTES || !file.size) {
+            setSourceNote("请选择 10 MB 以内且非空的 TXT、MD、PDF 或 DOCX 旁白稿。");
+            return;
+        }
+        stopImport();
+        const controller = new AbortController();
+        importRequest.current = controller;
+        const current = () => !controller.signal.aborted && mounted.current && currentImportScope.current === importScope;
+        setImporting(true);
+        setSourceNote(`正在读取「${file.name}」…`);
+        try {
+            const dataBase64 = await readBase64(file);
+            if (!current()) return;
+            const data = await client.api("/api/creation/narration-draft-import", {},
+                {signal: controller.signal, body: {filename: file.name, dataBase64}});
+            if (!current()) return;
+            if (typeof data?.text !== "string" || !data.text.trim()) throw new Error("文件没有可用文字");
+            if (audio.narration) {
+                if (!fillAttachedDraft({text: data.text})) {
+                    setSourceNote("文件已读出，当前待合成稿保留。");
+                    return;
+                }
+            } else {
+                setScript(null);
+                setOriginal(null);
+                setText(data.text);
+                setDraftMode("imported");
+                persistFreeDraft(data.text, voiceId);
+            }
+            setSourceNote(data.requiresReview
+                ? `已读取「${file.name}」。PDF 文字经 OCR 识别，合成前请核对。`
+                : `已读取「${file.name}」，可编辑后用本机声音合成。`);
+        } catch (error) {
+            if (current()) setSourceNote(`导入旁白稿失败：${error.message}。原稿仍保留。`);
+        } finally {
+            if (importRequest.current === controller && mounted.current) {
+                importRequest.current = null;
+                setImporting(false);
+            }
+        }
     };
 
     const restoreOriginal = () => {
@@ -965,12 +1048,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         const token = ++synthEpoch.current;
         busy("music"); setNote("正在登记音乐…");
         try {
-            const data = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
-                reader.onerror = () => reject(new Error("读取文件失败"));
-                reader.readAsDataURL(file);
-            });
+            const data = await readBase64(file);
             if (synthEpoch.current !== token || !mounted.current) return;
             const track = await client.api("/api/creation/music", {}, {body: {fileName: file.name, dataBase64: data, title: file.name.replace(/\.[^.]+$/, ""), licenseStatus: declared ? "user_declared" : "unknown"}});
             if (synthEpoch.current !== token || !mounted.current) return;
@@ -1011,6 +1089,20 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     };
 
     return html`<div class="field audio-panel"><div class="k">旁白</div>
+        <div class="actions-row" role="group" aria-label="旁白稿来源">
+            <button type="button" class="btn ghost" disabled=${!!working || ai.busy || commandPreview || editing.dirty || editing.status !== "ready"}
+                aria-pressed=${sourceMode === "ai"} onClick=${() => changeSource("ai")}>${working === "script" || ai.busy ? "正在起草…" : "AI 编写"}</button>
+            <button type="button" class="btn ghost" disabled=${!!working && working !== "script"}
+                aria-pressed=${sourceMode === "import"} onClick=${() => changeSource("import")}>导入旁白稿</button>
+            ${["ai", "import"].includes(sourceMode) && html`<button type="button" class="btn ghost"
+                onClick=${() => changeSource("closed")}>取消选择旁白来源</button>`}
+        </div>
+        ${sourceMode === "import" && html`<label class="form-row">选择旁白文件
+            <input class="input" type="file" accept=".txt,.md,.pdf,.docx" disabled=${importing}
+                onChange=${e => { void importDraft(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+        </label>`}
+        ${sourceNote && html`<p class="hint" role="status" aria-label="旁白来源状态">${sourceNote}</p>`}
+        ${sourceMode === "ai" && ai.view}
         ${n && asset ? html`
             <div class="v">${asset.voice?.description || "本机语音"} · ${asset.durationSeconds.toFixed(1)} 秒</div>
             ${asset.captionCueCount > 0 ? html`<p class="hint">${asset.captionCueCount} 段旁白字幕随音轨移动，在导出设置开启字幕即可查看。</p>`
@@ -1025,8 +1117,6 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
             <label class="check"><input type="checkbox" disabled=${paramsLocked} checked=${n.ducking === "narration-v1"} onChange=${(e) => editing.ops.narration({...n, ducking: e.currentTarget.checked ? "narration-v1" : "off"})} /> 旁白响起时压低原声和音乐</label>
             <div class="actions-row">
                 <button type="button" class="btn ghost" disabled=${revising} aria-label="编辑旁白文字" onClick=${openRevision}>编辑旁白文字</button>
-                <button type="button" class="btn ghost" disabled=${!!working || ai.busy || commandPreview || editing.dirty || editing.status !== "ready"} onClick=${ai.start}>AI重新起草旁白</button>
-                <button type="button" class="btn ghost" disabled=${!!working || ai.busy || commandPreview || editing.dirty || editing.status !== "ready"} onClick=${draft}>用本机起草</button>
                 <button type="button" class="btn ghost danger" disabled=${paramsLocked} onClick=${() => editing.ops.narration(null)}>移除旁白</button>
             </div>
             ${revisionOpen && html`<div class="rules-result" aria-label="旁白待合成稿区域">
@@ -1034,6 +1124,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 <textarea class="input" rows="6" value=${revisionText} disabled=${revising} aria-label="旁白待合成稿"
                     onInput=${(e) => {
                         const value = e.currentTarget.value;
+                        if (importing) { stopImport(); setSourceNote("已停止导入，保留当前编辑。"); }
                         draftEpoch.current += 1;
                         setRevisionText(value);
                         persistAttachedDraft(value, revisionVoiceId);
@@ -1053,17 +1144,18 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 </select></label>
                 ${revisionVoice?.paid ? html`<p class="note warn">付费音色已禁用该新增重合成路径。</p>` : html`<p class="hint">本机 Windows 语音重合成，免费离线。</p>`}
                 <div class="actions-row">
-                    <button type="button" class="btn" disabled=${revising || !!revisionVoice?.paid || !String(revisionText).trim()} onClick=${() => void resynthesize()}>${revising ? "正在重合成…" : "本机重新合成"}</button>
+                    <button type="button" class="btn" disabled=${importing || revising || !!revisionVoice?.paid || !String(revisionText).trim()} onClick=${() => void resynthesize()}>${revising ? "正在重合成…" : "本机重新合成"}</button>
                     <button type="button" class="btn ghost" disabled=${revising} onClick=${cancelRevision}>取消文字编辑</button>
                     <button type="button" class="btn ghost" disabled=${revising} onClick=${clearRevisionDraft}>清除本机草稿</button>
                 </div>
                 <p class="note" role="status" aria-label="旁白修订状态">${revisionNote}</p>
             </div>`}`
-        : showEditor ? html`<p class="hint">${draftMode === "handwritten"
-                ? "手写旁白稿（非模板起草）。"
+        : showEditor ? html`<p class="hint">${["handwritten", "imported"].includes(draftMode)
+                ? "旁白稿可继续编辑，合成前请核对。"
                 : draftMode === "ai" ? `AI 草稿待核对，约 ${estimate.toFixed(0)} 秒。` : `离线模板稿，请先改一遍再合成。约 ${estimate.toFixed(0)} 秒 / 成片 ${(totalUs / 1e6).toFixed(0)} 秒${estimate > totalUs / 1e6 ? "：太长了，请删减" : ""}`}</p>
                 <textarea class="input" rows="6" value=${text} onInput=${(e) => {
                     const value = e.currentTarget.value;
+                    if (importing) { stopImport(); setSourceNote("已停止导入，保留当前编辑。"); }
                     draftEpoch.current += 1;
                     setText(value);
                     persistFreeDraft(value, voiceId);
@@ -1093,13 +1185,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                     ${voices.map((v) => html`<option value=${v.voiceId} disabled=${v.paid && !v.available}>${v.description}${v.paid && !v.available ? "（未配置）" : ""}</option>`)}</select></label>
                 ${paid ? html`<p class="hint">云端付费，约 ￥${cost.toFixed(4)}（${billedCharacters(text.trim())} 计费字符上限）。本月已用约 ￥${billing.spent.toFixed(2)} / 上限 ￥${billing.cap.toFixed(0)}；同样的文字和音色不会重复付费。</p>`
                     : html`<p class="hint">本机 Windows 语音，免费离线，听感偏机械。${voices.some((v) => v.paid && !v.available) ? "云端音色需在启动工作台的终端里设置 DASHSCOPE_API_KEY 后重启。" : ""}</p>`}
-                <div class="actions-row"><button type="button" class="btn" disabled=${!!working || !text.trim() || !voiceId} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button></div>`
-            : html`<div class="actions-row">
-                <button type="button" class="btn ghost" disabled=${!!working || ai.busy || commandPreview || editing.dirty || editing.status !== "ready"} onClick=${ai.start}>${working === "script" ? "正在起草…" : "起草旁白稿"}</button>
-                <button type="button" class="btn ghost" disabled=${!!working || ai.busy || commandPreview || editing.dirty || editing.status !== "ready"} onClick=${draft}>用本机起草</button>
-                <button type="button" class="btn ghost" disabled=${!!working} aria-label="手写旁白稿" onClick=${startHandwritten}>手写旁白稿</button>
-            </div>`}
-        ${ai.view}
+                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !text.trim() || !voiceId} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button></div>`
+            : null}
         <${ShotNarration} key=${segmentScope} scope=${segmentScope} segment=${segment} editing=${editing} project=${project}
             voices=${voices} defaultVoiceId=${defaultLocalVoiceId} voicesStatus=${voicesStatus}
             blocked=${shotNarrationDisabled || commandPreview || !!working || ai.busy || !baseJobId || !segment.expectedParentReceiptSha256} />
@@ -1116,10 +1203,16 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 ${gainSelect(audio.mix.sourceGainDb, (g) => editing.ops.mix({sourceGainDb: g}), "原声音量")}
             </div>
             ${bgm && html`<label class="check"><input type="checkbox" checked=${audio.mix.ducking === "source-v1"} onChange=${(e) => editing.ops.mix({ducking: e.currentTarget.checked ? "source-v1" : "off"})} /> 游戏声音大时自动压低配乐</label>`}
-            <label class="check"><input type="checkbox" checked=${declared} onChange=${(e) => setDeclared(e.currentTarget.checked)} /> 我有权使用要上传的音乐</label>
-            <label class="btn ghost file-btn">${working === "music" ? "正在登记…" : "上传音乐"}<input type="file" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac,audio/*" hidden disabled=${!!working}
-                onChange=${(e) => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} /></label>
-            <p class="hint">音乐只存本机；版权由你声明，工具不做核验。配乐从成片开头播放，比成片短时循环。</p>
+            <label class="check"><input type="checkbox" checked=${declared} onChange=${(e) => setDeclared(e.currentTarget.checked)} /> 我有权在作品中使用这首音乐</label>
+            <div class="actions-row">
+                <button type="button" class="btn ghost" disabled=${!!working} onClick=${() => musicFile.current?.click()}>
+                    ${working === "music" ? "正在导入…" : "导入并使用本机音乐"}
+                </button>
+                ${bgm && html`<button type="button" class="btn ghost" disabled=${!!working} onClick=${() => selectMusic(null)}>移除配乐</button>`}
+                <input ref=${musicFile} type="file" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac,audio/*" hidden aria-label="选择本机音乐"
+                    onChange=${(e) => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+            </div>
+            <p class="hint">配乐从成片开头播放。音乐较短时会循环。</p>
             ${project && html`<${ProjectMusicLibrary} key=${project} project=${project} music=${music}
                 selectedKey=${bgm && musicReceiptKey(bgm)} disabled=${libraryDisabled} onSelect=${track => {
                     if (mounted.current && !libraryTarget.current.disabled && libraryTarget.current.scope === projectLibraryScope) selectMusic(track);

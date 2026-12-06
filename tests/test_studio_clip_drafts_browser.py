@@ -7,7 +7,7 @@ from test_clip_replacement_jobs import replacements  # noqa: F401
 from test_creation_jobs import service  # noqa: F401
 from test_narration_jobs import engine  # noqa: F401
 from test_studio_audio_graph_browser import studio_audio  # noqa: F401
-from test_studio_narration_tools_browser import studio_plan  # noqa: F401
+from test_studio_narration_tools_browser import import_txt_draft, studio_plan  # noqa: F401
 from test_studio_works_browser import new_work
 
 
@@ -246,7 +246,7 @@ def test_real_work_ui_refresh_restore_then_explicit_save(studio_plan):
     expect(page.get_by_role("button", name="保存版本", exact=True)).to_be_enabled()
     # A local synthesis task must hold the restore/discard gates until completion.
     page.get_by_role("tab", name="声音", exact=True).click()
-    page.get_by_role("button", name="手写旁白稿", exact=True).click()
+    import_txt_draft(page)
     page.get_by_role("textbox", name="旁白稿", exact=True).fill("测试镜头恢复")
     narration = []
     page.route("**/api/creation/narrations", lambda route: narration.append(route))
@@ -369,7 +369,7 @@ def test_restore_pending_get_cannot_land_after_local_synthesis_starts(studio_pla
     page.wait_for_timeout(100)
     assert parent_reads
     page.get_by_role("tab", name="声音", exact=True).click()
-    page.get_by_role("button", name="手写旁白稿", exact=True).click()
+    import_txt_draft(page)
     page.get_by_role("textbox", name="旁白稿", exact=True).fill("延迟恢复期间的本机合成")
     narration = []
     page.route("**/api/creation/narrations", lambda route: narration.append(route))

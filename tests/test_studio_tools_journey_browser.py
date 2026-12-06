@@ -11,6 +11,7 @@ import pytest
 from test_creation_jobs import service  # noqa: F401
 from test_narration_jobs import engine  # noqa: F401
 from test_studio_audio_graph_browser import saved_plan  # noqa: F401
+from test_studio_narration_tools_browser import import_txt_draft
 
 from gamingcreator.application.browser_source_clock import runtime_clock_document
 from gamingcreator.ui import server
@@ -105,12 +106,11 @@ def test_r10_same_fixture_knowledge_then_narration_script(journey):
     expect(page.get_by_label("知识搜索结果")).to_contain_text("贯通知识")
 
     posts_before = list(journey.posts)
-    # Real narration-script HTTP (no fetch fake of citations).
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    # Real narration document import from the knowledge-to-edit journey.
+    import_txt_draft(page)
     expect(page.get_by_role("textbox", name="旁白稿")).to_be_visible(timeout=60000)
     drafted = page.get_by_role("textbox", name="旁白稿").input_value()
     assert drafted.strip()
-    # Citations may be empty if template doesn't pull knowledge — still must not invent via fetch.
     page.get_by_role("textbox", name="旁白稿").fill(drafted + "【已编辑】")
     edited = page.get_by_role("textbox", name="旁白稿").input_value()
     page.evaluate(

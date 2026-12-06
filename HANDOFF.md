@@ -1,16 +1,16 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-06）
+## 最近一次会话（2026-12-07）
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
+
+Studio 同项目跨页保留草稿，主预览可并排看两个候选片段，左右栏可拖宽。旁白可用 AI 或导入 TXT、Markdown、DOCX、PDF。Edge 实拍证据在 `.cache/scratch/studio-workspace-draft-preview-4dc25b/`。 [复盘](docs/exec-plans/studio-feature-connection.md#切页草稿预览与声音)
 
 Edge 实测两段原片生成代理，以及模拟选址拒绝后的直接下载 ZIP 与本机导出。`test03` 仍有 29 窗，模拟补齐 30/30，真实发送待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
 
 P024 实拍从 1V1 缺口找素材、带回原镜头、保存重开。漫画群星旧方案也可带回同项目已分析的《代号 Atom》，先另存保留剪辑的来源扩充版本，再确认换镜并重开。零模型调用。证据 `.cache/scratch/studio-gap-external-20261203/`。
 
 第 3 批按镜头旁白已从 Edge 实拍验证相邻两段合成、改一段、保存重开、MP4 与 SRT。产物在 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`，声音和创作质量留待人评。
-
-共用准备服务实测两段录像依次出现、停止后刷新续跑且保留原 ID。见[验收记录](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)。
 
 按第 2 批继续。Edge 实拍验证语音、画面文字可回看、入篮并在刷新后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后仍可查看原分析、定位 88 秒并直接剪辑。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。分析接续真发与正式人评待做。
 

@@ -7,7 +7,7 @@ import pytest
 from test_creation_jobs import service  # noqa: F401
 from test_creation_reasoning_service import Transport
 from test_narration_jobs import engine  # noqa: F401
-from test_studio_narration_tools_browser import studio_plan  # noqa: F401
+from test_studio_narration_tools_browser import import_txt_draft, studio_plan  # noqa: F401
 
 from gamingcreator.application import ai_budget
 from gamingcreator.ui import creation_reasoning_service, server
@@ -74,7 +74,7 @@ def ai_studio(ai_setup, studio_plan):  # noqa: F811
 def test_ai_preview_adopt_then_local_voice(ai_studio):
     studio, transport = ai_studio
     page, expect = studio.page, studio.expect
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
     expect(page.get_by_label("AI旁白预览")).to_contain_text("角色手册 · 登记出处 · entry")
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_count(0)
@@ -105,7 +105,7 @@ def test_send_error_recovers_read_only(ai_studio, failure):
             route.fulfill(status=400, json={"error": "response lost after send"})
 
     page.route("**/api/creation/reasoning", lose)
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     recover = page.get_by_role("button", name="读取上次 AI 旁白结果（不重新调用）")
     expect(recover).to_be_enabled()
     recover.click()
@@ -119,10 +119,13 @@ def test_send_error_recovers_read_only(ai_studio, failure):
 def test_user_edit_invalidates_preview(ai_studio):
     studio, _ = ai_studio
     page, expect = studio.page, studio.expect
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
-    expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
-    page.get_by_role("button", name="手写旁白稿", exact=True).click()
-    page.get_by_role("textbox", name="旁白稿", exact=True).fill("我的新文字")
+    page.get_by_role("button", name="AI 编写", exact=True).click()
+    adopt = page.get_by_role("button", name="填入旁白稿", exact=True)
+    expect(adopt).to_be_visible()
+    page.get_by_role("tab", name="素材", exact=True).click()
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    expect(adopt).to_be_visible()
+    import_txt_draft(page, "我的新文字")
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_have_count(0)
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_value("我的新文字")
 
@@ -135,7 +138,7 @@ def test_unconfigured_or_over_budget_uses_template(ai_studio, monkeypatch, unava
         monkeypatch.delenv("DEEPSEEK_API_KEY")
     else:
         monkeypatch.setattr(ai_budget, "MONTHLY_CAP_CNY", Decimal(0))
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     if not unavailable:
         page.get_by_role("button", name="使用规则模板旁白", exact=True).click()
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_be_visible()
@@ -145,7 +148,7 @@ def test_unconfigured_or_over_budget_uses_template(ai_studio, monkeypatch, unava
 def test_switch_plan_discards_old_ai_preview(ai_studio):
     studio, transport = ai_studio
     page, expect = studio.page, studio.expect
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
     other = page.locator('.plan:not([aria-current="true"])').first
     expect(other).to_be_visible()
@@ -158,12 +161,12 @@ def test_switch_plan_discards_old_ai_preview(ai_studio):
 def test_command_preview_blocks_prepare_and_discards_ai_preview(ai_studio):
     studio, transport = ai_studio
     page, expect = studio.page, studio.expect
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
     page.get_by_label("一句话修改镜头").fill("第1个镜头慢放")
     page.get_by_role("button", name="预览改动", exact=True).click()
     expect(page.get_by_label("版本保存状态")).to_contain_text("请先应用或取消")
-    expect(page.get_by_role("button", name="起草旁白稿", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_disabled()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_have_count(0)
     assert len(transport.calls) == 1
 
@@ -171,7 +174,7 @@ def test_command_preview_blocks_prepare_and_discards_ai_preview(ai_studio):
 def test_switch_work_discards_old_ai_preview(ai_studio):
     studio, transport = ai_studio
     page, expect = studio.page, studio.expect
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
     page.get_by_role("button", name="新建作品", exact=True).click()
     expect(page.get_by_label("当前作品")).not_to_have_value("")
@@ -182,7 +185,7 @@ def test_switch_work_discards_old_ai_preview(ai_studio):
 def test_edit_during_template_fallback_releases_busy_without_overwriting(ai_studio):
     studio, _ = ai_studio
     page, expect = studio.page, studio.expect
-    page.get_by_role("button", name="起草旁白稿", exact=True).click()
+    page.get_by_role("button", name="AI 编写", exact=True).click()
     page.get_by_role("button", name="填入旁白稿", exact=True).click()
     page.evaluate("""() => {
         const original = window.fetch;
