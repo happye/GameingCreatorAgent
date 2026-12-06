@@ -113,6 +113,9 @@ async def make_proxies_for_runs(
                 continue
             prior = by_sha.get(asset.sha256)
             if prior is not None:
+                if prior["status"] == "failed":
+                    items.append({**prior, "runId": run_id})
+                    continue
                 items.append(
                     {
                         "runId": run_id,

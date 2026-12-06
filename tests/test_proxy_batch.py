@@ -139,19 +139,21 @@ def test_batch_builds_shares_and_isolates_failures(repo_project: tuple[Path, Pat
     # Second pass reuses; a deliberate budget breach on a new source leaves nothing for that SHA.
     third = project / "c.mp4"
     sha_c = _write_clip(third, 2, frequency=660, width=400)
-    asyncio.run(_seed(project, [("run-c", third, sha_c, 2)]))
+    asyncio.run(_seed(project, [("run-c", third, sha_c, 2), ("run-c2", third, sha_c, 2)]))
     monkeypatch.setattr(proxy_media, "proxy_budget", lambda duration: 4096)
     again = asyncio.run(
         make_proxies_for_runs(
             project,
             repo,
-            ["run-a1", "run-c"],
+            ["run-a1", "run-c", "run-c2"],
             tools=FFMPEG.parent,
         )
     )
     by_id = {item["runId"]: item for item in again["items"]}
     assert by_id["run-a1"]["status"] == "reused"
     assert by_id["run-c"]["status"] == "failed"
+    assert by_id["run-c2"] == {**by_id["run-c"], "runId": "run-c2"}
+    assert again["summary"]["failed"] == 2 and again["summary"]["shared"] == 0
     assert sha_c not in leftovers(repo)
     assert leftovers(repo) == sorted([sha_a, sha_b])
 
