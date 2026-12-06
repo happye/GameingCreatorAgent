@@ -20,6 +20,8 @@ import {AdBatches, adBatchPlan} from "./ad_batches.js";
 const html = htm.bind(h);
 const DRAFT = "studio-brief-v1";
 const LAST = "studio-last-job-v1";
+const MAX_PROPOSAL_PREVIEWS = 4;
+const PROPOSAL_PANE_DRAG = "application/x-gamingcreator-proposal-pane";
 const TYPES = [["feature_showcase", "玩法展示"], ["guide", "攻略"], ["campaign", "活动投稿"], ["commentary", "游戏解说"], ["live_cut", "实况精剪"], ["highlight", "高光"], ["ad", "广告/买量"]];
 const BRIEF_LABELS = {game: "游戏", contentType: "类型", targetDuration: "秒数", platforms: "平台", objective: "创作目标", audience: "受众", tone: "语气", mandatoryTopics: "必讲内容", exclude: "避开内容"};
 const DEFAULTS = {runIds: [], game: "", contentType: "feature_showcase", targetDuration: "60", platforms: ["bilibili"], objective: "整理已有素材中的玩法片段", audience: "新玩家", tone: "清楚简洁", mandatoryTopics: "", exclude: "", fps: "30"};
@@ -658,10 +660,21 @@ export function EditWorkspace({project, active = true, workId = null, workContro
         player.stop(); resultVideo.current?.pause();
         setProposalView(current => {
             const rows = add && current?.scope === proposalScope ? current.rows : [];
-            if (rows.some(item => previewSourceKey(item) === previewSourceKey(row)) || rows.length >= 2) return current;
+            if (rows.some(item => previewSourceKey(item) === previewSourceKey(row)) || rows.length >= MAX_PROPOSAL_PREVIEWS) return current;
             return {scope: proposalScope, rows: [...rows, row]};
         });
     };
+    const canAddProposalSource = row => rawPreviews.length > 0 && rawPreviews.length < MAX_PROPOSAL_PREVIEWS
+        && !rawPreviews.some(item => previewSourceKey(item) === previewSourceKey(row));
+    const moveProposalSource = (sourceKey, targetKey) => setProposalView(current => {
+        if (current?.scope !== proposalScope || sourceKey === targetKey) return current;
+        const rows = [...current.rows];
+        const from = rows.findIndex(row => previewSourceKey(row) === sourceKey);
+        const to = rows.findIndex(row => previewSourceKey(row) === targetKey);
+        if (from < 0 || to < 0) return current;
+        rows.splice(to, 0, rows.splice(from, 1)[0]);
+        return {...current, rows};
+    });
     const compareEntries = proposals.length >= 2 ? proposals.map(job => ({plan: job.plans[0], fps: job.fps, show: () => {
         setProposalView(null);
         setProposals(rows => [job, ...rows.filter(row => row.jobId !== job.jobId)]);
@@ -688,7 +701,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                 <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
                 ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}
                     sourceFor=${sourceFor} disabled=${!!busy || overlayBusy || audioBusy || commandPreview}
-                    onPreview=${openProposalSource} canComparePreview=${rawPreviews.length === 1}
+                    onPreview=${openProposalSource} canAddPreview=${canAddProposalSource}
                     onAdopt=${() => {
                         if (editing.dirty && !confirmLeave()) return;
                         setProposalView(null); setCommand(null); showPlan(latestProposal, latestProposal.plans[0].id);
@@ -728,19 +741,25 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                     ${!previewingProposal && mode === "plan" && (previewProblem || player.error) ? html`<div class="empty">${previewProblem || player.error}</div>` : null}
                     ${mode === "result" && resultSrc ? html`<video ref=${resultVideo} hidden=${previewingProposal} src=${resultSrc} controls playsinline preload="metadata" aria-label="成片预览" title="拖动播放器进度条定位成片"></video>` : null}
                     ${!previewingProposal && ((mode === "plan" && !items.length) || (mode === "result" && !resultSrc)) ? html`<div class="empty">在左侧选用方案后，在这里预览剪辑</div>` : null}
-                    ${previewingProposal && html`<div class=${rawPreviews.length === 2 ? "proposal-previews pair" : "proposal-previews"} aria-label="候选片段预览">
-                        ${rawPreviews.map(row => html`<${SourcePreview} key=${previewSourceKey(row)} central=${true}
-                            source=${{...row, ...sourceFor(row.runId)}} onClose=${() => setProposalView(current => ({
-                                ...current, rows: current.rows.filter(item => item !== row),
-                            }))} onPlay=${video => {
-                                for (const other of video.closest(".proposal-previews").querySelectorAll("video")) {
-                                    if (other !== video) other.pause();
-                                }
-                            }} />`)}
+                    ${previewingProposal && html`<div class="proposal-previews" data-panes=${rawPreviews.length} aria-label="候选片段预览">
+                        ${rawPreviews.map((row, index) => {
+                            const key = previewSourceKey(row);
+                            const moveBefore = index > 0 ? () => moveProposalSource(key, previewSourceKey(rawPreviews[index - 1])) : null;
+                            return html`<${SourcePreview} key=${key} central=${true}
+                                dragKit=${rawPreviews.length > 1 ? {type: PROPOSAL_PANE_DRAG, key, moveBefore,
+                                    drop: draggedKey => moveProposalSource(draggedKey, key)} : null}
+                                source=${{...row, ...sourceFor(row.runId)}} onClose=${() => setProposalView(current => ({
+                                    ...current, rows: current.rows.filter(item => item !== row),
+                                }))} onPlay=${video => {
+                                    for (const other of video.closest(".proposal-previews").querySelectorAll("video")) {
+                                        if (other !== video) other.pause();
+                                    }
+                                }} />`;
+                        })}
                     </div>`}
                 </div>
                 <div class="transport">
-                    ${previewingProposal ? html`<span class="badge">候选片段 · 原片</span>` : mode === "plan"
+                    ${previewingProposal ? html`<span class="badge">候选原片 · ${rawPreviews.length}/${MAX_PROPOSAL_PREVIEWS} 窗</span>` : mode === "plan"
                         ? html`<button class="icon-btn" disabled=${!items.length} onClick=${player.toggle}>${player.playing ? "暂停" : "预览方案"}</button>
                             <span class="tc">${timecode(player.outUs)} / ${timecode(player.totalUs)}</span>
                             <input class="preview-progress" type="range" min="0" max=${Math.max(0, Math.round(player.totalUs * fps / 1e6) - 1)}

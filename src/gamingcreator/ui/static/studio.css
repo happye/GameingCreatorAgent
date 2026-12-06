@@ -384,8 +384,14 @@ details.group[open] > summary::before { content: "▾ "; }
   display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0;
   background: var(--bg-0); padding: var(--s-2); gap: var(--s-2);
 }
-.viewer .proposal-previews.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.proposal-previews > .field { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.viewer .proposal-previews:not([data-panes="1"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.viewer .proposal-previews[data-panes="3"], .viewer .proposal-previews[data-panes="4"] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.proposal-pane-grip { cursor: grab; padding: 0 var(--s-1); font-size: var(--t-lg); color: var(--ink-2); }
+.proposal-pane-grip:active { cursor: grabbing; }
+
+.proposal-previews > .field { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
 .proposal-previews video { flex: 1; width: 100%; min-height: 0; object-fit: contain; }
 .panel-head, .asset-timeline > .panel-head { height: 40px; color: var(--ink-1); font-size: var(--t-md);
   font-weight: 650; letter-spacing: 0; }

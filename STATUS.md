@@ -18,7 +18,7 @@
 
 ## 当前交付与下一步（2026-12-07）
 
-Studio 切页保留剪辑和发布草稿。Edge 用《异人之下》实测主预览双窗、侧栏拖动、PDF 旁白导入和选中方案导出。[验收与审计复盘](docs/exec-plans/studio-feature-connection.md#切页草稿预览与声音)
+Studio 切页保留剪辑和发布草稿。Edge 用《异人之下》实测主预览四窗拖动换位、侧栏拖宽、PDF 旁白导入和选中方案导出。[验收与审计复盘](docs/exec-plans/studio-feature-connection.md#切页草稿预览与声音)
 
 素材可从项目移除并恢复。Studio 已实拍核对细节条件、分析缺口及批量生成编辑代理。《异人之下》29 窗可检索，隔离副本模拟补齐 30 窗，真实发送待验。 [验收记录](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
 

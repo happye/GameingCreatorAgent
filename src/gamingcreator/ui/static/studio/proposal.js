@@ -8,7 +8,7 @@ const title = plan => plan.title || plan.structure;
 const segmentKey = row => row ? JSON.stringify([row.runId, row.startUs, row.endUs, row.outputFrames, row.scriptDraft]) : "";
 export const PLAN_STYLES = [["recommended", "按作品类型推荐"], ["chronological", "按原片顺序"], ["hook-first", "高分片段先开场"]];
 
-export function SourcePreview({source, onClose, central = false, onPlay}) {
+export function SourcePreview({source, onClose, central = false, onPlay, dragKit}) {
     const [error, setError] = useState(false);
     const bounded = source.startUs != null;
     const clock = bounded && globalThis.SourceClock?.clockCandidates({sourceClock: source.clock})[0];
@@ -16,8 +16,22 @@ export function SourcePreview({source, onClose, central = false, onPlay}) {
     const start = (origin + Math.max(source.startUs, clock?.videoStartUs || 0)) / 1e6;
     const end = (origin + Math.min(source.endUs, clock?.videoEndUs ?? Infinity)) / 1e6;
     const canSeek = bounded && !!clock && start < end;
-    return html`<div class="field" aria-label="原片预览">
-        <div class="actions-row"><strong>${source.name}</strong><button type="button" class="btn ghost" onClick=${onClose}>关闭预览</button></div>
+    return html`<div class="field" aria-label="原片预览"
+        onDragOver=${dragKit ? event => {
+            if (event.dataTransfer.types.includes(dragKit.type)) event.preventDefault();
+        } : null}
+        onDrop=${dragKit ? event => {
+            const key = event.dataTransfer.getData(dragKit.type);
+            if (key) { event.preventDefault(); dragKit.drop(key); }
+        } : null}>
+        <div class="actions-row">
+            ${dragKit && html`<span class="proposal-pane-grip" title="拖动调整预览窗顺序" draggable=${true}
+                onDragStart=${event => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData(dragKit.type, dragKit.key); }}>⠿</span>`}
+            <strong>${source.name}</strong>
+            ${dragKit?.moveBefore && html`<button type="button" class="btn ghost" aria-label="将预览窗前移"
+                title="将预览窗前移" onClick=${dragKit.moveBefore}>←</button>`}
+            <button type="button" class="btn ghost" onClick=${onClose}>关闭预览</button>
+        </div>
         ${source.startUs != null && html`<p class="hint">原片 ${seconds(source.startUs)}–${seconds(source.endUs)} 秒</p>`}
         <video src=${source.url} controls playsinline preload="metadata" aria-label=${`预览 ${source.name}`} style=${central ? null : {width: "100%", maxHeight: "220px"}}
             onLoadedMetadata=${e => { if (canSeek) e.currentTarget.currentTime = start; }}
@@ -43,7 +57,7 @@ function previewStats(plan, fps) {
         sources: new Set(rows.map(row => row.runId)).size};
 }
 
-export function ProposalCard({job, plan, sourceFor, onPreview, canComparePreview, onAdopt, disabled}) {
+export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, onAdopt, disabled}) {
     const [limit, setLimit] = useState(4);
     const {rows, total, sources} = previewStats(plan, job.fps);
     return html`<article class="field" aria-label="待选方案" data-plan-id=${plan.id}>
@@ -53,7 +67,7 @@ export function ProposalCard({job, plan, sourceFor, onPreview, canComparePreview
         <ol>${rows.slice(0, limit).map(row => html`<li>
             <strong>${row.role || "镜头"}</strong> · ${sourceFor(row.runId).name} · ${seconds(row.startUs)}–${seconds(row.endUs)} 秒
             <button type="button" class="btn ghost" onClick=${() => onPreview(row, false)}>看片段</button>
-            ${canComparePreview && html`<button type="button" class="btn ghost" onClick=${() => onPreview(row, true)}>并排预览</button>`}
+            ${canAddPreview(row) && html`<button type="button" class="btn ghost" onClick=${() => onPreview(row, true)}>加入预览</button>`}
             ${row.scriptDraft && html`<p class="hint">文案草稿 ${row.scriptDraft}</p>`}
         </li>`)}</ol>
         ${rows.length > limit && html`<button type="button" class="btn ghost" onClick=${() => setLimit(limit + 4)}>显示后 4 段</button>`}
