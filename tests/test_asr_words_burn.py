@@ -111,7 +111,7 @@ def test_execute_render_creation_passes_trusted_word_burn_cues(monkeypatch):
         loaded["binding"] = (run_id, result_hash)
         return words
 
-    import gamingcreator.cli.creation_render as entry
+    import gamingcreator.infrastructure.creation_render as entry
 
     monkeypatch.setattr(entry, "read_creation", lambda _: ({"segments": rows}, {}, "hash"))
     monkeypatch.setattr(entry.SqliteTimelineStore, "open", open_store)
@@ -239,7 +239,7 @@ def test_render_entry_validates_explicit_sidecar(tmp_path, monkeypatch, damage):
 
     from test_asr_words_cli import MODEL, FakeWords, _seed
 
-    import gamingcreator.cli.creation_render as entry
+    import gamingcreator.infrastructure.creation_render as entry
     from gamingcreator.infrastructure.asr_words import transcribe_project_words
     from gamingcreator.infrastructure.asr_words_sidecar import encode_words_receipt
 

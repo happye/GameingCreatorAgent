@@ -15,9 +15,9 @@ from uuid import uuid4
 
 from gamingcreator.application.creation_modes import MODE_LABELS
 from gamingcreator.application.package_validation import validate_package
-from gamingcreator.cli.creation_render import read_creation
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.platform_profile import profile_digest, validate_profile
+from gamingcreator.infrastructure.creation_files import read_creation
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.publication_package import encode

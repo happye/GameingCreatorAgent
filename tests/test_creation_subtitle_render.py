@@ -19,7 +19,7 @@ from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer, _
 
 
 def test_public_uses_exact_run_per_reordered_clip(monkeypatch, tmp_path):
-    import gamingcreator.cli.creation_render as entry
+    import gamingcreator.infrastructure.creation_render as entry
 
     plan = RenderPlan((clip(2_000_000, 3_000_000, 10), clip(0, 1_000_000, 10)), 10)
     rows = [{"runId": "second"}, {"runId": "first"}]

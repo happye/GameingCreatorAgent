@@ -32,21 +32,21 @@ from gamingcreator.application.manual_selection import (
 from gamingcreator.application.narration import NarrationRequest
 from gamingcreator.application.narration_script import build_narration_script
 from gamingcreator.application.providers import CancellationContext
-from gamingcreator.cli.creation import execute_plan_creation
-from gamingcreator.cli.creation_render import execute_render_creation, read_creation
-from gamingcreator.cli.local_reports import require_unchanged_source
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.creation_audio import AudioMix
 from gamingcreator.domain.creation_presentation import SUBTITLE_FIELDS
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.platform_profile import validate_profile
 from gamingcreator.domain.publication import validate_cover_title
-from gamingcreator.infrastructure.creation_files import write_creation
+from gamingcreator.infrastructure.creation_files import read_creation, write_creation
+from gamingcreator.infrastructure.creation_planning import execute_plan_creation
+from gamingcreator.infrastructure.creation_render import execute_render_creation
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
 from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
 from gamingcreator.infrastructure.file_sharing import retry_file_sharing
 from gamingcreator.infrastructure.local_files import read_bounded
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
+from gamingcreator.infrastructure.local_reports import require_unchanged_source
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
