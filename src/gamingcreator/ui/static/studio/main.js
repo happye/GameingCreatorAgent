@@ -14,6 +14,7 @@ import {FrameText} from "./frame-text.js";
 import {ManualSelection} from "./manual-selection.js";
 import {BatchAnalysis} from "./batch-analysis.js";
 import {ProjectCoverageGaps} from "./analysis.js";
+import {EventDetailCheck} from "./search-detail-check.js";
 import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
@@ -684,7 +685,7 @@ function App() {
                     game=${game}
                     run=${currentRun} runs=${activeRuns} clock=${clock} ready=${sourceSeekReady}
                     capture=${captureManualPosition} timecode=${timecode}
-                    onOpen=${openManualPlan} />`} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
+                    onOpen=${openManualPlan} />`} project=${project} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div>`
             : workspace === "edit"
                 ? html`<${WorksWorkspace} key=${project} onCatalogChanged=${refreshCatalog} leave=${leave} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open?.project === project && ["plan", "revision", "render"].includes(open.kind) ? open : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onDirtyChange} renderSecondsPerSecond=${secondsPerSecond} />`
@@ -1073,7 +1074,7 @@ function Timeline({clock, sourceUrl, onAnalysis, onManualSelection, onPlanSource
     </section>`;
 }
 
-function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, manualSelection, sourceClock, onSeekEvidence}) {
+function Inspector({project, view, selected, run, hidden, inBasket, onBasket, onRange, manualSelection, sourceClock, onSeekEvidence}) {
     const images = useMemo(() => {
         if (!selected || !view) return [];
         const byId = Object.fromEntries(view.evidence.filter((e) => e.kind === "image").map((e) => [e.id, e]));
@@ -1096,6 +1097,8 @@ function Inspector({view, selected, run, hidden, inBasket, onBasket, onRange, ma
                     <p class="hint">分析区间 ${timecode(selected.analysisStartUs)} – ${timecode(selected.analysisEndUs)}；取景可包含上下文，需覆盖原观察位置。扩展画面请回看确认。</p>
                     <div class="actions-row"><button class=${inBasket ? "btn ghost" : "btn"} onClick=${onBasket}>${inBasket ? "移出片段篮" : "加入片段篮"}</button><span class="hint">快捷键 B</span></div></div>
                 <div class="field"><div class="k">分析描述（模型观察，未经人工核对）</div><ul class="facts">${(selected.displayFacts || selected.observableFacts || []).map((fact) => html`<li>${fact}</li>`)}</ul></div>
+                ${run?.completedEligible && selected.eventId && html`<${EventDetailCheck}
+                    key=${JSON.stringify([project, run.id, run.sourceSha256, selected.eventId])} project=${project} run=${run} eventId=${selected.eventId} />`}
                 ${selected.uncertainty && html`<div class="field"><div class="k">不确定</div><div class="v">${selected.uncertainty}</div></div>`}
                 <div class="field"><div class="k">采样帧</div><div class="thumbs">${images.map(({id, startUs, src}) => {
                     const canSeek = sourceClock && Number.isSafeInteger(startUs)

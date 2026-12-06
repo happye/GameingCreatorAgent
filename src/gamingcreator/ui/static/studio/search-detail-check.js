@@ -1,13 +1,72 @@
 import {h} from "../vendor/preact.module.js";
 import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
-import {api} from "./api.js";
+import {api, matchesInspection, sameOrigin} from "./api.js";
 
 const html = htm.bind(h);
 const statuses = new Map([
     ["full", "符合条件"], ["partial", "部分符合"], ["no_match", "不符合"], ["unverified", "未核验"],
 ]);
 const PAGE_SIZE = 10;
+const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+async function matchEvent(project, {run, eventId}, profile, constraint, signal) {
+    const view = await api("/api/inspect", {project, run: run.id, query: "", detailProfile: profile}, {signal});
+    if (signal.aborted) return null;
+    const row = view.timeline?.find(event => event.eventId === eventId);
+    if (!matchesInspection(view, project, run) || view.detailRefinementProfile?.profile !== profile || !row) {
+        throw new Error("无法核对当前片段或精分析版本，请刷新录像。");
+    }
+    const saved = row.detailRefinement;
+    if (saved?.availability !== "reused" || !digest(saved.requestHash) || !digest(saved.payloadHash)) {
+        return {unavailable: saved?.availability === "unsupported" ? "当前片段没有可核对的画面依据。"
+            : "当前片段没有这个版本的已保存精分析。"};
+    }
+    const report = await api("/api/match-details", {}, {signal, body: {project, run: run.id, event: eventId, profile, constraint}});
+    if (report?.schemaVersion !== "actor-detail-match-report-v1.1" || report.runId !== run.id
+        || report.eventId !== eventId || report.refinementProfile !== profile
+        || report.refinementRequestHash !== saved.requestHash || report.refinementPayloadHash !== saved.payloadHash
+        || JSON.stringify(JSON.parse(report.constraintJson)) !== JSON.stringify(constraint)
+        || !statuses.has(report.result?.status) || !Array.isArray(report.result.matches)) {
+        throw new Error("核对结果与当前片段的保存依据不一致，请重新核对。");
+    }
+    const evidence = new Map((view.evidence || [])
+        .filter(item => item.kind === "image" && row.evidenceIds?.includes(item.id))
+        .map(item => [item.id, item]));
+    return {report, options: view.detailQueryOptions, evidence};
+}
+
+function EventMatches({check}) {
+    if (check.unavailable) return html`<p class="hint" role="status">${check.unavailable}</p>`;
+    const result = check.report.result;
+    function label(condition) {
+        const kind = check.options?.kinds?.find(item => item.kind === condition.kind);
+        const value = kind?.values?.find(item => item.value === condition.value);
+        return `${kind?.label || condition.kind}：${value?.label || condition.value}`;
+    }
+    return html`<p class="hint" role="status">${statuses.get(result.status)}</p>
+        ${result.matches.map((actor, index) => html`
+            <section>
+                <p class="meta">主体 ${index + 1}</p>
+                <ul>
+                    ${[["satisfied", "有支持"], ["uncertain", "不确定"], ["opposed", "有相反证据"], ["missing", "缺少支持"]]
+                        .flatMap(([key, summary]) => actor[key].map(item => html`<li>${summary} · ${label(item.condition || item)}
+                            ${(item.evidenceIds || []).map(id => {
+                                const frame = check.evidence.get(id);
+                                const url = sameOrigin(frame?.url, "/api/evidence");
+                                return url && html` <a href=${url} target="_blank" rel="noopener">查看 ${(frame.startUs / 1e6).toFixed(2)} 秒证据</a>`;
+                            })}
+                        </li>`))}
+                </ul>
+            </section>`)}
+        ${!result.matches.length && html`<p class="note">已保存的精分析没有可核对的主体。</p>`}`;
+}
+
+export function EventDetailCheck({project, run, eventId}) {
+    if (!run?.completedEligible || !eventId) return null;
+    return html`<${SearchDetailCheck} key=${JSON.stringify([project, run.id, run.sourceSha256, eventId])}
+        project=${project} event=${{run, eventId}} />`;
+}
 
 function resultLabels(report, search, profile, hits) {
     if (report?.schemaVersion !== "search-detail-query-v1" || report.project !== search.project
@@ -64,8 +123,8 @@ async function projectPage(report, project, runs, request, signal, resolveRows) 
     return {...report, hits: await resolveRows(rows, signal)};
 }
 
-export function SearchDetailCheck({search, hits, onResult = () => {}, project, runs, resolveRows, renderRows}) {
-    const direct = !search;
+export function SearchDetailCheck({search, hits, onResult = () => {}, project, runs, resolveRows, renderRows, event}) {
+    const direct = !search && !event;
     const [text, setText] = useState("");
     const [profile, setProfile] = useState("");
     const [draft, setDraft] = useState(null);
@@ -75,6 +134,7 @@ export function SearchDetailCheck({search, hits, onResult = () => {}, project, r
     const [error, setError] = useState("");
     const [filter, setFilter] = useState("full");
     const [page, setPage] = useState(null);
+    const [eventCheck, setEventCheck] = useState(null);
     const active = useRef(null);
     useLayoutEffect(() => () => active.current?.abort(), []);
 
@@ -82,6 +142,7 @@ export function SearchDetailCheck({search, hits, onResult = () => {}, project, r
         active.current?.abort();
         onResult(null);
         setPage(null);
+        setEventCheck(null);
         setPending("");
         setMessage("");
         setError("");
@@ -102,6 +163,8 @@ export function SearchDetailCheck({search, hits, onResult = () => {}, project, r
                     throw new Error("解析结果与当前描述不一致，请重试。");
                 }
                 setDraft(result);
+            } else if (event) {
+                setEventCheck(result);
             } else if (direct) {
                 const next = await projectPage(result, project, runs, pageRequest, controller.signal, resolveRows);
                 if (!controller.signal.aborted) setPage(next);
@@ -123,6 +186,10 @@ export function SearchDetailCheck({search, hits, onResult = () => {}, project, r
     }
 
     function check(offset = 0, snapshot = null) {
+        if (event) {
+            void run("match", signal => matchEvent(project, event, profile, draft.constraint, signal));
+            return;
+        }
         const body = direct
             ? {project, runs: runs.map(item => item.id), profile, constraint: draft.constraint,
                 limit: PAGE_SIZE, offset, status: filter, snapshot}
@@ -133,9 +200,10 @@ export function SearchDetailCheck({search, hits, onResult = () => {}, project, r
     }
 
     const canMatch = draft?.constraint && (draft.status === "ready" || subset) && profile && !pending;
-    return html`<details class="search-detail-check" open=${direct || undefined}>
-        <summary>${direct ? "核对所选录像" : "按细节条件核对"}</summary>
-        <p class="hint">${direct ? `核对 ${runs.length} 段已完整分析的录像，仅使用已有精分析。`
+    return html`<details class=${event ? "search-detail-check event-detail-check" : "search-detail-check"} open=${direct || undefined}>
+        <summary>${event ? "核对当前片段的细节" : direct ? "核对所选录像" : "按细节条件核对"}</summary>
+        <p class="hint">${event ? "使用该片段已保存的精分析证据。"
+            : direct ? `核对 ${runs.length} 段已完整分析的录像，仅使用已有精分析。`
             : "用已保存的精分析核对当前候选。不会重新分析录像或调整排名。"}</p>
         <label class="form-row">细节描述<input class="input" value=${text} placeholder="例如：白发、穿黑色上衣"
             maxLength=${2048} onInput=${e => {
@@ -164,11 +232,12 @@ export function SearchDetailCheck({search, hits, onResult = () => {}, project, r
                     <option value="all">全部结果</option>
                 </select></label>`}
                 <button class="btn" type="button" disabled=${!canMatch} onClick=${() => check()}>
-                    ${direct ? "确认核对所选录像" : "确认核对已有候选"}</button>
+                    ${event ? "确认核对当前片段" : direct ? "确认核对所选录像" : "确认核对已有候选"}</button>
             `}
         `}
         ${(pending || message) && html`<p class="hint" role="status">${pending === "draft" ? "正在解析条件…" : pending === "match" ? "正在核对已保存的细节…" : message}</p>`}
         ${error && html`<p class="note" role="alert">${error}</p>`}
+        ${eventCheck && html`<${EventMatches} check=${eventCheck} />`}
         ${page && html`
             <p class="hint" role="status">符合 ${page.counts.full} · 部分符合 ${page.counts.partial} · 不符合 ${page.counts.no_match} · 未核验 ${page.counts.unverified}</p>
             ${page.hits.length ? renderRows(page.hits) : html`<p class="note">当前筛选没有结果。可切换显示结果后重新核对。</p>`}

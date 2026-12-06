@@ -91,6 +91,28 @@ def test_studio_checks_details_across_recordings_without_a_prior_search(tmp_path
             ).to_have_attribute("min", str(timeline.events[0].source_range.start_us))
             hit.get_by_role("button", name="加入片段篮").click()
             playwright.expect(page.locator(".basket .hit")).to_have_count(1)
+            event_check = page.locator(".event-detail-check")
+            event_check.get_by_text("核对当前片段的细节", exact=True).click()
+            event_check.get_by_label("细节描述").fill("白发")
+            event_check.get_by_role("button", name="解析细节条件").click()
+            event_check.get_by_label("精分析版本").select_option("v2")
+            with page.expect_response("**/api/match-details") as event_pending:
+                event_check.get_by_role("button", name="确认核对当前片段").click()
+            event_response = event_pending.value
+            assert event_response.ok
+            event_body = event_response.request.post_data_json
+            assert event_body["run"] == first_id and event_body["profile"] == "v2"
+            assert event_body["event"] == timeline.events[0].event_id
+            playwright.expect(event_check.get_by_role("status")).to_have_text("符合条件")
+            playwright.expect(event_check).to_contain_text("有支持 · 发色：白")
+            playwright.expect(
+                event_check.get_by_role("link", name="查看 0.00 秒证据")
+            ).to_have_count(1)
+            event_check.get_by_label("精分析版本").select_option("v3")
+            event_check.get_by_role("button", name="确认核对当前片段").click()
+            playwright.expect(event_check.get_by_role("status")).to_have_text(
+                "当前片段没有这个版本的已保存精分析。"
+            )
             scope.select_option("current")
             playwright.expect(details).to_contain_text("核对 1 段已完整分析的录像")
             playwright.expect(details.locator(".hit")).to_have_count(0)
