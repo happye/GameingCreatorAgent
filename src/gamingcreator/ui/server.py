@@ -156,6 +156,7 @@ ASSETS = {
     "/assets/studio/narration_ai.js": ("studio/narration_ai.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
     "/assets/studio/basket.js": ("studio/basket.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/proxy-batch.js": ("studio/proxy-batch.js", "text/javascript; charset=utf-8"),
     "/assets/studio/search-detail-check.js": (
         "studio/search-detail-check.js",
         "text/javascript; charset=utf-8",

@@ -12,7 +12,6 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from browser_http import browser_server
-from test_benchmark_source_clock_browser import probe_source, synthesize
 from test_creation_jobs import finish, service  # noqa: F401
 from test_preview_clock_align_browser import plant_playable_proxy
 from test_studio_audio_graph_browser import saved_plan
@@ -134,13 +133,11 @@ def test_dual_slots_follow_verified_proxy_speed_and_output_clock():
         http.server_close()
 
 
-def test_edit_workspace_preview_uses_proxy_and_save_keeps_clip_rows(service, monkeypatch, tmp_path):  # noqa: ARG001
+def test_edit_workspace_preview_uses_proxy_and_save_keeps_clip_rows(service, monkeypatch):
     playwright = pytest.importorskip("playwright.sync_api")
     root_job, _track, asset = saved_plan(service, monkeypatch)
-    preview = tmp_path / "preview-proxy.mp4"
-    synthesize(preview, "zero")
-    official = clock_document(build_source_clock(probe_source(preview)))
-    plant_playable_proxy(service.repository, preview, asset.sha256, official["durationUs"])
+    official = clock_document(build_source_clock(asset))
+    plant_playable_proxy(service.repository, asset.source_path, asset.sha256, asset.duration_us)
     edit = service.edit(root_job, "hook-first")
     rows = [
         {
@@ -198,6 +195,7 @@ def test_edit_workspace_preview_uses_proxy_and_save_keeps_clip_rows(service, mon
                 f"if(!localStorage.getItem('studio-last-job-v1'))localStorage.setItem('studio-last-job-v1',{last!r});"
             )
             page.route("**/api/evidence?*", lambda route: route.fulfill(status=204))
+            page.route("**/api/inspect?*", lambda route: route.fulfill(status=404))
 
             def capture(route):
                 request = route.request
@@ -223,7 +221,7 @@ def test_edit_workspace_preview_uses_proxy_and_save_keeps_clip_rows(service, mon
             expect(end).to_be_visible()
             end.fill(str(float(end.input_value()) - 0.1))
             end.press("Tab")
-            button = page.get_by_role("button", name="保存版本")
+            button = page.get_by_role("button", name="保存版本", exact=True)
             expect(button).to_be_enabled(timeout=10000)
             button.click()
             page.wait_for_function("() => window.__unused || true")

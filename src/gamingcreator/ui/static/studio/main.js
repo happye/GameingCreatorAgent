@@ -15,6 +15,7 @@ import {ManualSelection} from "./manual-selection.js";
 import {BatchAnalysis} from "./batch-analysis.js";
 import {ProjectCoverageGaps} from "./analysis.js";
 import {EventDetailCheck} from "./search-detail-check.js";
+import {ProxyBatchTools} from "./proxy-batch.js";
 import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
@@ -187,6 +188,14 @@ function App() {
     const preferProxy = (previewPreferAt >= 0) && (httpFailAt >= 0)
         && !httpFailed.current.has(view?.media?.id)
         && ((globalThis.PreviewPreference?.get(view?.media?.id) ?? true));
+    const onProxiesReady = sources => {
+        const builtSources = new Set(sources);
+        for (const run of activeRuns) {
+            if (builtSources.has(run.sourceSha256)) httpFailed.current.delete(run.mediaId);
+        }
+        setHttpFailAt(count => count + 1);
+        setRunsRefreshAt(count => count + 1);
+    };
     const proxyHttpFailed = Boolean(view?.media?.id && httpFailed.current.has(view.media.id));
     const timeRef = useRef(0);
     const wantPlay = useRef(false);
@@ -374,12 +383,15 @@ function App() {
     useEffect(() => {
         setView(null); setSelected(null); setLocalRange(null); setTime(0);
         pendingSeek.current?.();
+    }, [project, runId, currentRun?.sourceSha256]);
+
+    useEffect(() => {
         if (!project || !currentRun) return;
         if (currentRun.preparedPreview) {
-            const {mediaId, sourceName, durationUs, sourceHasAudio, sourceClock, sourceSha256, videoUrl} = currentRun;
+            const {mediaId, sourceName, durationUs, sourceHasAudio, sourceClock, sourceSha256, videoUrl, proxyUrl} = currentRun;
             setView({runId, timeline: [], evidence: [], media: {
                 id: mediaId, name: sourceName, durationUs, sourceHasAudio, sourceClock,
-                sha256: sourceSha256, videoUrl,
+                sha256: sourceSha256, videoUrl, proxyUrl,
             }});
             setStatus("");
             return;
@@ -389,10 +401,10 @@ function App() {
         const controller = new AbortController();
         client.inspect(project, runId, controller.signal).then((result) => {
             if (controller.signal.aborted) return;
-            if (result.runId !== runId) return setStatus("返回的录像与选择不一致，请重试。");
+            if (result.runId !== runId) { setView(null); setStatus("返回的录像与选择不一致，请重试。"); return; }
             setView(result); setStatus("");
         }).catch((error) => {
-            if (!controller.signal.aborted) setStatus(`时间线读取失败：${error.message}`);
+            if (!controller.signal.aborted) { setView(null); setStatus(`时间线读取失败：${error.message}`); }
         });
         return () => controller.abort();
     }, [project, runId, currentRun]);
@@ -667,6 +679,8 @@ function App() {
                         <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
+                        <${ProxyBatchTools} project=${project} runs=${activeRuns} currentRun=${currentRun}
+                            onReady=${onProxiesReady} />
                         <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
                         ${project && html`<${ProjectCoverageGaps} key=${project} project=${project} runs=${activeRuns}
                             onInspect=${run => setProjectDialog({kind: "analysis", path: project, run})} />`}
