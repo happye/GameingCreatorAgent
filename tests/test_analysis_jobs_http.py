@@ -391,7 +391,7 @@ def test_studio_start_rechecks_snapshot_after_getting_writer_lock(tmp_path, monk
     def forbidden(*args, **kwargs):
         pytest.fail("Provider was constructed for a stale Studio confirmation")
 
-    monkeypatch.setattr("gamingcreator.cli.main.vision_for_run", forbidden)
+    monkeypatch.setattr("gamingcreator.infrastructure.analysis_runtime.vision_for_run", forbidden)
     with pytest.raises(AppError) as rejected:
         asyncio.run(execute_analyze(prepared, tmp_path))
     assert rejected.value.code == "analysis.start_snapshot_stale"
@@ -417,8 +417,10 @@ def test_studio_recovery_rechecks_confirmed_quote_in_worker(tmp_path, monkeypatc
     def forbidden(*args, **kwargs):
         pytest.fail("Provider was constructed for a stale recovery quote")
 
-    monkeypatch.setattr("gamingcreator.cli.main.isolated_resume_quote", changed_quote)
-    monkeypatch.setattr("gamingcreator.cli.main.vision_for_run", forbidden)
+    monkeypatch.setattr(
+        "gamingcreator.infrastructure.analysis_runtime.isolated_resume_quote", changed_quote
+    )
+    monkeypatch.setattr("gamingcreator.infrastructure.analysis_runtime.vision_for_run", forbidden)
     with pytest.raises(AppError) as rejected:
         asyncio.run(execute_analyze(prepared, tmp_path, recovery_quote_sha256="a" * 64))
     assert rejected.value.code == "analysis.recovery_quote_stale"

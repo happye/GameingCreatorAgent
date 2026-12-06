@@ -22,8 +22,8 @@ from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE
 from gamingcreator.application.analysis_reuse import blocker_text
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.tasks import task_payload, tasks_payload
-from gamingcreator.cli.main import execute_analyze
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.analysis_runtime import execute_analyze
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui.analysis_gap_repair import execute_gap_repair, get_repair_state

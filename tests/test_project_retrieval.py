@@ -27,6 +27,7 @@ from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.models import TranscriptSegment
 from gamingcreator.domain.time import SourceRange
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.ffmpeg_media import write_manifest
 from gamingcreator.infrastructure.project_search_files import (
     read_project_search,
@@ -330,7 +331,7 @@ def test_cli_joint_record_preserves_three_origins_and_second_process_reads_fixed
         project, _ = await completed_pool(tmp_path)
         before = snapshot(project)
         for name in ("LocalAsrProvider", "HttpxVisionTransport", "vision_for_run", "BudgetLedger"):
-            monkeypatch.setattr(cli, name, forbidden)
+            monkeypatch.setattr(analysis_runtime, name, forbidden)
         monkeypatch.setattr(SqliteTimelineStore, "persist_search", forbidden)
         monkeypatch.setattr(cli.LocalEmbeddingProvider, "from_manifest", forbidden)
         result = await cli.execute_project_search(

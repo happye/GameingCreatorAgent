@@ -20,6 +20,7 @@ from gamingcreator.application.benchmark_preparation import (
 )
 from gamingcreator.application.storage import RunStatus, StoredRun, StoredTimeline
 from gamingcreator.cli import main as cli
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.benchmark_preparation_files import (
     read_freeze,
     validate_bound_manifest,
@@ -315,14 +316,16 @@ def test_public_cli_probes_only_and_binds_without_search_or_project_writes(
     input_path.write_bytes(canonical_json(raw))
     output = tmp_path / "frozen"
     for name in (
-        "_pinned_asr_settings",
+        "pinned_asr_settings",
         "LocalAsrProvider",
         "vision_for_run",
         "BudgetLedger",
         "HttpxVisionTransport",
     ):
         monkeypatch.setattr(
-            cli, name, lambda *a, **k: pytest.fail("preparation invoked model or budget")
+            analysis_runtime,
+            name,
+            lambda *a, **k: pytest.fail("preparation invoked model or budget"),
         )
     monkeypatch.setattr(cli, "execute_search", lambda *a, **k: pytest.fail("binding searched"))
     monkeypatch.setattr(cli, "search_timeline", lambda *a, **k: pytest.fail("binding searched"))

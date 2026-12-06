@@ -195,7 +195,10 @@ def seed(tmp_path, monkeypatch, *, runs):
         raise Reached
 
     monkeypatch.setattr("gamingcreator.cli.main.FfmpegMediaProcessor", Probe)
-    monkeypatch.setattr("gamingcreator.cli.main._pinned_asr_settings", reached)
+    monkeypatch.setattr("gamingcreator.infrastructure.analysis_runtime.FfmpegMediaProcessor", Probe)
+    monkeypatch.setattr(
+        "gamingcreator.infrastructure.analysis_runtime.pinned_asr_settings", reached
+    )
     return project, asset
 
 

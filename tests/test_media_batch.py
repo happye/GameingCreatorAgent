@@ -17,6 +17,7 @@ from test_analyze_v2 import window_bundle
 
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.ffmpeg_media import write_manifest
 from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -112,8 +113,9 @@ def batch(tmp_path, monkeypatch):
     )
     media = CopyMedia(bundles)
     monkeypatch.setattr(cli, "FfmpegMediaProcessor", lambda repository: media)
-    for name in ("LocalAsrProvider", "HttpxVisionTransport", "execute_search", "BudgetLedger"):
-        monkeypatch.setattr(cli, name, forbidden)
+    monkeypatch.setattr(cli, "execute_search", forbidden)
+    for name in ("LocalAsrProvider", "HttpxVisionTransport", "BudgetLedger"):
+        monkeypatch.setattr(analysis_runtime, name, forbidden)
     project = tmp_path / "批次项目"
 
     async def execute(*, resume=None, **kwargs):
@@ -520,13 +522,16 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from test_media_batch import CopyMedia, forbidden
 from gamingcreator.cli import main as cli
+from gamingcreator.infrastructure import analysis_runtime
 class WaitingMedia(CopyMedia):
     async def preprocess(self, source, output, parameters, context):
         Path(sys.argv[5]).write_text(context.run_id)
         await asyncio.Event().wait()
 media = WaitingMedia(pickle.loads(Path(sys.argv[2]).read_bytes()))
 cli.FfmpegMediaProcessor = lambda repository: media
-cli.LocalAsrProvider = cli.HttpxVisionTransport = cli.BudgetLedger = forbidden
+analysis_runtime.LocalAsrProvider = forbidden
+analysis_runtime.HttpxVisionTransport = forbidden
+analysis_runtime.BudgetLedger = forbidden
 asyncio.run(cli.execute_prepare_media_batch(
     Path(sys.argv[3]), Path.cwd(), input_path=Path(sys.argv[4]),
     config_path=Path(sys.argv[6]), max_cost_cny='1.25'))

@@ -14,7 +14,7 @@ from gamingcreator.application.media import MediaProcessor, SamplingParameters
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError
-from gamingcreator.infrastructure import ffmpeg_media
+from gamingcreator.infrastructure import analysis_runtime, ffmpeg_media
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor, hash_file
 from gamingcreator.infrastructure.media_process import ProcessOutput, run_media_process
 
@@ -361,13 +361,13 @@ def test_preparation_cli_uses_real_ffmpeg_without_model_or_network_construction(
         raise AssertionError("Offline preparation constructed a model, transport, or cost port")
 
     for name in (
-        "_pinned_asr_settings",
+        "pinned_asr_settings",
         "LocalAsrProvider",
         "vision_for_run",
         "BudgetLedger",
         "HttpxVisionTransport",
     ):
-        monkeypatch.setattr(cli, name, forbidden)
+        monkeypatch.setattr(analysis_runtime, name, forbidden)
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     arguments = [
         "prepare-media",
@@ -476,7 +476,7 @@ def test_preparation_reports_insufficient_window_coverage_before_analysis(
     def forbidden(*args: object, **kwargs: object) -> None:
         raise AssertionError("Coverage planning must not construct a vision provider")
 
-    monkeypatch.setattr(cli, "vision_for_run", forbidden)
+    monkeypatch.setattr(analysis_runtime, "vision_for_run", forbidden)
     source = make_video("coverage.mp4", audio=False)
     config = json.loads((REPOSITORY / "config.example.json").read_text(encoding="utf-8"))
     config["sampling"]["intervalMs"] = 200

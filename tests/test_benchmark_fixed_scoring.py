@@ -18,6 +18,7 @@ from gamingcreator.application.benchmark_preparation import canonical_json
 from gamingcreator.application.benchmark_review_scoring import score_saved_review
 from gamingcreator.application.providers import CostStatus
 from gamingcreator.cli import main as cli
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 
@@ -254,16 +255,15 @@ def test_sqlite_score_import_is_read_only_and_exit_six_preserves_report(
     def forbidden(*args, **kwargs):
         pytest.fail("fixed scoring attempted new search, model or budget")
 
+    for name in ("execute_search", "search_timeline", "LocalEmbeddingProvider"):
+        monkeypatch.setattr(cli, name, forbidden)
     for name in (
-        "execute_search",
-        "search_timeline",
         "LocalAsrProvider",
-        "LocalEmbeddingProvider",
         "vision_for_run",
         "BudgetLedger",
         "HttpxVisionTransport",
     ):
-        monkeypatch.setattr(cli, name, forbidden)
+        monkeypatch.setattr(analysis_runtime, name, forbidden)
     monkeypatch.setattr(SqliteTimelineStore, "persist_search", forbidden)
     output = tmp_path / "fixed-score"
     args = [

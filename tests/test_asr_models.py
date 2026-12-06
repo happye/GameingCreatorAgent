@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from gamingcreator.cli.main import _pinned_asr_settings
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.analysis_runtime import pinned_asr_settings
 from gamingcreator.infrastructure.asr_models import (
     load_pinned_asr_settings,
     select_installed_asr_settings,
@@ -111,9 +111,9 @@ def test_known_name_with_missing_files_is_unavailable(tmp_path):
     assert not (tmp_path / ".cache" / "models").exists()
 
 
-def test_cli_pinned_settings_still_load_the_same_identity(tmp_path):
+def test_analysis_runtime_pins_asr_identity(tmp_path):
     _write_catalog(tmp_path)
-    pinned = _pinned_asr_settings(tmp_path)
+    pinned = pinned_asr_settings(tmp_path)
     loaded = load_pinned_asr_settings(tmp_path)
     assert pinned == loaded
     assert pinned.model_name == MODEL and pinned.model_revision == REVISION

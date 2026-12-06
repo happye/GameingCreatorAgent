@@ -40,6 +40,7 @@ from gamingcreator.application.window_segments import (
 )
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.models import EvidenceReference
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.deepseek_vision import MAX_IMAGE_WIDTH_V5, MAX_IMAGES_V3
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.local_asr import LocalAsrProvider
@@ -193,18 +194,17 @@ async def execute_reuse(
     repository: Path,
     quote_sha256: str,
 ) -> AnalyzeOutcome:
-    from gamingcreator.cli.main import _pinned_asr_settings, _require_space
 
     run_id = prepared.resume
     if run_id is None:
         raise ValueError("Missing prepared run")
-    _require_space(prepared.project)
+    analysis_runtime.require_project_space(prepared.project)
     store = await SqliteTimelineStore.open(prepared.project)
     try:
         plan = await reuse_plan(store, prepared.project, run_id)
         if plan.quote_sha256 != quote_sha256 or plan.target.asset.source_path != prepared.video:
             raise _unavailable(run_id, "本机复用条件已变化，请重新核对。")
-        asr = LocalAsrProvider(repository, _pinned_asr_settings(repository))
+        asr = LocalAsrProvider(repository, analysis_runtime.pinned_asr_settings(repository))
         ports = AnalysisPorts(
             FfmpegMediaProcessor(repository),
             asr,

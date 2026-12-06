@@ -31,6 +31,7 @@ from gamingcreator.application.browser_source_clock import (
 from gamingcreator.application.storage import RunStatus, StoredRun, StoredTimeline
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.media import MediaStream
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.benchmark_preparation_files import (
     read_freeze,
     write_binding,
@@ -461,15 +462,15 @@ def test_script_prepares_imports_and_rechecks_real_sqlite_receipt_without_search
     def forbidden(*args, **kwargs):
         pytest.fail("review invoked model, budget or search")
 
+    for name in ("execute_search", "search_timeline"):
+        monkeypatch.setattr(cli, name, forbidden)
     for name in (
-        "execute_search",
-        "search_timeline",
         "LocalAsrProvider",
         "vision_for_run",
         "BudgetLedger",
         "HttpxVisionTransport",
     ):
-        monkeypatch.setattr(cli, name, forbidden)
+        monkeypatch.setattr(analysis_runtime, name, forbidden)
     args = ["--project", str(project), "--binding", str(binding), "--report", str(report)]
     output = tmp_path / "editor"
     assert script.main([*args, "--output", str(output)]) == 0

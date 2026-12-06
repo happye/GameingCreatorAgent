@@ -34,6 +34,7 @@ from gamingcreator.application.window_segments import (
 )
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.time import SourceInstant
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.deepseek_vision import vision_prompt_fingerprint
 from gamingcreator.infrastructure.entitlement_usage import admit_workspace_analysis
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
@@ -188,9 +189,8 @@ async def execute_gap_repair(
     quote_sha256: str,
     confirmed_max_cny: Decimal,
 ) -> AnalyzeOutcome:
-    from gamingcreator.cli.main import _pinned_asr_settings, _require_space, vision_for_run
 
-    _require_space(project)
+    analysis_runtime.require_project_space(project)
     store = await SqliteTimelineStore.open(project)
     try:
         source = await store.load_run(run_id)
@@ -203,11 +203,11 @@ async def execute_gap_repair(
         config = source.configuration.analysis
         prepared = PreparedAnalyze(source.asset.source_path, project, config, plan.cap, None)
         ledger = BudgetLedger(plan.cap, len(plan.targets), plan.frames)
-        asr = LocalAsrProvider(repository, _pinned_asr_settings(repository))
+        asr = LocalAsrProvider(repository, analysis_runtime.pinned_asr_settings(repository))
         ports = AnalysisPorts(
             FfmpegMediaProcessor(repository),
             asr,
-            vision_for_run(store, ledger, config.price_version, max_attempts=1),
+            analysis_runtime.vision_for_run(store, ledger, config.price_version, max_attempts=1),
             store,
             asr.describe_request,
             admit=lambda run, asset: admit_workspace_analysis(repository, project, run, asset),

@@ -95,10 +95,14 @@ def test_directed_repair_uses_one_new_attempt_and_keeps_parent(tmp_path, monkeyp
             ),
         )
         monkeypatch.setattr(repair, "admit_workspace_analysis", lambda *_: None)
-        monkeypatch.setattr("gamingcreator.cli.main._pinned_asr_settings", lambda *_: None)
-        monkeypatch.setattr("gamingcreator.cli.main._require_space", lambda *_: None)
         monkeypatch.setattr(
-            "gamingcreator.cli.main.vision_for_run",
+            "gamingcreator.infrastructure.analysis_runtime.pinned_asr_settings", lambda *_: None
+        )
+        monkeypatch.setattr(
+            "gamingcreator.infrastructure.analysis_runtime.require_project_space", lambda *_: None
+        )
+        monkeypatch.setattr(
+            "gamingcreator.infrastructure.analysis_runtime.vision_for_run",
             lambda recorder, ledger, _price, *, max_attempts: DeepSeekVisionProvider(
                 transport,
                 ledger,
