@@ -129,7 +129,7 @@ def test_persist_without_the_verified_flag_still_hashes_every_artifact(tmp_path,
 def test_a_file_replaced_during_the_search_is_hashed_again_before_saving(
     tmp_path, monkeypatch, hashed
 ):
-    from gamingcreator.cli import main
+    from gamingcreator.infrastructure import retrieval_runtime
 
     project, _, _ = seed_project(tmp_path)
     refuse_sends(monkeypatch)
@@ -143,7 +143,7 @@ def test_a_file_replaced_during_the_search_is_hashed_again_before_saving(
 
     timeline = asyncio.run(verified())
     evidence = timeline.evidence[0].artifact_path
-    original = main.search_timeline
+    original = retrieval_runtime.search_timeline
 
     async def swap_then_search(*args, **kwargs):
         # Another process replaces an evidence file while local embedding would run.
@@ -154,7 +154,7 @@ def test_a_file_replaced_during_the_search_is_hashed_again_before_saving(
         os.replace(replacement, evidence)
         return await original(*args, **kwargs)
 
-    monkeypatch.setattr(main, "search_timeline", swap_then_search)
+    monkeypatch.setattr(retrieval_runtime, "search_timeline", swap_then_search)
     hashed.clear()
     with pytest.raises(AppError) as refused:
         asyncio.run(

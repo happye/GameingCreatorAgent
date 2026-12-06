@@ -273,16 +273,18 @@ def search(project, tmp_path, **kwargs):
 
 
 def search_with_saved_detail_version(project, tmp_path, monkeypatch, version):
-    reader = cli.read_saved_detail_corpus
+    from gamingcreator.infrastructure import retrieval_runtime
+
+    reader = retrieval_runtime.read_saved_detail_corpus
     monkeypatch.setattr(
-        cli,
+        retrieval_runtime,
         "read_saved_detail_corpus",
         lambda project, timelines, profile: reader(project, timelines, profile, version=version),
     )
     try:
         return search(project, tmp_path, detail_profile="v2")
     finally:
-        monkeypatch.setattr(cli, "read_saved_detail_corpus", reader)
+        monkeypatch.setattr(retrieval_runtime, "read_saved_detail_corpus", reader)
 
 
 def resave_with_new_identity(project, document):

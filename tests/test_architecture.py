@@ -48,12 +48,6 @@ def test_imports_follow_layer_direction_and_domain_has_no_io_dependencies() -> N
             "execute_bind_benchmark",
             "execute_freeze_benchmark",
         },
-        "ui/service.py": {
-            "execute_project_detail_match",
-            "execute_project_search",
-            "execute_search",
-            "execute_search_detail_match",
-        },
     }
     known = {
         (path, f"{cli_main}.{symbol}")

@@ -173,9 +173,11 @@ def test_legacy_saved_search_still_revalidates_original_manifest_without_borrowi
     request, monkeypatch, tmp_path, legacy_version
 ):
     project, timeline, _, _ = request.getfixturevalue("detail_pool")
-    reader = cli.read_saved_detail_corpus
+    from gamingcreator.infrastructure import retrieval_runtime
+
+    reader = retrieval_runtime.read_saved_detail_corpus
     monkeypatch.setattr(
-        cli,
+        retrieval_runtime,
         "read_saved_detail_corpus",
         lambda project, timelines, profile: reader(
             project, timelines, profile, version=legacy_version
@@ -189,7 +191,7 @@ def test_legacy_saved_search_still_revalidates_original_manifest_without_borrowi
     )
     assert old["detailRetrieval"]["version"] == legacy_version
     assert ("semanticFacets" in old["detailRetrieval"]) == (legacy_version == ACTOR_VERSION)
-    monkeypatch.setattr(cli, "read_saved_detail_corpus", reader)
+    monkeypatch.setattr(retrieval_runtime, "read_saved_detail_corpus", reader)
     old_match = asyncio.run(
         cli.execute_search_detail_match(
             project,

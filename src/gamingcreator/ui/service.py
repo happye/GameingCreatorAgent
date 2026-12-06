@@ -33,12 +33,6 @@ from gamingcreator.application.storage import (
     StoredTimeline,
 )
 from gamingcreator.application.tasks import all_tasks_payload, tasks_payload
-from gamingcreator.cli.main import (
-    execute_project_detail_match,
-    execute_project_search,
-    execute_search,
-    execute_search_detail_match,
-)
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.media import MediaAsset
 from gamingcreator.domain.time import SourceInstant, SourceRange
@@ -55,6 +49,12 @@ from gamingcreator.infrastructure.detail_query_sidecar import (
 )
 from gamingcreator.infrastructure.detail_refinement_sidecar import reuse_or_refuse
 from gamingcreator.infrastructure.proxy_media import choose_preview
+from gamingcreator.infrastructure.retrieval_runtime import (
+    execute_project_detail_match,
+    execute_project_search,
+    execute_search,
+    execute_search_detail_match,
+)
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.ui.media import MediaResource
 from gamingcreator.ui.screen_text_search import screen_text_group_for_search

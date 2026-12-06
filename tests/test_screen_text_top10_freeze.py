@@ -11,7 +11,9 @@ from test_project_search_workspace import body, choose_sources, guard, pool, pos
 from test_screen_text_search_http import _plant_cache
 
 APP = Path(__file__).resolve().parents[1] / "src/gamingcreator/ui/service.py"
-CLI = Path(__file__).resolve().parents[1] / "src/gamingcreator/cli/main.py"
+RETRIEVAL = (
+    Path(__file__).resolve().parents[1] / "src/gamingcreator/infrastructure/retrieval_runtime.py"
+)
 TOP10_FIELDS = (
     "candidateId",
     "rank",
@@ -31,16 +33,15 @@ def _top10(payload):
 
 def test_payload_hashes_official_document_before_attaching_screen_text():
     service = APP.read_text(encoding="utf-8")
-    cli = CLI.read_text(encoding="utf-8")
+    retrieval = RETRIEVAL.read_text(encoding="utf-8")
     start = service.find("async def project_search_payload")
     body_text = service[start : service.find("async def search_detail_payload", start)]
     assert "search_snapshot_sha256(document)" in body_text
     assert body_text.find("search_snapshot_sha256(document)") < body_text.find(
         "if include_screen_text:"
     )
-    snippet = cli[
-        cli.find("def execute_project_search") : cli.find("def execute_project_search") + 800
-    ]
+    search_start = retrieval.index("async def execute_project_search(")
+    snippet = retrieval[search_start : retrieval.index("async def _require_saved_detail_corpus(")]
     assert "include_screen_text" not in snippet
 
 
