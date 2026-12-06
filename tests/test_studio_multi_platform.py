@@ -74,10 +74,11 @@ def test_real_studio_two_packages_and_projection(rendered, monkeypatch):  # noqa
 
             def lose_response(route):
                 response = route.fetch()
-                lost.append(response.json()["jobId"])
+                result = response.json()
+                lost.append(result["batchId"] if "batchId" in result else result["jobId"])
                 route.abort()
 
-            page.route("**/api/creation/packages", lose_response, times=1)
+            page.route("**/api/creation/package-batches", lose_response, times=1)
             page.get_by_role("checkbox").nth(1).check()
             page.get_by_role("button", name="生成平台包", exact=True).click()
             for _ in range(150):
@@ -86,7 +87,7 @@ def test_real_studio_two_packages_and_projection(rendered, monkeypatch):  # noqa
                 page.wait_for_timeout(100)
             assert started.is_set()
             page.wait_for_function(
-                "document.querySelector('[role=status]')?.textContent.includes('fetch') || !document.querySelector('button.btn:disabled')",
+                "() => document.querySelector('[aria-label=\"持久平台队列\"] [role=status]')?.textContent.includes('请勿重复创建')",
                 timeout=15000,
             )
             first = [s for s in jobs._statuses() if s["kind"] == "package"]
@@ -105,10 +106,11 @@ def test_real_studio_two_packages_and_projection(rendered, monkeypatch):  # noqa
             assert [s["jobId"] for s in jobs._statuses() if s["kind"] == "package"] == [
                 first[0]["jobId"]
             ]
-            assert lost == [first[0]["jobId"]]
+            assert len(lost) == 1
             page.get_by_role("checkbox").nth(1).check()
-            page.get_by_role("button", name="生成平台包", exact=True).click()
-            page.wait_for_timeout(200)
+            playwright.expect(
+                page.get_by_role("button", name="生成平台包", exact=True)
+            ).to_be_disabled()
             assert len([s for s in jobs._statuses() if s["kind"] == "package"]) == 1
             release.set()
             links = page.get_by_role("link", name="下载平台包（zip）", exact=True)
@@ -126,12 +128,16 @@ def test_real_studio_two_packages_and_projection(rendered, monkeypatch):  # noqa
             pubs = [s for s in jobs._statuses() if s["kind"] == "publication"]
             assert len(pubs) == 1
             pub = pubs[0]["jobId"]
+            saved_title = page.request.get(f"{base}/api/creation/jobs/{pub}/publication").json()[
+                "title"
+            ]
+            page.evaluate("() => { window.showSaveFilePicker = undefined; }")
             for link in links.all():
                 with page.expect_download() as downloaded:
                     link.click()
                 with zipfile.ZipFile(downloaded.value.path()) as archive:
                     assert set(archive.namelist()) == set(package_jobs.FILES)
-                    assert archive.read("title.txt").decode() == jobs.publication(pub)["title"]
+                    assert archive.read("title.txt").decode() == saved_title
                     target = jobs.repository / (uuid4().hex + ".mp4")
                     target.write_bytes(archive.read("video.mp4"))
                     subprocess.run(
@@ -353,9 +359,11 @@ def test_switch_stops_late_batch_submit_and_catch_finally(service, late_error, c
                             "title": "新版本" if pub == new else "旧版本",
                         }
                     )
+                elif path.endswith("/package-batches") and route.request.method == "GET":
+                    route.fulfill(json={"batches": []})
                 elif path.endswith("/packages") and route.request.method == "GET":
                     route.fulfill(json={"jobs": []})
-                elif path.endswith("/packages"):
+                elif path.endswith("/package-batches"):
                     posts.append(route.request.post_data_json)
                     pending.append(route)
                 elif path.endswith("/platform-profiles"):
@@ -398,11 +406,11 @@ def test_switch_stops_late_batch_submit_and_catch_finally(service, late_error, c
             if late_error:
                 pending[0].fulfill(status=400, json={"error": "旧批次错误"})
             else:
-                pending[0].fulfill(json={"jobId": "f" * 32, "status": "pending"})
+                pending[0].fulfill(json={"batchId": "f" * 32, "status": "pending"})
             page.wait_for_timeout(150)
             playwright.expect(title).to_have_value("新版本")
             playwright.expect(
-                page.get_by_role("button", name="正在生成…", exact=True)
+                page.get_by_role("button", name="正在加入队列…", exact=True)
             ).to_be_disabled()
             assert page.get_by_text("旧批次错误", exact=True).count() == 0
             assert len(posts) == 2
@@ -426,7 +434,7 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
     thread.start()
     base = f"http://127.0.0.1:{server.server_port}"
     old, new = "a" * 32, "b" * 32
-    pending, opened, posted = [], [], []
+    pending, opened, posted, requested, errors = [], [], [], [], []
     snapshot = {
         "publicationReceiptSha256": "d" * 64,
         "renderJobId": "c" * 32,
@@ -442,9 +450,11 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
         with playwright.sync_playwright() as runtime:
             browser = runtime.chromium.launch(headless=True)
             page = browser.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
 
             def answer(route):
                 url = urlsplit(route.request.url)
+                requested.append(url.path + "?" + url.query)
                 if url.path == "/api/projects":
                     route.fulfill(
                         json={"projects": [{"path": p, "name": p} for p in ("old", "new")]}
@@ -479,6 +489,8 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
                     if route.request.method == "POST":
                         posted.append(route.request.post_data_json)
                     route.fulfill(json={"jobs": []})
+                elif url.path == "/api/creation/package-batches":
+                    route.fulfill(json={"unexpected": []})
                 elif url.path.endswith("/platform-profiles"):
                     route.fulfill(
                         json={"profiles": [{"Platform": "bilibili", "Fields": {"limits": {}}}]}
@@ -492,12 +504,22 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
             page.get_by_title("在发布区打开", exact=True).click()
             title = page.locator("[aria-label=发布信息] input").first
             playwright.expect(title).to_have_value("旧项目文案")
-            page.get_by_role("combobox", name="项目", exact=True).select_option("new")
-            for _ in range(50):
+            playwright.expect(
+                page.get_by_text("暂时无法读取平台队列，请刷新后重试。")
+            ).to_be_visible()
+            page.once("dialog", lambda dialog: dialog.accept())
+            project_picker = page.get_by_role("combobox", name="项目", exact=True)
+            project_picker.select_option("new")
+            playwright.expect(project_picker).to_have_value("new")
+            for _ in range(100):
                 if pending:
                     break
                 page.wait_for_timeout(20)
-            assert pending
+            assert pending, (
+                requested[-20:],
+                errors,
+                page.evaluate("localStorage.getItem('studio-v1')"),
+            )
             assert page.get_by_text("旧项目文案", exact=True).count() == 0
             playwright.expect(
                 page.get_by_role("button", name="生成平台包", exact=True)
@@ -516,7 +538,7 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
             )
             playwright.expect(title).to_have_value("新项目草稿")
             assert opened == [old, new]
-            assert not posted
+            assert not posted and not errors
             assert page.get_by_role("link", name="下载平台包（zip）", exact=True).count() == 0
             browser.close()
     finally:

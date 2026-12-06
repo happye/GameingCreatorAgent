@@ -28,6 +28,9 @@ export function usePackageBatches({project, pub, profiles, selected, disabled, s
             try {
                 const result = await api(path, {projectId: project, publicationJobId: pub.publicationJobId}, {signal: controller.signal});
                 if (stopped || latest.current.key !== key) return;
+                if (!Array.isArray(result?.batches) || result.batches.some(row => !Array.isArray(row?.items))) {
+                    throw Error("暂时无法读取平台队列，请刷新后重试。");
+                }
                 setState(s => ({...s, batches: result.batches, error: result.errors?.length ? `${result.errors.length} 条队列记录无法读取，原记录已保留。` : ""}));
                 const next = JSON.stringify(result.batches.map(b => [b.batchId, b.status, b.items.map(i => [i.jobId, i.status, i.attempt])]));
                 if (signature.current !== next) { signature.current = next; latest.current.onChanged(); }
