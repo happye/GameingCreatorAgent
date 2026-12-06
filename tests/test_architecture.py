@@ -39,22 +39,6 @@ def test_imports_follow_layer_direction_and_domain_has_no_io_dependencies() -> N
         "ui": {"ui", "infrastructure", "application", "domain"},
     }
     forbidden_domain = {"sqlite3", "subprocess", "httpx", "requests", "faster_whisper"}
-    # Known violations, each tied to a tech-debt row; the list may only shrink.
-    # TD031. Only the named imports are grandfathered, even in these files.
-    cli_main = "gamingcreator.cli.main"
-    legacy_symbols = {
-        "ui/benchmark_workflow.py": {
-            "execute_benchmark",
-            "execute_bind_benchmark",
-            "execute_freeze_benchmark",
-        },
-    }
-    known = {
-        (path, f"{cli_main}.{symbol}")
-        for path, symbols in legacy_symbols.items()
-        for symbol in symbols
-    }
-    encountered = set()
     violations = []
     for path in source_root.rglob("*.py"):
         relative = path.relative_to(source_root)
@@ -69,11 +53,5 @@ def test_imports_follow_layer_direction_and_domain_has_no_io_dependencies() -> N
             if layer == "domain" and parts[0] in forbidden_domain:
                 violations.append(f"{relative}: domain imports {imported}")
             if len(parts) >= 2 and parts[0] == "gamingcreator" and parts[1] not in allowed[layer]:
-                exception = (relative.as_posix(), imported)
-                if exception in known:
-                    encountered.add(exception)
-                else:
-                    violations.append(f"{relative}: forbidden layer import {imported}")
-    for path_name, module in sorted(known - encountered):
-        violations.append(f"{path_name}: remove obsolete layer exception for {module}")
+                violations.append(f"{relative}: forbidden layer import {imported}")
     assert not violations, "\n".join(violations)

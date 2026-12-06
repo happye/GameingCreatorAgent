@@ -20,7 +20,7 @@ from gamingcreator.application.benchmark_preparation import (
 )
 from gamingcreator.application.storage import RunStatus, StoredRun, StoredTimeline
 from gamingcreator.cli import main as cli
-from gamingcreator.infrastructure import analysis_runtime
+from gamingcreator.infrastructure import analysis_runtime, benchmark_runtime
 from gamingcreator.infrastructure.benchmark_preparation_files import (
     read_freeze,
     validate_bound_manifest,
@@ -328,7 +328,9 @@ def test_public_cli_probes_only_and_binds_without_search_or_project_writes(
             lambda *a, **k: pytest.fail("preparation invoked model or budget"),
         )
     monkeypatch.setattr(cli, "execute_search", lambda *a, **k: pytest.fail("binding searched"))
-    monkeypatch.setattr(cli, "search_timeline", lambda *a, **k: pytest.fail("binding searched"))
+    monkeypatch.setattr(
+        benchmark_runtime, "search_timeline", lambda *a, **k: pytest.fail("binding searched")
+    )
 
     class ProbeOnly:
         def __init__(self, repository):
@@ -337,7 +339,7 @@ def test_public_cli_probes_only_and_binds_without_search_or_project_writes(
         async def probe(self, path, context):
             return bundle.asset
 
-    monkeypatch.setattr(cli, "FfmpegMediaProcessor", ProbeOnly)
+    monkeypatch.setattr(benchmark_runtime, "FfmpegMediaProcessor", ProbeOnly)
     assert cli.main(["freeze-benchmark", "--input", str(input_path), "--output", str(output)]) == 0
     receipt = json.loads(capsys.readouterr().out)
     assert receipt["paidRequestsSent"] == 0 and receipt["qualityGate"] is None

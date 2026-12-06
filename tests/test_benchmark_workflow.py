@@ -452,7 +452,7 @@ def test_http_cross_origin_and_path_boundaries(tmp_path, method, path, body):
 
 def references_imported(tmp_path, request, monkeypatch):
     """A workflow through step 3 with real reference steps; freeze probing uses the fixture."""
-    import gamingcreator.cli.main as cli_main
+    from gamingcreator.infrastructure import benchmark_runtime
 
     _, context, template, assets = request.getfixturevalue("reference_page")
     manager = BenchmarkWorkflows(tmp_path)
@@ -474,7 +474,7 @@ def references_imported(tmp_path, request, monkeypatch):
         async def probe(self, path, context):
             return next(asset for asset in assets.values() if asset.source_path == path)
 
-    monkeypatch.setattr(cli_main, "FfmpegMediaProcessor", FixtureProbe)
+    monkeypatch.setattr(benchmark_runtime, "FfmpegMediaProcessor", FixtureProbe)
     return manager, identifier, assets
 
 
@@ -550,7 +550,7 @@ def fake_auto_inventory(monkeypatch, assets, **report_options):
     """Stand in for the FFmpeg inventory builder; discovery and freezing stay real."""
     from test_benchmark_inventory_binding import report_for
 
-    import gamingcreator.cli.main as cli_main
+    from gamingcreator.infrastructure import benchmark_runtime
 
     calls = []
 
@@ -558,8 +558,8 @@ def fake_auto_inventory(monkeypatch, assets, **report_options):
         calls.append(tuple(sources))
         return report_for(assets, **report_options)
 
-    monkeypatch.setattr(cli_main, "build_source_inventory", build)
-    monkeypatch.setattr(cli_main, "FfmpegSignatureExtractor", lambda repository: object())
+    monkeypatch.setattr(benchmark_runtime, "build_source_inventory", build)
+    monkeypatch.setattr(benchmark_runtime, "FfmpegSignatureExtractor", lambda repository: object())
     return calls
 
 
@@ -636,15 +636,15 @@ def test_freeze_step_origin_is_recorded_and_old_rows_stay_readable(tmp_path, req
 def test_freeze_step_auto_inventory_failure_keeps_attempt_and_retry_works(
     tmp_path, request, monkeypatch
 ):
-    import gamingcreator.cli.main as cli_main
+    from gamingcreator.infrastructure import benchmark_runtime
 
     manager, identifier, assets = references_imported(tmp_path, request, monkeypatch)
 
     async def broken(sources, prober, signer, *args, **kwargs):
         raise AppError("environment.media_tool", "媒体工具不可用。", ExitCode.ENVIRONMENT)
 
-    monkeypatch.setattr(cli_main, "build_source_inventory", broken)
-    monkeypatch.setattr(cli_main, "FfmpegSignatureExtractor", lambda repository: object())
+    monkeypatch.setattr(benchmark_runtime, "build_source_inventory", broken)
+    monkeypatch.setattr(benchmark_runtime, "FfmpegSignatureExtractor", lambda repository: object())
     failed = freeze_row(manager, identifier, {"autoInventory": "true"})
     assert failed["status"] == "failed" and failed["files"] == {}
     assert failed["inventorySource"] == "auto"

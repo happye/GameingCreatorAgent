@@ -134,3 +134,4 @@ Edge 导入《奇迹暖暖》和《饥困荒野》。试验让第二条在开始
 - 12 月 6 日，Studio 改用共用准备服务后，Edge 实拍复验两段录像陆续进入列表，点开第二段即可播放。另测停止、刷新、续跑，原批次和两个录像 ID 一致。使用隔离本机用量账本和自动提供的原片路径，实际由 FFmpeg 准备。证据 `.cache/scratch/studio-shared-prepare-visible-9e28eb/` 与 `.cache/scratch/studio-shared-prepare-resume-38c039/`。
 - 12 月 6 日，在原片的隔离项目中复验分析运行服务迁移。Edge 保留 29 窗，只给本地模拟响应送出 9 张画面，补齐后可搜索，真实项目与套餐账本校验一致。证据 `.cache/scratch/studio-shared-gap-proof-b00178/`。
 - 12 月 6 日，Edge 在隔离项目预览《异人之下》的按原片顺序和高分开场方案。两列各显示两处差异，切换时仍是待选方案，用户选用后才生成剪辑时间轴，只有所选方案发起渲染。移除已经没有 Studio 入口的旧长对照代码。证据 `.cache/scratch/studio-simple-compare-762dd0/`。
+- 12 月 6 日，Edge 复验共用检索服务。漫画群星和代号 Atom 各选一段已分析原片，跨录像搜索后回看、入篮、刷新，点「用片段篮直接剪辑」。两个镜头的原片和入出点一致。证据 `.cache/scratch/studio-shared-retrieval-42c871/`。

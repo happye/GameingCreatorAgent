@@ -95,7 +95,7 @@ Studio本地命令与显式AI对话分开。UI经CreationReasoningService从已�
 
 动态新方案与双槽预加载/dissolve已合入main：新策划快照绑定原始brief和候选篮子，不能复用EDL快照替代；Studio组合及2026-11-07完整验证4874通过/7跳过；manifest替换共享占用采用有界重试，持续失败保留原异常。此状态不表示真人创作质量通过。
 
-统一验收入口由UI的BenchmarkWorkflows复用公开登记／标注／候选评审脚本及CLI冻结／绑定／benchmark函数。后台线程逐步执行，输入及独占新输出保存在artifacts/benchmark-workflows；状态原子替换，SHA登记已完成文件。流程OS锁持有期间才表示执行所有权，中断不自动重试；有后续成果时拒绝改写早期步骤。按上下文来源与SHA通过现有VerifiedMediaCache和Range服务原片，动态页面复用renderer并保持hash CSP／同源媒体。没有新SQL结构或付费调用；明确生成排名步骤才追加原检索记录，计分不搜索。合同见[工作台API](inspection-workspace-api.md)，操作见[验收入口指南](../references/benchmark-workspace-guide.md)。
+统一验收入口由 UI 的 `BenchmarkWorkflows` 复用登记、标注和候选评审脚本。冻结、绑定和排名通过 UI 与 CLI 共用的 `infrastructure.benchmark_runtime` 执行。后台线程逐步在 `artifacts/benchmark-workflows` 写入独占新输出和 SHA 回执。锁持有期间表示执行所有权，中断后由用户明确重试，后续成果存在时保留前置步骤。原片经 `VerifiedMediaCache` 和 Range 服务核验，动态页面保持同源媒体与哈希 CSP。只有显式生成排名会追加检索记录。见[工作台 API](inspection-workspace-api.md)与[验收入口指南](../references/benchmark-workspace-guide.md)。
 
 冻结来源版本选择由纯Application的benchmark_run_selection投影来源分区／查询资格、同原片SHA／保存时长与StoredRun状态，不把metadata资格当实际媒体核验。UI只读列出所有匹配版本，要求明确选择；已成功绑定的选择由原binding.json恢复。选择携带freeze身份，实际提交仍复用原Completed时间线绑定与完整证据检查，不创建新的模型分析或排名。
 

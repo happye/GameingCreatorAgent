@@ -87,11 +87,11 @@ def test_execute_benchmark_refuses_coverage_gap(tmp_path: Path):
 
 
 def test_cli_benchmark_bind_detail_paths_use_searchable_gate():
-    source = Path("src/gamingcreator/cli/main.py").read_text(encoding="utf-8")
-    marker = chr(10) + "async def "
-    for name in ("execute_benchmark", "execute_bind_benchmark", "execute_detail_match"):
-        start = source.find(f"async def {name}")
-        end = source.find(marker, start + 10)
-        chunk = source[start:end]
-        assert "load_searchable_timeline(store," in chunk
-        assert "store.load_completed_timeline" not in chunk
+    import inspect
+
+    from gamingcreator.cli.main import execute_bind_benchmark
+
+    for execute in (execute_benchmark, execute_bind_benchmark, execute_detail_match):
+        source = inspect.getsource(execute)
+        assert "load_searchable_timeline(store," in source
+        assert "store.load_completed_timeline" not in source

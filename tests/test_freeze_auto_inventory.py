@@ -11,6 +11,7 @@ from test_source_inventory import FFMPEG, ROOT, make_derived, make_video
 from gamingcreator.application.benchmark_preparation import canonical_json
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure import benchmark_runtime
 from gamingcreator.infrastructure.benchmark_preparation_files import read_freeze
 from gamingcreator.infrastructure.ffmpeg_signatures import FfmpegSignatureExtractor
 
@@ -172,7 +173,7 @@ def test_failed_source_in_auto_inventory_still_freezes_with_incomplete_blocker(
                 raise AppError("input.video", "无法读取源文件。", ExitCode.INPUT)
             return await super().signature(source, duration_us, context)
 
-    monkeypatch.setattr(cli, "FfmpegSignatureExtractor", FailsOnDerived)
+    monkeypatch.setattr(benchmark_runtime, "FfmpegSignatureExtractor", FailsOnDerived)
     code, output, printed = freeze(tmp_path, make_plan(tmp_path, media), capsys, "--auto-inventory")
     assert code == 0, printed
     frozen, _ = read_freeze(output)

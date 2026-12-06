@@ -26,6 +26,7 @@ from gamingcreator.application.benchmark_preparation import (
 from gamingcreator.application.source_inventory import LIMITATIONS, LIMITATIONS_V1
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.media import MediaAsset, MediaStream
+from gamingcreator.infrastructure import benchmark_runtime
 from gamingcreator.infrastructure.benchmark_preparation_files import read_freeze, write_freeze
 
 # Pinned with the pre-v2 code: a fixed v1 fixture must keep producing exactly these bytes.
@@ -652,7 +653,7 @@ def cli_fixture(tmp_path, monkeypatch):
         async def probe(self, path, context):
             return bundle.asset
 
-    monkeypatch.setattr(cli, "FfmpegMediaProcessor", ProbeOnly)
+    monkeypatch.setattr(benchmark_runtime, "FfmpegMediaProcessor", ProbeOnly)
     return plan_path, assets
 
 
