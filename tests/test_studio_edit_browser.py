@@ -7,6 +7,8 @@ plus the draft surviving a reload.
 import json
 import re
 import threading
+from urllib.parse import urlencode
+from uuid import uuid4
 
 import pytest
 from test_clip_replacement_jobs import framed_replacements, replacements  # noqa: F401
@@ -306,6 +308,32 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             playwright.expect(
                 page.locator(f'[data-plan-id="{origin_plan}"] .plan')
             ).to_have_attribute("aria-current", "true")
+
+            # Saved multi-plan jobs can have an inactive, unready plan with a gap.
+            legacy_request = first.value.request.post_data_json
+            legacy_request.pop("template")
+            legacy_request["requestId"] = uuid4().hex
+            legacy = page.request.post(
+                base + "/api/creation/plans", data=legacy_request, headers={"Origin": base}
+            )
+            assert legacy.ok, legacy.text()
+            legacy_id = legacy.json()["jobId"]
+            page.wait_for_function(
+                """async id => (await (await fetch('/api/creation/jobs/' + id)).json())
+                    .status === 'completed'""",
+                arg=legacy_id,
+            )
+            query = urlencode({"project": legacy_request["projectId"], "job": legacy_id})
+            page.goto(base + "/studio?" + query)
+            available = page.locator('[data-plan-id="showcase"] .plan')
+            missing = page.locator('[data-plan-id="reverse"]')
+            playwright.expect(available).to_have_attribute("aria-current", "true")
+            missing.get_by_role("button", name="在素材里找「Boss战」").click()
+            page.get_by_role("button", name="返回原方案", exact=True).click()
+            playwright.expect(missing.locator(".plan")).to_have_attribute("aria-current", "true")
+            playwright.expect(
+                page.get_by_text("方案还没有可编辑的镜头", exact=False)
+            ).to_be_visible()
             assert not errors
             browser.close()
     finally:
