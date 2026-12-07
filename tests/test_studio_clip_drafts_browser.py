@@ -169,11 +169,42 @@ def test_new_replacement_freezes_even_with_same_clip_coordinates(studio_plan):
     )
 
 
-def test_without_work_identity_never_writes(studio_plan):
-    mount(studio_plan, None)
-    studio_plan.page.evaluate("ce.ops.speed(ce.clips[0].clipId, 1, 2)")
-    assert studio_plan.page.evaluate("ce.drafts.key") is None
-    assert "不会备份" in studio_plan.page.evaluate("ce.drafts.message")
+def test_legacy_plan_backup_is_bound_to_its_verified_parent(studio_plan):
+    studio = studio_plan
+    page = studio.page
+    mount(studio, None)
+    backup(studio)
+    key = page.evaluate("ce.drafts.key")
+    assert (
+        page.evaluate("""() => {
+        const {jobId, planId} = ce.base;
+        return draftModule.draftKey('artifacts/project', null, jobId, planId, null);
+    }""")
+        is None
+    )
+    assert (
+        page.evaluate("""() => {
+        const {jobId, planId} = ce.base;
+        return draftModule.draftKey('artifacts/project', null, jobId, planId, '0'.repeat(64));
+    }""")
+        != key
+    )
+    mount(studio, "work-a")
+    assert page.evaluate("ce.drafts.payload") is None
+    mount(studio, None)
+    assert page.evaluate("ce.drafts.key") == key
+    assert page.evaluate("ce.drafts.payload.rows[0].speed.denominator") == 2
+    other_raw = page.evaluate("""async () => {
+        const payload = {...ce.drafts.payload, partial: true};
+        const raw = JSON.stringify({payload, sha256: await draftModule.payloadHash(payload)});
+        localStorage.setItem(ce.drafts.key, raw);
+        ce.ops.speed(ce.clips[0].clipId, 2, 1);
+        return raw;
+    }""")
+    page.wait_for_function("() => ce.drafts.message.includes('另一标签页')")
+    assert page.evaluate("ce.clips[0].speed.numerator") == 2
+    assert not page.evaluate("ce.drafts.discard()")
+    assert page.evaluate("localStorage.getItem(ce.drafts.key)") == other_raw
 
 
 def test_storage_failure_preserves_input_and_original(studio_plan):

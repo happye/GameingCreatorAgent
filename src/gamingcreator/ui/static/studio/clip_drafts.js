@@ -5,7 +5,12 @@ export const SCHEMA = "studio-clip-draft-v1";
 export const FULL_SCHEMA = "studio-clip-draft-v2";
 export const V3_SCHEMA = "studio-clip-draft-v3";
 export const V4_SCHEMA = "studio-clip-draft-v4";
-export const draftKey = (project, work, job, plan) => work ? `${SCHEMA}:${encodeURIComponent(JSON.stringify([project, work, job, plan]))}` : null;
+export function draftKey(project, work, job, plan, receipt) {
+    if (!project || !job || !plan) return null;
+    if (!work && (!/^[0-9a-f]{32}$/.test(job) || !/^[0-9a-f]{64}$/.test(receipt))) return null;
+    const identity = work ? [project, work, job, plan] : [project, null, job, plan, receipt];
+    return `${SCHEMA}:${encodeURIComponent(JSON.stringify(identity))}`;
+}
 export async function payloadHash(payload) {
     const bytes = new TextEncoder().encode(JSON.stringify(payload));
     return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
@@ -68,7 +73,9 @@ function insertionPlaceholders(payload, parents) {
     return inserted;
 }
 export async function readSnapshot(storage, key, editor, checks) {
-    const raw = storage.getItem(key);
+    return decodeSnapshot(storage.getItem(key), editor, checks);
+}
+async function decodeSnapshot(raw, editor, checks) {
     if (raw === null) return null;
     const envelope = JSON.parse(raw), payload = envelope.payload;
     if (envelope.sha256 !== await payloadHash(payload)) throw Error("镜头快照校验失败");
@@ -109,17 +116,21 @@ export function supported(state, parentFields) {
         && (!(Object.keys(state.replacements).length || state.insertions?.length) || !!replacementFields(state).candidateManifestSha256);
 }
 export function useClipDrafts(state, project, workId, parentFields, keptCaptions, checks) {
-    const key = state.base && draftKey(project, workId, state.base.jobId, state.base.planId);
+    const key = state.base && draftKey(project, workId, state.base.jobId, state.base.planId, state.editor?.expectedParentReceiptSha256);
     const [view, setView] = useState({key: null, payload: null, message: "", ready: false});
     const restored = useRef(null);
+    const version = useRef(null);
     const epoch = useRef(0), latest = useRef(null), previous = useRef({key: null, dirty: false}); latest.current = key;
     useLayoutEffect(() => {
         const mine = ++epoch.current;
-        setView({key, payload: null, message: key ? "" : "尚无作品身份，镜头修改不会备份", ready: false});
+        setView({key, payload: null, message: key ? "" : "尚未确认父版本，镜头修改暂不可备份", ready: false});
+        version.current = null;
         if (!key || state.status !== "ready") return;
         void (async () => {
             try {
-                const payload = await readSnapshot(localStorage, key, state.editor, checks);
+                const raw = localStorage.getItem(key);
+                version.current = {key, raw};
+                const payload = await decodeSnapshot(raw, state.editor, checks);
                 if (mine === epoch.current) setView({key, payload, message: "", ready: true});
             } catch (e) {
                 if (mine === epoch.current) setView({key, payload: null, message: `无法读取镜头快照：${e.message}；保留原存储`, ready: false});
@@ -127,12 +138,24 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
         })();
         return () => { epoch.current++; };
     }, [key, state.editor]);
+    function updateStorage(raw) {
+        if (!key || latest.current !== key || version.current?.key !== key
+            || localStorage.getItem(key) !== version.current.raw) {
+            throw Error("另一标签页已更新镜头快照，当前输入仍在");
+        }
+        if (raw !== version.current.raw) {
+            if (raw === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, raw);
+            version.current = {key, raw};
+        }
+    }
+
     useEffect(() => {
         const prior = previous.current; previous.current = {key, dirty: state.dirty};
         if (key && prior.key === key && prior.dirty && !state.dirty && state.status === "ready") {
             epoch.current++;
-            try { localStorage.removeItem(key); setView(v => ({...v, payload: null, message: ""})); }
-            catch { setView(v => ({...v, message: "无法清除镜头快照；保留原存储"})); }
+            try { updateStorage(null); setView(v => ({...v, payload: null, message: ""})); }
+            catch (error) { setView(v => ({...v, message: `无法清除镜头快照：${error.message}；保留原存储`})); }
             return;
         }
         if (restored.current === state) return;
@@ -152,7 +175,7 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
                 const sha256 = await payloadHash(payload);
                 if (mine !== epoch.current || latest.current !== key) return;
                 const raw = JSON.stringify({payload, sha256});
-                if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
+                updateStorage(raw);
                 setView(v => ({...v, payload, message: ""}));
             } catch (e) {
                 if (mine === epoch.current) setView(v => ({...v, message: `无法保存镜头快照：${e.message}；保留输入与原存储`}));
@@ -162,11 +185,14 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
     }, [state, key, view.ready]);
     const discard = () => {
         epoch.current++;
-        try { if (key) localStorage.removeItem(key); setView(v => ({...v, payload: null, message: "已丢弃镜头快照"})); return true; }
-        catch { setView(v => ({...v, message: "无法清除镜头快照；保留原存储"})); return false; }
+        try { if (key) updateStorage(null); setView(v => ({...v, payload: null, message: "已丢弃镜头快照"})); return true; }
+        catch (error) { setView(v => ({...v, message: `无法清除镜头快照：${error.message}；保留原存储`})); return false; }
     };
     return {...view, payload: view.key === key ? view.payload : null, discard,
-        markRestored: next => { restored.current = next; },
+        markRestored: (next, raw) => {
+            restored.current = next;
+            if (raw !== undefined && latest.current === key) version.current = {key, raw};
+        },
         invalidate: () => { epoch.current++; },
         message: view.key === key ? view.message || (view.payload?.partial ? "上次编辑快照；之后的替换或图层修改未备份" : view.payload ? "有最近编辑快照，可手动恢复" : "") : ""};
 }

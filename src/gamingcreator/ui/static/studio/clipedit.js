@@ -304,7 +304,7 @@ export function useClipEditor(project, workId = null) {
             drafts.invalidate(); overlayEpoch.current++;
             edit(s => { if (s !== before) return s;
                 const next = {...s, clips, ...restored, dirty: true};
-                drafts.markRestored(next); return next; });
+                drafts.markRestored(next, raw); return next; });
         } catch (e) { if (valid()) setState(s => {
             const next = {...s, draftError: `无法恢复编辑快照：${e.message}`};
             drafts.markRestored(next); return next; }); }
