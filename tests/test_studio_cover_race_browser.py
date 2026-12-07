@@ -157,20 +157,25 @@ def _pick_b_while_a_pending(service, monkeypatch, tmp_path, fail_a: bool):
             page = browser.new_page(viewport={"width": 1366, "height": 860})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("dialog", lambda dialog: dialog.accept())
             page.route(lambda url: "/api/creation/" in url, answer)
             page.goto(base + "/studio")
             page.get_by_role("tab", name="发布").click()
-            expect(page.get_by_label("发布信息").locator("input").first).to_have_value("成片A标题")
+            title = page.get_by_label("发布信息").locator("input").first
+            expect(title).to_have_value("成片A标题")
+            title.fill("成片A未保存")
             expect(page.locator(".cover-picks button")).to_have_count(0)
 
             page.get_by_role("button", name="成片B").click()
-            expect(page.get_by_label("发布信息").locator("input").first).to_have_value("成片B标题")
+            expect(title).to_have_value("成片B标题")
+            title.fill("成片B未保存")
             expect(page.locator(".cover-picks button")).not_to_have_count(0, timeout=15000)
             second = page.locator(".cover-picks button").nth(1)
             assert RENDER_B in (second.get_attribute("data-video-src") or "")
             second.click()
             expect(second).to_have_attribute("aria-pressed", "true")
-            picked = page.locator(".transport .tc").inner_text()
+            frame_status = page.get_by_label("成片预览", exact=True).get_by_text("封面：第")
+            picked = frame_status.inner_text()
             assert "封面：第 0 帧" not in picked, picked
             preview = page.locator("img.cover").get_attribute("src")
             assert preview and preview.startswith("data:image/jpeg")
@@ -178,7 +183,7 @@ def _pick_b_while_a_pending(service, monkeypatch, tmp_path, fail_a: bool):
             # Release A while still on B. Give candidates time to finish, then assert B is intact.
             release_a.set()
             page.wait_for_timeout(4000)
-            expect(page.locator(".transport .tc")).to_have_text(picked)
+            expect(frame_status).to_have_text(picked)
             expect(page.locator("img.cover")).to_have_attribute("src", preview)
             buttons = page.locator(".cover-picks button")
             expect(buttons).not_to_have_count(0)
@@ -188,6 +193,13 @@ def _pick_b_while_a_pending(service, monkeypatch, tmp_path, fail_a: bool):
             expect(page.locator(".cover-picks button").nth(1)).to_have_attribute(
                 "aria-pressed", "true"
             )
+            page.reload()
+            expect(title).to_have_value("成片B未保存")
+            expect(frame_status).to_have_text(picked)
+            page.get_by_role("button", name="成片A").click()
+            expect(title).to_have_value("成片A未保存")
+            page.get_by_role("button", name="成片B").click()
+            expect(title).to_have_value("成片B未保存")
             assert not errors, errors
             browser.close()
     finally:

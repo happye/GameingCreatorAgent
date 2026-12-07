@@ -879,9 +879,9 @@ function audioLanes(audio, tracks, fps, totalUs) {
     return lanes;
 }
 
-export function confirmLeave() {
+export function confirmLeave(message = "当前方案有未保存的修改，切换会丢弃这些修改。继续吗？") {
     // window.confirm may be unavailable in some hosts; then keep the edits.
-    try { return window.confirm("当前方案有未保存的修改，切换会丢弃这些修改。继续吗？"); } catch { return false; }
+    try { return window.confirm(message); } catch { return false; }
 }
 
 const distinctSeconds = (basket) => Math.max(1, Math.round(basket.uniqueUs / 1e6));

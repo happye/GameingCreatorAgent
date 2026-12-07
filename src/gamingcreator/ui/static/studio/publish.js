@@ -10,6 +10,7 @@ import {publicationErrorFields, publicationFieldErrors} from "./publication_form
 import {PublicationFeedback} from "./publication_feedback.js";
 import {usePackageBatches} from "./package_batches.js";
 import {EnterpriseTeam, PackageReview} from "./enterprise.js";
+import {lastPublicationJob, publicationDraftKey, publicationDraftVersion, readPublicationDraft, writePublicationDraft} from "./publish_drafts.js";
 
 const html = htm.bind(h);
 const PLATFORMS = {bilibili: "B站", douyin: "抖音", kuaishou: "快手", xiaohongshu: "小红书"};
@@ -269,7 +270,7 @@ function copyRecord(renderJobId, quote) {
     } catch { return quote === undefined ? null : false; }
 }
 
-function AiCopy({renderJobId, disabled, onCopy}) {
+function AiCopy({renderJobId, disabled, onCopy, onBusy}) {
     const [state, setState] = useState({busy: "", quote: null, message: "", sent: false, consent: false});
     const [available, setAvailable] = useState(false);
     const alive = useRef(true);
@@ -308,32 +309,37 @@ function AiCopy({renderJobId, disabled, onCopy}) {
         try { take(await post({action: "result", preparedHash: saved.preparedHash})); }
         catch (error) { patch({busy: "", message: error.message}); }
     };
+    const run = async action => {
+        onBusy(true);
+        try { await action(); } finally { if (alive.current) onBusy(false); }
+    };
+    useEffect(() => () => onBusy(false), [onBusy]);
     const {quote, busy, sent} = state;
     return html`<div class="field ai-copy" aria-label="AI文案">
-        <div class="actions-row"><button type="button" class="btn" disabled=${disabled || !!busy || !available} onClick=${start}>${busy ? "AI 正在写…" : "让 AI 写标题、简介和标签"}</button>
-            ${saved && !busy ? html`<button type="button" class="btn ghost" onClick=${recover}>读取上次 AI 结果（不重新调用）</button>` : null}</div>
+        <div class="actions-row"><button type="button" class="btn" disabled=${disabled || !!busy || !available} onClick=${() => void run(start)}>${busy ? "AI 正在写…" : "让 AI 写标题、简介和标签"}</button>
+            ${saved && !busy ? html`<button type="button" class="btn ghost" disabled=${disabled} onClick=${() => void run(recover)}>读取上次 AI 结果（不重新调用）</button>` : null}</div>
         ${!available ? html`<p class="hint">未配置 DEEPSEEK_API_KEY，暂不能让 AI 写文案。</p>` : null}
         ${quote?.budget ? html`<p class="hint" aria-label="AI预算">${client.budgetText(quote.budget)}</p>` : null}
         ${quote && !quote.budget?.eligible && !sent ? html`<details><summary>本次将发送的文字</summary><pre>${JSON.stringify(quote.payloadPreview, null, 2)}</pre></details>
             <label class="check"><input type="checkbox" aria-label="同意本次AI文案费用" checked=${state.consent} onChange=${(e) => patch({consent: e.currentTarget.checked})} />同意发送以上文字，并确认本次费用上限</label>
-            <button type="button" class="btn ghost" disabled=${!state.consent || !!busy} onClick=${() => send(quote, true)}>确认本次调用（最高 ¥${quote.maxCostCny}）</button>` : null}
+            <button type="button" class="btn ghost" disabled=${disabled || !state.consent || !!busy} onClick=${() => void run(() => send(quote, true))}>确认本次调用（最高 ¥${quote.maxCostCny}）</button>` : null}
         ${state.message ? html`<p class="hint" role="status" aria-label="AI文案状态">${state.message}</p>` : null}
         <p class="hint">AI 只读需求和每段镜头的文字描述，没有看画面；发出前请核对。</p></div>`;
 }
 
-function CoverField({savedSrc, preview, thumbs, coverFrame, coverTitle, titleError, fps, onPick, onTitle}) {
+function CoverField({savedSrc, preview, thumbs, coverFrame, coverTitle, titleError, fps, disabled, onPick, onTitle}) {
     const shown = savedSrc || preview || thumbs.find((t) => t.frame === coverFrame)?.url;
     const title = !savedSrc && !titleError ? coverTitle.trim() : "";
     return html`<div class="field cover-field"><div class="k">封面（保存前可选）</div>
         <label class="form-row">封面标题（可选，${[...coverTitle].length}/${COVER_TITLE_LIMIT} 字）
-            <input class="input" value=${coverTitle} aria-invalid=${titleError ? "true" : "false"}
+            <input class="input" readOnly=${disabled} value=${coverTitle} aria-invalid=${titleError ? "true" : "false"}
                 aria-describedby=${titleError ? "cover-title-error" : null} onInput=${e => onTitle(e.currentTarget.value)} />
         </label>
         ${titleError && html`<p class="hint" id="cover-title-error" data-field="coverTitle">${titleError}</p>`}
         ${shown ? html`<div class="cover-preview"><img class="cover" src=${shown} alt="封面" />
             ${title && html`<span class="cover-preview-title">${title}</span>`}</div>`
             : html`<p class="hint">保存后可查看第 ${coverFrame} 帧的封面。也可以选一张候选图，或在视频里停到想要的画面后点“用当前画面做封面”。</p>`}
-        <div class="cover-picks" aria-label="封面候选">${thumbs.map((t) => html`<button type="button" class="cover-pick" aria-pressed=${t.frame === coverFrame}
+        <div class="cover-picks" aria-label="封面候选">${thumbs.map((t) => html`<button type="button" class="cover-pick" disabled=${disabled} aria-pressed=${t.frame === coverFrame}
             data-video-src=${t.src || ""}
             title=${`第 ${t.frame} 帧（${(t.frame / fps).toFixed(1)} 秒）`} onClick=${() => onPick(t.frame, t.url)}><img src=${t.url} alt=${`封面候选 ${(t.frame / fps).toFixed(1)} 秒`} /></button>`)}</div>
         <p class="hint">好封面：人物或技能特写、画面清晰不糊、没有转场残影；横版 16:9，留出放标题的位置。</p></div>`;
@@ -432,6 +438,12 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const [platform, setPlatform] = useState("");
     const [packages, setPackages] = useState([]);
     const [selected, setSelected] = useState([]);
+    const draftSelection = useRef(null);
+    const draftVersion = useRef(null);
+    const aiPending = useRef(false);
+    const [aiBusy, setAiBusy] = useState(false);
+    const onAiBusy = useCallback(value => { aiPending.current = value; setAiBusy(value); }, []);
+    const [draftWarning, setDraftWarning] = useState("");
     const defaultedRender = useRef("");
     const [platformDraft, setPlatformDraft] = useState({key: null, values: {}});
     const [previewPackage, setPreviewPackage] = useState("");
@@ -451,7 +463,8 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const shortEnd = useRef(null);
     const [frameCopy, setFrameCopy] = useState(null);
     const [coverPreview, setCoverPreview] = useState(null);
-    const selectionKey = project && pub ? JSON.stringify([project, pub.renderJobId]) : "";
+    const draftKey = publicationDraftKey(project, pub);
+    const selectionKey = draftKey || (project && pub ? JSON.stringify([project, pub.renderJobId]) : "");
     const selectionReady = !!selectionKey && defaultedRender.current === selectionKey;
 
     useEffect(() => {
@@ -469,7 +482,9 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                 : requested.length ? undefined : available[0];
             if (fallback) picked.push(fallback);
         }
-        setSelected(picked); setPlatform(picked[0] || "");
+        const selection = draftSelection.current?.filter(id => available.includes(id) && (!allowed.length || allowed.includes(id))) ?? picked;
+        if (draftSelection.current) draftSelection.current = selection;
+        setSelected(selection); setPlatform(selection[0] || "");
     }, [selectionKey, selectionReady, profiles, pub]);
     // Open what was asked for (a video, publication or package from the bin), else the newest video.
     useEffect(() => {
@@ -479,12 +494,19 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         if (open !== rejectedOpen.current && open && ["render", "publication", "package"].includes(open.kind)) {
             if (requestedOpen) void show(open.id, open.kind);
         }
-        else if ((!renderId || shownProject.current !== project) && renders[0]) void show(renders[0].jobId, "render");
+        else if (project && (!renderId || changedProject)) {
+            const remembered = lastPublicationJob(project, workId);
+            const target = remembered && works.find(job => job.kind === remembered.kind && job.jobId === remembered.id
+                && job.status === "completed");
+            if (target) void show(target.jobId, target.kind);
+            else if (renders[0]) void show(renders[0].jobId, "render");
+            else if (changedProject) { setPub(null); setRenderId(""); }
+        }
         else if (changedProject) { setPub(null); setPackages([]); setRenderId(""); setBusy(""); setMessage(""); setFieldError({}); }
         shownProject.current = project; shownOpen.current = open;
-    }, [open, project, renders.length]);
+    }, [open, project, renders.length, works.length]);
 
-    const show = useCallback(async (id, kind) => {
+    const show = useCallback(async (id, kind, carry = null) => {
         polling.current.abort(); polling.current = new AbortController();
         const generation = ++epoch.current;
         const current = () => generation === epoch.current;
@@ -495,13 +517,23 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             const publicationId = detail?.publicationJobId || id;
             const data = await client.api(`${jobPath(publicationId)}/publication`);
             if (!current()) return;
-            setRenderId(data.renderJobId); setPub(data);
-            setForm({title: data.title, description: data.description, tags: data.tags.join("，"),
+            const actual = kind === "render" ? data.renderJobId : data.publicationJobId;
+            if (actual !== publicationId) throw new Error("返回的发布版本与所选任务不一致。");
+            const key = publicationDraftKey(project, data);
+            draftVersion.current = publicationDraftVersion(key);
+            const draft = readPublicationDraft(key, data.frames, Object.keys(PLATFORMS));
+            draftSelection.current = draft?.selection ?? carry?.selection ?? null;
+            defaultedRender.current = "";
+            setForm(draft?.form ?? {title: data.title, description: data.description, tags: data.tags.join("，"),
                 coverFrame: data.coverFrame, coverTitle: data.coverTitle ?? ""});
+            setPlatformDraft({key, values: draft?.values ?? carry?.values ?? {}});
+            setRenderId(data.renderJobId); setPub(data);
+            if (key) lastPublicationJob(project, workId, data.publicationJobId
+                ? {id: data.publicationJobId, kind: "publication"} : {id: data.renderJobId, kind: "render"});
             if (data.publicationJobId) await restore(data, generation, detail ? {id, detail} : null);
             return generation;
         } catch (error) { if (current()) setMessage(error.message); }
-    }, [project]);
+    }, [project, workId]);
 
     const fps = pub ? pub.fps.numerator / pub.fps.denominator : 30;
     const rawTags = pub && form.tags === pub.tags.join("，") ? pub.tags : parseTags(form.tags);
@@ -515,11 +547,21 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const dirty = pub && (form.title !== pub.title || form.description !== pub.description
         || formTags.length !== pub.tags.length || formTags.some((tag, i) => tag !== pub.tags[i])
         || coverChanged);
-    const draftKey = JSON.stringify([project, pub?.publicationJobId, pub?.publicationReceiptSha256]);
+    const drafts = platformDraft.key === draftKey ? platformDraft.values : {};
     const hasPlatformDraft = platformDraft.key === draftKey
         && Object.keys(platformDraft.values).length > 0;
     useLayoutEffect(() => { onDirtyChange(!!dirty || hasPlatformDraft); }, [dirty, hasPlatformDraft, onDirtyChange]);
     useLayoutEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+    useLayoutEffect(() => {
+        if (!draftKey) return;
+        const selection = draftSelection.current;
+        const previous = draftVersion.current;
+        const stored = writePublicationDraft(draftKey, {form: dirty ? form : null, values: drafts, selection}, previous);
+        if (stored !== undefined) draftVersion.current = stored;
+        setDraftWarning(stored === undefined && (dirty || hasPlatformDraft || selection)
+            ? "草稿未在此页暂存。浏览器存储可能不可用，或另一标签页已更新此草稿。当前输入仍在，请保存发布信息后再关闭。"
+            : "");
+    }, [draftKey, dirty, form, platformDraft, selected]);
     const videoSrc = pub ? client.sameOrigin(pub.videoUrl, `${jobPath(pub.renderJobId)}/video`) || "" : "";
     const thumbs = useCoverCandidates(videoSrc, pub?.frames || 0, fps);
     const useFrame = () => {
@@ -529,7 +571,8 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         try { setCoverPreview({frame, url: grabFrame(el), src: videoSrc}); } catch { setCoverPreview(null); }
     };
     const save = async () => {
-        if (!pub) return;
+        if (!pub || aiPending.current) return;
+        const savedDraftVersion = draftVersion.current;
         const generation = epoch.current;
         const current = () => generation === epoch.current;
         const next = publicationFieldErrors({title: form.title.trim(), description: form.description, tags: rawTags});
@@ -546,8 +589,11 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             if (!current()) return;
             if (done.status !== "completed") throw new Error(`保存失败：${done.error?.message || done.status}`);
             client.forgetIntent("publication"); onWorksChanged();
-            setBusy("");
-            const shown = await show(done.jobId, "publication"); if (epoch.current !== shown) return; setMessage("已保存。可以生成平台包了。");
+            const selection = draftSelection.current;
+            const shown = await show(done.jobId, "publication", {values: drafts, selection});
+            if (epoch.current !== shown) return;
+            writePublicationDraft(draftKey, {form: null, values: drafts, selection}, savedDraftVersion);
+            setMessage("已保存。可以生成平台包了。");
         } catch (error) {
             if (current()) {
                 const shown = publicationErrorFields(error.message);
@@ -652,7 +698,6 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     };
 
     const saved = !!pub?.publicationJobId && !dirty;
-    const drafts = platformDraft.key === draftKey ? platformDraft.values : {};
     const resetPlatformPreview = () => {
         shortEnd.current = null;
         setFrameCopy(null);
@@ -782,7 +827,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                     onTimeUpdate=${e => updatePreview(e.currentTarget, e.currentTarget.currentTime)}></video>
                     ${frameCopy && html`<span class=${`platform-frame-copy ${frameCopy.position}`}>${frameCopy.text}</span>`}` : html`<div class="empty">在左侧选一个成片</div>`}</div>
                 <div class="transport">
-                    <button class="btn ghost" disabled=${!pub} onClick=${useFrame}>用当前画面做封面</button>
+                    <button class="btn ghost" disabled=${!pub || busy === "publication"} onClick=${useFrame}>用当前画面做封面</button>
                     <span class="tc">封面：第 ${form.coverFrame} 帧（${(form.coverFrame / fps).toFixed(2)} 秒）</span>
                     <span class="spacer"></span>
                     ${pub && html`<span class="badge">${pub.width}×${pub.height} · ${(pub.frames / fps).toFixed(1)} 秒</span>`}
@@ -792,7 +837,11 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                 <div class="panel-head">平台包<span class="track-label">${saved ? "按平台预设转码、截封面、打包；不会自动发布" : "先保存右侧的发布信息"}</span></div>
                 <div class="track-area">
                     <div class="actions-row">
-                        ${profiles.map((p) => html`<label><input type="checkbox" checked=${selectionReady && selected.includes(p.Platform)} disabled=${!selectionReady || !!busy} onChange=${(e) => { setPlatform(p.Platform); setSelected(e.currentTarget.checked ? [...selected, p.Platform] : selected.filter((v) => v !== p.Platform)); }} />${PLATFORMS[p.Platform] || p.Platform}${selectionReady && selected.includes(p.Platform) && !packages.some((r) => r.profile?.Platform === p.Platform) ? " · 尚未提交" : ""}</label>`)}
+                        ${profiles.map((p) => html`<label><input type="checkbox" checked=${selectionReady && selected.includes(p.Platform)} disabled=${!selectionReady || !!busy} onChange=${(e) => {
+                            const next = e.currentTarget.checked ? [...selected, p.Platform] : selected.filter(v => v !== p.Platform);
+                            draftSelection.current = next;
+                            setPlatform(p.Platform); setSelected(next);
+                        }} />${PLATFORMS[p.Platform] || p.Platform}${selectionReady && selected.includes(p.Platform) && !packages.some((r) => r.profile?.Platform === p.Platform) ? " · 尚未提交" : ""}</label>`)}
                         <button class="btn" disabled=${!selectionReady || !saved || !!busy || queue.busy || queue.running || !selected.length || !!packageError} onClick=${queue.start}>${queue.busy ? "正在加入队列…" : "生成平台包"}</button>
                         ${saved && !selected.length ? html`<span class="hint" role="status" aria-label="平台包状态">至少勾选一个平台</span>` : null}
                         <span class="hint">${["titleMaxChars", "descriptionMaxChars", "tagMaxCount"].filter((k) => limits[k]).map((k) => `${CHECKS[k]}≤${limits[k]}`).join(" · ")}</span>
@@ -874,19 +923,21 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                     onApplyTemplate=${canApplyTemplate ? applyBrandTemplate : null} />`}
                 ${message && html`<p class="note" role="status">${message}</p>`}
                 ${pub ? html`
+                    ${draftWarning ? html`<p class="hint warn" role="status">${draftWarning}</p>`
+                        : dirty || hasPlatformDraft ? html`<p class="hint">改动已暂存到此浏览器。</p>` : null}
                     <p class="hint">${pub.publicationJobId ? (dirty ? "有未保存的修改" : "已保存的版本") : "按需求自动起草的模板，请改一遍再保存。"}</p>
-                    <${AiCopy} key=${pub.renderJobId} renderJobId=${pub.renderJobId} disabled=${!!busy}
+                    <${AiCopy} key=${pub.renderJobId} renderJobId=${pub.renderJobId} disabled=${!!busy} onBusy=${onAiBusy}
                         onCopy=${(copy) => setForm((f) => ({...f, title: copy.title, description: copy.description, tags: campaignTags(pub.campaignRules, copy.tags).join("，")}))} />
-                    <label class="form-row">标题（${form.title.length} 字）<input class="input" value=${form.title} maxLength="200" onInput=${(e) => { setForm({...form, title: e.currentTarget.value}); setFieldError((cur) => ({...cur, title: ""})); }} />${fieldError.title ? html`<p class="hint" data-field="title">${fieldError.title}</p>` : null}</label>
-                    <label class="form-row">简介（${form.description.length} 字）<textarea class="input" rows="6" value=${form.description} onInput=${(e) => { setForm({...form, description: e.currentTarget.value}); setFieldError((cur) => ({...cur, description: ""})); }}></textarea>${fieldError.description ? html`<p class="hint" data-field="description">${fieldError.description}</p>` : null}</label>
-                    <label class="form-row">标签（逗号分隔，${formTags.length} 个）<input class="input" value=${form.tags} onInput=${(e) => { setForm({...form, tags: e.currentTarget.value}); setFieldError((cur) => ({...cur, tags: ""})); }} />${fieldError.tags ? html`<p class="hint" data-field="tags">${fieldError.tags}</p>` : null}</label>
+                    <label class="form-row">标题（${form.title.length} 字）<input class="input" readOnly=${busy === "publication"} value=${form.title} maxLength="200" onInput=${(e) => { setForm({...form, title: e.currentTarget.value}); setFieldError((cur) => ({...cur, title: ""})); }} />${fieldError.title ? html`<p class="hint" data-field="title">${fieldError.title}</p>` : null}</label>
+                    <label class="form-row">简介（${form.description.length} 字）<textarea class="input" rows="6" readOnly=${busy === "publication"} value=${form.description} onInput=${(e) => { setForm({...form, description: e.currentTarget.value}); setFieldError((cur) => ({...cur, description: ""})); }}></textarea>${fieldError.description ? html`<p class="hint" data-field="description">${fieldError.description}</p>` : null}</label>
+                    <label class="form-row">标签（逗号分隔，${formTags.length} 个）<input class="input" readOnly=${busy === "publication"} value=${form.tags} onInput=${(e) => { setForm({...form, tags: e.currentTarget.value}); setFieldError((cur) => ({...cur, tags: ""})); }} />${fieldError.tags ? html`<p class="hint" data-field="tags">${fieldError.tags}</p>` : null}</label>
                     ${saved && chosen.some(profile => profile.Fields.publicationCopy)
                         ? chosen.map(({Platform: id, Fields: fields}) => html`<${CampaignChecks} key=${id} rules=${pub.campaignRules} media=${pub}
                             tags=${fields.publicationCopy?.tags ?? pub.tags} platforms=${[id]} platformNames=${PLATFORMS} title=${`${PLATFORMS[id]}活动要求核对`} />`)
                         : html`<${CampaignChecks} rules=${pub.campaignRules} media=${pub} tags=${formTags} platforms=${selected} platformNames=${PLATFORMS} title="活动要求核对" />`}
                     <p class="hint">简介里可以补一句作者的话和相关链接（官网、下载、活动页）。</p>
                     <${CoverField} savedSrc=${coverSrc} preview=${localCover} thumbs=${thumbs} coverFrame=${form.coverFrame} fps=${fps}
-                        coverTitle=${form.coverTitle} titleError=${coverTitleError || fieldError.coverTitle}
+                        coverTitle=${form.coverTitle} titleError=${coverTitleError || fieldError.coverTitle} disabled=${busy === "publication"}
                         onPick=${(frame, url) => {
                             setForm(current => ({...current, coverFrame: frame}));
                             setCoverPreview({frame, url, src: videoSrc});
@@ -895,7 +946,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                             setForm(current => ({...current, coverTitle: value}));
                             setFieldError(current => ({...current, coverTitle: ""}));
                         }} />
-                    <div class="actions-row"><button class="btn" disabled=${!!busy || !form.title.trim() || (pub.publicationJobId && !dirty)} onClick=${save}>${busy === "publication" ? "正在保存…" : "保存发布信息"}</button></div>`
+                    <div class="actions-row"><button class="btn" disabled=${!!busy || aiBusy || !form.title.trim() || (pub.publicationJobId && !dirty)} onClick=${save}>${busy === "publication" ? "正在保存…" : "保存发布信息"}</button></div>`
                 : html`<p class="note">选中成片后，在这里写标题、简介和标签。</p>`}
             </div>
         </aside>

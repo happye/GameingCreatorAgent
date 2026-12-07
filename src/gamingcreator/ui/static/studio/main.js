@@ -94,7 +94,8 @@ function App() {
     const onDeliverDirty = useCallback(value => { dirtyRef.current.deliver = value; }, []);
     const leave = useCallback((fn, area = null) => {
         const dirty = area ? dirtyRef.current[area] : Object.values(dirtyRef.current).some(Boolean);
-        if (dirty && !confirmLeave()) return false;
+        if (dirty && !confirmLeave(area === "deliver"
+            ? "发布信息有未保存的修改。确认切换发布对象吗？" : undefined)) return false;
         pendingLink.current = null;
         setLinkStatus("");
         fn();
@@ -151,7 +152,9 @@ function App() {
     const [works, setWorks] = useState([]);
     const [worksProject, setWorksProject] = useState("");
     const [worksStatus, setWorksStatus] = useState({project: "", text: ""});
-    const [workSelections, setWorkSelections] = useState({});
+    const [workSelections, setWorkSelections] = useState(() =>
+        typeof prefs.project === "string" && /^[a-f0-9]{32}$/.test(prefs.publishWorkId)
+            ? {[prefs.project]: prefs.publishWorkId} : {});
     const workId = workSelections[project] || "";
     const scope = JSON.stringify([project, workId]);
     const [workCatalog, setWorkCatalog] = useState({project: "", works: []});
@@ -303,7 +306,9 @@ function App() {
     }, [preview.url, clock]);
     const latestRuns = useLatest(), latestWorks = useLatest();
 
-    useEffect(() => { savePrefs({project, runId, workspace, bin: layout.bin, insp: layout.insp}); }, [project, runId, workspace, layout]);
+    useEffect(() => {
+        if (project) savePrefs({project, runId, workspace, publishWorkId: workId, bin: layout.bin, insp: layout.insp});
+    }, [project, runId, workspace, workId, layout]);
 
     useEffect(() => {
         const controller = new AbortController();

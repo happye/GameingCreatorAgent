@@ -19,6 +19,8 @@ from gamingcreator.ui.server import create_server
 
 RENDER, PUB, PKG = "a" * 32, "b" * 32, "c" * 32
 DIGEST = "d" * 64
+PUB_NEXT = "e" * 32
+PUB_RECEIPTS = {PUB: "e" * 64, PUB_NEXT: "f" * 64}
 
 
 def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
@@ -45,6 +47,16 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
         "videoUrl": f"/api/creation/jobs/{RENDER}/video",
     }
     posted = {}
+    publications = {}
+    pending_copy = []
+    copy_result = {
+        "status": "completed",
+        "copy": {
+            "title": "新手必看：三分钟看懂玩法",
+            "description": "00:00 开场",
+            "tags": ["游戏", "玩法展示"],
+        },
+    }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as package:
         package.writestr("video.mp4", b"fixture-video")
@@ -86,6 +98,10 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                     "createdAt": "2026-11-03T10:00:00Z",
                 }
             ]
+            jobs.extend(
+                {"jobId": job_id, "kind": "publication", "status": "completed"}
+                for job_id in publications
+            )
             return route.fulfill(json={"jobs": jobs})
         if path == "/api/creation/reasoning/config":
             return route.fulfill(json={"available": True})
@@ -103,12 +119,10 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                         "budget": budget,
                     }
                 )
-            copy = {
-                "title": "新手必看：三分钟看懂玩法",
-                "description": "00:00 开场",
-                "tags": ["游戏", "玩法展示"],
-            }
-            return route.fulfill(json={"status": "completed", "copy": copy})
+            if body["action"] == "execute_budget":
+                pending_copy.append(route)
+                return None
+            return route.fulfill(json=copy_result)
         if path == "/api/creation/platform-profiles":
             profile = {
                 "Platform": "bilibili",
@@ -118,13 +132,25 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             }
             return route.fulfill(json={"profiles": [profile]})
         if path == "/api/creation/publications":
-            posted["publication"] = json.loads(request.post_data)
+            if posted.pop("reject_publication", False):
+                return route.fulfill(status=400, json={"message": "测试：保存暂时失败"})
+            job_id = PUB_NEXT if publications else PUB
+            posted["publication"] = publications[job_id] = request.post_data_json
             return route.fulfill(
-                status=202, json={"jobId": PUB, "kind": "publication", "status": "pending"}
+                status=202, json={"jobId": job_id, "kind": "publication", "status": "pending"}
             )
-        if path == f"/api/creation/jobs/{PUB}/packages":
-            rows = [{"jobId": PKG, "status": "completed", "parentReceiptSha256": "e" * 64}]
-            return route.fulfill(json={"jobs": rows if "batch" in posted else []})
+        if path in {f"/api/creation/jobs/{job_id}/packages" for job_id in publications}:
+            job_id = path.split("/")[-2]
+            rows = [
+                {"jobId": PKG, "status": "completed", "parentReceiptSha256": PUB_RECEIPTS[job_id]}
+            ]
+            return route.fulfill(
+                json={
+                    "jobs": rows
+                    if posted.get("batch", {}).get("publicationJobId") == job_id
+                    else []
+                }
+            )
         if path == "/api/creation/package-batches":
             if request.method == "POST":
                 posted["batch"] = json.loads(request.post_data)
@@ -147,21 +173,22 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                 else []
             )
             return route.fulfill(json={"batches": batches})
-        if path in (f"/api/creation/jobs/{PUB}", f"/api/creation/jobs/{PKG}"):
+        if path.split("/")[-1] in publications or path == f"/api/creation/jobs/{PKG}":
             return route.fulfill(json={"jobId": path[-32:], "status": "completed"})
         if path == f"/api/creation/jobs/{RENDER}/publication":
             return route.fulfill(json=draft)
-        if path == f"/api/creation/jobs/{PUB}/publication":
+        if path in {f"/api/creation/jobs/{job_id}/publication" for job_id in publications}:
+            job_id = path.split("/")[-2]
             saved = {
                 **draft,
-                **posted["publication"],
-                "publicationJobId": PUB,
-                "publicationReceiptSha256": "e" * 64,
+                **publications[job_id],
+                "publicationJobId": job_id,
+                "publicationReceiptSha256": PUB_RECEIPTS[job_id],
             }
             return route.fulfill(json=saved)
         if path == f"/api/creation/jobs/{PKG}/package":
             package = {
-                "publicationJobId": PUB,
+                "publicationJobId": posted["batch"]["publicationJobId"],
                 "generationStatus": "completed",
                 "localChecks": "pass",
                 "profile": {"Platform": "bilibili"},
@@ -188,14 +215,30 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             # Packaging waits for saved copy.
             playwright.expect(page.get_by_role("button", name="生成平台包")).to_be_disabled()
             # Stage B: within the AI budget one click fills title/description/tags (unsaved).
-            page.get_by_role("button", name="让 AI 写标题、简介和标签").click()
+            with page.expect_request(
+                lambda request: (
+                    request.url.endswith("/reasoning")
+                    and request.post_data_json.get("action") == "execute_budget"
+                )
+            ):
+                page.get_by_role("button", name="让 AI 写标题、简介和标签").click()
+            playwright.expect(page.get_by_role("button", name="保存发布信息")).to_be_disabled()
+            pending_copy[0].fulfill(json=copy_result)
             playwright.expect(title).to_have_value("新手必看：三分钟看懂玩法")
             playwright.expect(page.get_by_label("AI文案状态")).to_contain_text("已填入")
             assert posted["reasoning"] == ["prepare_copy", "execute_budget"]
             title.fill("三分钟看懂玩法")
             # Draft copy survives switching to other workspaces.
             asked = []
-            page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+
+            def on_dialog(dialog):
+                if dialog.type == "beforeunload":
+                    dialog.accept()
+                else:
+                    asked.append(dialog.message)
+                    dialog.dismiss()
+
+            page.on("dialog", on_dialog)
             page.get_by_role("tab", name="剪辑").click()
             playwright.expect(page.get_by_role("tab", name="剪辑")).to_have_attribute(
                 "aria-selected", "true"
@@ -206,6 +249,16 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             assert not asked
             cover_title = page.get_by_role("textbox", name=re.compile("^封面标题"))
             cover_title.fill("三分钟实战")
+            page.reload()
+            playwright.expect(title).to_have_value("三分钟看懂玩法")
+            playwright.expect(cover_title).to_have_value("三分钟实战")
+            assert "publication" not in posted
+            posted["reject_publication"] = True
+            page.get_by_role("button", name="保存发布信息").click()
+            playwright.expect(page.get_by_text("测试：保存暂时失败")).to_be_visible()
+            page.reload()
+            playwright.expect(title).to_have_value("三分钟看懂玩法")
+            playwright.expect(cover_title).to_have_value("三分钟实战")
             page.get_by_role("button", name="保存发布信息").click()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
             assert posted["publication"]["title"] == "三分钟看懂玩法"
@@ -213,6 +266,26 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             assert posted["publication"]["expectedRenderReceiptSha256"] == DIGEST
             assert posted["publication"]["coverTitle"] == "三分钟实战"
             playwright.expect(cover_title).to_have_value("三分钟实战")
+            package_section = page.get_by_label("平台包", exact=True)
+            package_section.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
+            opening = package_section.get_by_role("textbox", name="B站 开场文案")
+            opening.fill("保留这段开场")
+            platform_toggle = package_section.get_by_role(
+                "checkbox", name=re.compile(r"^B站(?: · 尚未提交)?$")
+            )
+            platform_toggle.uncheck()
+            page.reload()
+            playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
+            playwright.expect(platform_toggle).not_to_be_checked()
+            platform_toggle.check()
+            package_section.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
+            playwright.expect(opening).to_have_value("保留这段开场")
+            # Saving new general copy must carry the platform-only text forward.
+            title.fill("三分钟看懂玩法 2")
+            page.get_by_role("button", name="保存发布信息").click()
+            playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
+            package_section.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
+            playwright.expect(opening).to_have_value("保留这段开场")
             # J1 2026-11-11: copy buttons were useless and are gone; the cover is part of the
             # publish info (saved cover shown once saved).
             playwright.expect(page.get_by_role("button", name="复制标题")).to_have_count(0)
@@ -311,7 +384,7 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             assert download.path().read_bytes() == package_bytes
             with zipfile.ZipFile(download.path()) as package:
                 assert package.read("video.mp4") == b"fixture-video"
-            assert posted["batch"]["publicationJobId"] == PUB
+            assert posted["batch"]["publicationJobId"] == PUB_NEXT
             assert posted["batch"]["profiles"][0]["Platform"] == "bilibili"
             assert not errors
             browser.close()
