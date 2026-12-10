@@ -20,6 +20,7 @@ from gamingcreator.application.search_detail_query import (
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError
 from gamingcreator.infrastructure.project_search_files import read_project_search
+from gamingcreator.infrastructure.retrieval_runtime import run_search_document
 
 
 def document(*timelines):
@@ -40,7 +41,7 @@ def document(*timelines):
     rows = []
     for position, candidate in enumerate(result.candidates, 1):
         source = next(row for row in sources if row["runId"] == candidate.run_id)
-        row = cli._search_document(
+        row = run_search_document(
             SearchResult(candidate.run_id, result.query, result.mode, (candidate.clip,)), 73
         )["candidates"][0]
         rows.append(

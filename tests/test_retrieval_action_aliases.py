@@ -687,10 +687,10 @@ def test_assert_candidate_sources_contract_rejects_blank_media_and_empty_span():
 def test_cli_search_document_projects_score_is_probability_false():
     from test_retrieval_negation import search, timeline
 
-    from gamingcreator.cli.main import _search_document
+    from gamingcreator.infrastructure.retrieval_runtime import run_search_document
 
     result = search(timeline("角色向左移动。"), "移动", "lexical")
-    document = _search_document(result, elapsed_ms=1)
+    document = run_search_document(result, elapsed_ms=1)
     assert document["scoreIsProbability"] is False
     assert document["abstentionReason"] is None
     assert "formalAcceptancePassed" not in document
@@ -703,17 +703,17 @@ def test_assert_search_document_contract_accepts_cli_projection_and_rejects_clai
     from test_retrieval_negation import search, timeline
 
     from gamingcreator.application.retrieval import assert_search_document_contract
-    from gamingcreator.cli.main import _search_document
     from gamingcreator.domain.errors import AppError
+    from gamingcreator.infrastructure.retrieval_runtime import run_search_document
 
     hit = search(timeline("角色向左移动。"), "移动", "lexical")
-    document = _search_document(hit, elapsed_ms=3)
+    document = run_search_document(hit, elapsed_ms=3)
     assert document["scoreIsProbability"] is False
     assert document["abstentionReason"] is None
     assert_search_document_contract(document)
 
     empty = search(timeline("角色跳跃。"), "", "lexical")
-    empty_doc = _search_document(empty, elapsed_ms=1)
+    empty_doc = run_search_document(empty, elapsed_ms=1)
     assert empty_doc["abstentionReason"] == "empty_query"
     assert empty_doc["candidates"] == []
     assert_search_document_contract(empty_doc)

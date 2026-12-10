@@ -82,7 +82,23 @@ def test_reasoning_http_confirm_execute_validate_and_replay(http):
     }
     status, rows = request(validate)
     assert status == 200, rows
-    assert set(rows) == {"clips", "preparedHash", "jobId", "planId", "expectedParentReceiptSha256"}
+    assert set(rows) == {
+        "clips",
+        "preparedHash",
+        "jobId",
+        "planId",
+        "expectedParentReceiptSha256",
+        "narration",
+        "narrationAsset",
+        "overlays",
+        "overlayAssets",
+    }
+    assert rows["jobId"] == job
+    assert rows["planId"] == "hook-first"
+    assert rows["expectedParentReceiptSha256"] == digest
+    assert rows["preparedHash"] == prepared["preparedHash"]
+    assert rows["narration"] is None and rows["narrationAsset"] is None
+    assert rows["overlayAssets"] == [] and rows["overlays"]["items"] == []
     assert "sourcePath" not in json.dumps(rows)
     assert set(rows["clips"][0]) == {"clipId", "startUs", "endUs", "speed", "transitionIn"}
     for key in ("jobId", "planId", "expectedParentReceiptSha256"):
