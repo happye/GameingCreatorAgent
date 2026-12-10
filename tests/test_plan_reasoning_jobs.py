@@ -363,3 +363,87 @@ def test_mis_copied_fingerprint_echo_is_recorded_not_trusted(planning):
     adopted = ctx.reasoning.adopt_plan(prep["preparedHash"])
     assert finish(ctx.jobs, adopted["jobId"])["status"] == "completed"
     assert len(ctx.transport.calls) == 1
+
+
+def test_long_plan_prepares_a_bounded_replayable_window(planning, monkeypatch):
+    from gamingcreator.application import plan_reasoning
+    from gamingcreator.application.creation_reasoning import (
+        MAX_REASONING_TEXT_BYTES,
+        reasoning_text_size,
+    )
+    from gamingcreator.application.plan_proposals import validate_plan_proposal
+    from gamingcreator.application.plan_reasoning import plan_reasoning_request
+    from gamingcreator.domain.time import SourceRange
+    from gamingcreator.ui import creation_reasoning_service
+
+    ctx = planning
+    template = ctx.timeline.events[0]
+    duration = 500 * 3_000_000
+    asset = ctx.timeline.run.asset
+    ctx.timeline.run.asset = replace(
+        asset,
+        duration_us=duration,
+        streams=(replace(asset.streams[0], duration_ts=duration // 1_000_000),),
+    )
+    ctx.timeline.events = tuple(
+        replace(
+            template,
+            event_id=str(index),
+            source_range=SourceRange(index * 3_000_000, (index + 1) * 3_000_000, duration),
+            observable_facts=("角色沿着峡谷的窄路行进，召唤盾牌后攻击守路的敌人。" * 9,),
+        )
+        for index in range(500)
+    )
+    snapshot, _ = original_snapshot(ctx.jobs, ctx.root)
+    assert len(snapshot.clips) == 500
+    assert reasoning_text_size(plan_reasoning_request(snapshot)) > MAX_REASONING_TEXT_BYTES
+
+    with monkeypatch.context() as old:
+        old.setattr(creation_reasoning_service, "fit_plan_context", lambda snapshot: snapshot)
+        old.setattr(creation_reasoning_service, "validate_reasoning_text", lambda request: None)
+        old_quote = prepared(ctx)
+    with pytest.raises(ValueError, match="Reasoning request exceeds text limit"):
+        execute(ctx, old_quote)
+    assert not (ctx.reasoning._directory(old_quote["preparedHash"]) / "attempt").exists()
+
+    prep = prepared(ctx)
+    model_input = json.loads(prep["payloadPreview"]["user"])["snapshot"]
+    selected = model_input["candidates"]
+    encoded = sum(len(prep["payloadPreview"][part].encode()) for part in ("system", "user"))
+    assert encoded <= MAX_REASONING_TEXT_BYTES
+    assert prep["payloadSummary"]["eligibleCandidateCount"] == 500
+    assert 0 < prep["payloadSummary"]["clipCount"] == len(selected) < 500
+    assert any(int(row["eventId"]) >= 450 for row in selected)
+
+    def no_rerank(_snapshot):
+        pytest.fail("A frozen candidate window must be restored without reranking.")
+
+    monkeypatch.setattr(plan_reasoning, "_candidate_order", no_rerank)
+    record = ctx.reasoning._prepared(prep["preparedHash"])
+    rebuilt = ctx.reasoning._current(record)
+    assert rebuilt.fingerprint == prep["snapshotFingerprint"]
+    assert rebuilt.payload == model_input
+    all_ids = {row["candidateId"] for row in snapshot.payload["candidates"]}
+    omitted = (all_ids - {row["candidateId"] for row in selected}).pop()
+    first_index = int(selected[0]["candidateId"].split("-")[-1])
+    proposal = output(rebuilt, ((first_index,),))
+    validate_plan_proposal(rebuilt, proposal)
+    proposal["plans"][0]["shots"][0]["candidateId"] = omitted
+    with pytest.raises(ValueError, match="Unknown candidate"):
+        validate_plan_proposal(rebuilt, proposal)
+    assert not ctx.transport.calls
+
+    last_index = int(selected[-1]["candidateId"].split("-")[-1])
+    ctx.transport.content = output(rebuilt, ((first_index, last_index),))
+    result = execute(ctx, prep)
+    assert result["status"] == "completed"
+    assert len(ctx.transport.calls) == 1
+    adopted = ctx.reasoning.adopt_plan(prep["preparedHash"])
+    assert finish(ctx.jobs, adopted["jobId"])["status"] == "completed"
+    report = ctx.jobs.plan_report(ctx.jobs.directory(adopted["jobId"]))
+    edl = select_edit_decision(report, "dynamic-1")
+    assert [row["eventId"] for row in edl["segments"]] == [
+        selected[0]["eventId"],
+        selected[-1]["eventId"],
+    ]
+    assert validate_render_plan(edl, report, (ctx.timeline,)).frames == 180

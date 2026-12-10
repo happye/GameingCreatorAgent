@@ -66,6 +66,7 @@ from gamingcreator.application.creation_reasoning import (
     PROMPT_VERSION,
     ReasoningRequest,
     reasoning_request,
+    validate_reasoning_text,
 )
 from gamingcreator.application.creation_replacement_proposals import SCOPED_REPLACEMENT_PROMPT
 from gamingcreator.application.creation_replacements import candidate_manifest_sha
@@ -82,7 +83,11 @@ from gamingcreator.application.plan_proposals import (
     validate_plan_proposal,
     with_knowledge,
 )
-from gamingcreator.application.plan_reasoning import plan_reasoning_request
+from gamingcreator.application.plan_reasoning import (
+    fit_plan_context,
+    plan_reasoning_request,
+    replay_plan_window,
+)
 from gamingcreator.application.plan_topics import with_topics
 from gamingcreator.application.pricing import PriceSnapshot
 from gamingcreator.application.providers import (
@@ -369,9 +374,11 @@ class CreationReasoningService:
                 snapshot.brief.objective,
             ),
         )
-        snapshot = with_topics(snapshot, mapping_version="plan-topics-v2")
+        snapshot = fit_plan_context(with_topics(snapshot, mapping_version="plan-topics-v2"))
         result = self._prepare(snapshot, original["projectId"], job_id, "", "", "plan")
         result["knowledge"] = snapshot.payload.get("knowledge", [])
+        if window := snapshot.payload.get("candidateWindow"):
+            result["payloadSummary"]["eligibleCandidateCount"] = window["eligibleCount"]
         result["originalRequest"] = {
             key: original[key]
             for key in ("brief", "fps", "runIds", "eventIds", "clipRanges")
@@ -455,6 +462,7 @@ class CreationReasoningService:
         purpose: str = "edit",
     ) -> dict[str, Any]:
         request = _request_for(snapshot, instruction)
+        validate_reasoning_text(request)
         output_tokens = (
             8192
             if request.schema_version
@@ -597,6 +605,8 @@ class CreationReasoningService:
             snapshot = with_topics(
                 snapshot, mapping_version=frozen["topicMapping"]["schemaVersion"]
             )
+        if "candidateWindow" in frozen:
+            snapshot = replay_plan_window(snapshot, frozen)
         request = plan_reasoning_request(
             snapshot, prompt_version=record["request"]["prompt_version"]
         )
@@ -743,6 +753,7 @@ class CreationReasoningService:
                     if result["status"] == "completed":
                         return result
                 raise ValueError("Attempt already consumed; prepare and confirm a new intent.")
+            validate_reasoning_text(ReasoningRequest(**record["request"]))
             snapshot = await asyncio.to_thread(self._current, record)
             current_key = self._scope_key(record["jobId"], record["projectId"])
             if "budgetKey" in record and current_key != record["budgetKey"]:

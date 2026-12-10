@@ -98,6 +98,8 @@ export function PlanReasoningPanel({project, jobId, disabled, onAdopt, autoStart
             ${flow.quote.knowledge?.length === 0 ? html`<p class="hint">未命中当前同游戏的登记知识；本次未发送知识资料。按主题/目标字面匹配，长中文词可能零命中。</p>` : null}
             ${flow.quote.knowledge ? html`<details><summary>本次登记知识（${flow.quote.knowledge.length} 条）</summary><p class="hint">按游戏及主题/目标字面匹配；长中文词可能零命中。资料与引用未做真实性或语义核验。</p>${flow.quote.knowledge.map(entry => html`<p style="overflow-wrap:anywhere">${entry.title} · ${entry.source.kind} · ${entry.source.label} · ${entry.createdAt} · ${entry.entryId}</p><blockquote>${entry.text}</blockquote>`)}</details>` : null}
             ${flow.quote.originalRequest ? html`<details><summary>本次已保存需求</summary><pre>${JSON.stringify(flow.quote.originalRequest, null, 2)}</pre></details>` : null}
+            ${flow.quote.payloadSummary?.eligibleCandidateCount > flow.quote.payloadSummary?.clipCount
+                ? html`<p class="hint">本次按主题、录像和时间范围挑出 ${flow.quote.payloadSummary.clipCount} 个候选（共 ${flow.quote.payloadSummary.eligibleCandidateCount} 个）。需要核对指定画面时，可以先选片再重新策划。</p>` : null}
             ${flow.quote.payloadPreview ? html`<details><summary>本次将发送的文字</summary><pre>${JSON.stringify(flow.quote.payloadPreview, null, 2)}</pre></details>` : null}
             ${!flow.sent ? html`<label class="check"><input type="checkbox" aria-label="同意本次动态策划费用" checked=${flow.confirmed} disabled=${disabled || !!flow.busy} onChange=${e => flow.update({confirmed: e.currentTarget.checked})} />同意发送文字并确认本次费用上限</label>
                 <button class="btn" disabled=${disabled || !!flow.busy || !flow.confirmed || !flow.available} onClick=${flow.execute}>确认动态策划（最高 ¥${flow.quote.maxCostCny}）</button>`

@@ -30,7 +30,11 @@ from gamingcreator.application.creation_overlay_proposals import (
     SCHEMA_VERSION as OVERLAY_SCHEMA_VERSION,
 )
 from gamingcreator.application.creation_proposals import SCHEMA_VERSION, canonical
-from gamingcreator.application.creation_reasoning import PROMPT_VERSION, ReasoningRequest
+from gamingcreator.application.creation_reasoning import (
+    PROMPT_VERSION,
+    ReasoningRequest,
+    validate_reasoning_text,
+)
 from gamingcreator.application.narration_reasoning import (
     LEGACY_PROMPT_VERSION as NARRATION_LEGACY_PROMPT_VERSION,
 )
@@ -165,8 +169,7 @@ class DeepSeekCreationReasoningProvider:
             raise ValueError("Unsupported reasoning request version.")
         if any(not isinstance(s, str) or not s.strip() for s in (request.system, request.user)):
             raise ValueError("Reasoning messages must be nonempty text.")
-        if len(request.system.encode()) + len(request.user.encode()) > 200_000:
-            raise ValueError("Reasoning request exceeds text limit.")
+        validate_reasoning_text(request)
         return {
             "model": self._model,
             "messages": [

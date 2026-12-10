@@ -1,11 +1,22 @@
 """Text-only dynamic planning prompt over backend-owned candidate identities."""
 
+from collections import defaultdict, deque
+from dataclasses import replace
+from typing import Any
+
 from gamingcreator.application.creation_proposals import canonical
-from gamingcreator.application.creation_reasoning import ReasoningRequest
+from gamingcreator.application.creation_reasoning import (
+    MAX_REASONING_TEXT_BYTES,
+    ReasoningRequest,
+    reasoning_text_size,
+    validate_reasoning_text,
+)
+from gamingcreator.application.material_scoring import score_materials
 from gamingcreator.application.plan_proposals import PlanSnapshot, proposal_version
 
 PROMPT_VERSION = "plan-reasoning-prompt-v1"
 TOPIC_PROMPT_VERSION = "plan-reasoning-prompt-v4"
+WINDOW_VERSION = "plan-candidate-window-v1"
 SYSTEM = """Propose one to three video plans from the provided saved textual observations.
 You have no images or audio. Never claim visual understanding or invent evidence.
 Follow the complete brief: objective, audience, tone, topics, exclusions and duration.
@@ -113,3 +124,87 @@ supports a topic, leave it unmapped. Never claim you watched the footage.
 Keep the user's selected ranges; never expand candidates or fabricate evidence.
 """
     return system
+
+
+def _candidate_order(snapshot: PlanSnapshot) -> list[int]:
+    """Cover each source and its time ranges while prioritizing saved material signals."""
+    scores = score_materials(snapshot.brief, snapshot.clips)
+    groups: dict[tuple[str, int], list[int]] = defaultdict(list)
+    topics = tuple(topic.casefold() for topic in snapshot.brief.mandatory_topics)
+    best_topic: dict[str, int] = {}
+
+    def quality(index: int) -> float:
+        event = snapshot.clips[index].event
+        return float(scores[(event.run_id, event.event_id)]["total"] or 0)
+
+    for index, clip in enumerate(snapshot.clips):
+        section = min(7, clip.framing.start_us * 8 // max(1, clip.asset.duration_us))
+        groups[clip.asset.sha256, section].append(index)
+        observed = " ".join(clip.event.observable_facts + clip.event.mechanic_tags).casefold()
+        for topic in topics:
+            if topic in observed and (
+                topic not in best_topic or quality(index) > quality(best_topic[topic])
+            ):
+                best_topic[topic] = index
+    ranked = deque(deque(sorted(group, key=quality, reverse=True)) for group in groups.values())
+    ordered = list(best_topic.values())
+    while ranked:
+        group = ranked.popleft()
+        ordered.append(group.popleft())
+        if group:
+            ranked.append(group)
+    return list(dict.fromkeys(ordered))
+
+
+def fit_plan_context(snapshot: PlanSnapshot) -> PlanSnapshot:
+    """Freeze an auditable candidate subset only when the full request exceeds its cap."""
+    if reasoning_text_size(plan_reasoning_request(snapshot)) <= MAX_REASONING_TEXT_BYTES:
+        return snapshot
+    payload = snapshot.payload
+    rows = payload["candidates"]
+    payload["candidateWindow"] = {
+        "schemaVersion": "plan-candidate-window-v1",
+        "eligibleCount": len(rows),
+    }
+    payload["candidates"] = []
+    empty = replace(snapshot, payload_json=canonical(payload), clips=())
+    available = MAX_REASONING_TEXT_BYTES - reasoning_text_size(plan_reasoning_request(empty))
+    picked: list[int] = []
+    for index in _candidate_order(snapshot):
+        size = len(canonical(rows[index]).encode("utf-8")) + bool(picked)
+        if size <= available:
+            available -= size
+            picked.append(index)
+    if not picked:
+        raise ValueError("策划文字或单个镜头描述过长。请缩短需求或将素材分批后再准备方案。")
+    picked.sort()
+    payload["candidates"] = [rows[index] for index in picked]
+    fitted = replace(
+        snapshot,
+        payload_json=canonical(payload),
+        clips=tuple(snapshot.clips[index] for index in picked),
+    )
+    validate_reasoning_text(plan_reasoning_request(fitted))
+    return fitted
+
+
+def replay_plan_window(snapshot: PlanSnapshot, frozen: dict[str, Any]) -> PlanSnapshot:
+    """Restore the exact offered rows even if current selection preferences change."""
+    payload = snapshot.payload
+    rows = payload["candidates"]
+    window = frozen["candidateWindow"]
+    candidate_ids = {row["candidateId"] for row in frozen["candidates"]}
+    picked = [index for index, row in enumerate(rows) if row["candidateId"] in candidate_ids]
+    if (
+        window != {"schemaVersion": WINDOW_VERSION, "eligibleCount": len(rows)}
+        or not picked
+        or len(picked) != len(frozen["candidates"])
+    ):
+        raise ValueError("Saved planning candidates changed; prepare again.")
+    payload["candidateWindow"] = window
+    payload["candidates"] = [rows[index] for index in picked]
+    return replace(
+        snapshot,
+        payload_json=canonical(payload),
+        clips=tuple(snapshot.clips[index] for index in picked),
+    )

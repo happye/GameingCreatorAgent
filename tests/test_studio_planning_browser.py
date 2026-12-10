@@ -523,19 +523,27 @@ def test_within_budget_one_click_plans_and_a_lost_response_never_resends(
     page, expect = studio.page, studio.expect
     monkeypatch.setattr(ai_budget, "MONTHLY_CAP_CNY", Decimal(30))
 
-    def lose(route):
-        if route.request.post_data_json["action"] == "execute_budget":
+    def plan_response(route):
+        action = route.request.post_data_json["action"]
+        if action == "prepare_plan":
+            response = route.fetch()
+            quote = response.json()
+            quote["payloadSummary"]["eligibleCandidateCount"] = 500
+            route.fulfill(response=response, json=quote)
+        elif action == "execute_budget" and lose_response:
             route.fetch()
             route.abort("failed")
         else:
             route.continue_()
 
-    if lose_response:
-        page.route("**/api/creation/reasoning", lose)
+    page.route("**/api/creation/reasoning", plan_response)
     page.get_by_role("button", name="让 AI 重新策划").click()
     if lose_response:
         page.get_by_role("button", name="读取本次策划结果（不重新调用）").click()
     expect(page.get_by_label("动态方案预览")).to_contain_text("6.0 秒 / 目标 6.0 秒")
     expect(page.get_by_label("同意本次动态策划费用")).to_have_count(0)
     expect(page.get_by_label("AI预算")).to_contain_text("这条视频")
+    expect(page.get_by_text("本次按主题、录像和时间范围挑出", exact=False)).to_contain_text(
+        "共 500 个"
+    )
     assert len(studio.ctx.transport.calls) == 1
