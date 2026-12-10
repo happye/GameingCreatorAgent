@@ -66,10 +66,10 @@ def assets_page(service, monkeypatch, tmp_path, request):  # noqa: F811
             **({"sourceClock": clock} if kind == "removal" else {}),
         }
         for identity, title, sha in (
-            ("first", "甲游戏PV", "a"),
+            ("a" * 32 if kind == "marks" else "first", "甲游戏PV", "a"),
             ("duplicate", "甲游戏PV", "a"),
             ("failed", "甲游戏PV", "a"),
-            ("b" * 32 if kind == "removal" else "second", "乙游戏实机", "b"),
+            ("b" * 32 if kind in {"removal", "marks"} else "second", "乙游戏实机", "b"),
         )
     ]
 
@@ -456,3 +456,50 @@ def test_cleared_basket_can_be_restored_until_something_new_is_added(assets_page
     page.get_by_label("搜索范围").select_option("all")
     hits.nth(0).get_by_role("button", name="加入片段篮").click()
     expect(page.locator(".basket").get_by_role("button", name="恢复")).to_have_count(0)
+
+
+@pytest.mark.parametrize("assets_page", ["marks"], indirect=True)
+def test_unadded_marks_survive_reload_by_recording(assets_page):
+    page, _ = assets_page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    panel = page.get_by_label("手动选段", exact=True)
+    marks = panel.get_by_label("当前选段标记")
+    player = page.locator(".viewer video")
+
+    def seek(seconds):
+        player.evaluate(
+            """(video, seconds) => new Promise(resolve => {
+            video.addEventListener("seeked", resolve, {once: true});
+            video.currentTime = seconds;
+        })""",
+            seconds,
+        )
+
+    expect(page.locator(".viewer")).to_have_attribute("data-source-clock", "ready")
+    seek(1)
+    panel.get_by_role("button", name="设为入点").click()
+    expect(marks).to_have_text("入点 00:01.000 · 出点 —")
+    page.reload()
+    expect(marks).to_have_text("入点 00:01.000 · 出点 —")
+    expect(page.locator(".viewer")).to_have_attribute("data-source-clock", "ready")
+    seek(3)
+    panel.get_by_role("button", name="设为出点").click()
+    expect(marks).to_have_text("入点 00:01.000 · 出点 00:03.000")
+    page.locator(".recording > button.row").filter(has_text="乙游戏实机").click()
+    expect(marks).to_have_text("入点 — · 出点 —")
+    page.locator(".recording > button.row").filter(has_text="甲游戏PV").click()
+    expect(marks).to_have_text("入点 00:01.000 · 出点 00:03.000")
+    page.wait_for_function(
+        "() => JSON.parse(localStorage.getItem('studio-v1')).runId === 'a'.repeat(32)"
+    )
+    page.reload()
+    expect(marks).to_have_text("入点 00:01.000 · 出点 00:03.000")
+    expect(page.locator(".viewer")).to_have_attribute("data-source-clock", "ready")
+    expect(panel.get_by_role("button", name="添加选段")).to_be_enabled()
+    panel.get_by_role("button", name="添加选段").click()
+    added = panel.get_by_label("手动选段顺序")
+    expect(added).to_contain_text("00:01.000 – 00:03.000")
+    panel.get_by_role("button", name="清除入点和出点").click()
+    page.reload()
+    expect(marks).to_have_text("入点 — · 出点 —")
+    expect(added).to_contain_text("00:01.000 – 00:03.000")

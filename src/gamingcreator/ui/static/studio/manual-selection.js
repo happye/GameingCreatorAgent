@@ -10,6 +10,17 @@ export const maxClips = 100;
 const storageKey = project => `studio-manual-selection-v1:${project}`;
 const identity = clip => `${clip.runId}:${clip.sourceSha256}`;
 const rangeKey = clip => `${identity(clip)}:${clip.startUs}:${clip.endUs}`;
+const markFields = ["startUs", "endUs"];
+const validPosition = value => Number.isSafeInteger(value) && value >= 0;
+
+function readMarks(key) {
+    if (!key) return {};
+    try {
+        const stored = JSON.parse(localStorage.getItem(key) || "{}");
+        return Object.fromEntries(markFields.filter(name => validPosition(stored?.[name]))
+            .map(name => [name, stored[name]]));
+    } catch { return {}; }
+}
 
 function readClips(project) {
     try {
@@ -64,13 +75,17 @@ export function useManualPlan(project, game, clips, onOpen) {
 
 export function ManualSelection({project, game, run, runs, clock, ready, capture, timecode, onOpen}) {
     const [clips, setClips] = useState(() => readClips(project));
-    const [marks, setMarks] = useState({});
+    const [marks, setMarks] = useState({key: "", range: {}});
     const [notice, setNotice] = useState("");
     const plan = useManualPlan(project, game, clips, onOpen);
     const source = run && runIdPattern.test(run.id) && sourceHashPattern.test(run.sourceSha256)
         ? {runId: run.id, sourceSha256: run.sourceSha256} : null;
-    const key = source ? identity(source) : "";
-    const range = marks[key] || {};
+    const key = source ? `studio-manual-marks-v1:${JSON.stringify([project, source.runId, source.sourceSha256])}` : "";
+    const range = marks.key === key ? marks.range : {};
+    useLayoutEffect(() => {
+        setMarks({key, range: readMarks(key)});
+        setNotice("");
+    }, [key]);
     const validRange = ready && globalThis.SourceClock.intervalReplayable(clock, range.startUs, range.endUs);
     const canMark = ready && !!source && !plan.busy;
     const save = next => {
@@ -78,12 +93,19 @@ export function ManualSelection({project, game, run, runs, clock, ready, capture
         try { localStorage.setItem(storageKey(project), JSON.stringify(next)); setNotice(""); }
         catch { setNotice("选段暂留在本页，未能保存到浏览器。"); }
     };
+    const saveMarks = next => {
+        setMarks({key, range: next});
+        try {
+            if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
+            else localStorage.removeItem(key);
+            setNotice("");
+        } catch { setNotice("入点和出点暂留在本页，未能保存到浏览器。"); }
+    };
     const mark = name => {
         if (!canMark) return;
         const position = capture();
-        if (position === null) { setNotice("请等画面定位完成，再设置选段位置。"); return; }
-        setNotice("");
-        setMarks(old => ({...old, [key]: {...old[key], [name]: position}}));
+        if (!validPosition(position)) { setNotice("请等画面定位完成，再设置选段位置。"); return; }
+        saveMarks({...range, [name]: position});
     };
     const add = () => {
         if (!source || !validRange || clips.length >= maxClips || plan.busy) return;
@@ -103,8 +125,10 @@ export function ManualSelection({project, game, run, runs, clock, ready, capture
         <div class="actions-row">
             <button class="btn ghost" type="button" disabled=${!canMark} title="把当前预览位置设为这段的开始" onClick=${() => mark("startUs")}>设为入点</button>
             <button class="btn ghost" type="button" disabled=${!canMark} title="把当前预览位置设为这段的结束" onClick=${() => mark("endUs")}>设为出点</button>
+            ${Object.keys(range).length > 0 && html`<button class="btn ghost" type="button" disabled=${plan.busy}
+                onClick=${() => saveMarks({})}>清除入点和出点</button>`}
         </div>
-        <p class="hint num">入点 ${range.startUs === undefined ? "—" : timecode(range.startUs)} · 出点 ${range.endUs === undefined ? "—" : timecode(range.endUs)}</p>
+        <p class="hint num" aria-label="当前选段标记">入点 ${range.startUs === undefined ? "—" : timecode(range.startUs)} · 出点 ${range.endUs === undefined ? "—" : timecode(range.endUs)}</p>
         ${range.startUs !== undefined && range.endUs !== undefined && range.endUs <= range.startUs
             && html`<p class="hint">出点要在入点之后。</p>`}
         <button class="btn ghost" type="button" disabled=${!validRange || clips.length >= maxClips || plan.busy}
