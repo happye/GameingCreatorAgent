@@ -32,6 +32,8 @@
 
 ## 文档地图
 
+V2 审核稿见[总方案](游戏内容创作与商业化产品总方案%20V2.0.txt)、[开发路线](docs/exec-plans/accelerated-product-roadmap-v2.md)和[审计回应](docs/exec-plans/source-audit-v2-review.md)。
+
 | 你想… | 看这里 |
 | --- | --- |
 | 新工作台（预览） | 打开 http://127.0.0.1:8765/studio ：深色剪辑软件式界面，逐步替换旧页面，见 [studio sprint](docs/exec-plans/sprint-studio-workbench.md) |

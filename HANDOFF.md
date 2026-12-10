@@ -1,10 +1,10 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-07）
+## 最近一次会话（2026-12-10）
 
 在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
 
-Studio 跨页保留草稿，刷新可恢复发布草稿和原有方案镜头快照。主预览最多四窗并可拖动换位，左右栏可拖宽。旁白可用 AI 或导入 TXT、Markdown、DOCX、PDF。Edge 实拍证据在 `.cache/scratch/studio-workspace-draft-preview-a94628/`。 [复盘](docs/exec-plans/studio-feature-connection.md#切页草稿预览与声音)
+Studio 切页与刷新可续作。V2 待审核，500 有效候选长策划已验证重建与采用。[验收及调整](docs/exec-plans/source-audit-v2-review.md)
 
 Edge 实测两段原片生成代理，以及模拟选址拒绝后的直接下载 ZIP 与本机导出。`test03` 仍有 29 窗，模拟补齐 30/30，真实发送待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
 
