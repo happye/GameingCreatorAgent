@@ -236,7 +236,12 @@ function useGapRepair(project, row) {
 
 function GapRepair({project, row, onDone}) {
     const state = useGapRepair(project, row);
+    const [deferred, setDeferred] = useState(false);
     const {repair} = state;
+    if (deferred) return html`<div aria-label="缺口补分析">
+        <p role="status">本次不补分析，未发送画面。已完成的窗口和原账本保留，整段仍有缺口。</p>
+        <button type="button" class="btn ghost" onClick=${() => { setDeferred(false); state.refresh(); }}>重新核对补分析费用</button>
+    </div>`;
     return html`<div aria-label="缺口补分析">
         ${state.checking && html`<p role="status">正在核对补分析状态…</p>`}
         ${state.error && html`<p role="alert">${state.error}</p>`}
@@ -248,6 +253,7 @@ function GapRepair({project, row, onDone}) {
             <p class="hint">费用上限按最坏情况预留。本机套餐用量按新版本的整条原片时长计入。</p>
             <label class="check"><input type="checkbox" checked=${!!state.consent} onChange=${e => state.consentTo(e.currentTarget.checked)} />同意发送上述画面，确认本次补分析费用上限 ¥${repair.maxCostCny}。</label>
             <button type="button" class="btn" disabled=${!state.consent} onClick=${state.confirm}>确认补分析（最高 ¥${repair.maxCostCny}）</button>
+            <button type="button" class="btn ghost" onClick=${() => { state.consentTo(false); setDeferred(true); }}>暂不补分析，保留现有结果</button>
         </div>`}
         ${repair?.status === "running" && html`<p class="hint">可以关掉面板。重开时会自动读取进度。</p>`}
         ${repair?.task?.cost && html`<${AnalysisCost} cost=${repair.task.cost} />`}

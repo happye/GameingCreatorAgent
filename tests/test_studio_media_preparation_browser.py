@@ -178,6 +178,14 @@ def check_gap_repair(page, project, run, derivative):
     playwright.expect(confirm).to_be_disabled()
     assert not sent
     repair.get_by_role("checkbox", name="同意发送上述画面", exact=False).check()
+    repair.get_by_role("button", name="暂不补分析，保留现有结果").click()
+    playwright.expect(repair).to_contain_text("本次不补分析，未发送画面")
+    playwright.expect(dialog).to_contain_text("29 / 30")
+    playwright.expect(confirm).to_have_count(0)
+    repair.get_by_role("button", name="重新核对补分析费用").click()
+    playwright.expect(confirm).to_be_disabled()
+    assert not sent
+    repair.get_by_role("checkbox", name="同意发送上述画面", exact=False).check()
     confirm.click()
     playwright.expect(repair).to_contain_text("正在补分析")
     assert sent == [

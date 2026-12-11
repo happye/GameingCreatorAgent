@@ -1486,6 +1486,7 @@
                 "tests/test_analysis_batch_jobs.py",
                 "tests/test_analysis_batch_restart.py",
                 "tests/test_studio_batch_recovery_browser.py",
+                "tests/test_studio_media_preparation_browser.py",
                 "src/gamingcreator/infrastructure/analysis_batch_files.py",
                 "src/gamingcreator/ui/static/studio/batch-analysis.js",
                 "docs/exec-plans/studio-review-v3.1.md"
@@ -1494,7 +1495,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
-            "remaining": "复验 29/30 缺口的继续、保留和放弃。真实补窗待验。旧版本未保留批次顺序，只能按原任务查询。",
+            "remaining": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
             "batches": [
                 "1.2",
                 "1.3"
