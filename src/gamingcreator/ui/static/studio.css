@@ -248,6 +248,11 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .project-path { color: var(--ink-2); overflow-wrap: anywhere; font-family: var(--font-num); font-size: var(--t-sm); }
 .project-locations { display: grid; gap: var(--s-2); }
 .project-list, .project-videos { margin: 0; }
+.preparation-rows { list-style: none; margin: var(--s-3) 0; padding: 0; }
+.preparation-rows > li { border-top: 1px solid var(--line); padding: var(--s-3) 0; overflow-wrap: anywhere; }
+.preparation-rows > li > .hint { margin: var(--s-1) 0 var(--s-2); }
+.preparation-rows [data-import-action="remove"] { color: var(--ink-2); }
+.preparation-rows [data-import-action="confirm"] { background: var(--bad); }
 .project-list { list-style: none; padding: 0; border: 1px solid var(--line); border-radius: var(--r-2); overflow: hidden; }
 .project-list li { display: flex; align-items: center; gap: var(--s-2); border-bottom: 1px solid var(--line); }
 .project-list li:last-child { border-bottom: 0; }
@@ -379,8 +384,8 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .recordings-list .row[aria-current="true"] { box-shadow: inset 2px 0 0 var(--accent); }
 .recordings-list .row .name { overflow-wrap: anywhere; white-space: normal; font-weight: 500; }
 .recordings-list .recording > .row { min-height: 46px; }
-.recordings-list .recording > .btn.ghost { margin: 0 0 var(--s-1) 26px; min-height: 24px; padding: 2px 8px; font-size: var(--t-xs); color: var(--ink-3); background: none; border-color: transparent; }
-.recordings-list .recording > .btn.ghost:hover { color: var(--bad); background: var(--bad-soft); }
+.recordings-list :is(.recording, .pending-recording) > .btn.ghost { margin: 0 0 var(--s-1) 26px; min-height: 24px; padding: 2px 8px; font-size: var(--t-xs); color: var(--ink-3); background: none; border-color: transparent; }
+.recordings-list :is(.recording, .pending-recording) > .btn.ghost:hover { color: var(--bad); background: var(--bad-soft); }
 .media-bin-tools { display: grid; gap: var(--s-3); margin-top: var(--s-2); padding: var(--s-3); border-top: 1px solid var(--line); }
 .media-bin-tools > * { margin: 0; }
 .media-bin-tools > :is(.clip-search, .frame-text, .proxy-batch-tools, .basket, .gap-find, div:not(:empty)) {

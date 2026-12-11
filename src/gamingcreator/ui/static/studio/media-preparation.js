@@ -9,6 +9,7 @@ const PAGE_SIZE = 20;
 const STATES = {queued: "排队中", pending: "待准备", running: "准备中", cancelling: "正在停止", finished: "准备完成",
     partial: "部分准备完成", failed: "准备失败", stopped: "已中断", cancelled: "已停止", prepared: "已准备", coverage_blocked: "覆盖不足", analysis_started: "后续分析已开始"};
 const ACTIVE = ["queued", "running", "cancelling"];
+const canPreview = row => ["prepared", "coverage_blocked", "analysis_started"].includes(row.status);
 const isActive = (job) => !!job?.live && ACTIVE.includes(job.status);
 const validId = (id) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
 const knownState = (status) => Object.hasOwn(STATES, status);
@@ -44,8 +45,18 @@ function usePreparation(project) {
     const scope = useMemo(() => ({project}), [project]);
     const slot = useRef({});
     const writing = useRef(false);
+    const visibilityRevision = useRef(0);
     const [state, setState] = useState({});
     const current = state.scope === scope ? state : {};
+    const noteVisibility = (item, removed) => {
+        visibilityRevision.current++;
+        setState(previous => {
+            if (previous.scope !== scope || !previous.catalog) return previous;
+            const others = (previous.catalog.removedImports || []).filter(entry =>
+                entry.runId !== item.runId || entry.batchId !== item.batchId);
+            return {...previous, catalog: {...previous.catalog, removedImports: removed ? [...others, item] : others}};
+        });
+    };
     const update = (values) => setState((previous) => ({...(previous.scope === scope ? previous : {}), ...values, scope}));
     const stop = () => { slot.current.controller?.abort(); clearTimeout(slot.current.timer); };
     const begin = () => {
@@ -69,10 +80,12 @@ function usePreparation(project) {
     };
     const read = async (offset = 0, keep = null, failed = null) => {
         const signal = begin();
+        const revision = visibilityRevision.current;
         update({checking: true, error: "", catalog: null, job: keep});
         try {
             const catalog = checkedCatalog(await client.preparationBatches(project, PAGE_SIZE, offset, signal), project, offset);
             if (signal.aborted) return;
+            if (revision !== visibilityRevision.current) return void read(offset, keep, failed);
             const job = catalog.activeJob || keep;
             const paused = isActive(job) && failed?.jobId === job.jobId;
             update({checking: false, catalog, job, error: paused ? `暂时无法读取实时进度。${failed.message} 请点击“重新读取批次”。` : ""});
@@ -105,23 +118,50 @@ function usePreparation(project) {
         if (project) slot.current.timer = setTimeout(() => void read(), 250);
         return stop;
     }, [scope]);
-    return {...current, read, write};
+    return {...current, read, write, noteVisibility};
 }
 
-function ProgressRows({project, items, saved = false, onPreview, disabled}) {
-    return html`<ul>${items.map((row) => html`<li key=${row.id} data-run=${row.runId} data-preparation-state=${row.status}>
-        <strong>${row.sourceName}</strong> · ${row.status === "prepared" ? "已添加，可预览" : STATES[row.status]}
-        ${Number.isSafeInteger(row.result?.imageCount) ? html`<span> · ${row.result.imageCount} 张画面 · ${row.result.audioAvailable ? "已保存音轨" : "没有音轨"}</span>` : null}
+function ImportActions({batchId, row, removed, onChange, busy}) {
+    const [confirm, setConfirm] = useState(false);
+    if (!onChange) return removed && html`<p class="hint">请打开原项目，在${removed === "source" ? "素材箱" : "导入记录"}中恢复。</p>`;
+    if (removed === "source") return html`<p class="hint">该来源已移除，请到素材箱恢复。</p>`;
+    const change = () => {
+        setConfirm(false);
+        onChange({batchId, runId: row.runId, sourceName: row.sourceName}, !removed);
+    };
+    if (removed) return html`<button class="btn ghost" type="button" disabled=${busy}
+        data-import-action="restore" onClick=${change}>恢复到项目</button>`;
+    if (!confirm) return html`<button class="btn ghost" type="button" disabled=${busy}
+        data-import-action="remove" onClick=${() => setConfirm(true)}>从项目移除…</button>`;
+    return html`<p class="hint">仅移除本次导入的「${row.sourceName}」。原片和同源已有版本不受影响，本地准备不会中断。可在导入记录中恢复。</p>
+        <div class="actions-row">
+            <button class="btn" type="button" disabled=${busy} data-import-action="confirm" onClick=${change}>确认移除</button>
+            <button class="btn ghost" type="button" disabled=${busy} data-import-action="cancel" onClick=${() => setConfirm(false)}>取消</button>
+        </div>`;
+}
+
+function ProgressRows({project, batchId, items, saved = false, onPreview, disabled, imports}) {
+    return html`<ul class="preparation-rows">${items.map((row) => {
+        const removed = imports.removal(batchId, row);
+        return html`<li key=${row.runId} data-run=${row.runId} data-preparation-state=${row.status} data-import-removed=${removed || null}>
+        <strong>${row.sourceName}</strong>
+        <p class="hint">${removed ? "已从项目移除" : row.status === "prepared" ? "已添加，可预览" : STATES[row.status]}
+            ${removed && !saved && ["pending", "running"].includes(row.status) && " · 仍在本机准备队列中"}
+            ${!removed && Number.isSafeInteger(row.result?.imageCount) ? html`<span> · ${row.result.imageCount} 张画面 · ${row.result.audioAvailable ? "已保存音轨" : "没有音轨"}</span>` : null}
+        </p>
         ${row.message ? html`<p class="hint">${row.message}</p>` : null}
         ${!saved && !row.verifiedThisInvocation && !["pending", "running"].includes(row.status) ? html`<span class="hint"> · 本次尚未重新核对</span>` : null}
-        ${["prepared", "analysis_started"].includes(row.status) && onPreview && html`<button class="btn ghost" type="button" disabled=${disabled}
+        <div class="actions-row">${!removed && canPreview(row) && onPreview && html`<button class="btn ghost" type="button" disabled=${disabled}
             onClick=${() => onPreview(row.runId)}>预览原片</button>`}
-        ${saved && row.status === "prepared" && row.result?.coverageFits === true && row.result.nextCommand
+        ${batchId && html`<${ImportActions} batchId=${batchId} row=${row} removed=${removed} onChange=${imports.change} busy=${imports.busy} />`}
+        </div>
+        ${!removed && saved && row.status === "prepared" && row.result?.coverageFits === true && row.result.nextCommand
             ? html`<${AnalysisHandoff} key=${JSON.stringify([project, row.runId, row.sourceSha256, row.sourceName, row.result])} project=${project} row=${row} onDone=${onPreview} />` : null}
-    </li>`)}</ul>`;
+    </li>`;
+    })}</ul>`;
 }
 
-function PreparationHistory({catalog, job, disabled, onResume, onPreview, read}) {
+function PreparationHistory({catalog, job, disabled, onResume, onPreview, read, imports}) {
     if (!catalog) return null;
     const {batches, total, offset} = catalog;
     return html`<section aria-label="以前导入的素材">
@@ -130,8 +170,8 @@ function PreparationHistory({catalog, job, disabled, onResume, onPreview, read})
         ${batches.map((batch) => html`<details class="group" key=${batch.batchId} data-batch=${batch.batchId} open=${batches.length === 1 && !job}>
             <summary>${batch.readable ? `${batch.items[0]?.sourceName || "视频"}${batch.items.length > 1 ? ` 等 ${batch.items.length} 个视频` : ""} · ${STATES[batch.status]}` : "这次导入无法读取"}</summary>
             ${batch.readable ? html`
-                <${ProgressRows} project=${catalog.project} items=${batch.items} saved=${true} disabled=${disabled} onPreview=${onPreview} />
-                ${batch.items.some(row => !["prepared", "analysis_started"].includes(row.status)) && html`
+                <${ProgressRows} project=${catalog.project} batchId=${batch.batchId} imports=${imports} items=${batch.items} saved=${true} disabled=${disabled} onPreview=${onPreview} />
+                ${batch.items.some(row => !imports.removal(batch.batchId, row) && !canPreview(row)) && html`
                     <button class="btn ghost" type="button" disabled=${disabled} onClick=${() => onResume(batch.batchId)}>继续导入</button>`}`
                 : html`<p class="hint">${batch.message || "批次资料无法核对。"}</p>`}
         </details>`)}
@@ -354,21 +394,40 @@ function VideoLocations({entries, toggle, disabled}) {
     </section>`;
 }
 
-export function ImportRecordings({project: scope, history = false, onClose, onOpenProject, onProgress}) {
+export function ImportRecordings({project: scope, history = false, onClose, onOpenProject, onProgress,
+    hiddenImports, removedSources, onImportChange}) {
     const [entries, setEntries] = useState([]);
     const [showVideos, setShowVideos] = useState(false);
     const picker = useRef(null);
     const [picking, setPicking] = useState(false);
     const [error, setError] = useState("");
     const [opening, setOpening] = useState(false);
-    const {catalog, job, checking, writing, error: stateError, read, write} = usePreparation(scope);
+    const {catalog, job, checking, writing, error: stateError, read, write, noteVisibility} = usePreparation(scope);
     const active = isActive(job);
-    const locked = !!writing || opening || active || picking;
-    const items = job?.progress?.items || [];
-    const hasPrepared = rows => rows.some(row => ["prepared", "analysis_started"].includes(row.status));
-    const ready = hasPrepared(items) || history && catalog?.batches.some(batch => batch.readable && hasPrepared(batch.items));
+    const [changing, setChanging] = useState(false);
+    const busy = !!writing || opening || picking || changing;
+    const locked = busy || active;
+    const items = (catalog || hiddenImports) && job?.progress?.items || [];
+    const registering = !job?.progress && Array.isArray(job?.registeringNames) ? job.registeringNames : [];
+    const removal = (batchId, row) => {
+        if ((catalog ? catalog.removedSources : removedSources)?.includes(row.sourceSha256)) return "source";
+        return (catalog ? catalog.removedImports : hiddenImports)?.some(item => item.batchId === batchId
+            && item.runId === row.runId) ? "import" : null;
+    };
+    const change = async (item, removed) => {
+        if (busy) return;
+        setChanging(true); setError("");
+        try { await onImportChange(item, removed); noteVisibility(item, removed); }
+        catch (e) { setError(e.message); }
+        finally { setChanging(false); }
+    };
+    const imports = {removal, busy, change: onImportChange && change};
+    const visible = items.filter(row => !removal(job.batchId, row));
+    const hasPrepared = rows => rows.some(canPreview);
+    const ready = hasPrepared(visible) || history && catalog?.batches.some(batch => batch.readable
+        && hasPrepared(batch.items.filter(row => !removal(batch.batchId, row))));
     const canSubmit = !locked && !!catalog && entries.length > 0;
-    const failed = job?.batchId && !active && items.some(row => !["prepared", "analysis_started"].includes(row.status));
+    const failed = job?.batchId && !active && visible.some(row => !canPreview(row));
 
     useEffect(() => () => picker.current?.abort(), []);
     useEffect(() => { if (job) onProgress?.(job); }, [job]);
@@ -419,7 +478,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
         catch (e) { setError(`打开素材页失败。${e.message}`); }
         finally { setOpening(false); }
     };
-    return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${writing || opening || picking}>
+    return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${busy}>
         <p class="project-path">${scope}</p>
         <p class="hint">导入会在本机读取视频、提取预览画面和音轨。准备好的录像会出现在「原始录像」，这一步不调用分析模型。</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
@@ -444,18 +503,22 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                 ${!history && entries.length > 0 && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}
                     onClick=${() => void write(signal => client.cancelPreparation(scope, job.jobId, signal), job.jobId, job.batchId)}>停止本地准备</button>`}
-                ${ready && html`<button class="btn ghost" type="button" disabled=${writing || opening || picking} onClick=${() => void open()}>打开素材页</button>`}
+                ${ready && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => void open()}>打开素材页</button>`}
                 ${!history && failed && html`<button class="btn ghost" type="button" disabled=${locked || checking || !catalog}
                     onClick=${() => submit(job.batchId)}>重试未完成录像</button>`}
             </div>
         </form>
         ${(writing || job || (checking && scope)) && html`<p role="status">${writing ? "正在提交…" : checking ? "正在读取导入记录…" : STATES[job.status]}
-            ${items.length ? ` · 已添加 ${items.filter(item => item.status === "prepared").length}/${items.length} 段` : ""}</p>`}
+            ${visible.length ? ` · 可预览 ${visible.filter(canPreview).length}/${visible.length} 段` : ""}
+            ${items.length > visible.length && ` · 已移除 ${items.length - visible.length} 段`}</p>`}
         ${error || stateError || job?.error?.message ? html`<p role="alert">${error || stateError || job.error.message}</p>` : null}
         ${stateError && html`<button class="btn ghost" type="button" disabled=${checking || writing}
             onClick=${() => void read(catalog?.offset || 0)}>重新读取</button>`}
-        ${items.length ? html`<${ProgressRows} project=${scope} items=${items} disabled=${writing || opening || picking} onPreview=${open} />` : null}
-        ${history && html`<${PreparationHistory} catalog=${catalog} job=${job}
+        ${registering.length > 0 && html`<ul class="preparation-rows" aria-label="正在登记的录像">
+            ${registering.map(name => html`<li><strong>${name}</strong> · ${active ? "正在登记" : "登记未完成"}</li>`)}
+        </ul>`}
+        ${items.length ? html`<${ProgressRows} project=${scope} batchId=${job.batchId} imports=${imports} items=${items} disabled=${busy} onPreview=${open} />` : null}
+        ${history && html`<${PreparationHistory} catalog=${catalog} job=${job} imports=${imports}
             disabled=${locked || checking} onResume=${submit} onPreview=${open} read=${read} />`}
     <//>`;
 }

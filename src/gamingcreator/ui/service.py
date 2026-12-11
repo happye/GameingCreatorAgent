@@ -2,6 +2,7 @@
 
 import json
 import mimetypes
+import re
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -48,6 +49,7 @@ from gamingcreator.infrastructure.detail_query_sidecar import (
     refinement_settings_for_profile,
 )
 from gamingcreator.infrastructure.detail_refinement_sidecar import reuse_or_refuse
+from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles
 from gamingcreator.infrastructure.proxy_media import choose_preview
 from gamingcreator.infrastructure.retrieval_runtime import (
     execute_project_detail_match,
@@ -58,7 +60,9 @@ from gamingcreator.infrastructure.retrieval_runtime import (
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.studio_materials import (
     SOURCE_SHA,
+    removed_imports,
     removed_sources,
+    set_import_removed,
     set_source_removed,
 )
 from gamingcreator.ui.media import MediaResource
@@ -315,12 +319,58 @@ async def project_runs_payload(
 
 def attach_material_visibility(project: Path, payload: dict[str, object]) -> dict[str, object]:
     hidden = removed_sources(project)
+    imports = removed_imports(project)
+    if not hidden and not imports:
+        return payload
+    by_run = {run_id: batch for batch, run_id in imports}
+    names: dict[str, str] = {}
     rows = payload.get("runs")
-    if hidden and isinstance(rows, list):
+    if isinstance(rows, list):
         for row in rows:
-            if isinstance(row, dict) and row.get("sourceSha256") in hidden:
+            if not isinstance(row, dict):
+                continue
+            if row.get("sourceSha256") in hidden:
                 row["removed"] = True
+            if row.get("id") in by_run:
+                row["removed"] = True
+                row["removedImport"] = by_run[row["id"]]
+                names[row["id"]] = row["sourceName"]
+    if hidden:
+        payload["removedSources"] = sorted(hidden)
+    if imports:
+        for batch in {batch for batch, run_id in imports if run_id not in names}:
+            try:
+                plan, _, _ = MediaBatchFiles(project, batch).load()
+                names.update({item.run_id: item.video.name for item in plan.items})
+            except (OSError, ValueError, AppError):
+                # A damaged batch must not prevent restoring the other imports.
+                continue
+        payload["removedImports"] = [
+            {"batchId": batch, "runId": run_id, "sourceName": names.get(run_id, run_id)}
+            for batch, run_id in sorted(imports)
+        ]
     return payload
+
+
+def change_studio_import(
+    project: Path, batch_id: str, run_id: str, removed: bool
+) -> dict[str, object]:
+    # A frozen plan without a database must remain untouched for first-start recovery.
+    if not (project / "timeline.sqlite3").is_file():
+        raise AppError(
+            "input.import", "请先从导入记录继续准备，项目登记后即可移除。", ExitCode.INPUT
+        )
+    if not all(re.fullmatch(r"[0-9a-f]{32}", key) for key in (batch_id, run_id)):
+        raise AppError("input.import", "导入记录标识无效。", ExitCode.INPUT)
+    if removed or (batch_id, run_id) not in removed_imports(project):
+        try:
+            plan, _, _ = MediaBatchFiles(project, batch_id).load()
+            if not any(item.run_id == run_id for item in plan.items):
+                raise ValueError("Wrong batch")
+        except (OSError, ValueError, AppError):
+            raise AppError("input.import", "无法核对本项目的导入记录。", ExitCode.INPUT) from None
+    set_import_removed(project, batch_id, run_id, removed)
+    return {"batchId": batch_id, "runId": run_id, "removed": removed}
 
 
 async def change_studio_material(

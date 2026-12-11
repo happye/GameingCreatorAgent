@@ -51,12 +51,13 @@ from gamingcreator.ui.frame_text import (
 )
 from gamingcreator.ui.knowledge_web import KnowledgeWeb
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache, byte_range
-from gamingcreator.ui.media_preparation import MediaPreparationJobs
+from gamingcreator.ui.media_preparation import MediaPreparationJobs, preparation_project
 from gamingcreator.ui.overlay_jobs import register_asset
 from gamingcreator.ui.runtime_identity import runtime_identity
 from gamingcreator.ui.service import (
     attach_material_visibility,
     attach_run_previews,
+    change_studio_import,
     change_studio_material,
     detail_costs,
     inspect_run,
@@ -1221,6 +1222,20 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(403, {"code": "input.origin", "message": "请从本机工作台操作素材。"})
                     return
                 if (
+                    type(value) is dict
+                    and set(value) == {"project", "batchId", "runId", "removed"}
+                    and all(type(value[key]) is str for key in ("project", "batchId", "runId"))
+                    and type(value["removed"]) is bool
+                ):
+                    project = preparation_project(self.repository, value["project"])
+                    self._json(
+                        200,
+                        change_studio_import(
+                            project, value["batchId"], value["runId"], value["removed"]
+                        ),
+                    )
+                    return
+                if (
                     type(value) is not dict
                     or set(value) != {"project", "sourceSha256", "removed"}
                     or type(value["project"]) is not str
@@ -2054,14 +2069,13 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path == "/api/media-batches":
                 if set(query) - {"project", "limit", "offset"} or "project" not in query:
                     raise ValueError("Expected batch catalog fields.")
-                self._json(
-                    200,
-                    self.preparation_jobs.catalog(
-                        query["project"],
-                        limit=int(query.get("limit", "20")),
-                        offset=int(query.get("offset", "0")),
-                    ),
+                catalog = self.preparation_jobs.catalog(
+                    query["project"],
+                    limit=int(query.get("limit", "20")),
+                    offset=int(query.get("offset", "0")),
                 )
+                project = preparation_project(self.repository, query["project"])
+                self._json(200, attach_material_visibility(project, catalog))
                 return
             if path not in {
                 "/api/runs",
@@ -2080,9 +2094,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 return
             project = resolve_project(self.repository, query.get("project", ""))
             if path == "/api/runs":
+                active_import = self.preparation_jobs.active(project, query["project"])
                 runs = attach_material_visibility(
                     project, asyncio.run(project_runs_payload(project))
                 )
+                if active_import is not None:
+                    runs["activePreparation"] = active_import
                 self._json(
                     200,
                     attach_run_previews(runs, self.repository, query.get("project")),

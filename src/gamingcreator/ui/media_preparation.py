@@ -291,6 +291,7 @@ class MediaPreparationJobs:
                 "status": job.status,
                 "live": job.thread is not None and job.thread.is_alive(),
                 "cancellationRequested": job.cancel_requested,
+                "registeringNames": list(job.names.values()) if job.progress is None else [],
                 "progress": job.progress,
                 "result": job.result,
                 "error": job.error,
@@ -384,6 +385,17 @@ class MediaPreparationJobs:
                 job.task = None
                 job.updated_at = _clock()
 
+    def active(self, project: Path, project_reference: str) -> dict[str, object] | None:
+        with self._lock:
+            return next(
+                (
+                    self._view(job, project_reference)
+                    for job in self._jobs.values()
+                    if job.project == project and job.thread is not None and job.thread.is_alive()
+                ),
+                None,
+            )
+
     def catalog(
         self, project_reference: str, *, limit: int = 20, offset: int = 0
     ) -> dict[str, object]:
@@ -418,15 +430,6 @@ class MediaPreparationJobs:
                         "message": "批次资料无法核对，请保留文件后检查。",
                     }
                 )
-        with self._lock:
-            active = next(
-                (
-                    self._view(job, project_reference)
-                    for job in self._jobs.values()
-                    if job.project == project and job.thread is not None and job.thread.is_alive()
-                ),
-                None,
-            )
         return {
             "schemaVersion": "media-preparation-catalog-v1",
             "projectExists": (project / "timeline.sqlite3").is_file(),
@@ -435,7 +438,7 @@ class MediaPreparationJobs:
             "total": len(directories),
             "offset": offset,
             "limit": limit,
-            "activeJob": active,
+            "activeJob": self.active(project, project_reference),
             "modelInvocations": 0,
             "newReservations": 0,
         }

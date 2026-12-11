@@ -241,17 +241,22 @@ window.PROGRESS_DATA = {
    "batches": [
     "1.2"
    ],
-   "criteria": "停止后从导入记录继续同一批准备，重用录像编号并可预览。准备完成不代表已做内容分析。",
+   "criteria": "登记时显示文件名。排队、准备中可移除本次导入并在刷新后恢复，不影响同源的其他版本。停止后从导入记录继续同一批准备，重用录像编号并可预览。准备完成不代表已做内容分析。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
-   "evidence": [],
-   "done": "Studio 两段实拍批量准备，停止后刷新，从导入记录继续原批次与录像 ID，预览并打开分析费用确认",
+   "evidence": [
+    "tests/test_media_preparation_jobs.py",
+    "tests/test_studio_import_visibility.py",
+    "tests/test_studio_media_preparation_browser.py",
+    "docs/exec-plans/studio-feature-connection.md"
+   ],
+   "done": "登记即列出文件名。准备时可移除本次导入，刷新后仍可恢复。已验两段实拍准备和预览、同源版本隔离、停止后接续原批次。",
    "todo": "验证更多格式和长片的中断续作。内容分析另见 P052。",
-   "updated": "2026-12-11",
+   "updated": "2026-12-12",
    "sprints": []
   },
   {
@@ -1311,8 +1316,8 @@ window.PROGRESS_DATA = {
     "docs/exec-plans/studio-feature-connection.md"
    ],
    "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。46 张卡已点查，16 项遇到前提。",
-   "todo": "补齐前提后复验，核对时间轴比例与预览、素材盘点及共用画面入口。",
-   "updated": "2026-12-11",
+   "todo": "补齐前提后复验，补素材盘点及共用画面入口。两段实拍时间轴已验。",
+   "updated": "2026-12-12",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -1864,7 +1869,7 @@ window.PROGRESS_DATA = {
     "id": "1.2",
     "name": "素材和分析恢复",
     "status": "active",
-    "note": "已验新批次重启回看、三种中断、保留 29/30、模拟补窗和两段实拍时间轴。继续验导入准备期间的移除、撤销与重开。真实补窗未验。"
+    "note": "已验准备时移除与恢复、同源版本隔离、批次重开、三种中断、保留 29/30、模拟补窗及实拍时间轴。待串联第一批验收演示。真实补窗未验。"
    },
    {
     "id": "1.3",
@@ -2964,7 +2969,7 @@ window.PROGRESS_DATA = {
  "now": [
   "V3.1 范围复核后，新增跟踪批量分析恢复、多步导演、先稿找片和锁定局改。P020 缩为活动备忘。P014 原搜索证据保留，扩展时间定位后按部分实现统计。开发总览可按批次、新列和调整筛选。",
   "第 1.1 项进行中。总览与 Ctrl+K 已接通搜索模式、侧栏和预填确认。Edge 逐张核对 46 项，16 项受当前素材、方案或发布包条件限制。旧浏览器失败已定向复验通过。未新增人工验收。",
-  "第 1.2 项进行中。P052 新批次可重启回看、翻查上一批和核对费用，旧批次顺序无法补建。已实测两段原片时间轴、《异人之下》29/30 暂不补窗后继续检索。补齐仅模拟。《蓝色星原：旅谣》真实接续仍待确认。接下来验导入准备期间的移除与恢复。"
+  "第 1.2 项已验实拍准备期间移除、重开和恢复预览。同源重复导入可单独移除。P052 新批次可重启回看与核对费用，旧批次顺序无法补建。两段原片时间轴及《异人之下》29/30 保留后继续检索已验。补齐仅模拟。《蓝色星原：旅谣》真实接续仍待确认。待串联第一批验收演示。"
  ],
  "sprints": [
   {

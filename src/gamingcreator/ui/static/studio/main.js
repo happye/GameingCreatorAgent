@@ -152,10 +152,16 @@ function App() {
     const [usageOpen, setUsageOpen] = useState(false);
     const [runsRefreshAt, setRunsRefreshAt] = useState(0);
     const [importProgress, setImportProgress] = useState(null);
+    const activeImport = importProgress?.project === project ? importProgress : null;
+    const importKeys = (activeImport?.progress?.items || []).map(item => item.runId).join(":");
+    const importingIds = useMemo(() => new Set(importKeys ? importKeys.split(":") : []), [importKeys]);
+    const [hiddenImports, setHiddenImports] = useState([]);
     const [runs, setRuns] = useState([]), [runsLoaded, setRunsLoaded] = useState(false);
     const runsScope = useRef(null);
     const materialChanges = useRef(0);
-    const activeRuns = useMemo(() => runs.filter(row => !row.removed), [runs]);
+    const hiddenImportIds = useMemo(() => new Set(hiddenImports.map(item => item.runId)), [hiddenImports]);
+    const activeRuns = useMemo(() => runs.filter(row => !row.removed && !hiddenImportIds.has(row.id)
+        && (!importingIds.has(row.id) || canPreviewRun(row))), [runs, hiddenImportIds, importingIds]);
     const removedRuns = useMemo(() => runs.filter(row => row.removed), [runs]);
     const [runId, setRunId] = useState("");
     const [view, setView] = useState(null);
@@ -365,13 +371,12 @@ function App() {
         return () => controller.abort();
     }, []);
 
-    const activeImport = importProgress?.project === project ? importProgress : null;
     const addedImportRuns = (activeImport?.progress?.items || [])
-        .filter(row => ["prepared", "analysis_started"].includes(row.status)).map(row => row.runId).join(":");
+        .filter(row => ["prepared", "coverage_blocked", "analysis_started"].includes(row.status)).map(row => row.runId).join(":");
     useEffect(() => {
         if (runsScope.current !== project) {
             runsScope.current = project;
-            setRuns([]); setRunsLoaded(false); setView(null); setSelected(null); setWorks([]);
+            setRuns([]); setHiddenImports([]); setRunsLoaded(false); setView(null); setSelected(null); setWorks([]);
             setOpen(current => Object.fromEntries(Object.entries(current).filter(([, intent]) => intent?.project === project)));
         }
         if (!project) return;
@@ -390,8 +395,14 @@ function App() {
                 timer = setTimeout(() => void read(attempt + 1), 500 * (attempt + 1));
             }
             if (!result.ok) return setStatus(result.error.message);
-            const list = result.value.runs;
-            setRuns(list); setRunsLoaded(true);
+            const {runs: list, removedImports = [], removedSources = [], activePreparation} = result.value;
+            setHiddenImports(removedImports);
+            // The source-level flag controls all versions. A removed import only hides its own run.
+            setRuns(list.map(row => row.removedImport ? {...row, removed: removedSources.includes(row.sourceSha256)} : row));
+            setRunsLoaded(true);
+            if (activePreparation?.project === project && activePreparation.live) {
+                setImportProgress(previous => previous?.jobId === activePreparation.jobId ? previous : activePreparation);
+            }
             const usable = list.filter(r => !r.removed && canPreviewRun(r));
             const previewRun = requestedRun && usable.find(r => r.id === requestedRun);
             const removedRequest = requestedRun && list.find(r => r.id === requestedRun && r.removed);
@@ -501,6 +512,21 @@ function App() {
         if (removed) setRunId(id => runs.some(row => row.id === id && row.sourceSha256 === sourceSha256) ? "" : id);
         setRunsRefreshAt(n => n + 1);
     };
+    const changeImport = async ({batchId, runId: id, sourceName}, removed) => {
+        const body = {project, batchId, runId: id, removed};
+        const result = await client.api("/api/studio/materials", {}, {body});
+        if (result?.batchId !== batchId || result.runId !== id || result.removed !== removed) {
+            throw new Error("返回的导入记录与本次操作不一致，请刷新项目。");
+        }
+        if (runsScope.current !== project) return;
+        materialChanges.current += 1;
+        setHiddenImports(previous => {
+            const others = previous.filter(item => item.runId !== id || item.batchId !== batchId);
+            return removed ? [...others, {batchId, runId: id, sourceName}] : others;
+        });
+        if (removed) setRunId(current => current === id ? "" : current);
+        setRunsRefreshAt(n => n + 1);
+    };
     // A search hit or basket item opens its recording, then selects the clip once loaded.
     const showEvent = (runIdToShow, eventId, range = null) => {
         if (!activeRuns.some(row => row.id === runIdToShow)) return setStatus("录像当前不可选，可在「已移除素材」中检查。");
@@ -543,7 +569,7 @@ function App() {
     const analysisView = currentRun?.completedEligible ? sourceView : null;
     const activeSelection = analysisView ? selected : null;
     const toggleBasket = (event) => { if (event && currentRun?.completedEligible) basket.toggle(event, currentRun, thumbOf(event)); };
-    const removedRunIds = new Set(removedRuns.map(row => row.id));
+    const removedRunIds = new Set([...removedRuns.map(row => row.id), ...hiddenImportIds]);
     const removedSourceIds = new Set(removedRuns.map(row => row.sourceSha256));
     const availableBasketItems = basket.items.filter(item => !removedRunIds.has(item.runId)
         && !(item.sourceSha256 && removedSourceIds.has(item.sourceSha256)));
@@ -750,6 +776,7 @@ function App() {
         ${visits.current.areas.has("assets") && html`<${WorkspacePage} key="assets" id="assets" active=${workspace === "assets"}>
             <div class=${work + " assets-work"}>
                 <${Bin} key=${project} project=${project} runs=${activeRuns} removedRuns=${removedRuns} onMaterialChange=${changeMaterial}
+                    hiddenImports=${hiddenImports} onImportChange=${changeImport}
                     runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
                         <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
@@ -799,7 +826,13 @@ function App() {
                     ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} costs=${projectDialog.costs} onClose=${() => setProjectDialog(null)}
                         onDone=${returnToAnalysis} />`
                     : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
-                onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
+                hiddenImports=${projectDialog.path === project ? hiddenImports : undefined}
+                removedSources=${projectDialog.path === project ? [...removedSourceIds] : undefined}
+                onImportChange=${projectDialog.path === project ? changeImport : undefined}
+                onClose=${() => {
+                    if (projectDialog.kind === "history" && projectDialog.path === project) setRunsRefreshAt(n => n + 1);
+                    setProjectDialog(null);
+                }} onOpenProject=${openPreparedProject}
                 onProgress=${job => { if (job.project === project) setImportProgress(job); }} />`}
     </div>`;
 }
@@ -912,14 +945,15 @@ function videoFacts({width, height, durationSeconds, sizeBytes}) {
     return [`${shape} ${width}×${height}`, clock, sizeBytes ? `${(sizeBytes / 1048576).toFixed(1)} MB` : null].filter(Boolean).join(" · ");
 }
 
-function Bin({project, runs, removedRuns, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
+function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
     const [confirming, setConfirming] = useState(null);
     const [busy, setBusy] = useState(false);
     const [materialMessage, setMaterialMessage] = useState(null);
     const change = async (group, removed) => {
         setBusy(true); setMaterialMessage(null);
         try {
-            await onMaterialChange(group.key, removed);
+            if (group.batchId) await onImportChange(group, removed);
+            else await onMaterialChange(group.key, removed);
             setConfirming(null);
             setMaterialMessage({text: removed ? "已从项目移除录像。" : "已恢复录像。"});
         } catch (error) {
@@ -929,9 +963,12 @@ function Bin({project, runs, removedRuns, onMaterialChange, runsLoaded = false, 
     const groups = Object.keys(KIND).map((kind) => [kind, works.filter((job) => job.kind === kind)]).filter(([, list]) => list.length);
     const active = groupRecordings(runs), removed = groupRecordings(removedRuns);
     const registeredIds = new Set([...runs, ...removedRuns].map(run => run.id));
+    for (const item of hiddenImports) registeredIds.add(item.runId);
+    const hiddenCount = removed.length + hiddenImports.length;
     const removedSources = new Set(removed.map(group => group.key));
     const importing = (importProgress?.progress?.items || []).filter(row =>
         !registeredIds.has(row.runId) && !removedSources.has(row.sourceSha256));
+    const registering = importProgress?.live && !importProgress.progress ? importProgress.registeringNames || [] : [];
     return html`<aside class="panel media-bin" hidden=${hidden} aria-label="素材箱">
         <div class="panel-head">素材箱</div>
         <div class="panel-body">
@@ -940,25 +977,32 @@ function Bin({project, runs, removedRuns, onMaterialChange, runsLoaded = false, 
                 <button class="btn ghost" type="button" title="勾选多段录像，确认后按顺序分析" onClick=${onBatch}>批量分析</button>
                 <button class="btn ghost" type="button" title="查看导入任务和历史" onClick=${onHistory}>导入记录</button>
             </div>`}
-            <div class="section-label">原始录像（${active.length} 个文件）</div>
-            <div class="recordings-list">${active.map(group => html`<${Recording} key=${group.key} group=${group} runId=${runId} onSelect=${setRunId}
+            <div class="section-label">原始录像（${active.length} 个文件${importing.length ? ` · 另有 ${importing.length} 个${importProgress.live ? "导入中" : "待处理"}` : ""}）</div>
+            <div class="recordings-list">${registering.map(name => html`<div class="row"><span class="name">${name}</span><span class="meta">正在登记</span></div>`)}
+                ${active.map(group => html`<${Recording} key=${group.key} group=${group} runId=${runId} onSelect=${setRunId}
                 busy=${busy} confirming=${confirming === group.key} onRemove=${project && group.runs[0].sourceSha256 && (() => { setConfirming(group.key); setMaterialMessage(null); })}
                 onConfirm=${() => change(group, true)} onCancel=${() => setConfirming(null)} />`)}
-                ${importing.map(row => html`<div class="row" key=${row.id}><span class="name">${row.sourceName}</span>
-                    <span class="meta">${row.status === "prepared" ? "正在加入列表" : importProgress.live ? "本机准备中" : "准备未完成"}</span></div>`)}</div>
+                ${importing.map(row => html`<${PendingRecording} key=${row.runId} row=${row} job=${importProgress}
+                    busy=${busy} confirming=${confirming === row.runId} onConfirm=${() => change({...row, batchId: importProgress.batchId}, true)}
+                    onRemove=${() => { setConfirming(row.runId); setMaterialMessage(null); }} onCancel=${() => setConfirming(null)} />`)}</div>
             ${importProgress?.live && html`<p class="hint" role="status">正在准备导入的录像。完成后会自动更新列表。</p>`}
             ${importProgress?.readError && html`<p class="hint" role="alert">暂时无法刷新导入进度。请打开「导入记录」。</p>`}
             ${importing.length > 0 && !importProgress.live && !importProgress.readError && html`<p class="hint">未完成的录像可在「导入记录」继续。</p>`}
             ${materialMessage && html`<p class="note" role=${materialMessage.error ? "alert" : "status"}>${materialMessage.text}</p>`}
-            ${removed.length > 0 && html`<details class="group">
-                <summary>已移除素材（${removed.length}）</summary>
+            ${hiddenCount > 0 && html`<details class="group">
+                <summary>已移除素材（${hiddenCount}）</summary>
+                ${hiddenImports.map(item => html`<div class="actions-row" key=${item.runId}>
+                    <span>${item.sourceName} · 单次导入</span>
+                    <button class="btn ghost" type="button" disabled=${busy}
+                        aria-label=${`恢复导入 ${item.sourceName}`} onClick=${() => change(item, false)}>恢复</button>
+                </div>`)}
                 ${removed.map(group => html`<div class="actions-row" key=${group.key}>
                     <span>${group.runs[0].sourceName}</span>
                     <button class="btn ghost" type="button" disabled=${busy}
                         aria-label=${`恢复 ${group.runs[0].sourceName}`} onClick=${() => change(group, false)}>恢复</button>
                 </div>`)}
             </details>`}
-            ${!runs.length && !removed.length && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
+            ${!runs.length && !hiddenCount && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
                 <strong>第一次使用：三步出片</strong>
                 <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}需要语义选段时，可在导入记录核对分析任务。</li>
                 <li>回到这里，在左上角“搜索片段”挑画面放进片段篮。</li><li>到“剪辑”填需求、生成方案，再导出成片和发布包。</li></ol>
@@ -980,6 +1024,23 @@ function Bin({project, runs, removedRuns, onMaterialChange, runsLoaded = false, 
             ${!groups.length && html`<p class="note">生成的成片、方案会出现在这里。</p>`}
         </div>
     </aside>`;
+}
+
+function PendingRecording({row, job, busy, confirming, onRemove, onConfirm, onCancel}) {
+    const ready = ["prepared", "coverage_blocked", "analysis_started"].includes(row.status);
+    const label = ready ? "正在加入列表" : job.live && row.status === "pending" ? "已登记，排队中"
+        : job.live && row.status === "running" ? "本机准备中" : "准备未完成";
+    return html`<div class="pending-recording" data-import-run=${row.runId}>
+        <div class="row"><span class="name">${row.sourceName}</span><span class="meta">${label}</span></div>
+        ${confirming ? html`<div class="note">
+            <p>只移除本次导入。本地准备会继续，原文件和其他版本都会保留。</p>
+            <div class="actions-row">
+                <button class="btn" type="button" disabled=${busy} onClick=${onConfirm}>确认移除</button>
+                <button class="btn ghost" type="button" disabled=${busy} onClick=${onCancel}>取消</button>
+            </div>
+        </div>` : html`<button class="btn ghost" type="button" disabled=${busy || !job.batchId}
+            aria-label=${`从项目移除… ${row.sourceName}`} onClick=${onRemove}>从项目移除…</button>`}
+    </div>`;
 }
 
 function Recording({group, runId, onSelect, busy, confirming, onRemove, onConfirm, onCancel}) {

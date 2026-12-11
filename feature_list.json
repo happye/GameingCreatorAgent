@@ -515,11 +515,16 @@
             "name": "多素材导入与本机准备队列",
             "first_product": false,
             "delivery_status": "delivered",
-            "implementation_evidence": [],
+            "implementation_evidence": [
+                "tests/test_media_preparation_jobs.py",
+                "tests/test_studio_import_visibility.py",
+                "tests/test_studio_media_preparation_browser.py",
+                "docs/exec-plans/studio-feature-connection.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
-            "acceptance": "停止后从导入记录继续同一批准备，重用录像编号并可预览。准备完成不代表已做内容分析。",
+            "acceptance": "登记时显示文件名。排队、准备中可移除本次导入并在刷新后恢复，不影响同源的其他版本。停止后从导入记录继续同一批准备，重用录像编号并可预览。准备完成不代表已做内容分析。",
             "batches": [
                 "1.2"
             ]

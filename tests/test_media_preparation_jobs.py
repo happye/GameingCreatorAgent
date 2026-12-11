@@ -71,7 +71,9 @@ def test_three_prepared_tasks_live_progress_and_fresh_manager_reads_saved_histor
 ):
     jobs, document, media = preparation
     job = jobs.submit(document)
+    assert job["registeringNames"] == [path.name for path in media.bundles]
     done = wait_job(jobs, job)
+    assert done["registeringNames"] == []
     assert done["status"] == "finished"
     assert "media-batch-progress-v1" not in capsys.readouterr().err
     assert done["progress"]["batchId"] == done["batchId"]
@@ -176,6 +178,16 @@ def test_workspace_resumes_a_batch_frozen_before_its_database(preparation, reque
     monkeypatch.setattr(cli.SqliteTimelineStore, "open", original)
     assert not (project / "timeline.sqlite3").exists()
     batch_id = next((project / "media-batches").iterdir()).name
+    with workspace(jobs.repository) as base:
+        frozen = jobs.catalog(document["project"])["batches"][0]
+        identity = {
+            "project": document["project"],
+            "batchId": batch_id,
+            "runId": frozen["items"][0]["runId"],
+            "removed": True,
+        }
+        assert post(base, "/api/studio/materials", identity, Origin=base)[0] == 400
+        assert not (project / ".studio-removed-materials").exists()
     resume = {"project": document["project"], "resume": batch_id, "timeoutSeconds": 30}
     done = wait_job(jobs, jobs.submit(resume))
     assert done["status"] == "finished"
