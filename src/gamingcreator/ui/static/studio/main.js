@@ -22,7 +22,7 @@ import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
 import {clipSelection, groupRecordings} from "./recordings.js";
 import {unanalyzedBasketNote} from "./guidance.js";
-import {CommandPalette, HubWorkspace, NoProject, attentionItems, focusTarget, sendPrefill} from "./hub.js";
+import {CommandPalette, HubWorkspace, NoProject, attentionItems, useHubNavigation} from "./hub.js";
 
 const html = htm.bind(h);
 const STORE = "studio-v1";
@@ -106,6 +106,7 @@ function App() {
     const leaveDeliver = useCallback(fn => leave(fn, "deliver"), [leave]);
     useEffect(() => {
         const onPaletteKey = (event) => {
+            if (event.isComposing || event.keyCode === 229) return;
             if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === "k" || event.key === "K")) {
                 event.preventDefault(); setPaletteOpen(open => !open);
             }
@@ -703,6 +704,7 @@ function App() {
         void openPreparedProject(projectDialog.path, "assets", undefined, id)
             .then(opened => { if (opened) setProjectDialog(null); }).catch(error => setStatus(error.message));
     };
+    const {navigate, notice, hint} = useHubNavigation(project, workspace, editorLocation);
     const goTo = (target = {}, cap = null) => {
         if (target.href) { if (leave(() => {})) location.href = target.href; return; }
         if (target.panel === "usage") { setUsageOpen(true); return; }
@@ -713,16 +715,19 @@ function App() {
             if (target.dialog === "import") { addMedia(); return; }
             if (target.dialog === "analysis") {
                 const run = target.run || currentRun;
-                if (!run) { setStatus(`${cap?.name || "分析素材"}：请先在素材箱选中一段录像。`); changeWorkspace("assets"); setTimeout(() => focusTarget(".recordings-list"), 0); return; }
-                setProjectDialog({kind: "analysis", path: project, run}); return;
+                if (!run) { setStatus(`${cap?.name || "分析素材"}：请先在素材箱选中一段录像。`); goTo({ws: "assets", focus: ".recordings-list"}); return; }
+                setProjectDialog({kind: "analysis", path: project, run, costs: target.costs}); return;
             }
             setProjectDialog({kind: target.dialog, path: project}); return;
         }
-        if (target.ws) changeWorkspace(target.ws);
-        if (target.text) sendPrefill(target.target, target.text);
-        if (target.focus) setTimeout(() => {
-            if (!focusTarget(target.focus) && (cap?.needs || target.needs)) setStatus(`${cap?.name || "这一项"}：${cap?.needs || target.needs}。`);
-        }, 0);
+        if (!target.ws) return;
+        changeWorkspace(target.ws);
+        if (!project && target.ws === "edit") return;
+        if (target.focus) {
+            const panel = target.tab || target.panel === "insp" ? "insp" : "bin";
+            setLayout(old => ({...old, [panel]: true}));
+            navigate({...target, needs: cap?.needs || target.needs});
+        }
     };
     const attention = attentionItems({project, runs: activeRuns, works: visibleJobs, jobStatus: client.jobStatus});
     const catalog = workCatalog.project === project ? workCatalog.works : [];
@@ -738,7 +743,7 @@ function App() {
         </select></label>
         <p class="hint" role="status">${filterStatus || (workCatalog.project === project ? workCatalog.status : "正在读取作品目录…")}</p>`;
     return html`<div class="shell">
-        <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"}),
+        <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || hint || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"}),
             usageOpen, setUsageOpen, onPalette: () => setPaletteOpen(true), attentionCount: project ? attention.length : 0, onAttention: () => changeWorkspace("home")}} />
         ${visits.current.areas.has("home") && html`<${WorkspacePage} key="home" id="home" active=${workspace === "home"}>
             <${HubWorkspace} project=${project} projectName=${game} runs=${activeRuns} works=${visibleJobs} jobStatus=${client.jobStatus} onGo=${goTo} /><//>`}
@@ -779,7 +784,8 @@ function App() {
             <${PublishWorkspace} key=${scope} active=${workspace === "deliver"} project=${project} workId=${workId} works=${visibleJobs} open=${open.deliver?.project === project ? open.deliver : null} leave=${leaveDeliver} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDeliverDirty} filterControls=${filterControls}
                 onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} /><//>`}
         ${workspace !== "home" && html`<${PanelResizers} layout=${layout} workspace=${workspace} />`}
-        ${paletteOpen && html`<${CommandPalette} onClose=${() => setPaletteOpen(false)} onGo=${goTo} />`}
+        ${notice}
+        ${paletteOpen && html`<${CommandPalette} project=${project} onClose=${() => setPaletteOpen(false)} onGo=${goTo} />`}
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
@@ -790,7 +796,7 @@ function App() {
                     ? html`<${BatchAnalysis} key=${projectDialog.path} project=${projectDialog.path} runs=${activeRuns}
                         onClose=${() => setProjectDialog(null)} onResult=${returnToAnalysis} />`
                     : projectDialog?.kind === "analysis"
-                    ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} onClose=${() => setProjectDialog(null)}
+                    ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} costs=${projectDialog.costs} onClose=${() => setProjectDialog(null)}
                         onDone=${returnToAnalysis} />`
                     : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
                 onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}

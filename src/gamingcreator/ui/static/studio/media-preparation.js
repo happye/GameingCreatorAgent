@@ -159,11 +159,11 @@ function keepSearchInPicker(event) {
     if (event.key === "Enter" && !event.isComposing) event.preventDefault();
 }
 
-export function SelectedAnalysis({project, run, onClose, onDone}) {
+export function SelectedAnalysis({project, run, onClose, onDone, costs}) {
     const row = {runId: run.id, sourceSha256: run.sourceSha256, sourceName: run.sourceName, sourceClock: run.sourceClock};
     return html`<${ProjectDialog} title="分析素材" onClose=${onClose}>
         <p>${run.sourceName}</p>
-        <${AnalysisHandoff} key=${run.id} project=${project} row=${row} onDone=${onDone} direct=${true} />
+        <${AnalysisHandoff} key=${run.id} project=${project} row=${row} onDone=${onDone} direct=${true} costs=${costs} />
     <//>`;
 }
 

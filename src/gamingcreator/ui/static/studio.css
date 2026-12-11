@@ -603,7 +603,10 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .palette li button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; text-align: left; padding: 8px 12px; border: 0; border-radius: var(--r-2); background: none; color: var(--ink-1); }
 .palette li button[aria-selected="true"], .palette li button:hover { background: var(--accent-soft); }
 .palette li small { display: block; color: var(--ink-3); }
-.palette-route { padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: var(--t-sm); display: flex; gap: var(--s-2); align-items: center; }
+.hub-draft { position: fixed; right: 16px; top: 68px; z-index: 30; width: min(380px, 90vw); padding: 14px;
+    background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-3); box-shadow: var(--shadow-2); }
+.hub-draft strong { display: block; max-height: 22vh; overflow: auto; overflow-wrap: anywhere; margin: 10px 0; }
+.palette-route { flex-wrap: wrap; overflow-wrap: anywhere; padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: var(--t-sm); display: flex; gap: var(--s-2); align-items: center; }
 .palette-foot { display: flex; gap: var(--s-3); padding: 8px 16px; border-top: 1px solid var(--line); color: var(--ink-4); font-size: var(--t-xs); }
 kbd { font: 600 10px/1 var(--font-num); padding: 3px 5px; border-radius: 4px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--ink-2); }
 .attention-btn .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--warn); color: #1a1205; font: 700 10px/1 var(--font-num); }

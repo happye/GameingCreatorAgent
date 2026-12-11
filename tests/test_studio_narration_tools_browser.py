@@ -438,7 +438,9 @@ def test_r08_draft_identity_switch_protection(studio_plan, late_result):
     expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
     if late_result == "failure":
         page.evaluate("() => __draftGate[0].reject(new TypeError('late draft fail A'))")
-        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
         expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
         expect(page.get_by_text("late draft fail A", exact=False)).to_have_count(0)
     page.evaluate(
@@ -457,7 +459,9 @@ def test_r08_draft_identity_switch_protection(studio_plan, late_result):
                 charactersPerSecond: 3.5, citations: []
             }), {status: 200, headers: {'Content-Type': 'application/json'}}))"""
         )
-        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
         expect(page.get_by_role("textbox", name="旁白稿")).to_have_value("当前草稿B")
         page.reload()
         page.get_by_role("tab", name="声音", exact=True).click()

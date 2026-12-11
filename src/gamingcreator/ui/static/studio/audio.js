@@ -1251,7 +1251,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                     <button type="button" class="btn ghost" disabled=${draftMode !== "drafted" || !editedAway} aria-label="恢复起草原文" onClick=${restoreOriginal}>恢复起草原文</button>
                     <button type="button" class="btn ghost" aria-label="清除本机草稿" onClick=${clearFreeDraft}>清除本机草稿</button>
                 </div>
-                <label class="form-row">声音<select class="select" value=${voiceId} onChange=${(e) => {
+                <label class="form-row">声音<select class="select local-voice" value=${voiceId} onChange=${(e) => {
                     const value = e.currentTarget.value;
                     setVoiceId(value);
                     persistFreeDraft(text, value);
@@ -1281,7 +1281,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
             ${bgm && html`<label class="check"><input type="checkbox" checked=${audio.mix.ducking === "source-v1"} onChange=${(e) => editing.ops.mix({ducking: e.currentTarget.checked ? "source-v1" : "off"})} /> 游戏声音大时自动压低配乐</label>`}
             <label class="check"><input type="checkbox" checked=${declared} onChange=${(e) => setDeclared(e.currentTarget.checked)} /> 我有权在作品中使用这首音乐</label>
             <div class="actions-row">
-                <button type="button" class="btn ghost" disabled=${!!working} onClick=${() => musicFile.current?.click()}>
+                <button type="button" class="btn ghost import-local-music" disabled=${!!working} onClick=${() => musicFile.current?.click()}>
                     ${working === "music" ? "正在导入…" : "导入并使用本机音乐"}
                 </button>
                 ${bgm && html`<button type="button" class="btn ghost" disabled=${!!working} onClick=${() => selectMusic(null)}>移除配乐</button>`}

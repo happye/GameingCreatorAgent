@@ -176,6 +176,7 @@ function mixedActionLabels(proposal, projection, original, fps) {
 export function ReasoningDock({editing, onPreview, onOverlayPreview = noop, mode = "edit", follow}) {
     const [text, setText] = useState("");
     usePrefill("reasoning", setText);
+    useLayoutEffect(() => setText(""), [editing.project, editing.base?.jobId, editing.base?.planId]);
     const [restoring, setRestoring] = useState(null);
     const scoped = mode === "scoped-replacement";
     const targetIndex = scoped ? editing.clips.findIndex(clip => clip.clipId === editing.selectedId) : -1;

@@ -1,0 +1,110 @@
+"""Palette handoffs with real local plans. No provider requests are allowed."""
+
+from test_studio_planning_browser import planning, service, studio  # noqa: F401
+from test_studio_works_browser import new_work
+
+
+def palette(page, text):
+    page.keyboard.press("Control+k")
+    command = page.get_by_label("命令输入", exact=True)
+    command.fill(text)
+    return command
+
+
+def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
+    page, expect = studio.page, studio.expect
+    page.get_by_title("显示或隐藏素材箱").click()
+    page.get_by_title("显示或隐藏检查器").click()
+    page.get_by_role("tab", name="总览", exact=True).click()
+    expect(page.locator(".cap")).to_have_count(46)
+    expect(page.locator(".hub-stats")).to_contain_text("3 项仅命令行")
+    page.locator('[data-capability="P017"] button').click()
+    mode = page.get_by_label("搜索方式", exact=True)
+    expect(mode).to_have_value("detail")
+    expect(mode).to_be_focused()
+    palette(page, "P014").press("Enter")
+    expect(mode).to_have_value("sentence")
+    expect(page.get_by_label("搜索片段", exact=True)).to_be_focused()
+    command = palette(page, "找二段跳接空中攻击")
+    command.evaluate("""el => el.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'Enter', isComposing:true, bubbles:true}))""")
+    expect(command).to_be_visible()
+    command.press("Enter")
+    expect(page.get_by_label("搜索片段", exact=True)).to_have_value("找二段跳接空中攻击")
+    palette(page, "一句话需求").press("Enter")
+    expect(page.get_by_label("一句话需求", exact=True)).to_be_focused()
+    palette(page, "P025").press("Enter")
+    expect(page.get_by_role("tab", name="声音", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_label("旁白稿来源")).to_be_visible()
+    palette(page, "字幕").press("Enter")
+    expect(page.locator(".subtitle-choice")).to_be_focused()
+    palette(page, "P012").press("Enter")
+    highlight = page.get_by_label("逐词高亮预览", exact=True)
+    if page.locator(".subtitle-choice").input_value() == "none":
+        expect(page.locator(".topbar .status")).to_contain_text("先选择导出字幕")
+        expect(page.locator(".subtitle-choice")).to_be_focused()
+    else:
+        expect(highlight).to_be_focused()
+    palette(page, "P020").press("Enter")
+    expect(page.get_by_label("类型", exact=True)).to_be_focused()
+    expect(page.locator(".topbar .status")).to_contain_text("活动投稿")
+    page.get_by_label("类型", exact=True).select_option("campaign")
+    palette(page, "P020").press("Enter")
+    expect(page.locator(".campaign-notes")).to_be_focused()
+    expect(page.locator(".topbar .status")).not_to_contain_text("活动投稿")
+    for cap, command in [
+        ("C-INV", "gamingcreator inventory-sources"),
+        ("C-STAT", "gamingcreator prepare-static-observation-generation"),
+        ("P039", "scripts/build-app.ps1"),
+    ]:
+        palette(page, cap).press("Enter")
+        expect(page.locator(".palette-route")).to_contain_text(command)
+        page.keyboard.press("Escape")
+    assert not studio.ctx.transport.calls
+
+
+def test_palette_offers_local_preview_without_sending_or_applying(studio):  # noqa: F811
+    page, expect = studio.page, studio.expect
+    page.get_by_label("创作助手模式").select_option("ai")
+    local = page.get_by_label("一句话修改镜头", exact=True)
+    palette(page, "删掉第2个镜头").press("Enter")
+    expect(local).to_have_value("删掉第2个镜头")
+    expect(local).to_be_focused()
+    expect(page.get_by_text("方案原样", exact=True)).to_be_visible()
+    page.get_by_role("button", name="预览改动", exact=True).click()
+    expect(page.locator(".assistant")).to_contain_text("将会")
+    page.locator(".assistant").get_by_role("button", name="取消", exact=True).click()
+    palette(page, "删掉第6个镜头").press("Enter")
+    expect(local).to_have_value("删掉第6个镜头")
+    page.get_by_role("button", name="预览改动", exact=True).click()
+    expect(page.locator(".assistant")).to_contain_text("没有改动")
+    palette(page, "再来一个思路")
+    page.get_by_role("option", name="填入 AI 创作对话").click()
+    expect(page.get_by_label("创作对话需求")).to_have_value("再来一个思路")
+    assert not studio.ctx.transport.calls
+
+
+def test_unbound_command_needs_consent_after_work_switch(studio):  # noqa: F811
+    page, expect = studio.page, studio.expect
+    new_work(studio)
+    expect(page.locator(".plan")).to_have_count(0)
+    palette(page, "删掉第2个镜头").press("Enter")
+    notice = page.locator(".hub-draft")
+    expect(notice).to_contain_text("删掉第2个镜头")
+    page.evaluate("Date.now = ((now) => () => now() + 20000)(Date.now)")
+    page.get_by_label("当前作品").select_option("")
+    local = page.get_by_label("一句话修改镜头", exact=True)
+    expect(local).to_be_enabled()
+    expect(local).to_have_value("")
+    expect(notice).to_be_visible()
+    notice.get_by_text("填入当前方案").click()
+    expect(local).to_have_value("删掉第2个镜头")
+    expect(notice).to_have_count(0)
+    new_work(studio)
+    expect(local).to_have_value("")
+    palette(page, "整体放慢").press("Enter")
+    notice.get_by_text("取消预填").click()
+    expect(notice).to_have_count(0)
+    assert not studio.ctx.transport.calls

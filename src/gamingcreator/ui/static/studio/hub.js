@@ -2,7 +2,7 @@
 // and a Ctrl+K palette that routes a sentence to the cheapest existing path (rule → search → AI).
 // Nothing here calls a model or writes project data; it only navigates to existing panels.
 import {h} from "../vendor/preact.module.js";
-import {useEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import {api} from "./api.js";
 
@@ -21,57 +21,57 @@ export const CAPABILITIES = [
     {id: "C-INV", stage: "素材准备", name: "素材盘点与共用画面", summary: "盘点本机录像并发现多段录像共用的画面。", status: "cli", cli: "gamingcreator inventory-sources", plan: "UI-C3"},
     {id: "P003", stage: "理解与检索", name: "分析素材（视觉模型）", summary: "抽帧核对费用、明确确认后发送；进度、账本和失败接续都可查看。", status: "delivered", go: {dialog: "analysis"}, needs: "先选中录像"},
     {id: "P008", stage: "理解与检索", name: "批量分析与复用", summary: "一次勾选多段，逐条确认；已有分析窗口本机复用，不重复付费。", status: "partial", go: {dialog: "batch"}},
-    {id: "P012", stage: "理解与检索", name: "本地语音识别", summary: "本机 ASR 生成逐字稿，可按台词回看和入篮。", status: "delivered", go: {dialog: "analysis"}, needs: "先选中录像"},
+    {id: "P012", stage: "理解与检索", name: "本地语音识别", summary: "在导出页启用字幕和逐词高亮预览，选择已分析录像进行本机识别。", status: "delivered", go: {ws: "edit", tab: "export", focus: "[aria-label='逐词高亮预览']", fallback: ".subtitle-choice", tip: "启用逐词高亮预览后可选录像与本机识别模型。"}, needs: "先选择导出字幕，再启用逐词高亮预览。"},
     {id: "P009", stage: "理解与检索", name: "画面文字（OCR）", summary: "本机识别画面里的文字，按文字定位镜头。", status: "delivered", go: {ws: "assets", focus: ".frame-text button"}},
     {id: "P013", stage: "理解与检索", name: "语义时间线", summary: "按事件浏览整段录像，J/L 跳段，B 入篮。", status: "delivered", go: {ws: "assets", focus: "[aria-label='时间轴']"}, needs: "需要已分析的录像"},
-    {id: "P014", stage: "理解与检索", name: "一句话找片段", summary: "关键词或一句话，在当前或全部录像里混合检索。", status: "delivered", go: {ws: "assets", focus: "[aria-label='搜索片段']"}},
-    {id: "P017", stage: "理解与检索", name: "细节条件核对", summary: "按人物、持有物、动作前后关系核对已存证据。", status: "partial", go: {ws: "assets", focus: "[aria-label='搜索方式']"}},
-    {id: "P016", stage: "理解与检索", name: "多帧动作与证据", summary: "检查器里看采样帧、证据时刻和事件描述。", status: "partial", go: {ws: "assets", focus: "[aria-label='检查器']"}, needs: "先在时间轴选中片段"},
-    {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "按项目列出缺少的玩法或主题，一键去找或补拍。", status: "partial", go: {ws: "assets", focus: ".gap-find, .media-bin-tools details"}},
-    {id: "P018", stage: "理解与检索", name: "游戏知识库", summary: "导入 Wiki、补丁说明、截图或 PDF，起草旁白时引用。", status: "partial", go: {ws: "edit", focus: ".knowledge-panel"}, needs: "打开一个方案后在检查器「声音」页"},
+    {id: "P014", stage: "理解与检索", name: "一句话找片段", summary: "关键词或一句话，在当前或全部录像里混合检索。", status: "delivered", go: {ws: "assets", search: "sentence", focus: "[aria-label='搜索片段']"}},
+    {id: "P017", stage: "理解与检索", name: "细节条件核对", summary: "按人物、持有物、动作前后关系核对已存证据。", status: "partial", go: {ws: "assets", search: "detail", focus: "[aria-label='搜索方式']"}},
+    {id: "P016", stage: "理解与检索", name: "多帧动作与证据", summary: "检查器里看采样帧、证据时刻和事件描述。", status: "partial", go: {ws: "assets", panel: "insp", focus: ".sample-frame", fallback: ".analysis-interval"}, needs: "请在时间轴点选有采样帧的分析片段。"},
+    {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "partial", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
+    {id: "P018", stage: "理解与检索", name: "游戏知识库", summary: "导入 Wiki、补丁说明、截图或 PDF，起草旁白时引用。", status: "partial", go: {ws: "edit", tab: "sound", focus: ".knowledge-panel"}, needs: "打开一个方案后在检查器「声音」页"},
     {id: "C-STAT", stage: "理解与检索", name: "静态画面观察", summary: "单帧观察的准备、发送、续跑和检索。", status: "cli", cli: "gamingcreator prepare-static-observation-generation", plan: "UI-C2"},
-    {id: "P019", stage: "创作规划", name: "一句话需求", summary: "一句话转成类型、时长、平台和受众，可再细调。", status: "partial", go: {ws: "edit", focus: "[aria-label='需求与方案']"}},
+    {id: "P019", stage: "创作规划", name: "一句话需求", summary: "一句话转成类型、时长、平台和受众，可再细调。", status: "partial", go: {ws: "edit", focus: "[aria-label='一句话需求']"}},
     {id: "P043", stage: "创作规划", name: "七种创作模式", summary: "玩法展示、活动投稿、攻略、解说、实况精剪、高光、广告。", status: "partial", go: {ws: "edit", focus: "[aria-label='类型']"}},
-    {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "生成 1–3 套结构，最多四窗并排预览后再选用。", status: "partial", go: {ws: "edit", focus: "[aria-label='需求与方案']"}},
-    {id: "P-DYN", stage: "创作规划", name: "AI 动态策划", summary: "长素材先在本机筛候选，再由 AI 安排主题，预算内自动。", status: "partial", go: {ws: "edit", focus: "[aria-label='AI动态策划']"}},
-    {id: "P020", stage: "创作规划", name: "活动规则", summary: "登记活动规则备忘并检查投稿条件。", status: "partial", go: {ws: "edit", focus: ".rules-result, [aria-label='需求与方案']"}, also: {href: "/creation", label: "旧版规则解析"}},
+    {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "逐套预览剪法和片源，有两套后可对照差异。", status: "partial", go: {ws: "edit", focus: ".proposal-comparison", fallback: ".preview-proposal"}, needs: "先预览两套方案，才能对照差异。"},
+    {id: "P-DYN", stage: "创作规划", name: "AI 动态策划", summary: "长素材先在本机筛候选，再由 AI 安排主题，预算内自动。", status: "partial", go: {ws: "edit", focus: "[aria-label='AI动态策划']", fallback: ".preview-proposal"}, needs: "先生成可用方案，再展开 AI 动态策划。"},
+    {id: "P020", stage: "创作规划", name: "活动规则", summary: "活动投稿可保存一份备忘，投稿前人工核对。", status: "partial", go: {ws: "edit", focus: ".campaign-notes"}, needs: "请先把类型选为活动投稿，再填写可选备忘"},
     {id: "M-MAN", stage: "创作规划", name: "手动选段直接剪辑", summary: "不分析也能标入出点、排序后直接出片。", status: "ready", go: {ws: "assets", focus: "#manual-selection, [aria-controls='manual-selection']"}, needs: "先选中录像"},
     {id: "F008", stage: "创作规划", name: "片段篮", summary: "把搜到或选中的片段放进篮里，只用篮里的片段生成方案。", status: "delivered", go: {ws: "assets", focus: ".basket"}},
-    {id: "P027", stage: "剪辑制作", name: "镜头编辑", summary: "裁剪、换镜、调速、转场，拖动时间轴，随时撤销。", status: "partial", go: {ws: "edit", focus: "[aria-label='镜头编辑']"}, needs: "打开一个方案或剪辑版本"},
-    {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机规则免费执行。", status: "partial", go: {ws: "edit", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
-    {id: "P-AI", stage: "剪辑制作", name: "AI 换镜、插入与组合剪辑", summary: "按描述换镜或插入片段，预算内自动，应用前可预览。", status: "partial", go: {ws: "edit", focus: "[aria-label='创作助手模式']"}, needs: "打开一个方案"},
-    {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "partial", go: {ws: "edit", focus: "[aria-label='导出状态']"}, needs: "打开一个方案"},
-    {id: "P033", stage: "剪辑制作", name: "专业剪辑软件交接", summary: "导出 FCPXML/OTIO 时间线，给 PR/达芬奇继续剪。", status: "partial", go: {ws: "edit", focus: "[aria-label='时间线下载状态']"}, needs: "打开一个方案"},
-    {id: "M-VER", stage: "剪辑制作", name: "版本与草稿", summary: "保存版本、切页和刷新后恢复草稿。", status: "ready", go: {ws: "edit", focus: "[aria-label='版本保存状态']"}, needs: "打开一个方案"},
-    {id: "P025", stage: "声音与字幕", name: "解说稿", summary: "AI 起草或导入 TXT/MD/DOCX/PDF 稿件，按段确认。", status: "partial", go: {ws: "edit", focus: "[aria-label='旁白稿']"}, needs: "打开一个方案"},
-    {id: "P026", stage: "声音与字幕", name: "本机配音", summary: "免费本机声音合成，按镜头旁白可单独改。", status: "partial", go: {ws: "edit", focus: "[aria-label='待合成声音'], [aria-label='选中镜头旁白']"}, needs: "打开一个方案"},
-    {id: "P029", stage: "声音与字幕", name: "字幕", summary: "按旁白生成字幕，单条修改并预览。", status: "partial", go: {ws: "edit", focus: "[aria-label='字幕预览']"}, needs: "打开一个方案"},
-    {id: "P030", stage: "声音与字幕", name: "配乐与节拍", summary: "选本机音乐，按节拍对齐剪辑点。", status: "partial", go: {ws: "edit", focus: "[aria-label='选择本机音乐']"}, needs: "打开一个方案"},
-    {id: "P031", stage: "发布分发", name: "封面、标题与文案", summary: "挑封面帧，AI 起草标题简介标签，预算内自动。", status: "partial", go: {ws: "deliver", focus: "[aria-label='发布信息']"}, needs: "先有一条成片"},
+    {id: "P027", stage: "剪辑制作", name: "镜头编辑", summary: "裁剪、换镜、调速、转场，拖动时间轴，随时撤销。", status: "partial", go: {ws: "edit", tab: "shot", focus: "[aria-label='镜头编辑']"}, needs: "打开一个方案或剪辑版本"},
+    {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机免费预览，确认后应用。", status: "partial", go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
+    {id: "P-AI", stage: "剪辑制作", name: "AI 换镜、插入与组合剪辑", summary: "按描述换镜或插入片段，预算内自动，应用前可预览。", status: "partial", go: {ws: "edit", mode: "ai", focus: "[aria-label='创作助手模式']"}, needs: "打开一个方案"},
+    {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "partial", go: {ws: "edit", focus: ".export-movie"}, needs: "打开一个方案"},
+    {id: "P033", stage: "剪辑制作", name: "专业剪辑软件交接", summary: "导出 FCPXML/OTIO 时间线，给 PR/达芬奇继续剪。", status: "partial", go: {ws: "edit", tab: "export", focus: "[aria-label='时间线下载状态']"}, needs: "打开一个方案"},
+    {id: "M-VER", stage: "剪辑制作", name: "版本与草稿", summary: "保存版本、切页和刷新后恢复草稿。", status: "ready", go: {ws: "edit", tab: "export", focus: "[aria-label='版本保存状态']"}, needs: "打开一个方案"},
+    {id: "P025", stage: "声音与字幕", name: "解说稿", summary: "AI 起草或导入 TXT/MD/DOCX/PDF 稿件，按段确认。", status: "partial", go: {ws: "edit", tab: "sound", focus: "[aria-label='旁白稿来源']"}, needs: "打开一个方案"},
+    {id: "P026", stage: "声音与字幕", name: "本机配音", summary: "免费本机声音合成，按镜头旁白可单独改。", status: "partial", go: {ws: "edit", tab: "sound", focus: "[aria-label='待合成声音'], .local-voice", fallback: "[aria-label='旁白稿来源']"}, needs: "打开方案并准备旁白稿后选择本机声音。"},
+    {id: "P029", stage: "声音与字幕", name: "字幕", summary: "按旁白生成字幕，单条修改并预览。", status: "partial", go: {ws: "edit", tab: "export", focus: ".subtitle-choice"}, needs: "打开一个方案"},
+    {id: "P030", stage: "声音与字幕", name: "配乐与节拍", summary: "选本机音乐，按节拍对齐剪辑点。", status: "partial", go: {ws: "edit", tab: "sound", focus: ".import-local-music"}, needs: "打开一个方案"},
+    {id: "P031", stage: "发布分发", name: "封面、标题与文案", summary: "挑封面帧，AI 起草标题简介标签，预算内自动。", status: "partial", go: {ws: "deliver", panel: "insp", focus: ".publication-title"}, needs: "先有一条成片"},
     {id: "P034", stage: "发布分发", name: "多平台规格与派生版本", summary: "B站、抖音、快手、小红书，一稿多平台按规格派生。", status: "partial", go: {ws: "deliver", focus: "[aria-label='平台包']"}, needs: "先有一条成片"},
     {id: "P036", stage: "发布分发", name: "发布包与投稿前检查", summary: "七项 ZIP 包，校验后下载或保存到本机导出目录。", status: "partial", go: {ws: "deliver", focus: "[aria-label='平台包状态'], [aria-label='平台包']"}, needs: "先有一条成片"},
     {id: "P042", stage: "发布分发", name: "发布成效反馈", summary: "登记播放与点击数据，下一次策划可引用。", status: "partial", go: {ws: "deliver", focus: ".publication-feedback"}, needs: "先有发布包"},
-    {id: "P038", stage: "发布分发", name: "审核与模拟发布", summary: "团队审核流与沙箱发布；真实平台发布需单独授权。", status: "partial", go: {ws: "deliver", focus: "[aria-label='发布包审核']"}},
+    {id: "P038", stage: "发布分发", name: "审核与模拟发布", summary: "团队审核流与沙箱发布；真实平台发布需单独授权。", status: "partial", go: {ws: "deliver", focus: "[aria-label='发布包审核']"}, needs: "先在发布页选中已生成的平台包"},
     {id: "P015", stage: "质量与验收", name: "十槽检索验收", summary: "冻结查询、人工标注，核对前 10 名可用率。", status: "partial", go: {href: "/acceptance"}},
-    {id: "M-TEN", stage: "质量与验收", name: "回看前 10 名", summary: "日常搜索结果按固定十槽回看并导出人工判断。", status: "partial", go: {ws: "assets", focus: ".search-review, [aria-label='搜索片段']"}},
-    {id: "M-COST", stage: "质量与验收", name: "分析费用记录", summary: "每次付费分析的报价、实际费用和未知费用。", status: "ready", go: {dialog: "analysis"}, needs: "先选中录像"},
+    {id: "M-TEN", stage: "质量与验收", name: "回看前 10 名", summary: "日常搜索结果按固定十槽回看并导出人工判断。", status: "partial", go: {ws: "assets", search: "sentence", focus: ".search-review, [aria-label='搜索片段']"}},
+    {id: "M-COST", stage: "质量与验收", name: "分析费用记录", summary: "查看所选录像和项目的精分析账本，区分已知金额和未知费用。", status: "ready", go: {dialog: "analysis", costs: true}, needs: "先选中录像"},
     {id: "C-READY", stage: "质量与验收", name: "验收就绪与覆盖报告", summary: "关联分析后读取验收就绪汇总；覆盖缺口在素材页。", status: "partial", go: {href: "/acceptance"}, also: {cli: "gamingcreator acceptance-readiness"}},
     {id: "P050", stage: "账户与团队", name: "套餐与用量", summary: "本机用量、套餐功能和水印。", status: "partial", go: {panel: "usage"}},
-    {id: "P051", stage: "账户与团队", name: "团队与品牌模板", summary: "成员、角色、品牌文案和配乐库。", status: "partial", go: {ws: "deliver", focus: "[aria-label='团队与品牌']"}},
+    {id: "P051", stage: "账户与团队", name: "团队与品牌模板", summary: "成员、角色、品牌文案和配乐库。", status: "partial", go: {ws: "deliver", panel: "insp", focus: "[aria-label='团队与品牌']"}},
     {id: "P039", stage: "账户与团队", name: "Windows 便携版", summary: "构建便携包，干净机器安装后启动工作台。", status: "cli", cli: "scripts/build-app.ps1", plan: "J3"},
 ];
 
-const STATUS_LABEL = {delivered: ["已交付", "ok"], ready: ["可用", "ok"], partial: ["可用 · 待验收", "warn"], cli: ["仅命令行", "bad"]};
+const STATUS_LABEL = {delivered: ["已交付", "ok"], ready: ["可用", "ok"], partial: ["部分实现", "warn"], cli: ["仅命令行", "bad"]};
 
-// Route preview for free text, mirroring the runtime's order: rules first, then local search, then AI.
-const RULE = /(第\s*[\d一二两三四五六七八九十]+\s*(个|段)?(镜头|片段)?|最后一(个|段)|整体|全部镜头|所有镜头|前\s*[\d一二两三]+\s*秒|开头|结尾|片尾|片头).*(删|去掉|剪|慢|快|加速|减速|倍速|移|挪|放到|交换|对调|缩短|转场|淡化|原速)|(去掉|加上?)(交叉)?(淡化|转场)/;
-const SEARCH = /(找|搜|哪里|哪段|片段|画面|镜头里|出现|打出|释放)/;
+// This only orders destinations. The timeline preview validates against the actual open plan.
+const SEARCH = /^(帮我|请|想要|我想)?(找|搜|查|哪里|哪段)|出现在哪|在哪一段/;
+const EDIT = /删|移到|放到|挪到|剪掉|去掉|加速|放慢|慢放|倍速|半速|交换|转场|缩短|快放/;
 export function routeText(text) {
     const value = text.trim();
     if (!value) return null;
-    if (RULE.test(value)) return {kind: "rule", label: "本机规则 · 免费 · 不调用模型", target: "assistant"};
-    if (SEARCH.test(value)) return {kind: "search", label: "本机检索 · 免费", target: "search"};
-    return {kind: "ai", label: "AI 创作助手 · 预算内自动，超出会先问你", target: "assistant"};
+    if (SEARCH.test(value)) return {kind: "search"};
+    if (EDIT.test(value)) return {kind: "preview", label: "先试本机预览 · 确认后才修改"};
+    return {kind: "choose", label: "请选择用途 · 只填入文字，不自动执行"};
 }
 
 function matches(cap, query) {
@@ -145,7 +145,7 @@ export function HubWorkspace({project, projectName, runs, works, jobStatus, onGo
         <div class="hub-inner">
             <header class="hub-hero">
                 <div><h1>${projectName || "Gaming Creator 工作台"}</h1>
-                    <p>从本机录像到可发布成片：先处理下面需要你的事项，或在「全部功能」里直接打开任何一项。按 <kbd>Ctrl</kbd> <kbd>K</kbd> 可随时搜索功能或输入一句话指令。</p></div>
+                    <p>从本机录像到可发布成片：先处理下面需要你的事项，或在「全部功能」里查看各项入口和使用条件。按 <kbd>Ctrl</kbd> <kbd>K</kbd> 可随时搜索功能或输入一句话指令。</p></div>
                 <input class="input hub-search" type="search" placeholder="搜索功能，例如：字幕、发布包、缺口" aria-label="搜索功能"
                     value=${query} onInput=${e => setQuery(e.currentTarget.value)} />
             </header>
@@ -153,7 +153,7 @@ export function HubWorkspace({project, projectName, runs, works, jobStatus, onGo
                 <div class="stat"><b>${runs.length}</b><span>录像 · ${analyzed} 段已分析</span></div>
                 <div class="stat"><b>${works.filter(j => j.status === "completed").length}</b><span>已完成的作品任务</span></div>
                 <div class=${`stat${items.length ? " attention" : ""}`}><b>${items.length}</b><span>需要你处理</span></div>
-                <div class="stat"><b>${CAPABILITIES.length - cliOnly}/${CAPABILITIES.length}</b><span>功能已在工作台可点开</span></div>
+                <div class="stat"><b>${CAPABILITIES.length}</b><span>项功能 · 其中 ${cliOnly} 项仅命令行</span></div>
             </section>
             <section class="hub-section" aria-label="需要你处理">
                 <h2>需要你处理 <small>只列出等你决定或可以继续的事</small></h2>
@@ -195,29 +195,38 @@ export function NoProject({area, onNew, onOpen}) {
     </div>`;
 }
 
-export function CommandPalette({onClose, onGo}) {
+export function CommandPalette({project, onClose, onGo}) {
     const [query, setQuery] = useState("");
     const [index, setIndex] = useState(0);
     const input = useRef(null);
     useEffect(() => { input.current?.focus(); }, []);
     const route = routeText(query);
+    const [info, setInfo] = useState(null);
     const entries = useMemo(() => {
-        const text = query.trim();
-        const caps = CAPABILITIES.filter(cap => matches(cap, query)).slice(0, 12)
-            .map(cap => ({key: cap.id, title: cap.name, hint: `${cap.stage} · ${STATUS_LABEL[cap.status][0]}`, go: cap.go || {}, cap}));
-        const sentences = [];
-        if (route) {
-            if (route.target === "assistant") sentences.push({key: "assist", title: `交给剪辑助手：${text}`, hint: route.label,
-                go: {ws: "edit", focus: route.kind === "ai" ? "[aria-label='创作对话需求'], [aria-label='一句话修改镜头']" : "[aria-label='一句话修改镜头']",
-                    text, target: route.kind === "ai" ? "assistant-ai" : "assistant", needs: "打开一个方案后可用"}});
-            sentences.push({key: "search", title: `按内容找片段：${text}`, hint: "本机检索 · 免费", go: {ws: "assets", focus: "[aria-label='搜索片段']", text, target: "search"}});
-        }
-        // A short word that names a feature ("字幕") is a lookup; a sentence or a rule command goes to the assistant first.
-        const lookup = route?.kind === "ai" && text.length <= 6 && caps.some(entry => entry.cap.name.includes(text));
-        return lookup ? [...caps, ...sentences] : [...sentences, ...caps];
+        const text = query.trim(), q = text.toLowerCase();
+        const exact = cap => [cap.id, cap.name].some(v => v.toLowerCase() === q);
+        const caps = CAPABILITIES.filter(cap => matches(cap, query))
+            .sort((a, b) => Number(exact(b)) - Number(exact(a))).slice(0, 12)
+            .map(cap => ({key: cap.id, title: cap.name, hint: `${cap.stage} · ${STATUS_LABEL[cap.status][0]}`, go: cap.go, cap}));
+        if (!route) return caps;
+        const local = {key: "assist", title: "预览本机剪辑指令", hint: route.kind === "preview" ? route.label : "在当前方案中核对能否执行 · 免费",
+            go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']", text, target: "assistant"}};
+        const search = {key: "search", title: "按内容找片段", hint: "本机找片 · 填入后再搜索",
+            go: {ws: "assets", search: "sentence", focus: "[aria-label='搜索片段']", text}};
+        const ai = {key: "ai", title: "填入 AI 创作对话", hint: "仅填入 · 提交对话可能收费",
+            go: {ws: "edit", mode: "ai", focus: "[aria-label='创作对话需求']", text, target: "reasoning"}};
+        const actions = route.kind === "search" ? [search, local, ai] : [local, search, ai];
+        const lookup = caps.some(({cap}) => exact(cap) || cap.name.toLowerCase().includes(q));
+        return lookup ? [...caps, ...actions] : [...actions, ...caps];
     }, [query]);
-    const choose = entry => { if (entry) { onClose(); onGo(entry.go, entry.cap); } };
+    const choose = entry => {
+        if (!entry) return;
+        if (entry.cap?.cli) { setInfo(entry.cap); return; }
+        if (!project && entry.go?.text) { setInfo({needsProject: true}); return; }
+        onClose(); onGo(entry.go, entry.cap);
+    };
     const onKey = event => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") { event.preventDefault(); onClose(); }
         else if (event.key === "ArrowDown") { event.preventDefault(); setIndex(i => Math.min(entries.length - 1, i + 1)); }
         else if (event.key === "ArrowUp") { event.preventDefault(); setIndex(i => Math.max(0, i - 1)); }
@@ -226,8 +235,13 @@ export function CommandPalette({onClose, onGo}) {
     return html`<div class="palette-backdrop" onClick=${e => { if (e.target === e.currentTarget) onClose(); }}>
         <div class="palette" role="dialog" aria-modal="true" aria-label="搜索功能或输入指令">
             <input ref=${input} value=${query} placeholder="搜索功能，或输入一句话：删掉第3个镜头 / 找二段跳接空中攻击"
-                aria-label="命令输入" onInput=${e => { setQuery(e.currentTarget.value); setIndex(0); }} onKeyDown=${onKey} />
-            ${route && html`<div class="palette-route"><span class=${`badge ${route.kind === "ai" ? "warn" : "ok"}`}>路由</span>${route.label}</div>`}
+                aria-label="命令输入" onInput=${e => { setQuery(e.currentTarget.value); setIndex(0); setInfo(null); }} onKeyDown=${onKey} />
+            ${info?.needsProject ? html`<div class="palette-route" role="status">请先打开项目，当前文字尚未发送。
+                <button class="btn ghost" onClick=${() => { onClose(); onGo({dialog: "open"}); }}>打开已有项目</button>
+                <button class="btn ghost" onClick=${() => { onClose(); onGo({dialog: "new"}); }}>新建项目</button></div>`
+                : info ? html`<div class="palette-route" role="status"><strong>${info.name} · 仅命令行</strong>
+                <code class="cap-cli">${info.cli}</code>未执行命令。</div>`
+                : route && html`<div class="palette-route">${entries[index]?.cap ? "打开功能或查看使用条件" : route.kind === "choose" ? route.label : "只填入文字，不自动执行"}</div>`}
             <ul role="listbox">${entries.map((entry, i) => html`<li key=${entry.key}>
                 <button type="button" role="option" aria-selected=${i === index} onMouseEnter=${() => setIndex(i)} onClick=${() => choose(entry)}>
                     <span>${entry.title}<small>${entry.hint}</small></span>${entry.cap?.status === "cli" ? html`<span class="badge bad">仅命令行</span>` : null}
@@ -237,38 +251,103 @@ export function CommandPalette({onClose, onGo}) {
     </div>`;
 }
 
-// Focus the first matching element once its workspace is visible; flash it so the eye lands there.
-export function focusTarget(selector, attempts = 20) {
-    const found = selector && [...document.querySelectorAll(selector)].find(el => el.offsetParent !== null || el.getClientRects().length);
-    if (!found) {
-        if (attempts > 0) setTimeout(() => focusTarget(selector, attempts - 1), 80);
-        return false;
-    }
-    found.scrollIntoView({block: "center", behavior: "smooth"});
-    const focusable = found.matches("input, select, textarea, button, a, [tabindex]") ? found : found.querySelector("input, select, textarea, button, a, [tabindex]");
-    focusable?.focus({preventScroll: true});
-    found.animate?.([{boxShadow: "0 0 0 3px rgba(139,124,255,.75)"}, {boxShadow: "0 0 0 3px rgba(139,124,255,0)"}], {duration: 1400, easing: "ease-out"});
-    return true;
-}
-
-// Hand text from the palette to a panel that may mount later (the edit dock needs an open plan).
-let pendingPrefill = null;
-export function sendPrefill(target, text) {
-    pendingPrefill = {target, text, at: Date.now()};
-    window.dispatchEvent(new CustomEvent("gc:prefill", {detail: pendingPrefill}));
+// Hand off only to mounted panels. A missing receiver cannot consume another project's text later.
+function sendPrefill(target, text) {
+    const event = new CustomEvent("gc:prefill", {cancelable: true, detail: {target, text}});
+    return !window.dispatchEvent(event);
 }
 export function usePrefill(target, apply) {
     const latest = useRef(apply);
     latest.current = apply;
-    useEffect(() => {
-        const take = detail => {
-            if (detail?.target !== target || Date.now() - detail.at > 15000) return;
-            pendingPrefill = null;
-            latest.current(detail.text);
+    useLayoutEffect(() => {
+        const listener = event => {
+            if (event.defaultPrevented || event.detail.target !== target) return;
+            if (latest.current(event.detail.text) !== false) event.preventDefault();
         };
-        take(pendingPrefill);
-        const listener = event => take(event.detail);
         window.addEventListener("gc:prefill", listener);
         return () => window.removeEventListener("gc:prefill", listener);
     }, [target]);
+}
+
+function focusTarget(root, selector) {
+    const found = [...root.querySelectorAll(selector)].find(el => !el.closest("[hidden]"));
+    if (!found) return false;
+    for (let el = found; el && el !== root; el = el.parentElement) {
+        if (el.tagName === "DETAILS") el.open = true;
+    }
+    if (!found.getClientRects().length || found.matches(":disabled")) return false;
+    const controls = "input, select, textarea, button, a, summary, [tabindex]";
+    const control = found.matches(controls) ? found : [...found.querySelectorAll(controls)]
+        .find(el => el.getClientRects().length && !el.matches(":disabled"));
+    found.scrollIntoView({block: "center"});
+    if (!control) found.tabIndex = -1;
+    (control || found).focus({preventScroll: true});
+    found.animate?.([{boxShadow: "0 0 0 3px rgba(139,124,255,.75)"}, {boxShadow: "0 0 0 3px transparent"}], {duration: 1400});
+    return true;
+}
+
+function samePlan(a, b) {
+    return !!a?.id && !!a.planId && ["project", "workId", "id", "planId"].every(k => a[k] === b?.[k]);
+}
+
+export function useHubNavigation(project, workspace, editorLocation) {
+    const [hint, setHint] = useState("");
+    useLayoutEffect(() => setHint(""), [workspace, project]);
+    useEffect(() => {
+        if (!hint) return;
+        const timeout = setTimeout(() => setHint(""), 8000);
+        return () => clearTimeout(timeout);
+    }, [hint]);
+    const [request, setRequest] = useState(null);
+    const [draft, setDraft] = useState(null);
+    const navigate = target => {
+        setHint("");
+        if (target.target) setDraft(null);
+        setRequest({...target, project, origin: editorLocation.current});
+    };
+    useLayoutEffect(() => { setDraft(null); setRequest(null); }, [project]);
+    useLayoutEffect(() => {
+        if (!request) return;
+        if (project !== request.project || workspace !== request.ws) { setRequest(null); return; }
+        const root = document.querySelector(`[data-workspace="${workspace}"]:not([hidden])`);
+        let timer, attempts = 0, prepared = false;
+        const attempt = () => {
+            const retry = () => {
+                if (++attempts < 20) { timer = setTimeout(attempt, 80); return; }
+                if (request.target) setDraft({...request, problem: "当前模式暂不可用，请先处理预览或选择可编辑的方案。"});
+                else {
+                    setHint(request.needs || "当前内容尚未就绪，请先选择录像或方案。");
+                    if (request.fallback && focusTarget(root, request.fallback)) return setRequest(null);
+                    if (request.focus === ".campaign-notes") focusTarget(root, "[aria-label='类型']");
+                    else if (workspace === "deliver") focusTarget(root, "[aria-label='成片列表']");
+                    else if (workspace === "edit") focusTarget(root, "[aria-label='一句话需求']");
+                }
+                setRequest(null);
+            };
+            if (request.target && !samePlan(request.origin, editorLocation.current)) {
+                setDraft(request); setRequest(null); return;
+            }
+            if (!prepared) {
+                if (request.search && !sendPrefill("search", request)) return retry();
+                if (request.tab && !sendPrefill("inspector", request.tab)) return retry();
+                if (request.mode && !sendPrefill("mode", request.mode)) return retry();
+                prepared = true;
+                timer = setTimeout(attempt, 0); return;
+            }
+            if (!focusTarget(root, request.focus)) return retry();
+            if (request.target && !sendPrefill(request.target, request.text)) return retry();
+            setHint(request.tip || "");
+            setRequest(null);
+        };
+        if (root) attempt();
+        return () => clearTimeout(timer);
+    }, [request, project, workspace]);
+    const notice = draft?.project === project && workspace === "edit" && html`
+        <div class="hub-draft" role="status">
+            <span>待填入${draft.mode === "ai" ? " AI 对话" : "本机指令"} · ${draft.problem || "打开可编辑方案后，再确认填入。"}${draft.mode === "ai" ? "手动方案仅支持本机指令。" : ""}</span>
+            <strong>${draft.text}</strong>
+            <button class="btn ghost" onClick=${() => editorLocation.current?.planId ? navigate(draft) : setDraft({...draft, problem: "还没选择方案。请从左侧打开或生成一个方案。"})}>填入当前方案</button>
+            <button class="btn ghost" onClick=${() => setDraft(null)}>取消预填</button>
+        </div>`;
+    return {navigate, notice, hint};
 }

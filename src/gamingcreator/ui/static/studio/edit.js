@@ -2,6 +2,7 @@
 import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {usePrefill} from "./hub.js";
 import * as client from "./api.js";
 import "../preview-preference.js";
 import {recordingRuns} from "./recordings.js";
@@ -402,6 +403,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
         : problem || (!editing.dirty ? "修改镜头、声音或叠加后可保存新版本" : "");
     // The inspector has three pages so sound and export stay reachable while a clip is selected.
     const [inspTab, setInspTab] = useState("shot");
+    usePrefill("inspector", setInspTab);
     const activeGap = gapPick && gapPick.target.project === project && gapPick.target.workId === workId
         && gapPick.target.id === editing.base?.jobId && gapPick.target.planId === editing.base?.planId ? gapPick : null;
     const extension = useRef(null);
@@ -776,7 +778,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                     ${resultNarrationText ? html`<a class="btn ghost" href=${resultNarrationText} download="narration.txt">下载旁白文本</a>` : null}
                     ${result ? html`<button type="button" class="btn" onClick=${() => onPublish(renderJob.jobId)}>去发布：写标题和封面</button>` : null}
                     ${plan && exportBlocker && !busy ? html`<span class="hint" role="status" aria-label="导出状态">${exportBlocker}</span>` : null}
-                    <button class="btn" disabled=${!plan?.ready || !!busy || audioBusy || overlayBusy || !!problem || commandPreview} title=${exportBlocker || (editing.dirty ? "先保存为新版本，再渲染 MP4" : "按当前内容渲染 MP4")} onClick=${exportVideo}>${busy === "render" ? "正在生成…" : busy === "save" ? "正在保存…" : "导出成片"}</button>
+                    <button class="btn export-movie" disabled=${!plan?.ready || !!busy || audioBusy || overlayBusy || !!problem || commandPreview} title=${exportBlocker || (editing.dirty ? "先保存为新版本，再渲染 MP4" : "按当前内容渲染 MP4")} onClick=${exportVideo}>${busy === "render" ? "正在生成…" : busy === "save" ? "正在保存…" : "导出成片"}</button>
                 </div>
             </section>
             <${ProgramTrack} items=${items} totalUs=${player.totalUs} outUs=${player.outUs} thumb=${thumb} selectedId=${editing.selectedId} changed=${changed} preview=${!!commandRows} lanes=${editable ? audioLanes(previewAudio, music.tracks, fps, player.totalUs) : []}
@@ -818,7 +820,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                     <div class="pair even">
                         <label class="form-row">尺寸<select class="select" value=${size} onChange=${(e) => setSize(e.currentTarget.value)}><option value="1280,720">横屏 1280×720</option><option value="720,1280">竖屏 720×1280</option></select></label>
                         <p role="status" aria-label="字幕预览状态">${captionPreview.status}</p>
-                        <label class="form-row">字幕<select class="select" value=${subtitles} onChange=${(e) => setSubtitles(e.currentTarget.value)}><option value="none">不加字幕</option><option value="sidecar">导出 SRT</option><option value="burn">烧入并导出 SRT</option></select></label>
+                        <label class="form-row">字幕<select class="select subtitle-choice" value=${subtitles} onChange=${(e) => setSubtitles(e.currentTarget.value)}><option value="none">不加字幕</option><option value="sidecar">导出 SRT</option><option value="burn">烧入并导出 SRT</option></select></label>
                         ${subtitles !== "none" ? html`<${WordHighlightSwitch} project=${project} runs=${runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
                         ${subtitles === "burn" ? html`
                             <label class="form-row">字幕样式<select class="select" value=${subtitleStyle} onChange=${(e) => setSubtitleStyle(e.currentTarget.value)}><option value="standard">标准（细描边）</option><option value="large">大字（手机更清楚）</option><option value="boxed">半透明底框</option></select></label>
@@ -931,7 +933,7 @@ function Brief({project, onAddMedia, runs, draft, update, busy, onGenerate, bask
             ${field("exclude", "避开内容", {placeholder: "用逗号分隔"})}
         </details>
         ${draft.contentType === "campaign" && html`<details class="group"><summary>活动规则备忘（可选）</summary>
-            <label class="form-row">投稿前要人工核对的事项<textarea class="input" rows="3" maxLength="1000" value=${draft.campaignNotes || ""}
+            <label class="form-row">投稿前要人工核对的事项<textarea class="input campaign-notes" rows="3" maxLength="1000" value=${draft.campaignNotes || ""}
                 onInput=${e => update({campaignNotes: e.currentTarget.value})} /></label>
             <p class="hint">随需求草稿保存。投稿平台和时长请在上方填写。</p>
         </details>`}
@@ -939,7 +941,7 @@ function Brief({project, onAddMedia, runs, draft, update, busy, onGenerate, bask
             ${PLAN_STYLES.map(([value, label]) => html`<option value=${value}>${label}</option>`)}
             ${draft.contentType === "ad" && html`<option value="ad-evidence-demo">广告演示版</option>`}
         </select></label>
-        <button class="btn wide" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在准备…" : "预览剪辑方案"}</button>
+        <button class="btn wide preview-proposal" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在准备…" : "预览剪辑方案"}</button>
     </form>`;
 }
 

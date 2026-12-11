@@ -296,7 +296,10 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const [query, setQuery] = useState("");
     const [scope, setScope] = useState("current");
     const [mode, setMode] = useState("literal");
-    usePrefill("search", text => { setQuery(text); setMode("sentence"); });
+    usePrefill("search", ({text, search}) => {
+        if (text) setQuery(text);
+        setMode(search);
+    });
     const planRuns = seed?.target?.sourceRunIds;
     useEffect(() => {
         if (seed?.text) { setQuery(seed.text); setScope(planRuns?.length ? "plan" : "all"); }

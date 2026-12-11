@@ -83,7 +83,7 @@ export function ProposalComparison({entries, sourceName}) {
     const differences = Array.from({length: Math.max(a.rows.length, b.rows.length)}, (_, i) => i)
         .filter(i => segmentKey(a.rows[i]) !== segmentKey(b.rows[i]));
     const positions = differences.length ? differences.slice(0, 2) : a.rows.slice(0, 2).map((_, i) => i);
-    return html`<details class="group"><summary>对照两个方案</summary>
+    return html`<details class="group proposal-comparison"><summary>对照两个方案</summary>
         <div class="pair">${columns.map(({plan, rows, total, sources, show}, index) => html`<div class="field">
             <strong>${title(plan)}</strong><p>${total} 秒 · ${rows.length} 段 · ${sources} 个录像</p>
             ${positions.map(i => { const row = rows[i]; return html`<div class="hint">第 ${i + 1} 段 ${row

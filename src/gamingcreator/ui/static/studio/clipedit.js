@@ -7,7 +7,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {clipFrames} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
-import {sendPrefill, usePrefill} from "./hub.js";
+import {usePrefill} from "./hub.js";
 import {projectCompanions} from "./timeline_companions.js";
 
 import {useClipDrafts, readSnapshot, rebuild, FULL_SCHEMA, V3_SCHEMA, V4_SCHEMA} from "./clip_drafts.js";
@@ -514,6 +514,7 @@ async function commandPreview(text, editing, follow) {
 function LocalCommandDock({editing, onPreview, blocked, follow, manual}) {
     const [text, setText] = useState("");
     usePrefill("assistant", setText);
+    useLayoutEffect(() => setText(""), [editing.project, editing.base?.jobId, editing.base?.planId]);
     const ready = editing.status === "ready" && !blocked;
     const draft = useTimelinePreview(editing, [text, blocked, follow], onPreview);
     const preview = async (event) => {
@@ -577,10 +578,9 @@ export function BeatSnap({editing, onPreview, blocked}) {
 export function CommandDock({editing, onPreview, blocked, showingPreview, manual, onOverlayPreview = () => {}}) {
     const [mode, setMode] = useState("local");
     const [follow, setFollow] = useState({narration: false, overlays: false});
-    usePrefill("assistant-ai", text => {
-        if (manual) { sendPrefill("assistant", text); return; }
-        onPreview(null); onOverlayPreview(null); setMode("ai");
-        setTimeout(() => sendPrefill("reasoning", text), 0);
+    usePrefill("mode", next => {
+        if (blocked || showingPreview || (manual && next !== "local")) return false;
+        setMode(next);
     });
     useLayoutEffect(() => setFollow({narration: false, overlays: false}), [editing.project, editing.base?.jobId, editing.base?.planId]);
     const followOption = (key, label) => html`<label class="check"><input type="checkbox" checked=${follow[key]}

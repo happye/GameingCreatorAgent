@@ -342,7 +342,7 @@ function DetailCostSummary({title, data, reconciled}) {
     </section>`;
 }
 
-function DetailCostHistory({project, runId}) {
+function DetailCostHistory({project, runId, costs}) {
     const active = useRef(null);
     const [report, setReport] = useState(null);
     const [error, setError] = useState("");
@@ -364,7 +364,7 @@ function DetailCostHistory({project, runId}) {
             if (!controller.signal.aborted) setError(reason.message);
         }
     };
-    return html`<details class="group" onToggle=${event => { if (event.currentTarget.open && !report) void load(); }}>
+    return html`<details class="group" open=${costs || undefined} onToggle=${event => { if (event.currentTarget.open && !report) void load(); }}>
         <summary>精分析费用记录</summary>
         ${error ? html`<p role="alert">${error}</p><button class="btn ghost" type="button" onClick=${load}>重试读取</button>`
             : !report ? html`<p class="hint" role="status">正在读取费用记录…</p>` : html`
@@ -501,7 +501,7 @@ async function stopAnalysis(project, job, active, setState) {
     }
 }
 
-export function AnalysisHandoff({project, row, onDone, direct = false}) {
+export function AnalysisHandoff({project, row, onDone, direct = false, costs = false}) {
     const active = useRef(null);
     const writing = useRef(false);
     const [state, setState] = useState({});
@@ -527,7 +527,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false}) {
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
         ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
         ${!state.job && html`<${AnalysisCost} cost=${state.cost} />`}
-        ${direct && html`<${DetailCostHistory} key=${`${project}:${row.runId}`} project=${project} runId=${row.runId} />`}
+        ${direct && html`<${DetailCostHistory} costs=${costs} key=${`${project}:${row.runId}`} project=${project} runId=${row.runId} />`}
         ${gap && html`<${CoverageGap} project=${project} row=${row} task=${gap} onDone=${onDone} />`}
         ${state.done && onDone ? html`<p role="status">这段已经分析完了。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}

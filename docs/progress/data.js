@@ -395,9 +395,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [],
-   "done": "人物、衣物、持有物细节识别与检索已实现（F010）",
+   "done": "总览打开后直接进入细节核对。人物、衣物、持有物细节识别与检索已实现（F010）",
    "todo": "质量未验收，需人工评估",
-   "updated": "2026-10-24",
+   "updated": "2026-12-11",
    "sprints": []
   },
   {
@@ -446,9 +446,9 @@ window.PROGRESS_DATA = {
     "tests/test_creation_jobs.py",
     "tests/test_creation_workspace_browser.py"
    ],
-   "done": "一句话可指定多个平台；真实漫画群星按抖音、B站顺序生成两个包并排除快手。草稿和发布页可恢复默认，保存同一成片保留手选。旧 AI 回执可回读",
+   "done": "总览定位一句话输入框，改句保留上次解析。一句话可指定多个平台；真实漫画群星按抖音、B站顺序生成两个包并排除快手。草稿和发布页可恢复默认，保存同一成片保留手选。旧 AI 回执可回读",
    "todo": "多平台 AI 输出已用模拟 Provider 验证，真实 Provider 和更多需求待复测",
-   "updated": "2026-11-23",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-creation-planner",
     "sprint-creation-workspace",
@@ -1091,9 +1091,9 @@ window.PROGRESS_DATA = {
     "tests/test_overlay_reasoning_e2e_browser.py",
     "tests/test_studio_overlay_reasoning_browser.py"
    ],
-   "done": "AI组合剪辑和伴随内容迁移已有实拍。Studio 新增只换选中镜头，代号 Atom 实拍用离线模拟建议只换第 2 段，时长和其他镜头保持。",
+   "done": "Ctrl+K 分开本机预览、找片和 AI 填入，未选方案时可确认目标或取消。AI组合剪辑和伴随内容迁移已有实拍。Studio 新增只换选中镜头，代号 Atom 实拍用离线模拟建议只换第 2 段，时长和其他镜头保持。",
    "todo": "按段改写旁白和字幕并联动保存，真人创作质量待验",
-   "updated": "2026-12-01",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-ai-companion-fit",
     "sprint-shot-companion-timing",
@@ -1453,7 +1453,7 @@ window.PROGRESS_DATA = {
     "id": "1.1",
     "name": "总览与一句话操作",
     "status": "active",
-    "note": "已复现命令分流、控件聚焦和卡片计数问题。先修能在浏览器重复验证的路径。"
+    "note": "已修搜索模式、命令预填和跨作品确认。46 张卡已点查，16 项需补齐前提后再验。"
    },
    {
     "id": "1.2",
@@ -1464,8 +1464,8 @@ window.PROGRESS_DATA = {
    {
     "id": "1.3",
     "name": "离线安全与回归",
-    "status": "todo",
-    "note": "补撤权、并发恢复和晚到结果的反例。未通过前不切换生产发送路径。"
+    "status": "partial",
+    "note": "旧浏览器断言已修。补撤权、并发恢复和晚到结果的反例。未通过前不切换生产发送路径。"
    },
    {
     "id": "1.4",
@@ -2557,7 +2557,9 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[V3.1 联合审核稿](docs/exec-plans/studio-roadmap-v3.1.md)对照了远端 V3 和源码审计 V2。[实测与反例](docs/exec-plans/studio-review-v3.1.md)记录 Ctrl+K 路由分歧、分析服务重建后句柄丢失，以及独立实验原型的撤权和并发风险。尚未改造生产路径，未改变人评。\n\nStudio 已默认从启动脚本打开。新总览可读取真实漏斗，命令面板可预填搜索。3 项浏览器断言在新旧界面均失败，另 1 项启动超时单独复跑通过。新规划建议先修入口和续作，原型离线补验后再考虑接入。\n\n[51 项联通清单与实拍证据](docs/exec-plans/studio-feature-connection.md)涵盖添加与移除、手动标记、跨录像找片入篮、草稿恢复、旁白和版本重开、MP4 与平台包。已有 500 候选有界策划及原号重建回归。test03《异人之下》29/30 窗仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。"
+  "原开发看板已汇总 V3.1 执行总表、51 项功能与三条真实流程。V3 总方案保留产品边界，审计 V2 和远端 V3 的取舍见联合复验。单机联网限制已移出产品要求。",
+  "第 1.1 项进行中。总览与 Ctrl+K 已接通搜索模式、侧栏和预填确认。Edge 逐张核对 46 项，16 项受当前素材、方案或发布包条件限制。旧浏览器失败已定向复验通过。未新增人工验收。",
+  "继续验证有前提的入口和重开流程。第 1.2 项处理批量分析重启后找回原任务。test03《异人之下》29/30 仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。付费恢复原型尚未接入。"
  ],
  "sprints": [
   {
