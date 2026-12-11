@@ -2,7 +2,7 @@
 
 Primary metric: end-to-end journeys (docs/exec-plans/journeys.json).
 Secondary counts: feature_list.json, tech-debt.md status column, human-inputs.md pending table.
-`--check` also fails when progress-board.md's hand-written headline drifts from these
+`--check` also fails when the offline dashboard drifts from these
 counts, when STATUS.md / AGENTS.md / HANDOFF.md exceed their size budgets, or when HANDOFF.md
 is older than STATUS.md (used by CI).
 """
@@ -42,6 +42,7 @@ def feature_counts() -> dict[str, Any]:
     first = [x for x in items if x.get("first_product")]
     return {
         "planned": len(items),
+        "changes": Counter(x.get("scope_change", "retained") for x in items),
         "delivery": Counter(x.get("delivery_status") for x in items),
         "first": len(first),
         "first_delivery": Counter(x.get("delivery_status") for x in first),
@@ -79,16 +80,36 @@ def human_pending() -> list[str]:
 
 
 def board_drift(features: dict[str, Any]) -> list[str]:
-    """Compare progress-board.md's hand-written headline with the computed counts."""
-    text = _read(PLANS / "progress-board.md")
-    m = re.search(r"(\d+)\s*项：已交付\s*(\d+)\s*·\s*部分\s*(\d+)\s*·\s*未开始\s*(\d+)", text)
-    if not m:
-        return ["progress-board.md: headline '51 项：已交付 · 部分 · 未开始' not found"]
-    board = tuple(int(g) for g in m.groups())
-    d = features["delivery"]
-    computed = (features["planned"], d["delivered"], d["partial"], d["not_started"])
-    if board != computed:
-        return [f"progress-board.md headline {board} != feature_list {computed}"]
+    """Check the actual offline feature cards without depending on git history in CI."""
+    path = ROOT / "docs" / "progress" / "data.js"
+    try:
+        data = json.loads(
+            _read(path).removeprefix("window.PROGRESS_DATA = ").rstrip().removesuffix(";")
+        )
+        summary = data["summary"]
+        cards = data["features"]
+        if any(summary.get(k) != features[k] for k in ("planned", "delivery", "changes")):
+            return ["Dashboard totals differ from feature_list.json. Run scripts/progress_ui.py."]
+        items = json.loads(_read(ROOT / "feature_list.json"))["product_features"]
+        if len({x["id"] for x in items}) != len(items) or len(items) != len(cards):
+            return ["Duplicate feature ID or missing dashboard card"]
+        for item, card in zip(items, cards, strict=True):
+            fields = {
+                "id": item["id"],
+                "name": item["name"],
+                "group": item["group"],
+                "delivery": item["delivery_status"],
+                "quality": item["quality_status"],
+                "release": item["release_status"],
+                "first": item["first_product"],
+                "change": item.get("scope_change", "retained"),
+                "batches": item["batches"],
+                "criteria": item.get("acceptance", ""),
+            }
+            if any(card.get(k) != v for k, v in fields.items()):
+                return [f"Stale dashboard card {item['id']}. Run scripts/progress_ui.py."]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return [f"Cannot verify dashboard feature data: {exc}"]
     return []
 
 
@@ -164,7 +185,11 @@ def main(argv: list[str] | None = None) -> int:
         f" · 未开始 {d['not_started']}"
     )
     print(
-        f"  首产品 {f['first']}: 已交付 {fd['delivered']} · 部分 {fd['partial']}"
+        f"  V3.1 范围: 沿用 {f['changes']['retained']} · 调整 {f['changes']['revised']}"
+        f" · 新列 {f['changes']['added']}"
+    )
+    print(
+        f"  原首产品范围 {f['first']}: 已交付 {fd['delivered']} · 部分 {fd['partial']}"
         f" · 未开始 {fd['not_started']}"
     )
     print(

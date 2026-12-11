@@ -54,6 +54,11 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
     palette(page, "P020").press("Enter")
     expect(page.locator(".campaign-notes")).to_be_focused()
     expect(page.locator(".topbar .status")).not_to_contain_text("活动投稿")
+    for number in ("P052", "P008"):
+        palette(page, number).press("Enter")
+        batch = page.get_by_role("dialog", name="批量分析")
+        expect(batch).to_be_visible()
+        batch.get_by_role("button", name="关闭", exact=True).click()
     for cap, command in [
         ("C-INV", "gamingcreator inventory-sources"),
         ("C-STAT", "gamingcreator prepare-static-observation-generation"),

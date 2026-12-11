@@ -20,11 +20,11 @@ export const CAPABILITIES = [
     {id: "M-RM", stage: "素材准备", name: "移除与恢复素材", summary: "从项目列表移除录像，原文件和分析保留，可随时恢复。", status: "ready", go: {ws: "assets", focus: ".recordings-list"}},
     {id: "C-INV", stage: "素材准备", name: "素材盘点与共用画面", summary: "盘点本机录像并发现多段录像共用的画面。", status: "cli", cli: "gamingcreator inventory-sources", plan: "UI-C3"},
     {id: "P003", stage: "理解与检索", name: "分析素材（视觉模型）", summary: "抽帧核对费用、明确确认后发送；进度、账本和失败接续都可查看。", status: "delivered", go: {dialog: "analysis"}, needs: "先选中录像"},
-    {id: "P008", stage: "理解与检索", name: "批量分析与复用", summary: "一次勾选多段，逐条确认；已有分析窗口本机复用，不重复付费。", status: "partial", go: {dialog: "batch"}},
+    {id: "P052", related: ["P008"], stage: "理解与检索", name: "批量分析与复用", summary: "逐条确认，失败后继续下一条。重启后暂不能找回原批次。单条窗口复用见分析素材。", status: "partial", go: {dialog: "batch"}},
     {id: "P012", stage: "理解与检索", name: "本地语音识别", summary: "在导出页启用字幕和逐词高亮预览，选择已分析录像进行本机识别。", status: "delivered", go: {ws: "edit", tab: "export", focus: "[aria-label='逐词高亮预览']", fallback: ".subtitle-choice", tip: "启用逐词高亮预览后可选录像与本机识别模型。"}, needs: "先选择导出字幕，再启用逐词高亮预览。"},
     {id: "P009", stage: "理解与检索", name: "画面文字（OCR）", summary: "本机识别画面里的文字，按文字定位镜头。", status: "delivered", go: {ws: "assets", focus: ".frame-text button"}},
     {id: "P013", stage: "理解与检索", name: "语义时间线", summary: "按事件浏览整段录像，J/L 跳段，B 入篮。", status: "delivered", go: {ws: "assets", focus: "[aria-label='时间轴']"}, needs: "需要已分析的录像"},
-    {id: "P014", stage: "理解与检索", name: "一句话找片段", summary: "关键词或一句话，在当前或全部录像里混合检索。", status: "delivered", go: {ws: "assets", search: "sentence", focus: "[aria-label='搜索片段']"}},
+    {id: "P014", stage: "理解与检索", name: "一句话找片段", summary: "关键词或一句话，在当前或全部录像里混合检索。按时间关系定位仍待完善。", status: "partial", go: {ws: "assets", search: "sentence", focus: "[aria-label='搜索片段']"}},
     {id: "P017", stage: "理解与检索", name: "细节条件核对", summary: "按人物、持有物、动作前后关系核对已存证据。", status: "partial", go: {ws: "assets", search: "detail", focus: "[aria-label='搜索方式']"}},
     {id: "P016", stage: "理解与检索", name: "多帧动作与证据", summary: "检查器里看采样帧、证据时刻和事件描述。", status: "partial", go: {ws: "assets", panel: "insp", focus: ".sample-frame", fallback: ".analysis-interval"}, needs: "请在时间轴点选有采样帧的分析片段。"},
     {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "partial", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
@@ -34,7 +34,7 @@ export const CAPABILITIES = [
     {id: "P043", stage: "创作规划", name: "七种创作模式", summary: "玩法展示、活动投稿、攻略、解说、实况精剪、高光、广告。", status: "partial", go: {ws: "edit", focus: "[aria-label='类型']"}},
     {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "逐套预览剪法和片源，有两套后可对照差异。", status: "partial", go: {ws: "edit", focus: ".proposal-comparison", fallback: ".preview-proposal"}, needs: "先预览两套方案，才能对照差异。"},
     {id: "P-DYN", stage: "创作规划", name: "AI 动态策划", summary: "长素材先在本机筛候选，再由 AI 安排主题，预算内自动。", status: "partial", go: {ws: "edit", focus: "[aria-label='AI动态策划']", fallback: ".preview-proposal"}, needs: "先生成可用方案，再展开 AI 动态策划。"},
-    {id: "P020", stage: "创作规划", name: "活动规则", summary: "活动投稿可保存一份备忘，投稿前人工核对。", status: "partial", go: {ws: "edit", focus: ".campaign-notes"}, needs: "请先把类型选为活动投稿，再填写可选备忘"},
+    {id: "P020", stage: "创作规划", name: "活动规则备忘", summary: "活动投稿可保存一份备忘，投稿前人工核对。", status: "partial", go: {ws: "edit", focus: ".campaign-notes"}, needs: "请先把类型选为活动投稿，再填写可选备忘"},
     {id: "M-MAN", stage: "创作规划", name: "手动选段直接剪辑", summary: "不分析也能标入出点、排序后直接出片。", status: "ready", go: {ws: "assets", focus: "#manual-selection, [aria-controls='manual-selection']"}, needs: "先选中录像"},
     {id: "F008", stage: "创作规划", name: "片段篮", summary: "把搜到或选中的片段放进篮里，只用篮里的片段生成方案。", status: "delivered", go: {ws: "assets", focus: ".basket"}},
     {id: "P027", stage: "剪辑制作", name: "镜头编辑", summary: "裁剪、换镜、调速、转场，拖动时间轴，随时撤销。", status: "partial", go: {ws: "edit", tab: "shot", focus: "[aria-label='镜头编辑']"}, needs: "打开一个方案或剪辑版本"},
@@ -76,7 +76,7 @@ export function routeText(text) {
 
 function matches(cap, query) {
     const q = query.trim().toLowerCase();
-    return !q || [cap.name, cap.summary, cap.stage, cap.id].some(v => v.toLowerCase().includes(q));
+    return !q || [cap.name, cap.summary, cap.stage, cap.id, ...(cap.related || [])].some(v => v.toLowerCase().includes(q));
 }
 
 function CapabilityCard({cap, onGo}) {
@@ -204,7 +204,7 @@ export function CommandPalette({project, onClose, onGo}) {
     const [info, setInfo] = useState(null);
     const entries = useMemo(() => {
         const text = query.trim(), q = text.toLowerCase();
-        const exact = cap => [cap.id, cap.name].some(v => v.toLowerCase() === q);
+        const exact = cap => [cap.id, cap.name, ...(cap.related || [])].some(v => v.toLowerCase() === q);
         const caps = CAPABILITIES.filter(cap => matches(cap, query))
             .sort((a, b) => Number(exact(b)) - Number(exact(a))).slice(0, 12)
             .map(cap => ({key: cap.id, title: cap.name, hint: `${cap.stage} · ${STATUS_LABEL[cap.status][0]}`, go: cap.go, cap}));

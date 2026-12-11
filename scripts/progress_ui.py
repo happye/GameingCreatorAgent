@@ -77,6 +77,9 @@ def features(nodes: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str
                 "id": x["id"],
                 "group": x.get("group"),
                 "name": x.get("name"),
+                "change": x.get("scope_change", "retained"),
+                "batches": x["batches"],
+                "criteria": x.get("acceptance", ""),
                 "first": bool(x.get("first_product")),
                 "delivery": x.get("delivery_status"),
                 "impl": x.get("implementation_status"),
@@ -244,16 +247,12 @@ def summary(
     first = [f for f in feats if f["first"]]
     fd = Counter(f["delivery"] for f in first)
 
-    def pct(c: Counter[Any], n: int) -> float:
-        return round((c["delivered"] + 0.5 * c["partial"]) / n * 100, 1) if n else 0.0
-
     return {
         "planned": len(feats),
         "delivery": dict(d),
-        "pct": pct(d, len(feats)),
+        "changes": dict(Counter(f["change"] for f in feats)),
         "first": len(first),
         "firstDelivery": dict(fd),
-        "firstPct": pct(fd, len(first)),
         "qualityAccepted": sum(1 for f in feats if f["quality"] == "accepted"),
         "released": sum(1 for f in feats if f["release"] not in (None, "not_released")),
         "phase0Pass": sum(1 for f in phase0 if f["passes"]),
@@ -308,8 +307,21 @@ def live() -> dict[str, Any]:
 
 def node_problems(data: dict[str, Any]) -> list[str]:
     out = []
+    batch_ids = {r["id"] for r in data["execution"]["rows"]}
+    seen = set()
     for f in data["features"]:
-        if not f["done"]:
+        if f["id"] in seen or f["group"] not in data["groups"]:
+            out.append(f"Duplicate feature ID or unknown group: {f['id']}")
+        seen.add(f["id"])
+        if not f["batches"] or not set(f["batches"]) <= batch_ids:
+            out.append(f"Check roadmap batches for {f['id']}")
+        if f["change"] not in {"added", "revised", "retained"} or (
+            f["change"] != "retained" and not f["criteria"]
+        ):
+            out.append(f"Check scope change and acceptance for {f['id']}")
+        if f["delivery"] not in {"not_started", "partial", "delivered"}:
+            out.append(f"Invalid delivery status for {f['id']}")
+        if f["delivery"] != "not_started" and not f["done"]:
             out.append(f"nodes.json: feature {f['id']} has no done note")
     known = {s["file"] for s in data["sprints"]}
     placed: set[str] = set()
@@ -349,8 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         LIVE_JS.write_text(live_text, encoding="utf-8", newline="\n")
         s = data["summary"]
         print(
-            f"wrote {DATA_JS.relative_to(ROOT)}: {s['planned']} features {s['pct']}%,"
-            f" first {s['firstPct']}%, journeys {s['journeyHumanUsable']}/{s['journeyTotal']}"
+            f"wrote {DATA_JS.relative_to(ROOT)}: {s['planned']} features {s['delivery']},"
+            f" journeys {s['journeyHumanUsable']}/{s['journeyTotal']}"
             f" human-usable, TD {s['tdTotal']}, sprints {len(data['sprints'])}"
         )
     for p in problems:

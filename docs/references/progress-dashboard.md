@@ -12,7 +12,7 @@
 
 | 节点 | 改哪里 | 改什么 |
 | --- | --- | --- |
-| 51 项功能 P001–P051 的状态 | `feature_list.json` → `product_features` | `delivery_status` / `quality_status` / `release_status`（需证据，见 AGENTS） |
+| 现行功能与范围 | `feature_list.json` → `product_features` | `batches` 关联执行总表。实现、质量、发行分别留证。范围变动见下文 |
 | 功能的“已有/还缺”说明 | `docs/progress/nodes.json` → `features.P0xx` | `done`、`todo`（各一句话）、`updated`（YYYY-MM-DD）、`sprints`（合同文件名） |
 | 当前开发顺序与状态 | [V3.1 执行总表](../exec-plans/studio-roadmap-v3.1.md) | 编号、工作、状态、现状与下一步。状态用进行中、待做、部分、受阻或已完成。同步更新 nodes.json 顶层日期 |
 | 历史批次 R1–R5、Q 与切片 | `nodes.json` → `roadmap[]` | 批次或切片的 `status`、`done`/`todo`；新合同在对应批次 `slices` 加一行 `{id,name,status,sprint}` |
@@ -36,7 +36,9 @@
 - 人工待办必须是 `human-inputs.md` “仍待真实输入”表里的一行。
 - 合同关联编号（P0xx、R2-A、TDxxx）写在合同前 6 行；合同文件名 `sprint-*.md` 或 `grok-*.md`，先 git add 合同文件使其进入跨机器索引，再在 `roadmap` 对应批次挂一个切片，开工设 `active`，验收后 `done`。
 - 功能“还缺”为空时自动用 `feature_list.json` 的 `remaining`，两处不必重复写。
-- 旧手工看板 `docs/exec-plans/progress-board.md` 只保留标题计数（`status.py --check` 仍核对），日常以本看板为准。
+- 版本调整先对照既有编号。对照本轮基线，沿用项省略 `scope_change`，调整用 `revised`，独立新增用 `added`。后两者填写 `acceptance` 与入口映射。避免把接口、测试、数据表或多页共用入口重复记为功能。
+- `batches` 是执行总表编号的字符串数组。未开始项写 `not_started` 和 `remaining`，不要虚构已完成说明。★ 是原首产品标记，不代表排期。
+- `status.py --check` 核对离线卡片与清单的编号、范围、验收、状态和计数，旧手工看板仅保留链接。
 
 检查：`python -B scripts/progress_ui.py --check` 在 data.js 过期、功能缺说明、合同未挂到路线图切片或状态值非法时退出 1。
 

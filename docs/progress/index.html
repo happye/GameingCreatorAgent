@@ -133,7 +133,7 @@ details.ev summary{cursor:pointer;color:var(--muted)}
 .stage .snote{font-size:11.5px;color:var(--text2);margin-top:6px}
 /* features */
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:2px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:2px}
 .seg button{border:0;background:none;color:var(--text2);font:inherit;font-size:13px;padding:5px 11px;border-radius:8px;cursor:pointer}
 .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
 input.search{flex:1;min-width:180px;max-width:340px;border:1px solid var(--line);background:var(--panel);color:var(--text);
@@ -143,6 +143,9 @@ input.search:focus{border-color:var(--accent)}
 .ghead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line2)}
 .gletter{width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:800;display:grid;place-items:center}
 .gname{font-weight:650}
+.batch-jump{padding:2px 6px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:12px;color:var(--accent);background:var(--panel);cursor:pointer;margin-left:6px}
+#batch{border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:13px;border-radius:10px;padding:7px;max-width:100%}
+@media(max-width:760px){.ghead{flex-wrap:wrap}.gstat{width:100%}}
 .gstat{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
 .gstat .bar{width:140px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;padding:14px}
@@ -227,7 +230,7 @@ footer ol{margin:6px 0 0;padding-left:20px}
 <header class="top"><div class="topin">
   <div class="brand"><span class="logo">GC</span>开发进度</div>
   <nav class="tabs">
-    <a href="#overview">总览</a><a href="#roadmap">路线图</a><a href="#features">51 项功能</a>
+    <a href="#overview">总览</a><a href="#roadmap">路线图</a><a href="#features" id="feature-link">计划功能</a>
     <a href="#phase0">Phase 0</a><a href="#sprints">冲刺合同</a><a href="#debt">技术债</a>
     <a href="#human">需人工参与</a><a href="#release">上线前提</a><a href="#commits">提交记录</a>
   </nav>
@@ -268,6 +271,8 @@ function chip(map,key,extra){var m=map[key]||["idle",key||"—"];return '<span c
 function bar(parts,total){return '<div class="bar">'+parts.map(function(p){return p[0]?'<i style="width:'+(p[0]/total*100)+'%;background:'+p[1]+'" title="'+esc(p[2]||"")+'">'+(p[3]||"")+'</i>':"";}).join("")+'</div>';}
 
 var S=D.summary, dl=S.delivery||{}, fdl=S.firstDelivery||{}, td=S.td||{};
+var changes=S.changes, CHANGE={added:["info","新列"],revised:["warn","调整"],retained:["idle","沿用"]};
+document.getElementById("feature-link").textContent=S.planned+" 项功能";
 document.getElementById("meta").textContent=L?(L.branch+" @ "+L.head+" · 生成于 "+L.generatedAt):("节点更新 "+(D.nodesUpdated||"—"));
 
 /* ---------- overview ---------- */
@@ -290,7 +295,7 @@ function kpis(){
 
   var tiles=[
 [null,"全部计划功能",(dl.delivered||0)+"<small>/ "+S.planned+" 已交付</small>",(dl.partial||0)+" 部分 · "+(dl.not_started||0)+" 未开始"],
-    [null,"首个可用产品（★）",(fdl.delivered||0)+"<small>/ "+S.first+" 已交付</small>",(fdl.partial||0)+" 部分 · "+(fdl.not_started||0)+" 未开始"],
+    [null,"原首产品清单（★）",(fdl.delivered||0)+"<small>/ "+S.first+" 已交付</small>",(fdl.partial||0)+" 部分 · "+(fdl.not_started||0)+" 未开始"],
     [null,"质量已验收",S.qualityAccepted+"<small>/ "+S.planned+"</small>","需真人质量验收；工具就绪不算"],
     [null,"Phase 0 技术验证",S.phase0Pass+"<small>/ "+S.phase0Total+" passes</small>","F000–F010，未过见 Phase 0 区"],
 [null,"正式发行",S.released+"<small>/ "+S.planned+"</small>","实现、质量验收和发行分别记录"],
@@ -313,7 +318,7 @@ function ladder(){
     else lv.ns++;
   });
   var parts=[[lv.ns,"var(--idle)","未开始",lv.ns],[lv.part,"var(--warn)","部分实现",lv.part],[lv.del,"var(--ok)","实现已交付",lv.del],[lv.qa,"var(--info)","质量已验收",lv.qa],[lv.rel,"var(--accent)","已发布",lv.rel]];
-  return '<div class="panel ladder"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px"><b>51 项成熟度阶梯</b><span class="muted small">每项只落在它达到的最高一级：部分实现 → 实现交付 → 质量验收 → 已发布</span></div>'+
+  return '<div class="panel ladder"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px"><b>'+S.planned+' 项功能的交付进度</b><span class="muted small">每项只落在它达到的最高一级：部分实现 → 实现交付 → 质量验收 → 已发布</span></div>'+
     bar(parts,n)+'<div class="legend">'+parts.map(function(p){return '<span><i class="sw" style="background:'+p[1]+'"></i>'+p[2]+' '+p[0]+'</span>';}).join("")+'</div></div>';
 }
 function nowList(){
@@ -321,10 +326,14 @@ function nowList(){
   return '<ol class="nowlist">'+D.now.map(function(t){return '<li><div class="clamp">'+esc(t)+'</div><button class="more">展开</button></li>';}).join("")+'</ol>';
 }
 var plan=D.execution;
+function inBatch(f,b){return f.batches.some(function(id){return id===b||id.indexOf(b+".")===0;});}
+function scopeSummary(){
+  return "V3.1 沿用 "+(changes.retained||0)+" 项，调整 "+(changes.revised||0)+" 项，新列 "+(changes.added||0)+" 项。";
+}
 function currentPlan(){
   var active=plan.rows.filter(function(r){return r.status==="active";});
   return '<div class="panel pad plan-head"><div><h2>'+esc(plan.title)+'</h2>'+
-    '<div class="muted small">更新于 '+esc(D.nodesUpdated)+' · 批次、工程交付、人工验收和发行分别记录</div></div>'+
+    '<div class="muted small">更新于 '+esc(D.nodesUpdated)+' · '+esc(scopeSummary())+'</div></div>'+
     '<div class="plan-links"><a href="#roadmap">查看执行总表 ↓</a><a href="../exec-plans/'+esc(plan.file)+'">开发方案 ↗</a>'+
     '<a href="../exec-plans/studio-review-v3.1.md">审计复验 ↗</a></div>'+
     active.map(function(r){return '<div class="plan-active">'+chip(NODE,r.status)+' <b>'+esc(r.id+" "+r.name)+'</b> '+esc(r.note)+'</div>';}).join("")+'</div>';
@@ -350,14 +359,14 @@ function roadmap(){
   var st=D.stages||[];
   html+='<div class="panel stages">'+st.map(function(s,i){var m=NODE[s.status]||NODE.todo;return '<div class="stage"><div class="sc" style="border-color:var(--'+m[0]+');color:var(--'+m[0]+')">'+(s.status==="done"?"✓":i+1)+'</div><div class="sn">'+esc(s.name)+'</div><div class="so">'+esc(s.output)+'</div><div style="margin-top:6px">'+chip(NODE,s.status)+'</div><div class="snote">'+esc(s.note)+'</div>'+(s.entry&&s.entry!=="—"?'<div class="so" style="margin-top:4px">进入条件：'+esc(s.entry)+'</div>':"")+'</div>';}).join("")+'</div>';
   var cards=plan.rows.map(function(r){
-    return '<div class="plan-row '+(r.id.indexOf(".")>=0?"subtask":"batch")+'"><div>'+chip(NODE,r.status)+'</div><b>'+esc(r.id+" "+r.name)+'</b><div>'+esc(r.note)+'</div></div>';
+    return '<div class="plan-row '+(r.id.indexOf(".")>=0?"subtask":"batch")+'"><div>'+chip(NODE,r.status)+'</div><b>'+esc(r.id+" "+r.name)+' <button type="button" class="batch-jump" data-batch="'+esc(r.id)+'">查看 '+D.features.filter(function(f){return inBatch(f,r.id);}).length+' 项</button></b><div>'+esc(r.note)+'</div></div>';
   }).join("");
-  return '<section id="roadmap"><h2>执行总表</h2><p class="sub">批次状态只描述本轮工作。点击下方功能可查看交付证据和仍缺的部分。</p><div class="panel">'+cards+
+  return '<section id="roadmap"><h2>执行总表</h2><p class="sub">点击批次可查看对应功能。跨批次的功能在总数中只计一次。</p><div class="panel">'+cards+
     '</div><details class="panel pad archive"><summary>历史批次 R1–R5、Q 与早期阶段 · 仅供查阅</summary>'+html+'</details></section>';
 }
 
 /* ---------- features ---------- */
-var fstate={filter:"all",q:""};
+var fstate={filter:"all",q:"",batch:""};
 function pips(f){
   var impl=f.delivery==="delivered"?"ok":f.delivery==="partial"?"warn":"";
   var qa=f.quality==="accepted"?"ok":(f.quality&&f.quality!=="not_separately_assessed")?"warn":"";
@@ -365,17 +374,20 @@ function pips(f){
   return '<span class="pips" title="实现 / 质量 / 发布"><i class="pip '+impl+'"></i><i class="pip '+qa+'"></i><i class="pip '+rel+'"></i></span>';
 }
 function tile(f){
-  return '<div class="tile s-'+esc(f.delivery)+'" data-f="'+esc(f.id)+'"><div class="th"><span class="tid">'+esc(f.id)+'</span>'+(f.first?'<span class="star" title="首个可用产品范围">★</span>':"")+chip(DELIV,f.delivery)+pips(f)+'</div>'+
+  return '<div class="tile s-'+esc(f.delivery)+'" data-f="'+esc(f.id)+'"><div class="th"><span class="tid">'+esc(f.id)+'</span>'+(f.first?'<span class="star" title="首个可用产品范围">★</span>':"")+chip(DELIV,f.delivery)+(f.change==="retained"?"":chip(CHANGE,f.change))+pips(f)+'</div>'+
     '<div class="tn">'+esc(f.name)+'</div>'+
+    '<div class="tupd">批次 '+esc(f.batches.join(" · "))+'</div>'+
     (f.done?'<div class="tdone"><b>已有</b><span>'+esc(f.done)+'</span></div>':"")+
     (f.todo?'<div class="ttodo"><b>还缺</b><span>'+esc(f.todo)+'</span></div>':"")+
     (f.updated?'<div class="tupd">更新 '+esc(f.updated)+(f.sprints&&f.sprints.length?' · '+f.sprints.length+' 份合同':"")+'</div>':"")+'</div>';
 }
 function featureMatch(f){
   var flt=fstate.filter;
+  if(fstate.batch&&!inBatch(f,fstate.batch))return false;
+  if((flt==="added"||flt==="revised")&&f.change!==flt)return false;
   if(flt==="first"&&!f.first) return false;
   if((flt==="delivered"||flt==="partial"||flt==="not_started")&&f.delivery!==flt) return false;
-  if(fstate.q){var s=(f.id+" "+f.name+" "+f.done+" "+f.todo+" "+(f.remaining||"")).toLowerCase();if(s.indexOf(fstate.q.toLowerCase())<0) return false;}
+  if(fstate.q){var s=(f.id+" "+f.name+" "+f.done+" "+f.todo+" "+f.criteria+" "+(f.remaining||"")).toLowerCase();if(s.indexOf(fstate.q.toLowerCase())<0) return false;}
   return true;
 }
 function featureGroups(){
@@ -383,16 +395,17 @@ function featureGroups(){
   Object.keys(D.groups).forEach(function(g){
     var all=D.features.filter(function(f){return f.group===g;}),shown=all.filter(featureMatch);
     if(!shown.length) return;
-    var d=all.filter(function(f){return f.delivery==="delivered";}).length,p=all.filter(function(f){return f.delivery==="partial";}).length;
-    out+='<div class="panel group"><div class="ghead"><span class="gletter">'+g+'</span><span class="gname">'+esc(D.groups[g])+'</span><span class="gstat"><span>✅ '+d+' · 🟡 '+p+' · ⬜ '+(all.length-d-p)+' / '+all.length+'</span>'+
-      bar([[d,"var(--ok)"],[p,"var(--warn)"]],all.length)+'<b style="color:var(--text)">'+Math.round((d+p*0.5)/all.length*100)+'%</b></span></div><div class="tiles">'+shown.map(tile).join("")+'</div></div>';
+    var d=shown.filter(function(f){return f.delivery==="delivered";}).length,p=shown.filter(function(f){return f.delivery==="partial";}).length;
+    out+='<div class="panel group"><div class="ghead"><span class="gletter">'+g+'</span><span class="gname">'+esc(D.groups[g])+'</span><span class="gstat"><span>✅ '+d+' · 🟡 '+p+' · ⬜ '+(shown.length-d-p)+' / '+shown.length+'</span>'+
+      bar([[d,"var(--ok)"],[p,"var(--warn)"]],shown.length)+'</span></div><div class="tiles">'+shown.map(tile).join("")+'</div></div>';
   });
   return out||'<div class="panel empty">没有匹配的功能</div>';
 }
 function features(){
-  var fl=[["all","全部 "+D.features.length],["first","★ 首产品 "+S.first],["delivered","已交付 "+(dl.delivered||0)],["partial","部分 "+(dl.partial||0)],["not_started","未开始 "+(dl.not_started||0)]];
-  return '<section id="features"><h2>51 项计划功能</h2><p class="sub">分母始终是总方案全部 51 项。色条三格 = 实现 / 质量验收 / 发布；左边线颜色 = 交付状态。点卡片看证据与合同。</p>'+
+  var fl=[["all","全部 "+D.features.length],["added","新列 "+(changes.added||0)],["revised","调整 "+(changes.revised||0)],["first","★ 原首产品 "+S.first],["delivered","已交付 "+(dl.delivered||0)],["partial","部分 "+(dl.partial||0)],["not_started","未开始 "+(dl.not_started||0)]];
+  return '<section id="features"><h2>'+S.planned+' 项计划功能</h2><p class="sub">'+esc(scopeSummary())+'新列表示首次单独跟踪。点卡片查看验收条件、实际证据与所属批次。</p>'+
     '<div class="toolbar"><div class="seg" id="fseg">'+fl.map(function(x){return '<button data-v="'+x[0]+'"'+(x[0]===fstate.filter?' class="on"':"")+'>'+x[1]+'</button>';}).join("")+'</div>'+
+    '<select id="batch" aria-label="按开发批次筛选"><option value="">全部批次</option>'+plan.rows.map(function(r){return '<option value="'+esc(r.id)+'">'+esc(r.id+" "+r.name)+'</option>';}).join("")+'</select>'+
     '<input class="search" id="fq" placeholder="搜索编号、名称、说明…"><span class="legend" style="margin:0"><span><i class="sw" style="background:var(--ok)"></i>已交付</span><span><i class="sw" style="background:var(--warn)"></i>部分</span><span><i class="sw" style="background:var(--idle)"></i>未开始</span></span></div>'+
     '<div id="fgroups">'+featureGroups()+'</div></section>';
 }
@@ -467,8 +480,10 @@ function featureDrawer(id){
   var all=(f.sprints||[]).concat(linked.filter(function(x){return (f.sprints||[]).indexOf(x)<0;}));
   openDrawer('<div class="mono muted">'+esc(f.id)+' · '+esc(f.group)+' '+esc(D.groups[f.group]||"")+(f.first?' · <span style="color:var(--star)">★ 首产品</span>':"")+'</div><h3 style="margin:4px 0 8px">'+esc(f.name)+'</h3>'+chip(DELIV,f.delivery),
     '<dl class="kvs"><dt>实现</dt><dd>'+esc(f.delivery)+(f.impl?" / "+esc(f.impl):"")+'</dd><dt>质量</dt><dd>'+esc(QUAL[f.quality]||f.quality)+'</dd><dt>发布</dt><dd>'+esc(f.release==="not_released"?"未发布":f.release)+'</dd><dt>节点更新</dt><dd>'+esc(f.updated||"—")+'</dd></dl>'+
-    '<h4>已有</h4><p>'+esc(f.done||"—")+'</p><h4>还缺</h4><p>'+esc(f.todo||"—")+'</p>'+
-    (f.remaining?'<h4>feature_list 记录的剩余项</h4><p>'+esc(f.remaining)+'</p>':"")+
+    '<h4>'+esc(CHANGE[f.change][1])+' · 开发批次</h4>'+list(plan.rows.filter(function(r){return f.batches.indexOf(r.id)>=0;}).map(function(r){return r.id+" "+r.name;}))+
+    (f.criteria?'<h4>验收条件</h4><p>'+esc(f.criteria)+'</p>':"")+
+    (f.done?'<h4>已有</h4><p>'+esc(f.done)+'</p>':"")+'<h4>还缺</h4><p>'+esc(f.todo||"—")+'</p>'+
+    (f.remaining&&f.remaining!==f.todo?'<h4>feature_list 记录的剩余项</h4><p>'+esc(f.remaining)+'</p>':"")+
     '<h4>冲刺合同</h4>'+(all.length?'<ul>'+all.map(function(x){return '<li>'+esc(spr[x]?spr[x].title:x)+' <span class="mono muted">'+esc(x)+'</span></li>';}).join("")+'</ul>':'<p class="muted">无</p>')+
     '<h4>实现证据（'+f.evidence.length+'）</h4>'+list(f.evidence,true));
 }
@@ -489,7 +504,20 @@ function tdDrawer(id){var t=D.techDebt.filter(function(x){return x.id===id;})[0]
 
 /* ---------- render + events ---------- */
 app.innerHTML=overview()+roadmap()+features()+phase0()+sprints()+debt()+human()+release()+commits()+footer();
+var batch=document.getElementById("batch");
+batch.addEventListener("change",function(){
+  fstate.batch=batch.value;
+  document.getElementById("fgroups").innerHTML=featureGroups();
+});
 app.addEventListener("click",function(e){
+  var jump=e.target.closest("[data-batch]");
+  if(jump){
+    batch.value=fstate.batch=jump.dataset.batch;
+    document.getElementById("fq").value=fstate.q="";
+    document.querySelector('#fseg [data-v="all"]').click();
+    document.getElementById("features").scrollIntoView();
+    return;
+  }
   var el=e.target.closest("[data-f],[data-road],[data-p0],[data-td],.more,#fseg button,#dseg button");if(!el)return;
   if(el.classList.contains("more")){var li=el.parentNode;li.classList.toggle("open");el.textContent=li.classList.contains("open")?"收起":"展开";return;}
   if(el.parentNode.id==="fseg"){fstate.filter=el.getAttribute("data-v");[].forEach.call(el.parentNode.children,function(b){b.classList.toggle("on",b===el);});document.getElementById("fgroups").innerHTML=featureGroups();return;}

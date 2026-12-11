@@ -12,17 +12,21 @@ window.PROGRESS_DATA = {
   "H": "商业化"
  },
  "summary": {
-  "planned": 51,
+  "planned": 55,
   "delivery": {
-   "delivered": 13,
-   "partial": 38
+   "delivered": 12,
+   "partial": 40,
+   "not_started": 3
   },
-  "pct": 62.7,
+  "changes": {
+   "retained": 35,
+   "revised": 16,
+   "added": 4
+  },
   "first": 22,
   "firstDelivery": {
    "partial": 22
   },
-  "firstPct": 50.0,
   "qualityAccepted": 0,
   "released": 0,
   "phase0Pass": 8,
@@ -99,6 +103,12 @@ window.PROGRESS_DATA = {
    "id": "P001",
    "group": "A",
    "name": "本地媒体处理（FFmpeg 抽帧／音频，含 MKV/WebM）",
+   "change": "retained",
+   "batches": [
+    "1.2",
+    "1.4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -115,6 +125,11 @@ window.PROGRESS_DATA = {
    "id": "P002",
    "group": "A",
    "name": "开发用 CLI（analyze／search 等）",
+   "change": "retained",
+   "batches": [
+    "1.4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -131,6 +146,12 @@ window.PROGRESS_DATA = {
    "id": "P003",
    "group": "A",
    "name": "可替换模型 Provider",
+   "change": "retained",
+   "batches": [
+    "1.3",
+    "2"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -149,6 +170,12 @@ window.PROGRESS_DATA = {
    "id": "P004",
    "group": "A",
    "name": "Prompt 版本化",
+   "change": "retained",
+   "batches": [
+    "1.3",
+    "2"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -165,6 +192,13 @@ window.PROGRESS_DATA = {
    "id": "P005",
    "group": "A",
    "name": "模型成本可观测（未知不写零）",
+   "change": "retained",
+   "batches": [
+    "1.2",
+    "1.3",
+    "2"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -180,7 +214,13 @@ window.PROGRESS_DATA = {
   {
    "id": "P006",
    "group": "A",
-   "name": "SQLite 持久化与中断恢复",
+   "name": "单次分析的 SQLite 存储与窗口恢复",
+   "change": "revised",
+   "batches": [
+    "1.2",
+    "1.3"
+   ],
+   "criteria": "按原录像、运行和配置读取已保存窗口及账本。批量分析成员与接续选择单列在 P052。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -189,14 +229,19 @@ window.PROGRESS_DATA = {
    "remaining": null,
    "evidence": [],
    "done": "分析窗口和原任务持久化，已保存的进度可查",
-   "todo": "服务重启后仍需恢复批次与任务句柄，保留原账本并避免重发",
+   "todo": "保留单条恢复回归；跨服务重启的批次恢复另见 P052。",
    "updated": "2026-12-11",
    "sprints": []
   },
   {
    "id": "P007",
    "group": "A",
-   "name": "批量任务队列（多素材准备）",
+   "name": "多素材导入与本机准备队列",
+   "change": "revised",
+   "batches": [
+    "1.2"
+   ],
+   "criteria": "停止后从导入记录继续同一批准备，重用录像编号并可预览。准备完成不代表已做内容分析。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -205,14 +250,21 @@ window.PROGRESS_DATA = {
    "remaining": null,
    "evidence": [],
    "done": "Studio 两段实拍批量准备，停止后刷新，从导入记录继续原批次与录像 ID，预览并打开分析费用确认",
-   "todo": "真实新分析单独验收",
-   "updated": "2026-12-02",
+   "todo": "验证更多格式和长片的中断续作。内容分析另见 P052。",
+   "updated": "2026-12-11",
    "sprints": []
   },
   {
    "id": "P008",
    "group": "A",
-   "name": "缓存",
+   "name": "分析窗口缓存与复用",
+   "change": "revised",
+   "batches": [
+    "1.2",
+    "1.4",
+    "4"
+   ],
+   "criteria": "按录像、配置与证据身份核对可复用窗口。混合命中只对缺口报价，未知费用不重发。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -230,7 +282,7 @@ window.PROGRESS_DATA = {
    ],
    "done": "Studio 素材卡可本机复用全部已核对的视觉窗口。漫画群星实拍 24 窗，发送 0 次，刷新可见原分析，采样帧定位后可入篮直接剪辑",
    "todo": "混合命中后的授权发送仍需真实新分析联测",
-   "updated": "2026-12-02",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-cache-reclamation"
    ]
@@ -239,6 +291,12 @@ window.PROGRESS_DATA = {
    "id": "P009",
    "group": "A",
    "name": "OCR",
+   "change": "retained",
+   "batches": [
+    "1.4",
+    "4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -260,6 +318,12 @@ window.PROGRESS_DATA = {
    "id": "P010",
    "group": "A",
    "name": "场景切分（scene detection）＋黑屏检测",
+   "change": "retained",
+   "batches": [
+    "1.4",
+    "4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -281,6 +345,11 @@ window.PROGRESS_DATA = {
    "id": "P011",
    "group": "A",
    "name": "代理文件（Proxy）",
+   "change": "retained",
+   "batches": [
+    "1.2"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -303,6 +372,12 @@ window.PROGRESS_DATA = {
    "id": "P012",
    "group": "B",
    "name": "本地语音识别 ASR",
+   "change": "retained",
+   "batches": [
+    "1.4",
+    "4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -319,6 +394,12 @@ window.PROGRESS_DATA = {
    "id": "P013",
    "group": "B",
    "name": "视频语义时间线",
+   "change": "retained",
+   "batches": [
+    "1.2",
+    "4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -334,9 +415,16 @@ window.PROGRESS_DATA = {
   {
    "id": "P014",
    "group": "B",
-   "name": "自然语言语义检索",
+   "name": "跨录像语义检索与时间定位",
+   "change": "revised",
+   "batches": [
+    "1.4",
+    "2",
+    "4"
+   ],
+   "criteria": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。",
    "first": false,
-   "delivery": "delivered",
+   "delivery": "partial",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
@@ -346,8 +434,8 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations."
    ],
    "done": "Studio 可一句话跨录像搜索并按原排名回看。漫画群星和代号 Atom 的两段选片刷新后保留，可从片段篮直接剪辑、保存、渲染和出包",
-   "todo": "Studio 可回看本次搜索的固定十槽并导出判断。P015仍需用冻结评测集做人评",
-   "updated": "2026-12-01",
+   "todo": "补时间条件、漏召回与全程计时。原语义检索已交付，扩展后整项按部分实现跟踪。人评单列 P015。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-studio-workbench"
    ]
@@ -356,6 +444,11 @@ window.PROGRESS_DATA = {
    "id": "P015",
    "group": "B",
    "name": "检索质量人工验收（Phase 0 门槛）",
+   "change": "retained",
+   "batches": [
+    "4"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -371,7 +464,14 @@ window.PROGRESS_DATA = {
   {
    "id": "P016",
    "group": "B",
-   "name": "视觉多帧动作理解",
+   "name": "多帧动作与事件先后核验",
+   "change": "revised",
+   "batches": [
+    "1.4",
+    "2",
+    "4"
+   ],
+   "criteria": "用原片及相邻帧核对先后、成功和否定。缺少覆盖时不得断言“最后一次”。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -380,14 +480,21 @@ window.PROGRESS_DATA = {
    "remaining": null,
    "evidence": [],
    "done": "Studio 检查器可点击事件的采样帧，按原片时间定位。漫画群星实拍验证同一动作分别定位到 84 秒与 88 秒",
-   "todo": "新分析与动作识别质量待人评",
-   "updated": "2026-12-02",
+   "todo": "补字幕与画面冲突、否定和覆盖缺口的复看测试及人评。",
+   "updated": "2026-12-11",
    "sprints": []
   },
   {
    "id": "P017",
    "group": "B",
-   "name": "人物／衣物／持有物细节",
+   "name": "人物、持有物与静态画面核对",
+   "change": "revised",
+   "batches": [
+    "1.4",
+    "2",
+    "4"
+   ],
+   "criteria": "从素材页查看已有观察与来源，能定位原片。新增观察单独确认报价，失败能接续。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -396,7 +503,7 @@ window.PROGRESS_DATA = {
    "remaining": null,
    "evidence": [],
    "done": "总览打开后直接进入细节核对。人物、衣物、持有物细节识别与检索已实现（F010）",
-   "todo": "质量未验收，需人工评估",
+   "todo": "接通静态观察的导入、检索、报价与恢复，保留细节检索人评。",
    "updated": "2026-12-11",
    "sprints": []
   },
@@ -404,6 +511,12 @@ window.PROGRESS_DATA = {
    "id": "P018",
    "group": "B",
    "name": "游戏知识层（Wiki／补丁说明／用户资料）",
+   "change": "retained",
+   "batches": [
+    "3",
+    "4"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -431,6 +544,13 @@ window.PROGRESS_DATA = {
    "id": "P019",
    "group": "C",
    "name": "Creative Brief：一句话需求→结构化需求",
+   "change": "retained",
+   "batches": [
+    "1.1",
+    "2",
+    "3"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
@@ -459,7 +579,13 @@ window.PROGRESS_DATA = {
   {
    "id": "P020",
    "group": "C",
-   "name": "活动规则解析（文本／网页／截图／PDF）",
+   "name": "活动投稿备忘与旧条款回读",
+   "change": "revised",
+   "batches": [
+    "1.1",
+    "5"
+   ],
+   "criteria": "新投稿只保存可选人工备忘，不要求网页、截图、PDF 或文本自动解析。旧作品仍可查看原条款。",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -471,11 +597,12 @@ window.PROGRESS_DATA = {
     "tests/test_studio_activity_rules_browser.py",
     "2026-11-08: Studio local activity-rule panel reuses the existing extraction API; citations, explicit application to the current brief, source/project/unmount stale-result isolation, and text-input topic round-trip verified by 12 real HTTP browser cases. No cloud calls, remote URL fetching or large editor dependency; existing OCR/PDF evidence reused, creative quality unreviewed.",
     "2026-11-01: offline activity-rule extraction (name, period, platforms, min/max duration, orientation, required topics, forbidden items) with exact source-line citations from pasted text or local txt/md/html, screenshots via Windows OCR and PDFs via Windows.Data.Pdf page rendering + OCR; one-click brief filling; real Windows screenshot/PDF tests pass; no network fetching or model understanding",
-    "2026-11-20: user-applied campaign requirements and line citations carry through saved plans and into the publishing checklist. See sprint-campaign-submission."
+    "2026-11-20: user-applied campaign requirements and line citations carry through saved plans and into the publishing checklist. See sprint-campaign-submission.",
+    "tests/test_studio_activity_rules_browser.py"
    ],
-   "done": "可从文字、网页、本机文件或 OCR 提取带出处的规则；活动名称、日期和禁止事项随方案保存，已在真实成片的发布页和平台包核对页回读",
-   "todo": "需登录或脚本渲染的网页读不到正文；规则提取与创意质量未人工评审",
-   "updated": "2026-11-23",
+   "done": "Studio 活动投稿可填写并重开备忘，旧记录保留条款和出处。",
+   "todo": "复验新旧作品在发布页的人工核对。停止扩展规则抓取与解析。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-campaign-submission",
     "sprint-activity-rules"
@@ -484,13 +611,20 @@ window.PROGRESS_DATA = {
   {
    "id": "P021",
    "group": "C",
-   "name": "Creative Planner：多套视频方案",
+   "name": "剪辑简案预览、按需对照与选用",
+   "change": "revised",
+   "batches": [
+    "1.1",
+    "2",
+    "3"
+   ],
+   "criteria": "默认一张简案，按需再生成备选。预览片源、入出点、文案和音画安排，对照只列差异。仅选用后制作。",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
    "quality": "template_draft_not_human_accepted",
    "release": "not_released",
-   "remaining": "Studio restored three AI plans for real footage, filled the selected plan locally, then rendered and packaged it. The AI plans were shorter than the brief requested. Their topic coverage and creative quality still need assessment.",
+   "remaining": "逐模式实测来源、时长和主题覆盖，核对未选方案没有渲染或额外调用。",
    "evidence": [
     "docs/exec-plans/sprint-creation-planner.md",
     "tests/test_creation_planner.py",
@@ -501,8 +635,8 @@ window.PROGRESS_DATA = {
     "tests/test_creation_workspace_browser.py"
    ],
    "done": "AI 真实生成三套可回读方案。Studio 卡片可直接补时，素材不足时保留当前选择；实测第二套从 8 秒补到 30 秒、刷新恢复并导出 B 站包",
-   "todo": "跨玩法、攻略与活动需求的主题覆盖及策划质量待验证",
-   "updated": "2026-11-23",
+   "todo": "逐模式实测来源、时长和主题覆盖，核对未选方案没有渲染或额外调用。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-creation-planner",
     "sprint-creation-workspace",
@@ -516,6 +650,12 @@ window.PROGRESS_DATA = {
    "id": "P022",
    "group": "C",
    "name": "视频结构模板（攻略／功能展示／广告／实况）",
+   "change": "retained",
+   "batches": [
+    "2",
+    "3"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -536,6 +676,13 @@ window.PROGRESS_DATA = {
    "id": "P023",
    "group": "C",
    "name": "素材评分（需求匹配等加权）",
+   "change": "retained",
+   "batches": [
+    "1.4",
+    "2",
+    "4"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -557,6 +704,14 @@ window.PROGRESS_DATA = {
    "id": "P024",
    "group": "C",
    "name": "素材缺口发现",
+   "change": "retained",
+   "batches": [
+    "1.4",
+    "2",
+    "3",
+    "4"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -576,7 +731,12 @@ window.PROGRESS_DATA = {
   {
    "id": "P025",
    "group": "C",
-   "name": "解说脚本生成",
+   "name": "按已有镜头起草、导入和修改解说稿",
+   "change": "revised",
+   "batches": [
+    "3"
+   ],
+   "criteria": "已有方案可导稿、按镜头改稿并保留引用。尚无方案时从稿件找画面单列 P054。",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -591,7 +751,7 @@ window.PROGRESS_DATA = {
    ],
    "done": "AI 可按保存镜头和知识起草并显示引用。Atom 实拍已在声音页给相邻镜头改稿、合成本机语音，保存重开并导出",
    "todo": "真实新稿链路通过，但语义、自然度与听感仍待人评；旧14秒39字超预算失败原件保持且不重发，不提升J1质量状态",
-   "updated": "2026-12-02",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-showcase-narration",
     "sprint-narration-script",
@@ -602,7 +762,13 @@ window.PROGRESS_DATA = {
   {
    "id": "P026",
    "group": "C",
-   "name": "配音／旁白合成",
+   "name": "本机旁白合成与试听",
+   "change": "revised",
+   "batches": [
+    "3",
+    "5"
+   ],
+   "criteria": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -617,8 +783,8 @@ window.PROGRESS_DATA = {
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
    "done": "本机旁白可试听、调位置和音量。Atom 实拍相邻镜头独立配音，更新一段后重开导出 4.5 秒 MP4 与两段对应 SRT",
-   "todo": "本机声音授权未知；云端配音需付费单独批准；音质未人工评审",
-   "updated": "2026-12-02",
+   "todo": "核验不同机器的声音可用性、使用许可、听感和段落时长。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",
@@ -630,6 +796,13 @@ window.PROGRESS_DATA = {
    "id": "P027",
    "group": "C",
    "name": "Edit Decision（结构化剪辑决策）",
+   "change": "retained",
+   "batches": [
+    "1.3",
+    "2",
+    "3"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
@@ -668,13 +841,20 @@ window.PROGRESS_DATA = {
   {
    "id": "P028",
    "group": "D",
-   "name": "本地渲染（裁剪／拼接／缩放／变速／音频／转场／编码→MP4）",
+   "name": "本地渲染与成片文件复核",
+   "change": "revised",
+   "batches": [
+    "2",
+    "3",
+    "5"
+   ],
+   "criteria": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
    "quality": "technical_render_tests_passed_creative_quality_unreviewed",
    "release": "not_released",
-   "remaining": "Timed text/PNG layers now have source-bound save/reopen, Studio preview and real FFmpeg output-frame evidence, including speed/crossfade and caption/watermark stacking. Broader compositing, creative quality and commercial release remain unverified.",
+   "remaining": "补跨录像与锁定段的成片一致性检查，复查复杂合成及真实创作质量。",
    "evidence": [
     "docs/exec-plans/sprint-creation-render.md",
     "tests/test_creation_render.py",
@@ -703,8 +883,8 @@ window.PROGRESS_DATA = {
     "tests/test_studio_overlays_browser.py"
    ],
    "done": "FFmpeg本地渲染MP4：裁剪拼接、变速、转场、音频混合、定时文字/图片叠层，均有真实输出帧证据",
-   "todo": "更复杂合成未做；成片创意质量与商用发布未验证",
-   "updated": "2026-11-07",
+   "todo": "补跨录像与锁定段的成片一致性检查，复查复杂合成及真实创作质量。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-creation-render",
     "sprint-clip-speed",
@@ -715,13 +895,19 @@ window.PROGRESS_DATA = {
   {
    "id": "P029",
    "group": "D",
-   "name": "字幕",
+   "name": "镜头字幕、逐词高亮与字幕导出",
+   "change": "revised",
+   "batches": [
+    "3",
+    "5"
+   ],
+   "criteria": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "Local ASR probe finds no word-level timestamps (worker/store/segment-only); mapper ready only for real provider words — timings are not invented. Word styling and creative quality remain unverified.",
+   "remaining": "验证词级时间、跨设备字体和样式往返，缺词级结果时不虚构时间。",
    "evidence": [
     "docs/exec-plans/sprint-creation-subtitles.md",
     "2026-11-22: Studio burn-in supports CJK font and RGB color. Verified real Manga Allstar MP4 and Bilibili package pixels, with legacy and independent SRT timing preserved.",
@@ -750,8 +936,8 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio independently downloaded the saved Comic Stars revision's SRT and FFprobe read five cues beginning at 2.5 seconds. OTIO, FCPXML and Premiere XML retained the five corresponding frame intervals."
    ],
    "done": "镜头字幕、逐词高亮、烧入样式可选中文字体和文字颜色；漫画群星自定义字幕成片、B 站包及独立 SRT 实测通过",
-   "todo": "字幕质量、不同机器的字体可用性与专业软件样式往返待验",
-   "updated": "2026-11-22",
+   "todo": "验证词级时间、跨设备字体和样式往返，缺词级结果时不虚构时间。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-narration-captions",
     "sprint-premiere-narration-track",
@@ -765,6 +951,12 @@ window.PROGRESS_DATA = {
    "id": "P030",
    "group": "D",
    "name": "BGM 选择与节奏匹配",
+   "change": "retained",
+   "batches": [
+    "3",
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -793,6 +985,11 @@ window.PROGRESS_DATA = {
    "id": "P031",
    "group": "D",
    "name": "封面／标题／简介／Tags",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -817,6 +1014,14 @@ window.PROGRESS_DATA = {
    "id": "P032",
    "group": "D",
    "name": "轻量编辑器（调入出点、换镜头、改字幕、换 BGM、重渲染）",
+   "change": "retained",
+   "batches": [
+    "1.3",
+    "2",
+    "3",
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -867,6 +1072,11 @@ window.PROGRESS_DATA = {
    "id": "P033",
    "group": "D",
    "name": "专业剪辑软件导出（FCPXML／OTIO／Premiere XML）",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": "partial",
@@ -899,6 +1109,11 @@ window.PROGRESS_DATA = {
    "id": "P034",
    "group": "E",
    "name": "平台规格配置（抖音／快手／B站／小红书，不硬编码）",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -922,6 +1137,11 @@ window.PROGRESS_DATA = {
    "id": "P035",
    "group": "E",
    "name": "主项目多版本（一稿多平台）",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -954,7 +1174,12 @@ window.PROGRESS_DATA = {
   {
    "id": "P036",
    "group": "E",
-   "name": "发布包导出",
+   "name": "平台包生成、下载与失败重取",
+   "change": "revised",
+   "batches": [
+    "5"
+   ],
+   "criteria": "核对实际下载的 ZIP、版本与包内文件，浏览器失败可重取或保存本机。",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -967,8 +1192,8 @@ window.PROGRESS_DATA = {
     "tests/test_platform_package_browser.py"
    ],
    "done": "可导出平台尺寸变体视频＋封面＋文案七文件ZIP，真实ZIP已验证，Studio可按序构建与恢复",
-   "todo": "真实平台投稿可用性与商用权利未验，质量未单独评估",
-   "updated": "2026-11-08",
+   "todo": "复验 Edge 下载失败后的重取和较大文件，区分本机保存与浏览器下载。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-platform-packages",
     "sprint-publication-assets"
@@ -978,6 +1203,11 @@ window.PROGRESS_DATA = {
    "id": "P037",
    "group": "E",
    "name": "投稿前检查（Preflight）",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -999,7 +1229,12 @@ window.PROGRESS_DATA = {
   {
    "id": "P038",
    "group": "E",
-   "name": "自动发布",
+   "name": "平台账号连接、模拟与授权发布",
+   "change": "revised",
+   "batches": [
+    "5"
+   ],
+   "criteria": "未连接明确显示，沙箱不写成真实发布。真实发布需单独授权，核对回执和失败恢复。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1009,9 +1244,9 @@ window.PROGRESS_DATA = {
    "evidence": [
     "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
    ],
-   "done": "本机沙箱发布：核验包与本地检查后模拟提交→处理→发布，可查状态与历史；已解冻",
+   "done": "已有本机沙箱、账号未连接提示和历史记录。没有接通真实平台。",
    "todo": "真实平台未接入，需官方API、账号授权及你的单独同意",
-   "updated": "2026-11-01",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-sandbox-publish"
    ]
@@ -1020,6 +1255,11 @@ window.PROGRESS_DATA = {
    "id": "P039",
    "group": "F",
    "name": "正式 Windows 桌面 EXE",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
@@ -1047,7 +1287,15 @@ window.PROGRESS_DATA = {
   {
    "id": "P040",
    "group": "F",
-   "name": "桌面工作区（素材／预览／Agent 对话／时间线）",
+   "name": "Studio 总览、命令面板和跨页续作",
+   "change": "revised",
+   "batches": [
+    "1.1",
+    "1.2",
+    "1.4",
+    "5"
+   ],
+   "criteria": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1059,11 +1307,12 @@ window.PROGRESS_DATA = {
     "tests/test_creation_jobs.py",
     "tests/test_creation_workspace_browser.py",
     "2026-11-22: Studio Assets prepared actual Comic Stars footage in a new local project, then reopened the persisted batch after refresh without replaying the submission. Browser regression verifies explicit same-batch resume and nested project navigation.",
-    "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
+    "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed.",
+    "docs/exec-plans/studio-feature-connection.md"
    ],
-   "done": "Studio 用 Windows 原生窗口多选预览视频；素材切换清除旧选段并隔离延迟响应，短分析区间与播放范围分开显示，可串行分析多段。新项目双素材手动剪辑，以及跨录像检索入篮直接剪辑、成片和本机 B 站包均已实测",
-   "todo": "真实失败录像已实测接续预览和确认入口，保留账本且不自动重发。真实续跑与新素材成功分析到剪辑待核验",
-   "updated": "2026-12-01",
+   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。46 张卡已点查，16 项遇到前提。",
+   "todo": "补齐前提后复验，核对时间轴比例与预览、素材盘点及共用画面入口。",
+   "updated": "2026-12-11",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -1073,13 +1322,21 @@ window.PROGRESS_DATA = {
   {
    "id": "P041",
    "group": "F",
-   "name": "自然语言修改真实时间线（“前 5 秒太慢”）",
+   "name": "自然语言修改当前时间线",
+   "change": "revised",
+   "batches": [
+    "1.1",
+    "1.3",
+    "2",
+    "3"
+   ],
+   "criteria": "本机规则先预览，拒绝不转付费。单轮建议需核对目标和父版本，确认后可撤销、保存与重开。",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "Deterministic local commands and separately confirmed text-model proposals support bounded clip edits and existing overlay end/fade timing. Fake transports prove validation, recovery and real export flow; actual model semantic understanding and edit creative quality remain unverified.",
+   "remaining": "补本机漏识别与复杂指令验证。多步试剪、锁定局改分别跟踪 P053、P055。",
    "evidence": [
     "docs/exec-plans/studio-feature-connection.md",
     "2026-11-01: rule-based Chinese timeline commands (speed/delete/move/swap/trim/transitions) previewed via stateless API, applied in the editor and persisted through normal revision validation with ancestor undo; whole-command refusal for unknown/impossible clauses; 20 parser/HTTP tests + browser preview/apply/save test; real 35-clip revision -> 34 clips saved as d7d7a4d5 with narration inherited; no model understanding",
@@ -1089,10 +1346,11 @@ window.PROGRESS_DATA = {
     "docs/exec-plans/sprint-ai-overlay-timing.md",
     "tests/test_creation_overlay_reasoning.py",
     "tests/test_overlay_reasoning_e2e_browser.py",
-    "tests/test_studio_overlay_reasoning_browser.py"
+    "tests/test_studio_overlay_reasoning_browser.py",
+    "tests/test_studio_hub_browser.py"
    ],
    "done": "Ctrl+K 分开本机预览、找片和 AI 填入，未选方案时可确认目标或取消。AI组合剪辑和伴随内容迁移已有实拍。Studio 新增只换选中镜头，代号 Atom 实拍用离线模拟建议只换第 2 段，时长和其他镜头保持。",
-   "todo": "按段改写旁白和字幕并联动保存，真人创作质量待验",
+   "todo": "补本机漏识别与复杂指令验证。多步试剪、锁定局改分别跟踪 P053、P055。",
    "updated": "2026-12-11",
    "sprints": [
     "sprint-ai-companion-fit",
@@ -1114,6 +1372,11 @@ window.PROGRESS_DATA = {
    "id": "P042",
    "group": "F",
    "name": "用户修改记录与数据反馈闭环",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1143,6 +1406,11 @@ window.PROGRESS_DATA = {
    "id": "P043",
    "group": "G",
    "name": "玩法展示",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -1169,6 +1437,11 @@ window.PROGRESS_DATA = {
    "id": "P044",
    "group": "G",
    "name": "活动投稿",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -1193,6 +1466,12 @@ window.PROGRESS_DATA = {
    "id": "P045",
    "group": "G",
    "name": "攻略",
+   "change": "retained",
+   "batches": [
+    "3",
+    "5"
+   ],
+   "criteria": "",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -1216,6 +1495,12 @@ window.PROGRESS_DATA = {
    "id": "P046",
    "group": "G",
    "name": "游戏解说",
+   "change": "retained",
+   "batches": [
+    "3",
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1239,6 +1524,11 @@ window.PROGRESS_DATA = {
    "id": "P047",
    "group": "G",
    "name": "实况精剪",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1262,6 +1552,11 @@ window.PROGRESS_DATA = {
    "id": "P048",
    "group": "G",
    "name": "高光",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1285,6 +1580,11 @@ window.PROGRESS_DATA = {
    "id": "P049",
    "group": "G",
    "name": "广告／买量",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1315,6 +1615,11 @@ window.PROGRESS_DATA = {
    "id": "P050",
    "group": "H",
    "name": "创作者版（Free／Creator／Pro）",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1338,6 +1643,11 @@ window.PROGRESS_DATA = {
    "id": "P051",
    "group": "H",
    "name": "企业版",
+   "change": "retained",
+   "batches": [
+    "5"
+   ],
+   "criteria": "",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1358,6 +1668,97 @@ window.PROGRESS_DATA = {
    "sprints": [
     "sprint-enterprise-basics"
    ]
+  },
+  {
+   "id": "P052",
+   "group": "A",
+   "name": "批量分析、失败处理与重启接续",
+   "change": "added",
+   "batches": [
+    "1.2",
+    "1.3"
+   ],
+   "criteria": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
+   "first": false,
+   "delivery": "partial",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "服务重启后找回原批次和费用，实测 29/30 缺口的继续、保留和放弃。",
+   "evidence": [
+    "tests/test_analysis_batch_jobs.py",
+    "src/gamingcreator/ui/static/studio/batch-analysis.js",
+    "docs/exec-plans/studio-review-v3.1.md"
+   ],
+   "done": "已能逐条确认，失败后继续下一条，停止时跳过未发项。",
+   "todo": "服务重启后找回原批次和费用，实测 29/30 缺口的继续、保留和放弃。",
+   "updated": "2026-12-11",
+   "sprints": []
+  },
+  {
+   "id": "P053",
+   "group": "C",
+   "name": "跨录像多步导演试剪",
+   "change": "added",
+   "batches": [
+    "1.3",
+    "2",
+    "4"
+   ],
+   "criteria": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "先用离线任务验证检索、复看、取消和版本冲突。独立原型未接入 Studio。",
+   "evidence": [],
+   "done": "",
+   "todo": "先用离线任务验证检索、复看、取消和版本冲突。独立原型未接入 Studio。",
+   "updated": "",
+   "sprints": []
+  },
+  {
+   "id": "P054",
+   "group": "C",
+   "name": "先导稿再按段找画面",
+   "change": "added",
+   "batches": [
+    "3"
+   ],
+   "criteria": "还没有方案时导入定稿，按实测旁白时长跨录像匹配每段。缺画面时保留待补位置，可回看、换片并生成首版。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "把稿件入口前移到选方案之前，验证缺口和跨录像取材。现有按镜头导稿归 P025。",
+   "evidence": [],
+   "done": "",
+   "todo": "把稿件入口前移到选方案之前，验证缺口和跨录像取材。现有按镜头导稿归 P025。",
+   "updated": "",
+   "sprints": []
+  },
+  {
+   "id": "P055",
+   "group": "D",
+   "name": "锁定内容与局部重排",
+   "change": "added",
+   "batches": [
+    "3"
+   ],
+   "criteria": "在已有作品锁住文字、镜头、顺序或音轨，只改指定一段。冲突需说明，撤销、另存、重开和成片都保留未改部分。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "用改第二段的任务核对其他段的原片时间、字幕、图层和音频。单次换镜不能替代锁定。",
+   "evidence": [],
+   "done": "",
+   "todo": "用改第二段的任务核对其他段的原片时间、字幕、图层和音频。单次换镜不能替代锁定。",
+   "updated": "",
+   "sprints": []
   }
  ],
  "phase0": [
@@ -2250,7 +2651,7 @@ window.PROGRESS_DATA = {
    "goal": "证明找得准、剪得对、可商业交付",
    "status": "partial",
    "done": "Phase0基础10项已交付；验收工具8/8就绪；OCR/镜头切分本地可用；缓存事故止血与限额；TD026付费输出留痕已实现",
-   "todo": "质量已验收0/51；J2检索人评0/8步；完整门禁3失败修复待复验；未跑Release",
+   "todo": "历史质量批次。现行质量验收与 J2 人评见开发总览，发行检查仍待执行。",
    "features": [
     "P001",
     "P002",
@@ -2557,7 +2958,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "原开发看板已汇总 V3.1 执行总表、51 项功能与三条真实流程。V3 总方案保留产品边界，审计 V2 和远端 V3 的取舍见联合复验。单机联网限制已移出产品要求。",
+  "V3.1 范围复核后，新增跟踪批量分析恢复、多步导演、先稿找片和锁定局改。P020 缩为活动备忘。P014 原搜索证据保留，扩展时间定位后按部分实现统计。开发总览可按批次、新列和调整筛选。",
   "第 1.1 项进行中。总览与 Ctrl+K 已接通搜索模式、侧栏和预填确认。Edge 逐张核对 46 项，16 项受当前素材、方案或发布包条件限制。旧浏览器失败已定向复验通过。未新增人工验收。",
   "继续验证有前提的入口和重开流程。第 1.2 项处理批量分析重启后找回原任务。test03《异人之下》29/30 仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。付费恢复原型尚未接入。"
  ],

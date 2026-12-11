@@ -46,6 +46,48 @@ def test_unnamed_static_ui_file_selects_browser_tests():
     assert all("playwright" in (ROOT / t).read_text(encoding="utf-8") for t in tests)
 
 
+def test_board_drift_detects_changed_scope_even_at_same_total(tmp_path, monkeypatch):
+    catalog = json.loads((ROOT / "feature_list.json").read_text(encoding="utf-8"))
+    card = next(row for row in catalog["product_features"] if row.get("scope_change") == "revised")
+    card["acceptance"] += "（验收条件已更新）"
+    (tmp_path / "feature_list.json").write_text(json.dumps(catalog), encoding="utf-8")
+    board = Path("docs/progress/data.js")
+    (tmp_path / board).parent.mkdir(parents=True)
+    (tmp_path / board).write_bytes((ROOT / board).read_bytes())
+    monkeypatch.setattr(status, "ROOT", tmp_path)
+    assert card["id"] in status.board_drift(status.feature_counts())[0]
+
+
+def test_dashboard_filters_catalog_and_links_batches():
+    pw = pytest.importorskip("playwright.sync_api")
+    catalog = json.loads((ROOT / "feature_list.json").read_text(encoding="utf-8"))
+    rows = catalog["product_features"]
+    with pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto((ROOT / "docs/progress/index.html").as_uri())
+        cards = page.locator("[data-f]")
+        pw.expect(cards).to_have_count(len(rows))
+        pw.expect(page.locator("#feature-link")).to_contain_text(str(len(rows)))
+        for change in ("added", "revised"):
+            page.locator(f'#fseg [data-v="{change}"]').click()
+            expected = {r["id"] for r in rows if r.get("scope_change") == change}
+            assert set(cards.evaluate_all("els => els.map(e=>e.dataset.f)")) == expected
+        page.locator("#fq").fill("P020")
+        page.locator('[data-batch="3"]').click()
+        pw.expect(page.locator("#batch")).to_have_value("3")
+        pw.expect(page.locator("#fq")).to_have_value("")
+        page.locator('#fseg [data-v="added"]').click()
+        expected = {
+            r["id"] for r in rows if "3" in r["batches"] and r.get("scope_change") == "added"
+        }
+        assert set(cards.evaluate_all("els => els.map(e=>e.dataset.f)")) == expected
+        page.locator('[data-f="P054"]').click()
+        pw.expect(page.locator("#dbody")).to_contain_text("验收条件")
+        pw.expect(page.locator("#dbody")).to_contain_text("还没有方案")
+        browser.close()
+
+
 def test_status_counts_match_sources():
     counts = status.feature_counts()
     data = json.loads((ROOT / "feature_list.json").read_text(encoding="utf-8"))

@@ -431,7 +431,11 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.2",
+                "1.4"
+            ]
         },
         {
             "id": "P002",
@@ -441,7 +445,10 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.4"
+            ]
         },
         {
             "id": "P003",
@@ -451,7 +458,11 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.3",
+                "2"
+            ]
         },
         {
             "id": "P004",
@@ -461,7 +472,11 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.3",
+                "2"
+            ]
         },
         {
             "id": "P005",
@@ -471,32 +486,48 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.2",
+                "1.3",
+                "2"
+            ]
         },
         {
             "id": "P006",
             "group": "A",
-            "name": "SQLite 持久化与中断恢复",
+            "name": "单次分析的 SQLite 存储与窗口恢复",
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "按原录像、运行和配置读取已保存窗口及账本。批量分析成员与接续选择单列在 P052。",
+            "batches": [
+                "1.2",
+                "1.3"
+            ]
         },
         {
             "id": "P007",
             "group": "A",
-            "name": "批量任务队列（多素材准备）",
+            "name": "多素材导入与本机准备队列",
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "停止后从导入记录继续同一批准备，重用录像编号并可预览。准备完成不代表已做内容分析。",
+            "batches": [
+                "1.2"
+            ]
         },
         {
             "id": "P008",
             "group": "A",
-            "name": "缓存",
+            "name": "分析窗口缓存与复用",
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -509,7 +540,14 @@
                 "tests/test_window_segment_cache.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "按录像、配置与证据身份核对可复用窗口。混合命中只对缺口报价，未知费用不重发。",
+            "batches": [
+                "1.2",
+                "1.4",
+                "4"
+            ]
         },
         {
             "id": "P009",
@@ -522,7 +560,11 @@
                 "2026-11-22: Studio Assets scanned 48 source frames with local Chinese and English Windows OCR. The verified cache returned 17 literal JUMP/SHUEISHA matches in Comic Stars, sought to 6.000 seconds, and exported a run-bound JSON result without rerunning OCR."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.4",
+                "4"
+            ]
         },
         {
             "id": "P010",
@@ -535,7 +577,11 @@
                 "2026-11-22: Studio Assets scans the original recording locally, draws source-clock cut and black markers, and reopens the verified cache after refresh. Real Comic Stars footage returned seven cuts and the second marker sought to 29.600 seconds. The hard-cut-plus-black browser fixture verified black marker seek."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.4",
+                "4"
+            ]
         },
         {
             "id": "P011",
@@ -549,7 +595,10 @@
                 "2026-11-23: Studio links to source-scoped proxy inventory. Isolated Windows browser verified cancel, explicit reclaim of a verified proxy and return to original playback with source bytes preserved. HTTP and process tests cover stale selection, shared stream leases, missing receipts and swapped junctions."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.2"
+            ]
         },
         {
             "id": "P012",
@@ -559,7 +608,11 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.4",
+                "4"
+            ]
         },
         {
             "id": "P013",
@@ -569,20 +622,31 @@
             "delivery_status": "delivered",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.2",
+                "4"
+            ]
         },
         {
             "id": "P014",
             "group": "B",
-            "name": "自然语言语义检索",
+            "name": "跨录像语义检索与时间定位",
             "first_product": false,
-            "delivery_status": "delivered",
+            "delivery_status": "partial",
             "implementation_evidence": [
                 "docs/exec-plans/sprint-studio-workbench.md",
                 "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。",
+            "batches": [
+                "1.4",
+                "2",
+                "4"
+            ]
         },
         {
             "id": "P015",
@@ -592,27 +656,44 @@
             "delivery_status": "partial",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "4"
+            ]
         },
         {
             "id": "P016",
             "group": "B",
-            "name": "视觉多帧动作理解",
+            "name": "多帧动作与事件先后核验",
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "用原片及相邻帧核对先后、成功和否定。缺少覆盖时不得断言“最后一次”。",
+            "batches": [
+                "1.4",
+                "2",
+                "4"
+            ]
         },
         {
             "id": "P017",
             "group": "B",
-            "name": "人物／衣物／持有物细节",
+            "name": "人物、持有物与静态画面核对",
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "从素材页查看已有观察与来源，能定位原片。新增观察单独确认报价，失败能接续。",
+            "batches": [
+                "1.4",
+                "2",
+                "4"
+            ]
         },
         {
             "id": "P018",
@@ -629,7 +710,11 @@
                 "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "3",
+                "4"
+            ]
         },
         {
             "id": "P019",
@@ -649,12 +734,17 @@
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "A real one-line brief kept two ordered platforms through planning, rendering and their packages. The new AI multi-platform contract passed simulated transport checks, with live provider behavior and broader briefs still to verify."
+            "remaining": "A real one-line brief kept two ordered platforms through planning, rendering and their packages. The new AI multi-platform contract passed simulated transport checks, with live provider behavior and broader briefs still to verify.",
+            "batches": [
+                "1.1",
+                "2",
+                "3"
+            ]
         },
         {
             "id": "P020",
             "group": "C",
-            "name": "活动规则解析（文本／网页／截图／PDF）",
+            "name": "活动投稿备忘与旧条款回读",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -662,15 +752,22 @@
                 "tests/test_studio_activity_rules_browser.py",
                 "2026-11-08: Studio local activity-rule panel reuses the existing extraction API; citations, explicit application to the current brief, source/project/unmount stale-result isolation, and text-input topic round-trip verified by 12 real HTTP browser cases. No cloud calls, remote URL fetching or large editor dependency; existing OCR/PDF evidence reused, creative quality unreviewed.",
                 "2026-11-01: offline activity-rule extraction (name, period, platforms, min/max duration, orientation, required topics, forbidden items) with exact source-line citations from pasted text or local txt/md/html, screenshots via Windows OCR and PDFs via Windows.Data.Pdf page rendering + OCR; one-click brief filling; real Windows screenshot/PDF tests pass; no network fetching or model understanding",
-                "2026-11-20: user-applied campaign requirements and line citations carry through saved plans and into the publishing checklist. See sprint-campaign-submission."
+                "2026-11-20: user-applied campaign requirements and line citations carry through saved plans and into the publishing checklist. See sprint-campaign-submission.",
+                "tests/test_studio_activity_rules_browser.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "新投稿只保存可选人工备忘，不要求网页、截图、PDF 或文本自动解析。旧作品仍可查看原条款。",
+            "batches": [
+                "1.1",
+                "5"
+            ]
         },
         {
             "id": "P021",
             "group": "C",
-            "name": "Creative Planner：多套视频方案",
+            "name": "剪辑简案预览、按需对照与选用",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -685,7 +782,14 @@
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Studio restored three AI plans for real footage, filled the selected plan locally, then rendered and packaged it. The AI plans were shorter than the brief requested. Their topic coverage and creative quality still need assessment."
+            "remaining": "逐模式实测来源、时长和主题覆盖，核对未选方案没有渲染或额外调用。",
+            "scope_change": "revised",
+            "acceptance": "默认一张简案，按需再生成备选。预览片源、入出点、文案和音画安排，对照只列差异。仅选用后制作。",
+            "batches": [
+                "1.1",
+                "2",
+                "3"
+            ]
         },
         {
             "id": "P022",
@@ -697,7 +801,11 @@
                 "2026-11-01: offline structure templates for feature showcase / guide / campaign (roles, duration weights, ~1.5s per shot cap) recommended first; generic plans byte-identical; 200 related tests; gc-reviewer PASS; ad/live templates and model-based structure not done"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "2",
+                "3"
+            ]
         },
         {
             "id": "P023",
@@ -710,7 +818,12 @@
                 "2026-11-21: offline Studio and CLI plan ordering uses the luma spread of hash-verified saved frames inside each candidate interval. Real Atom highlight omitted the near-white frame interval and rendered a 30-second MP4. See docs/exec-plans/sprint-material-scoring.md."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.4",
+                "2",
+                "4"
+            ]
         },
         {
             "id": "P024",
@@ -722,12 +835,18 @@
                 "2026-11-01: non-blocking plan advisories (too few clips, insufficient total footage, short output, single source, single-clip topic, unknown dimensions) with suggestions alongside existing blocking gaps; real demo-phase0 single-source advisory correct"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.4",
+                "2",
+                "3",
+                "4"
+            ]
         },
         {
             "id": "P025",
             "group": "C",
-            "name": "解说脚本生成",
+            "name": "按已有镜头起草、导入和修改解说稿",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -737,12 +856,17 @@
                 "2026-11-20: Studio can draft local showcase narration from themes retained by the saved timeline, then use local Huihui synthesis and export. Real Comic Stars footage produced a 60-second H.264/AAC video and a seven-file Bilibili package. See sprint-showcase-narration."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "已有方案可导稿、按镜头改稿并保留引用。尚无方案时从稿件找画面单列 P054。",
+            "batches": [
+                "3"
+            ]
         },
         {
             "id": "P026",
             "group": "C",
-            "name": "配音／旁白合成",
+            "name": "本机旁白合成与试听",
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -753,7 +877,13 @@
                 "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。",
+            "batches": [
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P027",
@@ -783,12 +913,17 @@
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Studio saved and rendered an AI edit from a real instruction, with narration and overlays moved with their clips. Complex edit instruction coverage and decision quality remain to be assessed."
+            "remaining": "Studio saved and rendered an AI edit from a real instruction, with narration and overlays moved with their clips. Complex edit instruction coverage and decision quality remain to be assessed.",
+            "batches": [
+                "1.3",
+                "2",
+                "3"
+            ]
         },
         {
             "id": "P028",
             "group": "D",
-            "name": "本地渲染（裁剪／拼接／缩放／变速／音频／转场／编码→MP4）",
+            "name": "本地渲染与成片文件复核",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -821,12 +956,19 @@
             "quality_status": "technical_render_tests_passed_creative_quality_unreviewed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Timed text/PNG layers now have source-bound save/reopen, Studio preview and real FFmpeg output-frame evidence, including speed/crossfade and caption/watermark stacking. Broader compositing, creative quality and commercial release remain unverified."
+            "remaining": "补跨录像与锁定段的成片一致性检查，复查复杂合成及真实创作质量。",
+            "scope_change": "revised",
+            "acceptance": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。",
+            "batches": [
+                "2",
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P029",
             "group": "D",
-            "name": "字幕",
+            "name": "镜头字幕、逐词高亮与字幕导出",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -859,7 +1001,13 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Local ASR probe finds no word-level timestamps (worker/store/segment-only); mapper ready only for real provider words — timings are not invented. Word styling and creative quality remain unverified."
+            "remaining": "验证词级时间、跨设备字体和样式往返，缺词级结果时不虚构时间。",
+            "scope_change": "revised",
+            "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
+            "batches": [
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P030",
@@ -877,7 +1025,11 @@
                 "tests/test_creation_audio_browser.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P031",
@@ -893,7 +1045,10 @@
                 "tests/test_creation_publication_browser.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P032",
@@ -928,7 +1083,13 @@
                 "2026-11-15: per-work browser-local clip snapshots with parent receipt and whole-payload hash, explicit cross-refresh restore and real revision save; clip-only backup visibly freezes when unsupported edits occur. Full project operation replay and human usability remain unassessed."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "1.3",
+                "2",
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P033",
@@ -953,7 +1114,10 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Editable mix settings and caption styling, plus Final Cut/DaVinci/Premiere import, media relinking and round-trip verification."
+            "remaining": "Editable mix settings and caption styling, plus Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P034",
@@ -968,7 +1132,10 @@
                 "2026-11-01: versioned platform-presets-v1 manifest + platform_preset_loader loads bilibili/douyin/kuaishou/xiaohongshu JSON locally; Source remains local_preset (非官方规则); page edits still create RuleVersion-edited overrides; limits stay null/not_configured — not claimed as official verification"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P035",
@@ -985,12 +1152,15 @@
                 "tests/test_studio_multi_platform.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P036",
             "group": "E",
-            "name": "发布包导出",
+            "name": "平台包生成、下载与失败重取",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -999,7 +1169,12 @@
                 "tests/test_platform_package_browser.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "核对实际下载的 ZIP、版本与包内文件，浏览器失败可重取或保存本机。",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P037",
@@ -1013,19 +1188,27 @@
                 "tests/test_platform_package_browser.py"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P038",
             "group": "E",
-            "name": "自动发布",
+            "name": "平台账号连接、模拟与授权发布",
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
                 "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "未连接明确显示，沙箱不写成真实发布。真实发布需单独授权，核对回执和失败恢复。",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P039",
@@ -1047,12 +1230,15 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "License/gap visibility after build/install/smoke is present; clean-machine test, code signing, and resolving gaps.json redistribution questions remain."
+            "remaining": "License/gap visibility after build/install/smoke is present; clean-machine test, code signing, and resolving gaps.json redistribution questions remain.",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P040",
             "group": "F",
-            "name": "桌面工作区（素材／预览／Agent 对话／时间线）",
+            "name": "Studio 总览、命令面板和跨页续作",
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -1060,15 +1246,24 @@
                 "tests/test_creation_jobs.py",
                 "tests/test_creation_workspace_browser.py",
                 "2026-11-22: Studio Assets prepared actual Comic Stars footage in a new local project, then reopened the persisted batch after refresh without replaying the submission. Browser regression verifies explicit same-batch resume and nested project navigation.",
-                "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed."
+                "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed.",
+                "docs/exec-plans/studio-feature-connection.md"
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "scope_change": "revised",
+            "acceptance": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。",
+            "batches": [
+                "1.1",
+                "1.2",
+                "1.4",
+                "5"
+            ]
         },
         {
             "id": "P041",
             "group": "F",
-            "name": "自然语言修改真实时间线（“前 5 秒太慢”）",
+            "name": "自然语言修改当前时间线",
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
@@ -1080,12 +1275,21 @@
                 "docs/exec-plans/sprint-ai-overlay-timing.md",
                 "tests/test_creation_overlay_reasoning.py",
                 "tests/test_overlay_reasoning_e2e_browser.py",
-                "tests/test_studio_overlay_reasoning_browser.py"
+                "tests/test_studio_overlay_reasoning_browser.py",
+                "tests/test_studio_hub_browser.py"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Deterministic local commands and separately confirmed text-model proposals support bounded clip edits and existing overlay end/fade timing. Fake transports prove validation, recovery and real export flow; actual model semantic understanding and edit creative quality remain unverified."
+            "remaining": "补本机漏识别与复杂指令验证。多步试剪、锁定局改分别跟踪 P053、P055。",
+            "scope_change": "revised",
+            "acceptance": "本机规则先预览，拒绝不转付费。单轮建议需核对目标和父版本，确认后可撤销、保存与重开。",
+            "batches": [
+                "1.1",
+                "1.3",
+                "2",
+                "3"
+            ]
         },
         {
             "id": "P042",
@@ -1102,7 +1306,10 @@
                 "2026-11-20: Studio compares like-platform packages per work and content type. Creator observations can explicitly prioritize their original plan template with frozen metric provenance. Two real footage packages and isolated illustrative metrics passed the browser-to-next-plan flow. Real platform impact still lacks creator data. See sprint-outcome-structure-reference."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P043",
@@ -1117,7 +1324,10 @@
                 "2026-11-20: retained 1V1, 3V3 and skill topics were used in the local narration of a 60-second real footage showcase and exported with its Bilibili package. See sprint-showcase-narration."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P044",
@@ -1131,7 +1341,10 @@
                 "2026-11-20: sample campaign rules and original Comic Stars footage reached a checked 720x1280 Douyin package with its required hashtag. See sprint-campaign-submission."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P045",
@@ -1145,7 +1358,11 @@
                 "2026-11-20: requested guide steps reference saved visual observations and follow current edit order in draft narration and chapters. Verified on a real narrated Comic Stars video and Bilibili package. See sprint-guide-evidence."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P046",
@@ -1159,7 +1376,11 @@
                 "2026-11-20: commentary topics link to saved visual observations, including two topics in one shot. Current edit supplies local narration and publication chapters. Real Comic Stars footage -> 27s narrated video -> Bilibili package. See sprint-commentary-evidence."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "3",
+                "5"
+            ]
         },
         {
             "id": "P047",
@@ -1173,7 +1394,10 @@
                 "2026-11-20: live-cut keeps chronological event runs, skips evidenced idle, and prioritizes saved utterances. Verified real Atom footage, original audio and a local Bilibili package. See sprint-live-cut-continuity."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P048",
@@ -1187,7 +1411,10 @@
                 "2026-11-20: explicit event evidence selects full highlight spans and same-run context. Current untrimmed anchors drive publication labels. Real Atom Boss attack and subsequent dodge -> MP4 -> Bilibili package. See sprint-highlight-evidence."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P049",
@@ -1206,7 +1433,10 @@
                 "2026-11-21: Studio persists creator mood, energy and drop markers with each local track. Mood and drop preferences moved the 80 BPM verification track to the top for the Atom edit, with a 50 ms drop gap. The chosen audio was verified in the reopened revision's render and seven-file Douyin package. See sprint-ad-rhythm-matching."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P050",
@@ -1221,7 +1451,10 @@
                 "2026-11-21: Free local evaluation enforces 60 source minutes per UTC month at base analysis admission. Real Atom footage was prepared locally, then both a new analysis and a resume were blocked at capacity with zero provider invocations. Studio displays admitted usage separately from project completion and preparation."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
         },
         {
             "id": "P051",
@@ -1238,13 +1471,87 @@
                 "2026-11-21: Project owners curated a receipt-bound local music library of user-declared tracks in Studio. Concurrent additions merged on refresh. An Atom edit previewed and saved a curated track, then rendered and packaged the same audio after the track was removed from the project library."
             ],
             "quality_status": "not_separately_assessed",
-            "release_status": "not_released"
+            "release_status": "not_released",
+            "batches": [
+                "5"
+            ]
+        },
+        {
+            "id": "P052",
+            "group": "A",
+            "name": "批量分析、失败处理与重启接续",
+            "first_product": false,
+            "delivery_status": "partial",
+            "implementation_evidence": [
+                "tests/test_analysis_batch_jobs.py",
+                "src/gamingcreator/ui/static/studio/batch-analysis.js",
+                "docs/exec-plans/studio-review-v3.1.md"
+            ],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
+            "remaining": "服务重启后找回原批次和费用，实测 29/30 缺口的继续、保留和放弃。",
+            "batches": [
+                "1.2",
+                "1.3"
+            ]
+        },
+        {
+            "id": "P053",
+            "group": "C",
+            "name": "跨录像多步导演试剪",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
+            "remaining": "先用离线任务验证检索、复看、取消和版本冲突。独立原型未接入 Studio。",
+            "batches": [
+                "1.3",
+                "2",
+                "4"
+            ]
+        },
+        {
+            "id": "P054",
+            "group": "C",
+            "name": "先导稿再按段找画面",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "还没有方案时导入定稿，按实测旁白时长跨录像匹配每段。缺画面时保留待补位置，可回看、换片并生成首版。",
+            "remaining": "把稿件入口前移到选方案之前，验证缺口和跨录像取材。现有按镜头导稿归 P025。",
+            "batches": [
+                "3"
+            ]
+        },
+        {
+            "id": "P055",
+            "group": "D",
+            "name": "锁定内容与局部重排",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "在已有作品锁住文字、镜头、顺序或音轨，只改指定一段。冲突需说明，撤销、另存、重开和成片都保留未改部分。",
+            "remaining": "用改第二段的任务核对其他段的原片时间、字幕、图层和音频。单次换镜不能替代锁定。",
+            "batches": [
+                "3"
+            ]
         }
     ],
     "delivery_policy": {
-        "version": "full-product-20261030",
+        "version": "studio-v3.1",
         "decision": "docs/design-docs/adr-003-full-product-delivery.md",
-        "roadmap": "docs/exec-plans/accelerated-product-roadmap.md",
+        "roadmap": "docs/exec-plans/studio-roadmap-v3.1.md",
         "human_quality_gate_blocks_development": false,
         "human_quality_gate_blocks_corresponding_release_claim": true
     }
