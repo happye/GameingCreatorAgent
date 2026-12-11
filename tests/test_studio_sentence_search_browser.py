@@ -381,7 +381,9 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
                     (transcript["startUs"], transcript["endUs"]),
                 )
             ]
-            playwright.expect(page.locator(".timeline .clip")).to_have_count(2, timeout=15000)
+            editor = page.locator('[data-workspace="edit"]')
+            timeline = editor.get_by_role("region", name="方案时间轴", exact=True)
+            playwright.expect(timeline.locator(".clip")).to_have_count(2, timeout=15000)
         finally:
             browser.close()
 

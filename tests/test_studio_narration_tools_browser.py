@@ -62,9 +62,13 @@ def studio_plan(service, engine, monkeypatch):  # noqa: F811
             def track(route):
                 if route.request.method == "POST":
                     posts.append(route.request.url.split("?")[0])
-                route.continue_()
+                route.fallback()
 
             page.route("**/api/**", track)
+            page.route(
+                "**/api/creation/reasoning/config",
+                lambda route: route.fulfill(json={"available": False}),
+            )
             page.goto(f"http://127.0.0.1:{http.server_port}/studio")
             pw.expect(page.locator(".timeline .clip").first).to_be_visible(timeout=60000)
             pw.expect(page.get_by_role("status", name="版本保存状态")).to_be_visible(timeout=60000)
@@ -275,7 +279,14 @@ def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("tab", name="声音", exact=True).click()
     expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_visible()
-    expect(page.get_by_role("textbox", name="旁白稿")).to_have_count(0)
+    draft = page.get_by_role("textbox", name="旁白稿", exact=True)
+    expect(draft).to_have_value(draft_body["text"])
+    expect(page.get_by_label("旁白知识引用")).to_contain_text("官方说明")
+    draft.fill("切页前手动修改")
+    page.get_by_role("tab", name="素材", exact=True).click()
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.get_by_role("tab", name="声音", exact=True).click()
+    expect(draft).to_have_value("切页前手动修改")
 
 
 def test_attached_narration_copy_download(service, engine, monkeypatch):  # noqa: F811
@@ -396,8 +407,9 @@ def test_r04_whitespace_only_disables_copy_download(studio_plan):
     assert target.read_text(encoding="utf-8") == " 前后有空格的正文 "
 
 
-def test_r08_draft_identity_switch_protection(studio_plan):
-    """R08: workspace unmount A→B late fail must not clear newer draft busy/text."""
+@pytest.mark.parametrize("late_result", ["failure", "success"])
+def test_r08_draft_identity_switch_protection(studio_plan, late_result):
+    """R08: switching tabs preserves A, cancelling A protects the next draft B."""
     page, expect = studio_plan.page, studio_plan.expect
     page.evaluate(
         """() => {
@@ -413,16 +425,22 @@ def test_r08_draft_identity_switch_protection(studio_plan):
     )
     page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
-    # Unmount EditWorkspace (bumps draftEpoch), then reopen sound and start B.
+    page.wait_for_function("() => __draftGate.length === 1")
     page.get_by_role("tab", name="素材", exact=True).click()
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("tab", name="声音", exact=True).click()
+    expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
+    page.get_by_role("button", name="取消选择旁白来源", exact=True).click()
+    expect(page.get_by_label("旁白来源状态")).to_contain_text("当前稿件保留")
     expect(page.get_by_role("button", name="AI 编写", exact=True)).to_be_visible()
     page.get_by_role("button", name="AI 编写", exact=True).click()
+    page.wait_for_function("() => __draftGate.length === 2")
     expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
-    page.evaluate("() => __draftGate[0].reject(new TypeError('late draft fail A'))")
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-    expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
+    if late_result == "failure":
+        page.evaluate("() => __draftGate[0].reject(new TypeError('late draft fail A'))")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        expect(page.get_by_role("button", name="正在起草…", exact=True)).to_be_visible()
+        expect(page.get_by_text("late draft fail A", exact=False)).to_have_count(0)
     page.evaluate(
         """() => __draftGate[1].resolve(new Response(JSON.stringify({
             schemaVersion: 'creation-narration-script-v1',
@@ -432,3 +450,15 @@ def test_r08_draft_identity_switch_protection(studio_plan):
         }), {status: 200, headers: {'Content-Type': 'application/json'}}))"""
     )
     expect(page.get_by_role("textbox", name="旁白稿")).to_have_value("当前草稿B")
+    if late_result == "success":
+        page.evaluate(
+            """() => __draftGate[0].resolve(new Response(JSON.stringify({
+                schemaVersion: 'creation-narration-script-v1', text: '过期草稿A',
+                charactersPerSecond: 3.5, citations: []
+            }), {status: 200, headers: {'Content-Type': 'application/json'}}))"""
+        )
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        expect(page.get_by_role("textbox", name="旁白稿")).to_have_value("当前草稿B")
+        page.reload()
+        page.get_by_role("tab", name="声音", exact=True).click()
+        expect(page.get_by_role("textbox", name="旁白稿")).to_have_value("当前草稿B")
