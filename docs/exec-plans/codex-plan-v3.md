@@ -1,5 +1,7 @@
 # Codex 实施计划 V3
 
+> 后续复验发现授权变化与双恢复者反例。实施前请对照 [V3.1 审核稿](studio-roadmap-v3.1.md)和[实测](studio-review-v3.1.md)。下文保留原工单编号和顺序，便于追溯。
+
 2026-12-11 · 供用户转交 Codex。依据 [ADR-006](../design-docs/adr-006-agent-runtime.md)、[架构 V3](../design-docs/agent-architecture-v3.md)、[检索架构 V3](../design-docs/retrieval-architecture-v3.md)、[证据台账 V3](evidence-ledger-v3.md)。ADR-006 审核通过前，A 系列只做 A1（不改现有行为）。
 
 ## 分工

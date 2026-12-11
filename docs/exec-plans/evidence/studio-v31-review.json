@@ -1,0 +1,235 @@
+{
+  "baseline": "590f4da2c4a9b644ecf5db5a6126fa655957afa8",
+  "date": "2026-12-11",
+  "external_provider_calls": 0,
+  "edge": {
+    "scope": "local GET and HEAD, real project, 1440x900",
+    "sourceClock": "ready",
+    "errors": [],
+    "blockedMethods": [],
+    "cards": 46,
+    "searchPrefill": [
+      true,
+      "找二段跳接空中攻击",
+      "搜索片段"
+    ],
+    "P017_after_click": [
+      "搜索方式",
+      "",
+      "sentence",
+      "素材"
+    ],
+    "example": "路由\nAI 创作助手 · 预算内自动，超出会先问你"
+  },
+  "routeByBackendVerdict": {
+    "correct": {
+      "ai": 7,
+      "rule": 18
+    },
+    "refused_ok": {
+      "rule": 4,
+      "ai": 27,
+      "search": 9
+    },
+    "missed": {
+      "search": 1,
+      "rule": 4,
+      "ai": 3
+    }
+  },
+  "routeDisagreements": [
+    {
+      "text": "删除第四个镜头",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "去掉第一个镜头",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "把最后一个镜头删了",
+      "backend": "missed",
+      "palette": "rule"
+    },
+    {
+      "text": "删掉第1个和第2个镜头",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "删掉第2到第4个镜头",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "第三个镜头放慢一点",
+      "backend": "missed",
+      "palette": "rule"
+    },
+    {
+      "text": "所有镜头改成半速",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "第2个镜头剪到1.5秒",
+      "backend": "missed",
+      "palette": "rule"
+    },
+    {
+      "text": "去掉开头1秒",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "剪掉最后半秒",
+      "backend": "correct",
+      "palette": "ai"
+    },
+    {
+      "text": "加上交叉淡化转场",
+      "backend": "missed",
+      "palette": "rule"
+    },
+    {
+      "text": "第二个镜头剪短一点",
+      "backend": "refused_ok",
+      "palette": "rule"
+    },
+    {
+      "text": "除了第3个镜头其它都加速",
+      "backend": "refused_ok",
+      "palette": "rule"
+    },
+    {
+      "text": "把第3个镜头删掉，不对，删第4个",
+      "backend": "refused_ok",
+      "palette": "rule"
+    },
+    {
+      "text": "第2个镜头3倍速",
+      "backend": "refused_ok",
+      "palette": "rule"
+    }
+  ],
+  "E2": {
+    "originalChecks": {
+      "fast_path_no_model": true,
+      "happy_one_paid_call": true,
+      "crash_before_send_sends_once": true,
+      "crash_after_send_never_resends": true,
+      "crash_after_settle_continues": true,
+      "mandate_blocks_tool": true,
+      "cap_asks_before_send": true,
+      "stale_parent_unavailable": true,
+      "observe_mode_no_mutation": true,
+      "duplicate_call_idempotent": true
+    },
+    "scriptedCalls": {
+      "happy": 1,
+      "crash_after_intent": 1,
+      "crash_after_send": 1,
+      "crash_after_settle": 1,
+      "tool_outside_mandate": 0,
+      "over_cap": 0,
+      "parent_changed": 1,
+      "observe_mode": 1,
+      "duplicate_call": 1
+    },
+    "changedMandate": {
+      "sameTask": true,
+      "fakeCallsAfterZeroCapResubmit": 1
+    },
+    "twoRecoverers": {
+      "fakeCalls": 2,
+      "effectRows": 1
+    }
+  },
+  "analysisRegistryRebuild": {
+    "aggregate": "finished",
+    "individual": [
+      "failed",
+      "finished"
+    ],
+    "batchLookup": "analysis.job_not_found",
+    "recent": "analysis.job_not_found",
+    "byRun": "analysis.job_not_found",
+    "savedTaskReadable": true
+  },
+  "E4": {
+    "spike": "e4-vector-scale",
+    "machine": {
+      "python": "3.13.16",
+      "numpy": "2.5.3"
+    },
+    "realWarmPath": [
+      {
+        "documents": 1000,
+        "cacheFiles": 1000,
+        "cacheBytes": 8358464,
+        "coldWriteSeconds": 1.677,
+        "warmSearchSeconds": [
+          0.757,
+          0.731,
+          0.729
+        ],
+        "warmSearchMedianSeconds": 0.731
+      }
+    ],
+    "realWarmPerDocumentMs": 0.731,
+    "matrixScan": [
+      {
+        "documents": 1000,
+        "fileBytes": 1536128,
+        "searchMedianMs": 0.84,
+        "searchP95Ms": 1.04
+      },
+      {
+        "documents": 10000,
+        "fileBytes": 15360128,
+        "searchMedianMs": 1.92,
+        "searchP95Ms": 2.32
+      },
+      {
+        "documents": 100000,
+        "fileBytes": 153600128,
+        "searchMedianMs": 9.51,
+        "searchP95Ms": 11.29
+      }
+    ],
+    "note": "Random unit vectors; timing only. Real path = per-document JSON cache read + validation + Embedding + retrieval._cosine, as every warm search does today."
+  },
+  "E5": {
+    "originalChecksPassed": 7,
+    "missingParams": {
+      "exitCode": 1,
+      "error": "KeyError: params",
+      "replies": [
+        1
+      ],
+      "nextToolsListAnswered": false
+    }
+  },
+  "clipLocatorDiagnostic": [
+    [
+      "assets",
+      "时间轴",
+      0,
+      "clip analysis-interval in-basket"
+    ],
+    [
+      "edit",
+      "方案时间轴",
+      1,
+      "clip"
+    ],
+    [
+      "edit",
+      "方案时间轴",
+      1,
+      "clip"
+    ]
+  ]
+}

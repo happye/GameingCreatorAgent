@@ -18,23 +18,11 @@
 
 ## 当前交付与下一步（2026-12-11）
 
-V3 待审核：[总方案 V3.0](游戏内容创作与商业化产品总方案%20V3.0.txt)、[ADR-006 Agent 运行时](docs/design-docs/adr-006-agent-runtime.md)、[检索 V3](docs/design-docs/retrieval-architecture-v3.md)、[证据台账](docs/exec-plans/evidence-ledger-v3.md)、[Codex 计划](docs/exec-plans/codex-plan-v3.md)。四个 spike 本机实测：规则快路径错编辑 0、召回 0.758；Agent 内核崩溃矩阵 10/10、付费不重发；向量缓存 20k 条 34 s，矩阵 100k 条 37 ms；MCP 只读 7/7。DeepSeek、真实素材验证待开发机。
+[V3.1 联合审核稿](docs/exec-plans/studio-roadmap-v3.1.md)对照了远端 V3 和源码审计 V2。[实测与反例](docs/exec-plans/studio-review-v3.1.md)记录 Ctrl+K 路由分歧、分析服务重建后句柄丢失，以及独立实验原型的撤权和并发风险。尚未改造生产路径，未改变人评。
 
-Studio 成为默认工作台：新增总览（能力地图、待处理收件箱）、Ctrl+K 命令面板和新视觉。主指标未变。
+Studio 已默认从启动脚本打开。新总览可读取真实漏斗，命令面板可预填搜索。3 项浏览器断言在新旧界面均失败，另 1 项启动超时单独复跑通过。新规划建议先修入口和续作，原型离线补验后再考虑接入。
 
-V2 待审核。续作入出点、检索及 AI 编辑测试契约、长素材策划候选已整改。[验收与取舍](docs/exec-plans/source-audit-v2-review.md)
-
-Studio 切页保留剪辑和发布草稿，刷新可恢复发布草稿及原有方案的镜头快照。Edge 用《异人之下》实测主预览四窗拖动换位、侧栏拖宽、PDF 旁白导入和选中方案导出。[验收与审计复盘](docs/exec-plans/studio-feature-connection.md#切页草稿预览与声音)
-
-素材可从项目移除并恢复。Studio 已实拍核对细节条件、分析缺口及批量生成编辑代理。《异人之下》29 窗可检索，隔离副本模拟补齐 30 窗，真实发送待验。 [验收记录](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
-
-[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。实拍跨录像检索已走到 4.5 秒成片及七项 B 站包。第 2 批已实测语音、画面文字和采样帧回看后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后可入篮剪辑。正式十槽人评和《蓝色星原：旅谣》真实接续待做。代号 Atom 指定镜头替换已实测。
-
-Studio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。
-
-Edge 已实测 ZIP 选址被拒后的直接下载和本机导出，以及导入停止后按原 ID 续跑。素材准备、分析、检索、报告、创作、发布和验收基准已改用共用服务。`ui/` 纳入架构检查，禁止导入 CLI。[验收记录](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
-
-实拍两段导入已验证停止、刷新、继续与打开分析卡。Atom 相邻镜头本机配音与重开导出 MP4/SRT 已实测。漫画群星可把同项目其他已分析录像带回旧方案，纳入、换镜、保存及重开。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。
+[51 项联通清单与实拍证据](docs/exec-plans/studio-feature-connection.md)涵盖添加与移除、手动标记、跨录像找片入篮、草稿恢复、旁白和版本重开、MP4 与平台包。已有 500 候选有界策划及原号重建回归。test03《异人之下》29/30 窗仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。
 
 ## 费用与授权
 

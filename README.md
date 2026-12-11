@@ -32,6 +32,8 @@
 
 ## 文档地图
 
+本轮请先看 [V3.1 联合规划](docs/exec-plans/studio-roadmap-v3.1.md)及[审计与实测](docs/exec-plans/studio-review-v3.1.md)。[远端 V3 原稿](游戏内容创作与商业化产品总方案%20V3.0.txt)保留供对照。
+
 V2 审核稿见[总方案](游戏内容创作与商业化产品总方案%20V2.0.txt)、[开发路线](docs/exec-plans/accelerated-product-roadmap-v2.md)和[审计回应](docs/exec-plans/source-audit-v2-review.md)。
 
 | 你想… | 看这里 |

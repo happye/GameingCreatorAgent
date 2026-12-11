@@ -210,7 +210,7 @@ TD012补充（2026-10-24 TD006扩展组）：275项273通过／2失败。test_re
 | TD029 | 2026-11-12/P019 | medium; conservative budget scope | AI需求理解尚无视频job：固定brief-unassigned消费计入所有视频，新brief按全部历史创作消费检查¥1上限，累计到限后规则兜底；安全但过度收紧 | 引入真实工程/草稿身份，将需求调用与后续策划/导出关联到同一预算键；旧账本保持只读兼容 | resolved: 2026-11-14 显式作品身份贯通需求/策划/采用/修订/导出；跨月单作品及共享月度并发预算已验，旧记录不改、坏链保守计费；full 5294过10跳，旧草稿保持保守兼容 |
 | TD030 | 2026-11-15/试听 | low; intermittent browser audio sync assertion | 18e9e2d完整检查5363过10跳1失败，配乐相位误差0.130665秒超0.12秒 | 播放中按输出时钟纠正循环相位，保留原容差与暂停/转场/旁白/配乐断言 | resolved: 2026-11-16已集成Grok同步修复；主树原图测试与循环回绕/受控0.45秒偏移共3 passed（pytest-20261116-201436），非重试或放宽容差；原全量失败记录保持 |
 | TD031 | 2026-12-06/Studio 分层 | medium; UI 调用 CLI | 素材准备、检索和验收基准曾依赖 CLI 接线 | 迁移到共用基础设施服务，通过原 CLI、HTTP 与浏览器用例复核 | resolved: `tests/test_architecture.py` 禁止 UI 导入 CLI，无例外 |
-| TD032 | 2026-12-11/检索规模 | high at scale; slow semantic search | 每次语义检索逐条读 JSON 向量缓存并用纯 Python 余弦，约 1.5 ms/条，20k 条热检索 34 s（E4，证据台账 D-02） | float32 矩阵向量库，旧缓存只读迁移（Codex 计划 R0） | open |
+| TD032 | 2026-12-11/检索规模 | high at scale | E4 的 20k 项 JSON 热缓存读取和余弦计算中位 33.957 秒，完整检索待测 | 同库对照排名和速度，旧缓存只读保留 | open |
 | TD033 | 2026-12-11/文档与门禁 | low; misleading docs | 架构文档曾写 `LlmProvider` 做查询扩展/重排（未实现）；`prompts/` 为空；domain I/O 禁令比文档窄（D-06、D-09） | 架构文档已改正；prompt 文件化（A7）；盘点后再定是否扩大禁令（DOC-1） | partial: architecture.md 已改 |
-| TD034 | 2026-12-11/任务恢复 | medium; unverified | 分析任务注册表只在进程内存（`ui/analysis_jobs.py:302-306`），重启后界面任务句柄能否恢复未核对（D-05） | 开发机核对；不能恢复则持久化（DOC-1） | open: needs dev-machine check |
-| TD035 | 2026-12-11/旧版独有功能 | medium; features hidden in legacy pages | 活动规则解析、创作统计、候选镜头预览、旁白停止、旁白文本下载只在旧版页面（D-08） | 后四项迁入 Studio（UI-C4）；活动规则解析等用户决定 | partial: 2026-12-11 四项已迁入，真实素材点测待开发机；活动规则解析待决定 |
+| TD034 | 2026-12-11/任务恢复 | high | 重建分析服务后批次和运行句柄丢失，原任务仍可读 | 保存批次成员与进度，重启对账，禁止自动重发。见[复验](studio-review-v3.1.md) | open |
+| TD035 | 2026-12-11/工作台入口 | medium | 四项旧版功能已接线，活动仅保留备忘。总览 P017 未切模式，Ctrl+K 分流和后端有分歧 | [第一批](studio-roadmap-v3.1.md)要求真实操作与失败反馈 | partial |

@@ -1,5 +1,7 @@
 # ADR-006 统一创作 Agent 运行时
 
+> [后续离线复验](../exec-plans/studio-review-v3.1.md)发现，E2 在授权缩小和两个恢复者竞争时仍可能发送，E5 遇到缺参请求会退出。[V3.1](../exec-plans/studio-roadmap-v3.1.md)建议先验证受限试点。以下保留原提议，尚未获准转为生产实现。
+
 2026-12-11，提议，待用户审核。实施按 [Codex 计划 V3](../exec-plans/codex-plan-v3.md)；证据分级见 [证据台账 V3](../exec-plans/evidence-ledger-v3.md)。
 
 ## 问题

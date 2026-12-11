@@ -2,6 +2,8 @@
 
 2026-12-11 建立。V3 的每个判断都放进四类之一，并写明依据、状态和下一步验证。文档引用时只写编号（D/R/S/H），避免把假设写成结论。
 
+后续校正见 [V3.1 实测](studio-review-v3.1.md)。原始实验结果保留。E2 的 10 项自测未覆盖授权变化和双连接竞争，E5 的 7 项自测未覆盖异常恢复。
+
 ## 分类规则
 
 | 类别 | 进入条件 | 不允许 |
@@ -25,15 +27,15 @@
 | 编号 | 缺陷 | 证据 | 状态 / 下一步 |
 | --- | --- | --- | --- |
 | D-01 | 规则快路径召回 0.758（25/33）；改写说法漏识别，如“第四个片段不要了”“交换第一个和最后一个镜头”“节奏太拖沓了” | E1 `evidence/spike-e1-fast-path.json`；语料由 Agent 编写，非用户原话 | 开放；H-01 |
-| D-02 | 语义检索每次逐条读 JSON 向量缓存 + 纯 Python 余弦，约 1.5 ms/条；20k 条热检索 34 s | E4 `evidence/spike-e4-vector-scale.json`；`infrastructure/local_embeddings.py:327`、`application/retrieval.py:2186` | 开放；检索 V3 R0 |
+| D-02 | 逐条读取 JSON 向量缓存及 Python 余弦计算的耗时随规模增加 | E4 随机向量 20k 条该步骤中位 33.957 秒，未含完整检索 | 开放，先验证 R0 排名等价和端到端耗时 |
 | D-03 | 无自然语言时间条件到源时间的定位 | 代码盘点（检索按文本相关性排序，无时间解析） | 开放；R1 |
 | D-04 | 创作模型调用为单轮 `json_object`，无工具调用、无多步执行记录 | `infrastructure/creation_reasoning_provider.py:175-179` | 开放；ADR-006 |
-| D-05 | 分析任务注册表只在进程内存 | `ui/analysis_jobs.py:302-306` | 事实已证实；重启后界面任务句柄的影响需在开发机复核 |
-| D-06 | 架构文档称查询扩展/重排用 `LlmProvider`，代码无此实现；`prompts/` 只有 `.gitkeep`，prompt 写在代码里 | `docs/design-docs/architecture.md:86`；`prompts/` 目录 | 开放；工单 A7、DOC-1 |
+| D-05 | 分析任务注册表只在进程内存 | 同目录重建 AnalysisJobs，按批次号、项目和运行查询均未找到句柄，底层任务可读 | [复验](studio-review-v3.1.md)，待恢复批次上下文 |
+| D-06 | 架构文档曾误写查询扩展和重排实现，提示词仍在代码内 | architecture.md 已于 bb537af 更正 | 部分完成，提示词版本与回执另验 |
 | D-07 | 素材盘点（`inventory-sources`）和静态观察 5 个命令只有 CLI 入口 | CLI 子命令盘点；Studio 总览已标“仅命令行” | 开放；工单 UI-C2、UI-C3 |
-| D-08 | 6 个接口只有旧版页面在用：活动规则解析、创作统计、候选镜头预览、旁白停止、旁白文本下载（两处）。`/api/match-details` 已在 Studio 使用（`studio/search-detail-check.js:25`），不属此列 | 旧版 `creation.js:1556-1589, 1536-1554, 904-905, 759/869-872, 716-772, 1141-1144`；Studio 无调用 | 后四项本轮补入 Studio（UI-C4）；活动规则解析被 `tests/test_studio_activity_rules_browser.py:127-133` 刻意排除，**需用户决定** |
+| D-08 | 旧版独有操作迁移 | 590f4da 已接线创作统计、候选预览、旁白停止与文本下载。统计已用真实项目打开 | 其余待真实流程点测。活动规则保留备忘 |
 | D-09 | 分层测试对 domain 的 I/O 禁令比文档窄（只禁 sqlite3/subprocess/httpx/requests/faster_whisper） | `tests/test_architecture.py` | 开放；工单 DOC-1 |
-| D-10 | `ui/narration_jobs.py:24` 默认云端音色 `cosyvoice:longanyang`，与 AGENTS“云语音保持关闭”表述不一致（有 Key 与费用确认两道门） | 代码与 AGENTS 对照 | **需用户确认**，见 human-inputs |
+| D-10 | 撤销默认云音色判断 | narration_jobs.voices 返回本机或空，audio.js 过滤付费默认项，本机实查 paid=false | 误报，保持免费本机默认 |
 | D-11 | 剪辑区无项目时一直显示“正在恢复作品…” | 浏览器复现 | **已修复**（24420ef） |
 | D-12 | 启动脚本默认打开旧版页面，新工作台标为“预览” | `scripts/start-workspace.ps1` | **已修复**（24420ef） |
 
@@ -67,7 +69,7 @@
 | S-05 | float32 矩阵向量库替代逐条 JSON 缓存 | D-02、E4 | 检索 V3 R0 |
 | S-06 | 工具按 MCP 形状定义；对外先只读 stdio | E5 | ADR-006 提议 |
 | S-07 | prompt 改为带版本的文件与不可变快照 | D-06；superagent prompts/versions | 工单 A7 |
-| S-08 | 界面只把需要人处理的事放进收件箱；能力地图标真实状态 | 本轮 UI 盘点；superagent overview | **已实现**（24420ef） |
+| S-08 | 只展示需要处理的事项，能力地图显示可达状态 | [总览复验](studio-review-v3.1.md) | 页面已实现。43/46 为静态计数，入口可达性待修 |
 | S-09 | 一次只问一个结构化问题（Attention），选项由后端核验 | superagent replies；E2 | ADR-006 提议 |
 
 ## H 待实验验证假设
