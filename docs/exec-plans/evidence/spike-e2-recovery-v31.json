@@ -1,0 +1,164 @@
+{
+  "spike": "e2-agent-runtime",
+  "checks": {
+    "fast_path_no_model": true,
+    "happy_one_paid_call": true,
+    "crash_before_send_sends_once": true,
+    "crash_after_send_never_resends": true,
+    "crash_after_settle_continues": true,
+    "mandate_blocks_tool": true,
+    "cap_asks_before_send": true,
+    "stale_parent_unavailable": true,
+    "observe_mode_no_mutation": true,
+    "duplicate_call_idempotent": true,
+    "parent_changed_before_send": true,
+    "observe_without_send": true,
+    "replace_and_slow": true
+  },
+  "allPassed": true,
+  "fastPath": {
+    "route": "fast",
+    "model_calls": 0,
+    "mode": "apply"
+  },
+  "scenarios": [
+    {
+      "scenario": "happy",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "replacedAndSlowed": true,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "crash_after_intent",
+      "route": "agent",
+      "crashedAt": "after_intent",
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "replacedAndSlowed": true,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "crash_after_send",
+      "route": "agent",
+      "crashedAt": "after_send",
+      "stage": "person/answer",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "unknown",
+          0.0084,
+          null
+        ]
+      ],
+      "attention": "上次观察的结果未知，保留费用预留。请核对账单。",
+      "proposalStatus": null,
+      "replacedAndSlowed": false,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "crash_after_settle",
+      "route": "agent",
+      "crashedAt": "after_settle",
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "replacedAndSlowed": true,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "tool_outside_mandate",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/blocked",
+      "providerCalls": 0,
+      "effects": [],
+      "attention": null,
+      "proposalStatus": null,
+      "replacedAndSlowed": false,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "over_cap",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/answer",
+      "providerCalls": 0,
+      "effects": [],
+      "attention": "本作品已有 ¥0 的费用或预留，本次预计 ¥0.0084，超出上限。",
+      "proposalStatus": null,
+      "replacedAndSlowed": false,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "parent_changed",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/answer",
+      "providerCalls": 0,
+      "effects": [],
+      "attention": "父版本已变化，请核对新版本。",
+      "proposalStatus": "unavailable",
+      "replacedAndSlowed": false,
+      "projectVersion": "v2"
+    },
+    {
+      "scenario": "observe_mode",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 0,
+      "effects": [],
+      "attention": null,
+      "proposalStatus": "would_apply",
+      "replacedAndSlowed": true,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "duplicate_call",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "replacedAndSlowed": true,
+      "projectVersion": "v1"
+    }
+  ]
+}
