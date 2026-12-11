@@ -280,3 +280,162 @@ def test_scoped_replacement_binds_selected_clip_and_discards_late_quote(studio):
         held[0].fulfill(json={"preparedHash": "a" * 64, "budget": {"eligible": True}})
     expect(page.get_by_text("查看将发送的文字")).to_have_count(0)
     assert not studio.transport.calls
+
+
+def test_stop_preparation_keeps_scoped_draft_without_automatic_send(studio, monkeypatch):
+    monkeypatch.setattr(ai_budget, "MONTHLY_CAP_CNY", Decimal(30))
+    page = studio.page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    held = []
+    actions = []
+
+    def hold(route):
+        actions.append(route.request.post_data_json["action"])
+        if route.request.post_data_json["action"] == "prepare":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/creation/reasoning", hold)
+    mode = page.get_by_label("创作助手模式")
+    mode.select_option("ai")
+    prompt = page.get_by_label("创作对话需求")
+    prompt.fill("保留开头，缩短第2段")
+    with page.expect_request("**/api/creation/reasoning") as pending:
+        page.get_by_role("button", name="交给 AI").click()
+    expect(page.get_by_text("正在本机整理需求和核算费用", exact=False)).to_be_visible()
+    quote = held[0].fetch()
+    assert quote.ok and quote.json()["budget"]["eligible"] and quote.json()["snapshotFingerprint"]
+    page.get_by_role("button", name="取消准备并保留草稿").click()
+    with page.expect_response(lambda response: response.request == pending.value):
+        held[0].fulfill(response=quote)
+    expect(page.get_by_text("已取消准备，未发送。", exact=False)).to_be_visible()
+    expect(page.get_by_text("查看将发送的文字")).to_have_count(0)
+    mode.select_option("ai-mixed")
+    expect(page.get_by_text("本页草稿", exact=False)).to_have_count(0)
+    page.reload()
+    mode.select_option("ai")
+    page.get_by_role("button", name="填回草稿").click()
+    expect(prompt).to_have_value("保留开头，缩短第2段")
+    page.get_by_role("button", name="清除草稿").click()
+    expect(page.get_by_text("本页草稿", exact=False)).to_have_count(0)
+    expect(prompt).to_have_value("保留开头，缩短第2段")
+    assert actions == ["prepare"] and not studio.transport.calls
+
+
+@pytest.mark.parametrize("reload_editor", [False, True])
+def test_stop_waiting_ignores_late_result_and_can_read_without_resending(studio, reload_editor):
+    page = studio.page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    held = []
+
+    def hold(route):
+        if route.request.post_data_json["action"] == "execute":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/creation/reasoning", hold)
+    prepare(studio)
+    with page.expect_request("**/api/creation/reasoning") as pending:
+        confirm(studio)
+    expect(page.get_by_text("无法撤回已发送的请求", exact=False)).to_be_visible()
+    response = held[0].fetch()
+    assert response.ok and len(studio.transport.calls) == 1
+    page.get_by_role("button", name="停止等待并保留草稿").click()
+    with page.expect_response(lambda response: response.request == pending.value):
+        held[0].fulfill(response=response)
+    expect(page.get_by_text("已停止等待。", exact=False)).to_be_visible()
+    expect(page.get_by_role("button", name="交给 AI")).to_be_disabled()
+    expect(page.get_by_role("button", name="应用AI建议")).to_have_count(0)
+    expect(page.locator(".timeline .clip")).to_have_count(3)
+    if reload_editor:
+        page.reload()
+        page.get_by_label("创作助手模式").select_option("ai")
+        prompt = page.get_by_label("创作对话需求")
+        prompt.fill("第二个镜头节奏太急，最后一个镜头可以去掉")
+        expect(page.get_by_role("button", name="交给 AI")).to_be_disabled()
+        prompt.press("Enter")
+        page.get_by_role("button", name="读取草稿对应结果（不重发）").click()
+    else:
+        page.get_by_role("button", name="读取本次结果（不重新调用）").click()
+    expect(page.get_by_role("button", name="应用AI建议")).to_be_visible()
+    expect(page.locator(".timeline .clip")).to_have_count(2)
+    expect(page.get_by_role("button", name="保存版本")).to_be_disabled()
+    page.get_by_role("button", name="关闭本次建议").click()
+    expect(page.locator(".timeline .clip")).to_have_count(3)
+    assert len(studio.transport.calls) == 1
+
+
+def test_stop_validate_cannot_apply_a_late_response(studio):
+    page = studio.page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    prepare(studio)
+    confirm(studio)
+    apply = page.get_by_role("button", name="应用AI建议")
+    expect(apply).to_be_visible()
+    held = []
+
+    def hold(route):
+        if route.request.post_data_json["action"] == "validate":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/creation/reasoning", hold)
+    with page.expect_request("**/api/creation/reasoning") as pending:
+        apply.click()
+    page.get_by_role("button", name="取消应用并保留草稿").click()
+    with page.expect_response(lambda response: response.request == pending.value):
+        held[0].continue_()
+    expect(page.get_by_text("已取消应用，时间线未改动。", exact=False)).to_be_visible()
+    expect(page.get_by_role("button", name="保存版本")).to_be_disabled()
+    expect(page.locator(".timeline .clip")).to_have_count(3)
+    expect(apply).to_have_count(0)
+    assert len(studio.transport.calls) == 1
+
+
+def test_clearing_stopped_draft_does_not_forget_budget_send(studio, monkeypatch):
+    monkeypatch.setattr(ai_budget, "MONTHLY_CAP_CNY", Decimal(30))
+    page = studio.page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    actions, held = [], []
+
+    def hold(route):
+        action = route.request.post_data_json["action"]
+        actions.append(action)
+        if action == "execute_budget":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/creation/reasoning", hold)
+    mode = page.get_by_label("创作助手模式")
+    mode.select_option("ai")
+    prompt = page.get_by_label("创作对话需求")
+    prompt.fill("去掉末尾镜头")
+    with page.expect_request(
+        lambda request: (
+            request.url.endswith("/api/creation/reasoning")
+            and request.post_data_json["action"] == "execute_budget"
+        )
+    ) as pending:
+        page.get_by_role("button", name="交给 AI").click()
+    expect(page.get_by_role("button", name="停止等待并保留草稿")).to_be_visible()
+    response = held[0].fetch()
+    assert response.ok and len(studio.transport.calls) == 1
+    page.get_by_role("button", name="停止等待并保留草稿").click()
+    with page.expect_response(lambda response: response.request == pending.value):
+        held[0].fulfill(response=response)
+    page.get_by_role("button", name="清除草稿").click()
+    mode.select_option("ai-insertion")
+    expect(page.locator(".reasoning-history")).to_have_count(0)
+    page.reload()
+    mode.select_option("ai")
+    prompt.fill("  去掉末尾镜头  ")
+    expect(page.get_by_role("button", name="交给 AI")).to_be_disabled()
+    prompt.press("Enter")
+    page.get_by_role("button", name="读取原请求结果（不重发）").click()
+    expect(page.get_by_role("button", name="应用AI建议")).to_be_visible()
+    assert actions == ["prepare", "execute_budget", "result", "validate"]
+    assert len(studio.transport.calls) == 1

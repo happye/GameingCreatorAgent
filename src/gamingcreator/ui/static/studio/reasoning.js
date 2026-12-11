@@ -23,12 +23,47 @@ const noop = () => {};
 const empty = () => ({quote: null, result: null, busy: "", message: "", confirmed: false, sent: false});
 const post = (body) => client.api("/api/creation/reasoning", {}, {body});
 const STORE = "studio-reasoning-attempts-v1";
+const DRAFTS = "studio-reasoning-drafts-v1";
+const progress = {
+    prepare: "正在本机整理需求和核算费用，尚未发送。",
+    execute: "已提交请求，正在等候建议。停止等待无法撤回已发送的请求，仍可能计费。",
+    result: "正在读取已保存的结果，不会重新调用模型。",
+    validate: "正在核对当前版本，尚未应用。",
+};
+function drafts() {
+    try {
+        const rows = JSON.parse(sessionStorage.getItem(DRAFTS) || "[]");
+        return Array.isArray(rows) ? rows.filter(row => typeof row?.text === "string") : [];
+    } catch { return []; }
+}
+function keepDraft(scope, text, preparedHash = null) {
+    try {
+        const rows = drafts().filter(row => row.scope !== scope);
+        if (text) rows.unshift({scope, text, preparedHash});
+        sessionStorage.setItem(DRAFTS, JSON.stringify(rows.slice(0, 20)));
+        return true;
+    } catch { return false; }
+}
 const parentKey = (editing) => JSON.stringify([editing.project, editing.base?.jobId, editing.base?.planId, editing.editor?.expectedParentReceiptSha256]);
 const attempts = () => { try { const data = JSON.parse(localStorage.getItem(STORE) || "[]"); return Array.isArray(data) ? data : []; } catch { return []; } };
-function remember(editing, quote, text, targetClipId) {
-    const saved = {parentKey: parentKey(editing), text, targetClipId, at: new Date().toISOString(), quote: Object.fromEntries(["preparedHash", "snapshotFingerprint", "maxCostCny", "requestedModel", "priceVersion"].map((k) => [k, quote[k]]))};
-    try { localStorage.setItem(STORE, JSON.stringify([saved, ...attempts().filter((a) => a.quote.preparedHash !== quote.preparedHash)].slice(0, 20))); return true; }
+const sameScope = (row, identity, mode, target) => row.parentKey === identity
+    && row.mode === mode && (row.targetClipId || null) === target;
+function remember(editing, quote, text, targetClipId, mode) {
+    const saved = {parentKey: parentKey(editing), text, targetClipId, mode, pending: true, at: new Date().toISOString(), quote: Object.fromEntries(["preparedHash", "snapshotFingerprint", "maxCostCny", "requestedModel", "priceVersion"].map((k) => [k, quote[k]]))};
+    const rows = attempts();
+    if (rows.some(row => row.pending && sameScope(row, saved.parentKey, mode, targetClipId) && row.text.trim() === text.trim())) {
+        throw new Error("这条需求已提交，请先读取原请求的结果。");
+    }
+    const retained = rows.filter(row => row.quote.preparedHash !== quote.preparedHash)
+        .filter((row, i) => i < 19 || row.pending);
+    try { localStorage.setItem(STORE, JSON.stringify([saved, ...retained])); return true; }
     catch { return false; }
+}
+function markRead(hash) {
+    try {
+        const rows = attempts().map(row => row.quote.preparedHash === hash ? {...row, pending: false} : row);
+        localStorage.setItem(STORE, JSON.stringify(rows));
+    } catch { /* Keep blocking duplicate submissions if the browser cannot update history. */ }
 }
 
 function useReasoning(editing, text, onPreview, onOverlayPreview, mode, targetClipId) {
@@ -47,7 +82,17 @@ function useReasoning(editing, text, onPreview, onOverlayPreview, mode, targetCl
     }, []);
     const valid = () => live.current.mounted && live.current.generation === generation;
     const update = (patch) => { if (valid()) setState((s) => ({...s, ...patch})); };
-    return {...state, available, valid, update, key};
+    const stop = (saved) => {
+        if (!valid() || !state.busy) return;
+        live.current.generation += 1;
+        onPreview(null); onOverlayPreview(null);
+        const message = state.busy === "prepare" ? "已取消准备，未发送。" : state.busy === "validate"
+            ? "已取消应用，时间线未改动。" : "已停止等待。请求可能已计费，请读取本次结果，无需重发。";
+        setState({...empty(), quote: state.sent ? state.quote : null, sent: state.sent,
+            message: message + (saved === null ? "旧记录缺少模式信息，请从原记录读取。" :
+                saved ? "需求草稿已保留在当前标签页。" : "浏览器无法保存草稿，请在离开前复制需求。")});
+    };
+    return {...state, available, valid, update, key, stop};
 }
 
 function useReasoningPreview(editing, flow, follow, onPreview, onOverlayPreview) {
@@ -92,8 +137,10 @@ function useReasoningPreview(editing, flow, follow, onPreview, onOverlayPreview)
 function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode, preview, targetClipId) {
     const identity = {jobId: editing.base?.jobId, planId: editing.base?.planId, ...(targetClipId ? {targetClipId} : {})};
     const ready = editing.status === "ready" && !editing.dirty && (mode !== "scoped-replacement" || !!targetClipId);
-    const show = (data) => {
+    const show = (data, hash) => {
         if (!flow.valid()) return;
+        if (data.preparedHash !== hash) throw new Error("返回的建议与原请求不符，请重新读取记录。");
+        if (["completed", "failed"].includes(data.status)) markRead(hash);
         const selection = data.mixed || data.insertion || data.replacement;
         const response = data.proposal?.response;
         const message = data.failureStage === "validate_timeline"
@@ -107,35 +154,36 @@ function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode
         finally { flow.update({busy: ""}); }
     };
     return {
-        prepare: () => ready && text.trim() && run("prepare", async () => {
+        prepare: () => ready && text.trim() && !(flow.sent && !flow.result) && run("prepare", async () => {
+            flow.update({...empty(), busy: "prepare"});
             const action = {mixed: "prepare_mixed", insertion: "prepare_insertion", replacement: "prepare_replacement", "scoped-replacement": "prepare_scoped_replacement"}[mode] || "prepare";
             const quote = await post({action, ...identity, instruction: text.trim()});
             if (!flow.valid()) return;
             flow.update({quote, result: null, confirmed: false, sent: false});
             if (!quote.budget?.eligible || !flow.available) return;
-            if (!remember(editing, quote, text, targetClipId)) throw new Error("无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试");
+            if (!remember(editing, quote, text, targetClipId, mode)) throw new Error("无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试");
             flow.update({sent: true, busy: "execute"});
             let result;
             try { result = await post({action: "execute_budget", preparedHash: quote.preparedHash, snapshotFingerprint: quote.snapshotFingerprint}); }
             catch (error) {
                 // A refusal (4xx) happens before anything is sent: fall back to explicit confirmation.
-                if (error.status >= 400 && error.status < 500) { flow.update({sent: false}); throw new Error(`${error.message}（本次未发送）`); }
+                if (error.status >= 400 && error.status < 500) { markRead(quote.preparedHash); flow.update({sent: false}); throw new Error(`${error.message}（本次未发送）`); }
                 throw new Error(`${error.message}。结果可能尚未取回，请读取本次结果，不会重复付费。`);
             }
-            show(result);
+            show(result, quote.preparedHash);
         }),
         execute: () => {
             if (!ready || !flow.quote || !flow.confirmed || flow.sent || !flow.available) return;
-            if (!remember(editing, flow.quote, text, targetClipId)) return flow.update({message: "无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试"});
             return run("execute", async () => {
+                if (!remember(editing, flow.quote, text, targetClipId, mode)) throw new Error("无法保存本次结果的恢复入口，已阻止发送。请允许浏览器本地存储后再试");
                 flow.update({sent: true, confirmed: false});
-                show(await post({action: "execute", preparedHash: flow.quote.preparedHash, snapshotFingerprint: flow.quote.snapshotFingerprint, confirmedMaxCny: flow.quote.maxCostCny}));
+                show(await post({action: "execute", preparedHash: flow.quote.preparedHash, snapshotFingerprint: flow.quote.snapshotFingerprint, confirmedMaxCny: flow.quote.maxCostCny}), flow.quote.preparedHash);
             });
         },
-        recover: () => flow.quote && run("result", async () => show(await post({action: "result", preparedHash: flow.quote.preparedHash}))),
+        recover: () => flow.quote && run("result", async () => show(await post({action: "result", preparedHash: flow.quote.preparedHash}), flow.quote.preparedHash)),
         restore: (saved) => ready && saved.parentKey === parentKey(editing) && run("result", async () => {
             flow.update({quote: saved.quote, result: null, sent: true, confirmed: false});
-            show(await post({action: "result", preparedHash: saved.quote.preparedHash}));
+            show(await post({action: "result", preparedHash: saved.quote.preparedHash}), saved.quote.preparedHash);
         }),
         apply: () => ready && preview.projection && run("validate", async () => {
             const data = await preview.validate();
@@ -186,12 +234,28 @@ export function ReasoningDock({editing, onPreview, onOverlayPreview = noop, mode
     const actions = reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode, preview, targetClipId);
     const ready = editing.status === "ready" && !editing.dirty && (!scoped || !!targetClipId);
     const identity = parentKey(editing);
+    const scope = JSON.stringify([identity, mode, targetClipId]);
+    const savedDraft = drafts().find(row => row.scope === scope);
+    const [draftError, setDraftError] = useState("");
+    const clearDraft = () => {
+        const cleared = keepDraft(scope, "");
+        setDraftError(cleared ? "" : "浏览器无法清除草稿。");
+        if (cleared) flow.update({});
+    };
     useEffect(() => {
         if (!restoring || text !== restoring.text) return;
         setRestoring(null);
         if (restoring.parentKey === identity && (restoring.targetClipId || null) === targetClipId) void actions.restore(restoring);
     }, [restoring, text, identity, targetClipId]);
-    const history = attempts().filter((a) => a.parentKey === identity && (a.targetClipId || null) === targetClipId);
+    const history = attempts().filter((a) => sameScope(a, identity, mode, targetClipId)
+        || (!a.mode && a.parentKey === identity && (a.targetClipId || null) === targetClipId));
+    const pending = history.find(a => a.pending && a.text.trim() === text.trim());
+    const savedAttempt = savedDraft?.preparedHash && history.find(a =>
+        a.mode === mode && a.quote.preparedHash === savedDraft.preparedHash && a.text === savedDraft.text);
+    const pendingDraft = savedDraft?.preparedHash && savedDraft.text.trim() === text.trim() && !flow.result;
+    const canSubmit = ready && text.trim() && !flow.busy && !pending && !pendingDraft && !(flow.sent && !flow.result);
+    const legacy = flow.sent && history.some(a => !a.mode && a.quote.preparedHash === flow.quote?.preparedHash);
+    const stop = () => flow.stop(legacy ? null : keepDraft(scope, text, flow.sent ? flow.quote?.preparedHash : null));
     const response = flow.result?.proposal?.response;
     const mixed = flow.result?.mixed;
     const projection = preview.projection;
@@ -199,16 +263,37 @@ export function ReasoningDock({editing, onPreview, onOverlayPreview = noop, mode
         ${scoped && html`<p class="hint" aria-label="换镜头范围">${targetClipId
             ? `只替换当前第 ${targetIndex + 1} 段，保持时长和其他段落。`
             : "先在时间轴上选择要替换的镜头。"} 换镜后请核对原旁白和字幕。</p>`}
-        <form class="reasoning-input" onSubmit=${(e) => { e.preventDefault(); if (!flow.busy) void actions.prepare(); }}>
+        <form class="reasoning-input" onSubmit=${(e) => { e.preventDefault(); if (canSubmit) void actions.prepare(); }}>
             <strong>AI创作对话</strong><input class="input" aria-label="创作对话需求" value=${text} disabled=${!ready || !!flow.busy}
                 placeholder="描述想改变的节奏或镜头；不清楚时会先询问" onInput=${(e) => setText(e.currentTarget.value)} />
-            <button class="btn ghost" disabled=${!ready || !text.trim() || !!flow.busy}>${flow.busy === "execute" ? "AI 正在修改…" : "交给 AI"}</button>
+            <button class="btn ghost" disabled=${!canSubmit}>交给 AI</button>
         </form>
+        ${pending && !flow.sent && !flow.busy && pending !== savedAttempt && html`<div class="actions-row">
+            <span class="hint">这条需求已提交，结果尚未核对。清除草稿不会撤回请求。</span>
+            <button type="button" class="btn ghost" disabled=${!ready}
+                onClick=${() => { setText(pending.text); setRestoring(pending); }}>读取原请求结果（不重发）</button>
+        </div>`}
+        ${flow.busy && html`<div class="actions-row">
+            <span role="status">${progress[flow.busy]}</span>
+            <button type="button" class="btn ghost" onClick=${stop}>
+                ${legacy ? "停止并保留原记录" : flow.busy === "prepare" ? "取消准备并保留草稿" : flow.busy === "validate" ? "取消应用并保留草稿" : "停止等待并保留草稿"}
+            </button>
+        </div>`}
+        ${savedDraft && !flow.busy && html`<div class="actions-row">
+            <span class="hint">本页草稿（关闭标签页后失效）· ${savedDraft.text.slice(0, 45)}</span>
+            ${savedAttempt && !flow.sent && html`<button type="button" class="btn ghost" disabled=${!ready}
+                onClick=${() => { setText(savedAttempt.text); setRestoring(savedAttempt); }}>读取草稿对应结果（不重发）</button>`}
+            ${savedDraft.preparedHash && !savedAttempt && html`<span class="hint">原请求可能已计费，本机恢复记录不可用。请先核对账单。</span>`}
+            ${!savedAttempt && savedDraft.text !== text && html`<button type="button" class="btn ghost" disabled=${!ready}
+                onClick=${() => setText(savedDraft.text)}>填回草稿</button>`}
+            <button type="button" class="btn ghost" onClick=${clearDraft}>清除草稿</button>
+        </div>`}
+        ${draftError && html`<p role="status">${draftError}</p>`}
         <p class="hint">${!ready ? "请先保存当前镜头和声音修改，再请求模型建议。" : "仅发送已保存镜头的文字和时间；模型没有观看画面。旁白仍用免费本机语音。"}
             ${mode === "insertion" ? " 插入会延长画面。" : mode === "replacement" ? " 可在一句需求里指定多个镜头，整组预览、应用与撤销。" : mode === "mixed" ? " 可组合变速、换序、换镜、插入和删裁。镜头编号按改动前的顺序。" : ""}
             ${!flow.available ? " 文本模型尚未配置 DEEPSEEK_API_KEY，不能发送；可先查看请求。" : ""}</p>
         ${history.length ? html`<details class="reasoning-history"><summary>已确认请求的结果记录（${history.length}）</summary>
-            ${history.map((saved) => html`<div class="actions-row"><span>${saved.at} · ${saved.text.slice(0, 50)}</span>
+            ${history.map((saved) => html`<div class="actions-row"><span>${!saved.mode ? "旧记录 · 模式未知 · " : saved.pending ? "待核对 · " : ""}${saved.at} · ${saved.text.slice(0, 50)}</span>
                 <button type="button" class="btn ghost" disabled=${!ready || !!flow.busy} onClick=${() => { setText(saved.text); setRestoring(saved); }}>读取已确认结果（不调用模型）</button></div>`)}
             <p class="hint">切换模式或修改镜头不会清除已发送记录；回到对应的已保存版本后可恢复。未完成或失败的请求不会自动重发。</p>
         </details>` : null}
