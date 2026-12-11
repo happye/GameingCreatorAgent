@@ -1,0 +1,31 @@
+{
+  "spike": "e5-mcp-bridge",
+  "protocol": "2025-06-18",
+  "checks": {
+    "handshake": true,
+    "two_readonly_tools": true,
+    "same_parser_result": true,
+    "refusal_is_tool_error": true,
+    "brief_fields": true,
+    "unknown_method_error": true,
+    "clean_exit": true
+  },
+  "allPassed": true,
+  "briefSample": {
+    "schemaVersion": "brief-sentence-v1",
+    "parser": "rule-v1",
+    "fields": {
+      "objective": "给新手做个60秒B站攻略",
+      "targetDuration": 60,
+      "contentType": "guide",
+      "platform": "bilibili",
+      "audience": "新手"
+    },
+    "recognized": [
+      "时长：60 秒",
+      "类型：攻略",
+      "平台：b站",
+      "观众：新手"
+    ]
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "spike": "e2-agent-runtime",
+  "checks": {
+    "fast_path_no_model": true,
+    "happy_one_paid_call": true,
+    "crash_before_send_sends_once": true,
+    "crash_after_send_never_resends": true,
+    "crash_after_settle_continues": true,
+    "mandate_blocks_tool": true,
+    "cap_asks_before_send": true,
+    "stale_parent_unavailable": true,
+    "observe_mode_no_mutation": true,
+    "duplicate_call_idempotent": true
+  },
+  "allPassed": true,
+  "fastPath": {
+    "route": "fast",
+    "model_calls": 0
+  },
+  "scenarios": [
+    {
+      "scenario": "happy",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "crash_after_intent",
+      "route": "agent",
+      "crashedAt": "after_intent",
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "crash_after_send",
+      "route": "agent",
+      "crashedAt": "after_send",
+      "stage": "person/answer",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "unknown",
+          0.0084,
+          null
+        ]
+      ],
+      "attention": "上次视觉观察在发送后中断，可能已计费。请核对账单后选择。",
+      "proposalStatus": null,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "crash_after_settle",
+      "route": "agent",
+      "crashedAt": "after_settle",
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "tool_outside_mandate",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 0,
+      "effects": [],
+      "attention": null,
+      "proposalStatus": "ready",
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "over_cap",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/answer",
+      "providerCalls": 0,
+      "effects": [],
+      "attention": "这次观察估算 ¥0.0084，会超出本任务上限 ¥0.00。是否单独授权？",
+      "proposalStatus": null,
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "parent_changed",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/answer",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": "你在任务进行中保存了新版本，是否基于新版本重新生成？",
+      "proposalStatus": "unavailable",
+      "projectVersion": "v2"
+    },
+    {
+      "scenario": "observe_mode",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "would_apply",
+      "projectVersion": "v1"
+    },
+    {
+      "scenario": "duplicate_call",
+      "route": "agent",
+      "crashedAt": null,
+      "stage": "person/review",
+      "providerCalls": 1,
+      "effects": [
+        [
+          "settled",
+          0.0084,
+          0.0084
+        ]
+      ],
+      "attention": null,
+      "proposalStatus": "ready",
+      "projectVersion": "v1"
+    }
+  ]
+}

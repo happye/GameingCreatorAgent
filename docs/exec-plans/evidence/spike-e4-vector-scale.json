@@ -1,0 +1,73 @@
+{
+  "spike": "e4-vector-scale",
+  "machine": {
+    "python": "3.13.16",
+    "numpy": "2.5.3"
+  },
+  "realWarmPath": [
+    {
+      "documents": 1000,
+      "cacheFiles": 1000,
+      "cacheBytes": 8358464,
+      "coldWriteSeconds": 8.739,
+      "warmSearchSeconds": [
+        1.443,
+        1.486,
+        1.357
+      ],
+      "warmSearchMedianSeconds": 1.443
+    },
+    {
+      "documents": 5000,
+      "cacheFiles": 5000,
+      "cacheBytes": 41789915,
+      "coldWriteSeconds": 31.748,
+      "warmSearchSeconds": [
+        7.519,
+        6.84,
+        8.374
+      ],
+      "warmSearchMedianSeconds": 7.519
+    },
+    {
+      "documents": 20000,
+      "cacheFiles": 20000,
+      "cacheBytes": 167168109,
+      "coldWriteSeconds": 119.867,
+      "warmSearchSeconds": [
+        33.214,
+        41.726,
+        33.957
+      ],
+      "warmSearchMedianSeconds": 33.957
+    }
+  ],
+  "realWarmPerDocumentMs": 1.5038,
+  "matrixScan": [
+    {
+      "documents": 1000,
+      "fileBytes": 1536128,
+      "searchMedianMs": 2.32,
+      "searchP95Ms": 2.9
+    },
+    {
+      "documents": 10000,
+      "fileBytes": 15360128,
+      "searchMedianMs": 5.04,
+      "searchP95Ms": 6.24
+    },
+    {
+      "documents": 100000,
+      "fileBytes": 153600128,
+      "searchMedianMs": 36.65,
+      "searchP95Ms": 40.89
+    },
+    {
+      "documents": 1000000,
+      "fileBytes": 1536000128,
+      "searchMedianMs": 353.85,
+      "searchP95Ms": 415.62
+    }
+  ],
+  "note": "Random unit vectors; timing only. Real path = per-document JSON cache read + validation + Embedding + retrieval._cosine, as every warm search does today."
+}

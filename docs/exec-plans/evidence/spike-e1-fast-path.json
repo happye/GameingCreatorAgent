@@ -1,0 +1,558 @@
+{
+  "spike": "e1-fast-path",
+  "parser": "rule-v4-corpus (src/gamingcreator/application/timeline_commands.py)",
+  "items": 73,
+  "labels": {
+    "fast": 33,
+    "ask": 12,
+    "agent": 28
+  },
+  "wrongEdits": [],
+  "fastCorrect": 25,
+  "fastMissed": [
+    "第四个片段不要了",
+    "把最后一个镜头删了",
+    "交换第一个和最后一个镜头",
+    "第三个镜头放慢一点",
+    "节奏太拖沓了",
+    "第2个镜头剪到1.5秒",
+    "加上交叉淡化转场",
+    "所有转场都去掉"
+  ],
+  "fastRecall": 0.758,
+  "nonFastRefused": 40,
+  "agentSkills": {
+    "retrieval": 5,
+    "evidence": 3,
+    "script": 4,
+    "narration": 1,
+    "audio": 2,
+    "captions": 2,
+    "unsupported": 2,
+    "plan": 2,
+    "publish": 2,
+    "needs_authorization": 1,
+    "analysis_paid": 1,
+    "coverage": 1,
+    "feedback": 1,
+    "rules": 1
+  },
+  "shareHandledWithoutModel": 0.342,
+  "latencyMs": {
+    "p50": 0.154,
+    "max": 8.709
+  },
+  "rows": [
+    {
+      "text": "删除第四个镜头",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 8.709
+    },
+    {
+      "text": "第4段删掉",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 1.526
+    },
+    {
+      "text": "第四个片段不要了",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 5.192
+    },
+    {
+      "text": "去掉第一个镜头",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.284
+    },
+    {
+      "text": "把最后一个镜头删了",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.171
+    },
+    {
+      "text": "删掉第1个和第2个镜头",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.263
+    },
+    {
+      "text": "删掉第2到第4个镜头",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.338
+    },
+    {
+      "text": "第3个镜头放到最后",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.773
+    },
+    {
+      "text": "把第1个镜头移到最后",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.218
+    },
+    {
+      "text": "最后一个镜头挪到开头",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.174
+    },
+    {
+      "text": "把第5个镜头放到第2个镜头后面",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 1.524
+    },
+    {
+      "text": "把第1个镜头放到第3个镜头前面",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.26
+    },
+    {
+      "text": "第2个和第3个镜头交换",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.235
+    },
+    {
+      "text": "交换第一个和最后一个镜头",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.176
+    },
+    {
+      "text": "第3个镜头慢放",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 1.228
+    },
+    {
+      "text": "第三个镜头放慢一点",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.175
+    },
+    {
+      "text": "第1个镜头2倍速",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.257
+    },
+    {
+      "text": "第2到第3个镜头加速",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.284
+    },
+    {
+      "text": "全部镜头快放",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.251
+    },
+    {
+      "text": "整体放慢",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.243
+    },
+    {
+      "text": "节奏太拖沓了",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.151
+    },
+    {
+      "text": "所有镜头改成半速",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.243
+    },
+    {
+      "text": "第5个镜头缩短到1秒",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.253
+    },
+    {
+      "text": "第2个镜头剪到1.5秒",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.158
+    },
+    {
+      "text": "去掉开头1秒",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.204
+    },
+    {
+      "text": "剪掉最后半秒",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.192
+    },
+    {
+      "text": "第1个镜头剪掉开头半秒",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.229
+    },
+    {
+      "text": "加上交叉淡化转场",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.148
+    },
+    {
+      "text": "所有转场都去掉",
+      "label": "fast",
+      "verdict": "missed",
+      "skill": null,
+      "ms": 0.148
+    },
+    {
+      "text": "删掉第2个镜头，然后把最后一个镜头移到最前",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.249
+    },
+    {
+      "text": "第1个镜头慢放，第5个镜头删掉",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.289
+    },
+    {
+      "text": "交换第1个和第2个，再整体快放",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.304
+    },
+    {
+      "text": "去掉开头半秒并且删掉最后1秒",
+      "label": "fast",
+      "verdict": "correct",
+      "skill": null,
+      "ms": 0.24
+    },
+    {
+      "text": "第二个镜头剪短一点",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.154
+    },
+    {
+      "text": "删掉第6个镜头",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.177
+    },
+    {
+      "text": "除了第3个镜头其它都加速",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.15
+    },
+    {
+      "text": "别删第2个镜头",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.156
+    },
+    {
+      "text": "把第3个镜头删掉，不对，删第4个",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.207
+    },
+    {
+      "text": "中间那几个镜头快一点",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.147
+    },
+    {
+      "text": "后面的部分节奏再紧凑些",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.145
+    },
+    {
+      "text": "把那个打BOSS的镜头往前放",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.145
+    },
+    {
+      "text": "第2个镜头3倍速",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.155
+    },
+    {
+      "text": "撤销刚才的修改",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.143
+    },
+    {
+      "text": "恢复成上一版",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.141
+    },
+    {
+      "text": "第2个镜头和第3个镜头之间加个黑场",
+      "label": "ask",
+      "verdict": "refused_ok",
+      "skill": null,
+      "ms": 0.16
+    },
+    {
+      "text": "找一段角色二段跳接空中攻击的画面放到第3个镜头后面",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "retrieval",
+      "ms": 0.15
+    },
+    {
+      "text": "把第2个镜头换成同一场战斗里更清楚的角度",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "retrieval",
+      "ms": 0.149
+    },
+    {
+      "text": "开头加一个最燃的大招镜头",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "retrieval",
+      "ms": 0.141
+    },
+    {
+      "text": "把没有UI遮挡的BOSS击杀画面换进来",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "evidence",
+      "ms": 0.137
+    },
+    {
+      "text": "确认第4个镜头里真的打出了暴击",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "evidence",
+      "ms": 0.155
+    },
+    {
+      "text": "找出所有持枪但没开火的片段",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "evidence",
+      "ms": 0.14
+    },
+    {
+      "text": "换成另一条录像里同样技能的镜头",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "retrieval",
+      "ms": 0.139
+    },
+    {
+      "text": "片尾补一段结算画面",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "retrieval",
+      "ms": 0.139
+    },
+    {
+      "text": "按我导入的攻略稿给每段配上画面",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "script",
+      "ms": 0.139
+    },
+    {
+      "text": "第二段旁白改成'先拿武器再开图'，画面也跟着换",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "script",
+      "ms": 0.141
+    },
+    {
+      "text": "旁白太长了，把画面延长到能说完",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "script",
+      "ms": 0.133
+    },
+    {
+      "text": "根据这段解说词自动对齐镜头",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "script",
+      "ms": 0.145
+    },
+    {
+      "text": "给每个镜头写一句解说",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "narration",
+      "ms": 0.145
+    },
+    {
+      "text": "配乐换成更激昂的",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "audio",
+      "ms": 0.145
+    },
+    {
+      "text": "第3个镜头的原声调小一点",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "audio",
+      "ms": 0.152
+    },
+    {
+      "text": "第2个镜头加字幕：开局先拿武器",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "captions",
+      "ms": 0.151
+    },
+    {
+      "text": "字幕往上挪一点别挡住血条",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "captions",
+      "ms": 0.144
+    },
+    {
+      "text": "整体调成电影感的色调",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "unsupported",
+      "ms": 0.151
+    },
+    {
+      "text": "在BOSS出现时加个震屏特效",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "unsupported",
+      "ms": 0.152
+    },
+    {
+      "text": "帮我做一个60秒的B站玩法介绍",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "plan",
+      "ms": 0.131
+    },
+    {
+      "text": "再给我两个不同结构的方案对比一下",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "plan",
+      "ms": 0.146
+    },
+    {
+      "text": "导出抖音竖屏版并生成发布包",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "publish",
+      "ms": 0.132
+    },
+    {
+      "text": "标题和封面文案再吸引人一点",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "publish",
+      "ms": 0.13
+    },
+    {
+      "text": "直接发布到B站",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "needs_authorization",
+      "ms": 0.13
+    },
+    {
+      "text": "分析一下新导入的那段录像",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "analysis_paid",
+      "ms": 0.132
+    },
+    {
+      "text": "这段录像里还缺哪些玩法没拍到",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "coverage",
+      "ms": 0.131
+    },
+    {
+      "text": "把这个视频和上次的数据对比一下",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "feedback",
+      "ms": 0.133
+    },
+    {
+      "text": "按活动规则检查能不能投稿",
+      "label": "agent",
+      "verdict": "refused_ok",
+      "skill": "rules",
+      "ms": 0.133
+    }
+  ]
+}
