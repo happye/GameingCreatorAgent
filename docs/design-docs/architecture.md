@@ -2,6 +2,8 @@
 
 当前扩展：按[ADR-003](adr-003-full-product-delivery.md)增加Brief→Plan→EDL→Render→发布包主线，四层及旧分析证据保持；待人评不阻断实现。
 
+V3 提议（2026-12-11，待审核）：创作 Agent 运行时见[ADR-006](adr-006-agent-runtime.md)与[架构 V3](agent-architecture-v3.md)，检索升级见[检索架构 V3](retrieval-architecture-v3.md)。审核通过前，本文件描述的仍是现行实现。
+
 作品身份由 `CreationWorkStore` 在 `.cache/workspace/creations/works` 保存不可变记录及整体hash，与素材项目及job分开。显式创建的requestId同时作为workId，跨重试幂等；根plan可引用同项目work，派生任务沿完整性已核的父链继承。新prepared冻结work或legacy根预算键；历史消费不随后续链变化改归属，旧无冻结记录坏链计入全局未知项。月额度仍共享，旧账本不回写。
 
 Studio通过 `POST /api/creation/works`（严格projectId/requestId）创建，`GET /api/creation/works?projectId=...`发现，`GET /api/creation/works/<workId>?projectId=...`核对记录，`GET /api/creation/work-scope?projectId=...&jobId=...`恢复真实任务所属作品。查询不隐式创建。浏览器按作品隔离草稿/最近任务/待恢复brief；打开任务的导航意图消费一次，切换后的旧回调不能覆盖新作品。详情见[作品预算合同](../exec-plans/sprint-work-budget-identity.md)。
@@ -83,7 +85,7 @@ v4精分析新增独立实体连续性证据：注册帧及源时钟→角色/�
 
 ## 模型与检索边界
 
-首个视觉实验使用 DeepSeek `deepseek-flash` 图像序列；本地 ASR 实现与替换对照属于 F003。`VisionProvider`、`AsrProvider`、`EmbeddingProvider` 对应原方案接口职责；查询扩展/重排用 `LlmProvider`。Provider 声明输入能力和实际模型修订，不能只声明“OpenAI 兼容”。网络异步；原生 ASR 在可终止 worker 执行，不阻塞事件循环。
+首个视觉实验使用 DeepSeek `deepseek-flash` 图像序列；本地 ASR 实现与替换对照属于 F003。`VisionProvider`、`AsrProvider`、`EmbeddingProvider` 对应原方案接口职责；原计划的查询扩展/重排 `LlmProvider` 未实现，检索目前不调用文本模型（证据台账 V3 D-06）。Provider 声明输入能力和实际模型修订，不能只声明“OpenAI 兼容”。网络异步；原生 ASR 在可终止 worker 执行，不阻塞事件循环。
 
 先建立可解释词法检索基线，再比较语义扩展/embedding 与重排方案；embedding 用量、维数和版本独立记录。检索只输出有源证据的片段，不把叙述模型的自由文本直接当确定机制。强模型升级率是实验参数，不固定为 10%。
 

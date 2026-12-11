@@ -16,7 +16,11 @@
 
 **汇报规则**：只在主指标变化时汇报，中文不超过 150 字，附一个可以打开的产物。
 
-## 当前交付与下一步（2026-12-10）
+## 当前交付与下一步（2026-12-11）
+
+V3 待审核：[总方案 V3.0](游戏内容创作与商业化产品总方案%20V3.0.txt)、[ADR-006 Agent 运行时](docs/design-docs/adr-006-agent-runtime.md)、[检索 V3](docs/design-docs/retrieval-architecture-v3.md)、[证据台账](docs/exec-plans/evidence-ledger-v3.md)、[Codex 计划](docs/exec-plans/codex-plan-v3.md)。四个 spike 本机实测：规则快路径错编辑 0、召回 0.758；Agent 内核崩溃矩阵 10/10、付费不重发；向量缓存 20k 条 34 s，矩阵 100k 条 37 ms；MCP 只读 7/7。DeepSeek、真实素材验证待开发机。
+
+Studio 成为默认工作台：新增总览（能力地图、待处理收件箱）、Ctrl+K 命令面板和新视觉。主指标未变。
 
 V2 待审核。续作入出点、检索及 AI 编辑测试契约、长素材策划候选已整改。[验收与取舍](docs/exec-plans/source-audit-v2-review.md)
 
