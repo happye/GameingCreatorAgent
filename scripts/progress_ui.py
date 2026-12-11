@@ -145,6 +145,30 @@ def human_inputs() -> list[dict[str, str]]:
     return rows
 
 
+def execution_plan() -> dict[str, Any]:
+    """Read the one live plan, keeping the old sprint index separate."""
+    path = PLANS / "studio-roadmap-v3.1.md"
+    text = _read(path)
+    table = text.split("## 执行总表\n", 1)[1].lstrip().split("\n\n", 1)[0]
+    states = {
+        "进行中": "active",
+        "待做": "todo",
+        "已完成": "done",
+        "受阻": "blocked",
+        "部分": "partial",
+    }
+    rows = []
+    for line in table.splitlines():
+        if not line.startswith("|") or line.startswith(("| 编号 ", "| ---")):
+            continue
+        number, title, status, note = _cells(line)
+        rows.append({"id": number, "name": title, "status": states[status], "note": note})
+    ids = [item["id"] for item in rows]
+    if not ids or len(ids) != len(set(ids)) or any(n.split(".")[0] not in ids for n in ids):
+        raise ValueError(f"Missing or duplicate roadmap entries in {path.name}")
+    return {"title": text.splitlines()[0].removeprefix("# "), "file": path.name, "rows": rows}
+
+
 def sprint_dates() -> dict[str, str]:
     log = _git("log", "--format=@%ad", "--date=short", "--name-only", "--", "docs/exec-plans")
     dates: dict[str, str] = {}
@@ -161,8 +185,11 @@ def sprints() -> list[dict[str, Any]]:
     dates = sprint_dates()
     rows = []
     paths = [*PLANS.glob("sprint-*.md"), *PLANS.glob("grok-*.md")]
+    tracked = set(_git("ls-files", "--", "docs/exec-plans").splitlines())
     for path in sorted(paths):
-        if path.stem == "sprint-template":
+        if path.stem == "sprint-template" or (
+            tracked and path.relative_to(ROOT).as_posix() not in tracked
+        ):
             continue
         text = _read(path)
         title = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), path.stem)
@@ -255,6 +282,7 @@ def build() -> dict[str, Any]:
         "journeys": journeys,
         "features": feats,
         "phase0": phase0,
+        "execution": execution_plan(),
         "roadmap": nodes.get("roadmap", []),
         "stages": nodes.get("stages", []),
         "qualitySteps": nodes.get("qualitySteps", []),

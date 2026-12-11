@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-11-24",
+ "nodesUpdated": "2026-12-11",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -28,12 +28,12 @@ window.PROGRESS_DATA = {
   "phase0Pass": 8,
   "phase0Total": 11,
   "td": {
-   "resolved": 22,
-   "partial": 3,
-   "open": 5
+   "resolved": 23,
+   "partial": 5,
+   "open": 7
   },
-  "tdTotal": 30,
-  "humanPending": 12,
+  "tdTotal": 35,
+  "humanPending": 14,
   "journeyAgentPass": 3,
   "journeyHumanUsable": 1,
   "journeyTotal": 3
@@ -188,9 +188,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [],
-   "done": "分析状态存SQLite，任务中断后可恢复继续，已工程交付",
-   "todo": "未单独做质量评估，未发布",
-   "updated": "2026-10-25",
+   "done": "分析窗口和原任务持久化，已保存的进度可查",
+   "todo": "服务重启后仍需恢复批次与任务句柄，保留原账本并避免重发",
+   "updated": "2026-12-11",
    "sprints": []
   },
   {
@@ -1439,6 +1439,66 @@ window.PROGRESS_DATA = {
    "criteria": "Versioned V5/V6 detailed analysis and higher-resolution evidence preserve legacy contracts and resumable runs; uncertainty stays outside positive indexing and facts require review. Actor/part-bound observed attributes with shared supporting evidence must satisfy all strict compound constraints; unknown or cross-actor facts cannot be full matches. Original facts/basket validation remain intact; bounded real-video comparisons record every cost/control and independent human judgments confirm useful detail queries. F006 remains separate."
   }
  ],
+ "execution": {
+  "title": "游戏内容创作与商业化产品规划 V3.1",
+  "file": "studio-roadmap-v3.1.md",
+  "rows": [
+   {
+    "id": "1",
+    "name": "工作台联通与可靠性",
+    "status": "active",
+    "note": "先处理能否找到入口、保留操作和从中断处继续。用真实项目走到重开版本和 ZIP。"
+   },
+   {
+    "id": "1.1",
+    "name": "总览与一句话操作",
+    "status": "active",
+    "note": "已复现命令分流、控件聚焦和卡片计数问题。先修能在浏览器重复验证的路径。"
+   },
+   {
+    "id": "1.2",
+    "name": "素材和分析恢复",
+    "status": "todo",
+    "note": "同批可继续下一条，服务重启会丢批次句柄。补任务重建、逐条回看和明确接续。"
+   },
+   {
+    "id": "1.3",
+    "name": "离线安全与回归",
+    "status": "todo",
+    "note": "补撤权、并发恢复和晚到结果的反例。未通过前不切换生产发送路径。"
+   },
+   {
+    "id": "1.4",
+    "name": "本机找片与长素材",
+    "status": "todo",
+    "note": "候选已能按原号重建。继续验证稀有片段、盘点与静态观察入口、整条检索耗时。"
+   },
+   {
+    "id": "2",
+    "name": "受限导演试剪",
+    "status": "todo",
+    "note": "用同一跨录像任务先验证检索、复看、提案和预览。"
+   },
+   {
+    "id": "3",
+    "name": "稿件与素材双向创作",
+    "status": "todo",
+    "note": "把导稿提前到选方案之前，支持锁稿、找片和只改一段。"
+   },
+   {
+    "id": "4",
+    "name": "检索质量与速度",
+    "status": "todo",
+    "note": "先量基线，再看时间定位、漏召回、完整耗时与排名。"
+   },
+   {
+    "id": "5",
+    "name": "分发与商业验证",
+    "status": "todo",
+    "note": "七种模式逐一验收，分别验证安装、账号、授权发布与支付。"
+   }
+  ]
+ },
  "roadmap": [
   {
    "id": "R1",
@@ -2042,13 +2102,13 @@ window.PROGRESS_DATA = {
      "id": "Grok-1",
      "name": "Grok工单一：Studio旁白工具与知识面板（T01–T32）",
      "status": "done",
-     "sprint": "grok-studio-coding-checklist-20261108"
+     "sprint": ""
     },
     {
      "id": "Grok-2",
      "name": "Grok工单二：核心接入、旁白可编辑（R01–R48）",
      "status": "done",
-     "sprint": "grok-studio-coding-round2-20261108"
+     "sprint": ""
     },
     {
      "id": "P030-beats",
@@ -2497,7 +2557,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "[51 项入口与联通清单](docs/exec-plans/studio-feature-connection.md)已登记。实拍跨录像检索已走到 4.5 秒成片及七项 B 站包。第 2 批已实测语音、画面文字和采样帧回看后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后可入篮剪辑。正式十槽人评和《蓝色星原：旅谣》真实接续待做。代号 Atom 指定镜头替换已实测。\n\nStudio 在页内新建及打开项目。添加视频默认走 Windows 系统窗口，可多选、看缩略图和预览窗格。用 Edge 从新项目导入《蓝色星原：旅谣》实机和宣传片。实测标记非零入出点、反序、刷新、预览及时间轴拖动、调速和保存版本，再从保存好的版本导出 MP4、生成并在项目中保存包含 7 项的 B 站包。全程零模型调用。\n\n已有漫画群星剪辑用 Edge 实际导出成片、保存发布信息、生成 B 站包并保存到本机目录。Edge 的浏览器下载被取消。素材页「分析素材」直接打开当前录像的确认、进度和账本。Edge 实际发起一次分析，第 3 个窗口因模型时间边界无效停止，账本记录 3 次视觉请求、27 张抽帧，估算 ¥0.01916784。批量分析支持一次确认最多 20 段、显示合计和逐段费用。Edge 已用 test02 实测切换已分析及待分析录像和延迟回包隔离。批量启动、排队和回到结果用无费测试执行器核对，真实语义分析成功与剪辑仍待联测。Edge 实测从《异人之下》时间轴选段并播放后切到《饥困荒野》。切换会清除旧选段；时间轴按原始分析区间绘制，窄区间用色块，放大后显示等比缩略图，另以亮条显示选段播放范围。见 [HANDOFF](HANDOFF.md)。\n\n实拍两段导入已验证停止、刷新、继续与打开分析卡。Atom 相邻镜头本机配音与重开导出 MP4/SRT 已实测。漫画群星可把同项目其他已分析录像带回旧方案，纳入、换镜、保存及重开。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。"
+  "[V3.1 联合审核稿](docs/exec-plans/studio-roadmap-v3.1.md)对照了远端 V3 和源码审计 V2。[实测与反例](docs/exec-plans/studio-review-v3.1.md)记录 Ctrl+K 路由分歧、分析服务重建后句柄丢失，以及独立实验原型的撤权和并发风险。尚未改造生产路径，未改变人评。\n\nStudio 已默认从启动脚本打开。新总览可读取真实漏斗，命令面板可预填搜索。3 项浏览器断言在新旧界面均失败，另 1 项启动超时单独复跑通过。新规划建议先修入口和续作，原型离线补验后再考虑接入。\n\n[51 项联通清单与实拍证据](docs/exec-plans/studio-feature-connection.md)涵盖添加与移除、手动标记、跨录像找片入篮、草稿恢复、旁白和版本重开、MP4 与平台包。已有 500 候选有界策划及原号重建回归。test03《异人之下》29/30 窗仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。"
  ],
  "sprints": [
   {
@@ -2515,20 +2575,6 @@ window.PROGRESS_DATA = {
    ],
    "date": "2026-11-15",
    "bytes": 20690
-  },
-  {
-   "file": "grok-studio-coding-checklist-20261108",
-   "title": "给 Grok 的开发工单：Studio 旁白工具与知识面板",
-   "ids": [],
-   "date": "",
-   "bytes": 18126
-  },
-  {
-   "file": "grok-studio-coding-round2-20261108",
-   "title": "给 Grok 的第二轮开发工单：核心接入、旁白可编辑与真实制作闭环",
-   "ids": [],
-   "date": "",
-   "bytes": 25323
   },
   {
    "file": "grok-studio-execution-20261115",
@@ -2745,8 +2791,8 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-11-15",
-   "bytes": 3495
+   "date": "2026-12-07",
+   "bytes": 3789
   },
   {
    "file": "sprint-clip-replacements",
@@ -3679,9 +3725,66 @@ window.PROGRESS_DATA = {
    "fix": "播放中按输出时钟纠正循环相位，保留原容差与暂停/转场/旁白/配乐断言",
    "status": "resolved: 2026-11-16已集成Grok同步修复；主树原图测试与循环回绕/受控0.45秒偏移共3 passed（pytest-20261116-201436），非重试或放宽容差；原全量失败记录保持",
    "state": "resolved"
+  },
+  {
+   "id": "TD031",
+   "found": "2026-12-06/Studio 分层",
+   "severity": "medium; UI 调用 CLI",
+   "impact": "素材准备、检索和验收基准曾依赖 CLI 接线",
+   "fix": "迁移到共用基础设施服务，通过原 CLI、HTTP 与浏览器用例复核",
+   "status": "resolved: `tests/test_architecture.py` 禁止 UI 导入 CLI，无例外",
+   "state": "resolved"
+  },
+  {
+   "id": "TD032",
+   "found": "2026-12-11/检索规模",
+   "severity": "high at scale",
+   "impact": "E4 的 20k 项 JSON 热缓存读取和余弦计算中位 33.957 秒，完整检索待测",
+   "fix": "同库对照排名和速度，旧缓存只读保留",
+   "status": "open",
+   "state": "open"
+  },
+  {
+   "id": "TD033",
+   "found": "2026-12-11/文档与门禁",
+   "severity": "low; misleading docs",
+   "impact": "架构文档曾写 `LlmProvider` 做查询扩展/重排（未实现）；`prompts/` 为空；domain I/O 禁令比文档窄（D-06、D-09）",
+   "fix": "架构文档已改正；prompt 文件化（A7）；盘点后再定是否扩大禁令（DOC-1）",
+   "status": "partial: architecture.md 已改",
+   "state": "partial"
+  },
+  {
+   "id": "TD034",
+   "found": "2026-12-11/任务恢复",
+   "severity": "high",
+   "impact": "重建分析服务后批次和运行句柄丢失，原任务仍可读",
+   "fix": "保存批次成员与进度，重启对账，禁止自动重发。见[复验](studio-review-v3.1.md)",
+   "status": "open",
+   "state": "open"
+  },
+  {
+   "id": "TD035",
+   "found": "2026-12-11/工作台入口",
+   "severity": "medium",
+   "impact": "四项旧版功能已接线，活动仅保留备忘。总览 P017 未切模式，Ctrl+K 分流和后端有分歧",
+   "fix": "[第一批](studio-roadmap-v3.1.md)要求真实操作与失败反馈",
+   "status": "partial",
+   "state": "partial"
   }
  ],
  "human": [
+  {
+   "item": "新导演真实对照",
+   "how": "在离线风险关闭后冻结跨录像任务、盲评、模型调用范围与费用，真实表达优先使用已有明确反馈",
+   "when": "仅影响真实 A/B/C 对照",
+   "state": "尚未进入真实试验"
+  },
+  {
+   "item": "平台包原生选址",
+   "how": "用日常 Edge 配置选定路径，保存并打开 ZIP",
+   "when": "仅影响原生保存交互验收",
+   "state": "已验证拒绝选址后的直接下载及本机导出"
+  },
   {
    "item": "代表性素材与原录制分组",
    "how": "用户已补3游戏／6文件，可用路径已保存；正式准备时复用`/acceptance`登记来源／同源关系和开发／测试用途",

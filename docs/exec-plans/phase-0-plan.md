@@ -2,7 +2,7 @@
 
 > 审核入口：[Phase 0 检索与长素材复验路线 V2.0](phase-0-plan-v2.md)。已有质量合同和人工判断记录继续有效。
 
-> 2026-10-30生效：用户要求先完整实现所有规划功能。按[ADR-003](../design-docs/adr-003-full-product-delivery.md)与[新路线](accelerated-product-roadmap.md)，以下旧全局开发前置已被替代；人评仅阻断对应质量声明/商用发布，不阻断后续功能实现。
+> 2026-10-30生效：用户要求先完整实现所有规划功能。按[ADR-003](../design-docs/adr-003-full-product-delivery.md)与[现行路线](studio-roadmap-v3.1.md)，以下旧全局开发前置已被替代；人评仅阻断对应质量声明/商用发布，不阻断后续功能实现。
 
 2026-10-24最新：[自动静态生成离线交付](../archive/reports-2026-10/report-2026-10-24-static-observation-generation.md)之后，[唯一一次真实单帧试验](../archive/reports-2026-10/report-2026-10-24-static-observation-pilot.md)已按新¥0.50许可完成；HTTP200、另进程查询／本地恢复PASS，估算¥0.001492，922旧文件不变。TD006自动映射实证切片现已交付，见[报告](../archive/reports-2026-10/report-2026-10-24-source-clock-mapping.md)；真实质量仍是下一阶段门槛，不转入后续创作阶段。
 

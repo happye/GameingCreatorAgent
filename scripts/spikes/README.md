@@ -1,11 +1,9 @@
 # Agent-architecture validation spikes (2026-12-11)
 
-Throwaway-quality experiments that back the decisions in
-`docs/design-docs/adr-006-agent-runtime.md` and
-`docs/exec-plans/evidence-ledger-v3.md`. They call the real project code where it matters
-(`apply_timeline_command`, `build_revision`, `LocalEmbeddingProvider` cache, `retrieval._cosine`,
-`parse_brief_sentence`) and use scripted fakes only for paid or blocked providers
-(DeepSeek is unreachable in the authoring environment; no footage, no FFmpeg there).
+These offline experiments exercise the production rule parser, revision validator,
+embedding cache and brief parser. Model calls use scripted fakes. The results cover only
+the scenarios measured. See [the follow-up review](../../docs/exec-plans/studio-review-v3.1.md)
+for counterexamples and the limits of these measurements.
 
 Run from the repo root after `. ./scripts/env.ps1`:
 

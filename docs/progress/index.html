@@ -214,6 +214,13 @@ footer ol{margin:6px 0 0;padding-left:20px}
   .lanes{grid-template-columns:1fr;margin-left:0}.steps,details.ev{margin-left:0}.qsteps{grid-template-columns:repeat(2,1fr)}
   .gstat .bar{display:none}.meta{display:none}
   nav.tabs{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -4px}.topin{gap:8px 12px}.iconbtn{margin-left:auto}}
+.plan-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.plan-head h2{margin:0 0 3px}.plan-links{display:flex;flex-wrap:wrap;gap:16px}
+.plan-active{flex-basis:100%;color:var(--text2);line-height:1.75}.plan-active b{color:var(--text);margin:0 8px}
+.plan-row{display:grid;grid-template-columns:88px minmax(200px,1fr) 3fr;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line2)}
+.plan-row.batch{background:var(--panel2)}.plan-row.subtask b{padding-left:18px;font-weight:550}.plan-row div:last-child{color:var(--text2)}
+.archive{margin-top:14px}.archive summary{cursor:pointer;color:var(--text2)}.archive[open] summary{margin-bottom:15px}
+@media(max-width:760px){.plan-row{grid-template-columns:auto 1fr}.plan-row div:last-child{grid-column:1/-1}.plan-row.subtask b{padding-left:0}}
 </style>
 </head>
 <body>
@@ -222,7 +229,7 @@ footer ol{margin:6px 0 0;padding-left:20px}
   <nav class="tabs">
     <a href="#overview">总览</a><a href="#roadmap">路线图</a><a href="#features">51 项功能</a>
     <a href="#phase0">Phase 0</a><a href="#sprints">冲刺合同</a><a href="#debt">技术债</a>
-    <a href="#human">等你处理</a><a href="#release">上线前提</a><a href="#commits">提交记录</a>
+    <a href="#human">需人工参与</a><a href="#release">上线前提</a><a href="#commits">提交记录</a>
   </nav>
   <span class="meta" id="meta"></span>
   <button class="iconbtn" id="theme" title="切换明暗">◐</button>
@@ -257,10 +264,7 @@ var VERDICT={usable:["ok","可用"],usable_draft:["warn","初版可用"],not_usa
 var QUAL={accepted:"质量已验收",not_separately_assessed:"质量未单独验收",template_draft_not_human_accepted:"模板草稿·未人评",
   technical_render_tests_passed_creative_quality_unreviewed:"技术渲染通过·创意未人评"};
 function chip(map,key,extra){var m=map[key]||["idle",key||"—"];return '<span class="chip '+m[0]+'"><span class="dot"></span>'+esc(m[1])+(extra?" "+esc(extra):"")+"</span>";}
-function ring(pct,color,size){size=size||76;var r=size/2-7,c=2*Math.PI*r,o=c*(1-pct/100);
-  return '<svg class="ring" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'"><circle cx="'+size/2+'" cy="'+size/2+'" r="'+r+'" fill="none" stroke="var(--idle-soft)" stroke-width="8"/>'+
-  '<circle cx="'+size/2+'" cy="'+size/2+'" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+c.toFixed(2)+'" stroke-dashoffset="'+o.toFixed(2)+'" transform="rotate(-90 '+size/2+' '+size/2+')"/>'+
-  '<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="'+(size/4.6).toFixed(0)+'">'+Math.round(pct)+'%</text></svg>';}
+
 function bar(parts,total){return '<div class="bar">'+parts.map(function(p){return p[0]?'<i style="width:'+(p[0]/total*100)+'%;background:'+p[1]+'" title="'+esc(p[2]||"")+'">'+(p[3]||"")+'</i>':"";}).join("")+'</div>';}
 
 var S=D.summary, dl=S.delivery||{}, fdl=S.firstDelivery||{}, td=S.td||{};
@@ -283,19 +287,18 @@ function journeys(){
 }
 var RG=D.releaseGates||[],G=D.gate||{};
 function kpis(){
-  var stDone=(D.stages||[]).filter(function(s){return s.status==="done";}).length;
+
   var tiles=[
-    ['<div>'+ring(S.pct,"var(--accent)")+'</div>',"全部计划功能","<b>"+(dl.delivered||0)+"</b> 已交付 · <b>"+(dl.partial||0)+"</b> 部分 · "+(dl.not_started||0)+" 未开始","按 已交付=1、部分=0.5 计 · 共 "+S.planned+" 项"],
-    ['<div>'+ring(S.firstPct,"#22b8cf")+'</div>',"首个可用产品（★）","<b>"+(fdl.delivered||0)+"</b> 已交付 · <b>"+(fdl.partial||0)+"</b> 部分 · "+(fdl.not_started||0)+" 未开始","总方案 §8 第一阶段 · 共 "+S.first+" 项"],
+[null,"全部计划功能",(dl.delivered||0)+"<small>/ "+S.planned+" 已交付</small>",(dl.partial||0)+" 部分 · "+(dl.not_started||0)+" 未开始"],
+    [null,"首个可用产品（★）",(fdl.delivered||0)+"<small>/ "+S.first+" 已交付</small>",(fdl.partial||0)+" 部分 · "+(fdl.not_started||0)+" 未开始"],
     [null,"质量已验收",S.qualityAccepted+"<small>/ "+S.planned+"</small>","需真人质量验收；工具就绪不算"],
     [null,"Phase 0 技术验证",S.phase0Pass+"<small>/ "+S.phase0Total+" passes</small>","F000–F010，未过见 Phase 0 区"],
-    [null,"总方案阶段正式通过",stDone+"<small>/ "+(D.stages||[]).length+"</small>","阶段通过≠禁止开发（ADR-003）"],
+[null,"正式发行",S.released+"<small>/ "+S.planned+"</small>","实现、质量验收和发行分别记录"],
     [null,"技术债已解决",(td.resolved||0)+"<small>/ "+S.tdTotal+"</small>",(td.open||0)+" 未解决 · "+(td.partial||0)+" 部分"],
     [null,"上线前提已满足",RG.filter(function(g){return g.status==="done";}).length+"<small>/ "+RG.length+"</small>","许可证 · FFmpeg · Release · 干净机 · 签名 · J3 · 商用材料"],
-    [null,"最近完整门禁",(G.result==="pass"?'<span style="color:var(--ok)">通过</span>':G.result?'<span style="color:var(--bad)">未通过</span>':"—")+"<small> "+esc(G.date||"")+"</small>",esc(G.counts||"")+(G.merged===false?" · 未合 main":G.merged?" · 已合 main":"")],
+    [null,"最近完整门禁",(G.result==="pass"?'<span style="color:var(--ok)">通过</span>':G.result==="interrupted"?"已中止":G.result?'<span style="color:var(--bad)">未通过</span>':"—")+"<small> "+esc(G.date||"")+"</small>",esc(G.counts||"")+(G.merged===false?" · 未合 main":G.merged?" · 已合 main":"")],
   ];
   return tiles.map(function(t){
-    if(t[0]) return '<div class="panel kpi">'+t[0]+'<div><div class="kl">'+t[1]+'</div><div style="margin:4px 0 2px">'+t[2]+'</div><div class="kd">'+t[3]+'</div></div></div>';
     return '<div class="panel kpi"><div><div class="kl">'+t[1]+'</div><div class="kv">'+t[2]+'</div><div class="kd">'+t[3]+'</div></div></div>';
   }).join("");
 }
@@ -317,13 +320,22 @@ function nowList(){
   if(!D.now.length) return '<div class="empty">STATUS.md 没有“当前交付与下一步”条目</div>';
   return '<ol class="nowlist">'+D.now.map(function(t){return '<li><div class="clamp">'+esc(t)+'</div><button class="more">展开</button></li>';}).join("")+'</ol>';
 }
+var plan=D.execution;
+function currentPlan(){
+  var active=plan.rows.filter(function(r){return r.status==="active";});
+  return '<div class="panel pad plan-head"><div><h2>'+esc(plan.title)+'</h2>'+
+    '<div class="muted small">更新于 '+esc(D.nodesUpdated)+' · 批次、工程交付、人工验收和发行分别记录</div></div>'+
+    '<div class="plan-links"><a href="#roadmap">查看执行总表 ↓</a><a href="../exec-plans/'+esc(plan.file)+'">开发方案 ↗</a>'+
+    '<a href="../exec-plans/studio-review-v3.1.md">审计复验 ↗</a></div>'+
+    active.map(function(r){return '<div class="plan-active">'+chip(NODE,r.status)+' <b>'+esc(r.id+" "+r.name)+'</b> '+esc(r.note)+'</div>';}).join("")+'</div>';
+}
 function overview(){
-  return '<section id="overview" style="margin-top:22px"><h2>总览</h2><p class="sub">端到端流程分别记录 Agent 实测和你的试用结果。功能百分比随交付状态变动，部分交付项的新产物可在节点和交付记录中查看。节点说明更新于 '+esc(D.nodesUpdated||"—")+'。</p>'+
+return '<section id="overview" style="margin-top:22px">'+currentPlan()+
     '<div class="hero"><div class="panel"><div class="pad" style="padding-bottom:4px"><b>主指标 · 端到端流程</b> <span class="muted small">你试过可用 '+S.journeyHumanUsable+' / '+S.journeyTotal+' · Agent 跑通 '+S.journeyAgentPass+' / '+S.journeyTotal+'</span></div>'+journeys()+'</div>'+
     '<div class="kpis">'+kpis()+'</div></div>'+ladder()+
     '<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);margin-top:14px">'+
-      '<div class="panel"><div class="pad" style="padding-bottom:0"><b>正在做 / 下一步</b> <span class="muted small">来自 STATUS.md</span></div>'+nowList()+'</div>'+
-      '<div class="panel"><div class="pad"><b>等你处理</b> <span class="muted small">'+S.humanPending+' 项，详见下方</span>'+
+      '<div class="panel"><div class="pad" style="padding-bottom:0"><b>本次进展与遗留问题</b> <span class="muted small">来自 STATUS.md</span></div>'+nowList()+'</div>'+
+      '<div class="panel"><div class="pad"><b>需人工参与</b> <span class="muted small">'+S.humanPending+' 项，按需核验</span>'+
         '<div style="margin-top:10px">'+D.human.slice(0,6).map(function(x){return '<div style="padding:7px 0;border-bottom:1px solid var(--line2);font-size:13px">'+esc(x.item)+'<div class="muted small cell-clamp">'+esc(x.when)+'</div></div>';}).join("")+'</div></div></div>'+
     '</div></section>';
 }
@@ -337,7 +349,11 @@ function roadmap(){
   if(q) html+='<div class="panel qnode" data-road="Q"><b style="color:var(--muted)">Q</b><b>'+esc(q.name)+'</b><span class="muted small" style="flex:1">'+esc(q.goal)+' · 与 R1–R5 并行，只阻断相关验收/商用声明</span>'+chip(NODE,q.status)+'<span class="muted small">'+count(q)+'</span><div style="flex-basis:100%">'+slbar(q)+'</div></div>';
   var st=D.stages||[];
   html+='<div class="panel stages">'+st.map(function(s,i){var m=NODE[s.status]||NODE.todo;return '<div class="stage"><div class="sc" style="border-color:var(--'+m[0]+');color:var(--'+m[0]+')">'+(s.status==="done"?"✓":i+1)+'</div><div class="sn">'+esc(s.name)+'</div><div class="so">'+esc(s.output)+'</div><div style="margin-top:6px">'+chip(NODE,s.status)+'</div><div class="snote">'+esc(s.note)+'</div>'+(s.entry&&s.entry!=="—"?'<div class="so" style="margin-top:4px">进入条件：'+esc(s.entry)+'</div>':"")+'</div>';}).join("")+'</div>';
-  return '<section id="roadmap"><h2>路线图</h2><p class="sub">实施批次 R1–R5 与并行质量线 Q（accelerated-product-roadmap），下方为总方案 6 个阶段。点卡片看切片。</p>'+html+'</section>';
+  var cards=plan.rows.map(function(r){
+    return '<div class="plan-row '+(r.id.indexOf(".")>=0?"subtask":"batch")+'"><div>'+chip(NODE,r.status)+'</div><b>'+esc(r.id+" "+r.name)+'</b><div>'+esc(r.note)+'</div></div>';
+  }).join("");
+  return '<section id="roadmap"><h2>执行总表</h2><p class="sub">批次状态只描述本轮工作。点击下方功能可查看交付证据和仍缺的部分。</p><div class="panel">'+cards+
+    '</div><details class="panel pad archive"><summary>历史批次 R1–R5、Q 与早期阶段 · 仅供查阅</summary>'+html+'</details></section>';
 }
 
 /* ---------- features ---------- */
@@ -412,11 +428,11 @@ function debt(){
     '<div class="panel tscroll"><table><thead><tr><th style="width:70px">编号</th><th style="width:90px">状态</th><th style="width:160px">严重度</th><th>影响</th><th style="width:150px">发现</th></tr></thead><tbody id="dbody2">'+debtRows()+'</tbody></table></div></section>';
 }
 function human(){
-  return '<section id="human"><h2>等你处理</h2><p class="sub">human-inputs.md “仍待真实输入”表，'+S.humanPending+' 项；只阻断各自依赖的步骤。</p>'+
+  return '<section id="human"><h2>需人工参与</h2><p class="sub">human-inputs.md “仍待真实输入”表，'+S.humanPending+' 项；只阻断各自依赖的步骤。</p>'+
     '<div class="grid g3">'+D.human.map(function(x){return '<div class="panel pad"><div style="font-weight:650;margin-bottom:6px">'+esc(x.item)+'</div><div class="small" style="color:var(--text2)"><b class="muted">何时：</b>'+esc(x.when)+'</div><div class="small muted cell-clamp" style="margin-top:6px" title="'+esc(x.state)+'"><b>状态：</b>'+esc(x.state)+'</div><details class="small" style="margin-top:6px"><summary class="muted" style="cursor:pointer">怎么做</summary><div style="color:var(--text2)">'+esc(x.how)+'</div></details></div>';}).join("")+'</div></section>';
 }
 function release(){
-  var g='<div class="panel">'+(G.date?'<div class="pad" style="border-bottom:1px solid var(--line2)"><b>最近完整门禁</b> '+(G.result==="pass"?chip({p:["ok","通过"]},"p"):chip({f:["bad","未通过"]},"f"))+' <span class="muted small">'+esc(G.date)+' · '+esc(G.scope||"")+'</span><div class="small" style="color:var(--text2);margin-top:4px">'+esc(G.counts||"")+' · 分支 <span class="mono">'+esc(G.branch||"")+'</span> · '+(G.merged?"已合 main":"未合 main")+'</div><div class="small muted">'+esc(G.note||"")+'</div></div>':"")+
+  var g='<div class="panel">'+(G.date?'<div class="pad" style="border-bottom:1px solid var(--line2)"><b>最近完整门禁</b> '+(G.result==="pass"?chip({p:["ok","通过"]},"p"):G.result==="interrupted"?chip({i:["warn","已中止"]},"i"):chip({f:["bad","未通过"]},"f"))+' <span class="muted small">'+esc(G.date)+' · '+esc(G.scope||"")+'</span><div class="small" style="color:var(--text2);margin-top:4px">'+esc(G.counts||"")+' · 分支 <span class="mono">'+esc(G.branch||"")+'</span> · '+(G.merged?"已合 main":"未合 main")+'</div><div class="small muted">'+esc(G.note||"")+'</div></div>':"")+
     '<table><tbody>'+RG.map(function(x){return '<tr><td class="mono" style="width:56px">'+esc(x.id)+'</td><td style="color:var(--text)">'+esc(x.name)+'<div class="muted small">'+esc(x.source)+'</div></td><td style="width:96px">'+chip(NODE,x.status)+'</td></tr>';}).join("")+'</tbody></table></div>';
   var f='<div class="panel pad"><b>费用与授权</b> <span class="muted small">来自 STATUS.md</span><ul style="margin:8px 0 0;padding-left:18px;color:var(--text2);font-size:13px">'+(D.fees||[]).map(function(x){return '<li style="margin-bottom:6px">'+esc(x)+'</li>';}).join("")+'</ul></div>';
   return '<section id="release"><h2>上线前提与费用</h2><p class="sub">对外分发 / 商用前必须满足的条件，以及当前费用授权边界。</p><div class="grid relgrid">'+g+f+'</div></section>';

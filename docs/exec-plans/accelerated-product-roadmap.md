@@ -1,6 +1,6 @@
 # 全功能快速落地路线（2026-10-30）
 
-> 审核入口：[全功能开发路线 V2.0](accelerated-product-roadmap-v2.md)。当前路线保留作为 V2 审核前的执行依据。
+> 历史批次索引。当前开发按 [V3.1](studio-roadmap-v3.1.md) 执行。
 
 本路线已按用户要求经Astra/low架构师评估；取代“质量人评未过→停止后续开发”的旧顺序。[ADR-003](../design-docs/adr-003-full-product-delivery.md)记录边界。目标保留总方案全部51项，先形成真实闭环，再扩展模式和商用集成；不缩成CLI产品、网页Demo或只有前三种模式的缩水版本。
 

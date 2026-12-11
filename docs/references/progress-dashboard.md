@@ -1,6 +1,6 @@
 # 进度看板维护（所有 Agent：Codex / Claude Code / Grok）
 
-看板：`docs/progress/index.html`（直接双击用浏览器打开，无需服务）。数据：`docs/progress/data.js`，由脚本从源文件生成，**不要手改 data.js 或 index.html**。
+看板：`docs/progress/index.html`（直接双击用浏览器打开，无需服务）。数据：`docs/progress/data.js`，由脚本从源文件生成，**请在源文件更新进度，不向 HTML 模板或生成文件手填结果**。
 
 ## 什么时候更新
 
@@ -14,7 +14,8 @@
 | --- | --- | --- |
 | 51 项功能 P001–P051 的状态 | `feature_list.json` → `product_features` | `delivery_status` / `quality_status` / `release_status`（需证据，见 AGENTS） |
 | 功能的“已有/还缺”说明 | `docs/progress/nodes.json` → `features.P0xx` | `done`、`todo`（各一句话）、`updated`（YYYY-MM-DD）、`sprints`（合同文件名） |
-| 路线图批次 R1–R5、Q 与切片 | `nodes.json` → `roadmap[]` | 批次或切片的 `status`、`done`/`todo`；新合同在对应批次 `slices` 加一行 `{id,name,status,sprint}` |
+| 当前开发顺序与状态 | [V3.1 执行总表](../exec-plans/studio-roadmap-v3.1.md) | 编号、工作、状态、现状与下一步。状态用进行中、待做、部分、受阻或已完成。同步更新 nodes.json 顶层日期 |
+| 历史批次 R1–R5、Q 与切片 | `nodes.json` → `roadmap[]` | 批次或切片的 `status`、`done`/`todo`；新合同在对应批次 `slices` 加一行 `{id,name,status,sprint}` |
 | 总方案 6 阶段 | `nodes.json` → `stages[]` | `status`、`note` |
 | Phase 0 检索验收 8 步 | `nodes.json` → `qualitySteps[]` | `toolReady`、`executed`、`note` |
 | 端到端流程 J1–J3（主指标） | `docs/exec-plans/journeys.json` | 只在真实运行/用户试用后改 |
@@ -33,7 +34,7 @@
 
 - 技术债状态列以 `resolved` / `partial` 开头才计为已解决/部分，其它都算未解决。
 - 人工待办必须是 `human-inputs.md` “仍待真实输入”表里的一行。
-- 合同关联编号（P0xx、R2-A、TDxxx）写在合同前 6 行；合同文件名 `sprint-*.md` 或 `grok-*.md`，新建后在 `roadmap` 对应批次挂一个切片，开工设 `active`，验收后 `done`。
+- 合同关联编号（P0xx、R2-A、TDxxx）写在合同前 6 行；合同文件名 `sprint-*.md` 或 `grok-*.md`，先 git add 合同文件使其进入跨机器索引，再在 `roadmap` 对应批次挂一个切片，开工设 `active`，验收后 `done`。
 - 功能“还缺”为空时自动用 `feature_list.json` 的 `remaining`，两处不必重复写。
 - 旧手工看板 `docs/exec-plans/progress-board.md` 只保留标题计数（`status.py --check` 仍核对），日常以本看板为准。
 
@@ -42,6 +43,6 @@
 ## 省 Token 的做法
 
 - 用编辑工具改一行 JSON，不要整文件重写 `nodes.json`；不要读 data.js。
-- 新增 `sprint-*.md` 后，`--check` 会提示“未挂到切片”，按提示在对应批次加一行即可。
+- 新增并暂存 `sprint-*.md` 后，`--check` 会提示“未挂到切片”，按提示在对应批次加一行即可。
 - 并行工作树合并时 `data.js` 冲突：直接重新运行脚本生成，不要手工合并。
 - 数字（百分比、计数）全部由脚本计算；节点说明里不写数字口径，不把“工具就绪”写成“验收通过”。

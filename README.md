@@ -1,8 +1,8 @@
 # Gaming Creator Agent
 
-本地优先的游戏内容创作工具：把本机游戏录像分析成语义时间线，用一句话找片段，再按模板生成成片、字幕、封面文案和各平台发布包。视频留在本机；视觉分析、云端语音和文字创作对话各自经过授权后才调用云端服务，文字对话不发送媒体文件。
+本地优先的游戏内容创作工具：把本机游戏录像分析成语义时间线，用一句话找片段，再按模板生成成片、字幕、封面文案和各平台发布包。视频留在本机；旁白使用本机语音，视觉分析和文字创作对话各自经过授权后才调用云端服务，文字对话不发送媒体文件。
 
-**当前进度见 [`STATUS.md`](STATUS.md)。** J1 玩法展示已由用户试看通过。J2 检索和 J3 便携安装已在开发机跑通，仍待用户验收。
+**当前进度见 [开发总览](docs/progress/index.html)。** J1 玩法展示已由用户试看通过。J2 检索和 J3 便携安装已在开发机跑通，仍待用户验收。
 
 ## 快速开始
 
@@ -32,18 +32,15 @@
 
 ## 文档地图
 
-本轮请先看 [V3.1 联合规划](docs/exec-plans/studio-roadmap-v3.1.md)及[审计与实测](docs/exec-plans/studio-review-v3.1.md)。[远端 V3 原稿](游戏内容创作与商业化产品总方案%20V3.0.txt)保留供对照。
-
-V2 审核稿见[总方案](游戏内容创作与商业化产品总方案%20V2.0.txt)、[开发路线](docs/exec-plans/accelerated-product-roadmap-v2.md)和[审计回应](docs/exec-plans/source-audit-v2-review.md)。
+**日常只打开 [开发总览](docs/progress/index.html)**。下载仓库后可以离线查看。它汇总 [V3.1 执行路线](docs/exec-plans/studio-roadmap-v3.1.md)、本批任务、真实流程、功能与发布条件。
 
 | 你想… | 看这里 |
 | --- | --- |
-| 新工作台（预览） | 打开 http://127.0.0.1:8765/studio ：深色剪辑软件式界面，逐步替换旧页面，见 [studio sprint](docs/exec-plans/sprint-studio-workbench.md) |
+| 进入工作台 | 启动后访问 [Studio](http://127.0.0.1:8765/studio) |
 | 用工具做视频 | [10 分钟上手](docs/references/quickstart-10min.md)，更多功能见[创作全流程手册](docs/references/creation-guide.md) |
 | 分析、检索、验收的命令行用法 | [使用手册](docs/references/user-manual.md)、[Demo 快速开始](docs/references/demo-quickstart.md) |
 | 了解你需要做什么 | [人工待办](docs/exec-plans/human-inputs.md) |
-| 看量化进度 | [`STATUS.md`](STATUS.md)、`python -B scripts/status.py`、[进度看板](docs/exec-plans/progress-board.md) |
-| 产品方向 | [总方案](游戏内容创作与商业化产品总方案%20V1.0.txt)、[加速路线](docs/exec-plans/accelerated-product-roadmap.md) |
+| 核对产品范围 | [V3 产品边界](游戏内容创作与商业化产品总方案%20V3.0.txt) · [合并与实测依据](docs/exec-plans/studio-review-v3.1.md) |
 | 架构和设计决定 | [`docs/design-docs/`](docs/design-docs/) |
 | 开发规则（Agent 和人通用） | [`AGENTS.md`](AGENTS.md)、[测试指南](docs/references/testing-guide.md) |
 | 历史记录 | [`docs/archive/`](docs/archive/)、`progress.md`、git 记录 |

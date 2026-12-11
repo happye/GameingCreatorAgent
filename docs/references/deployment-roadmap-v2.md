@@ -1,6 +1,6 @@
 # 本地优先与 Windows 分发路线 V2.0
 
-2026-12-10 · 供审核。更新[原部署路线](deployment-roadmap.md)在 Studio、代理、渲染和便携版上的阶段描述。当前证据见[状态](../../STATUS.md)、[桌面开发记录](../exec-plans/sprint-desktop-host.md)和[J3](../exec-plans/journeys.json)。
+2026-12-10 · [V3.1](../exec-plans/studio-roadmap-v3.1.md) 专项核验参考。更新[原部署路线](deployment-roadmap.md)在 Studio、代理、渲染和便携版上的阶段描述。当前证据见[状态](../../STATUS.md)、[桌面开发记录](../exec-plans/sprint-desktop-host.md)和[J3](../exec-plans/journeys.json)。
 
 | 层次 | 已有证据 | 下一步验收 |
 | --- | --- | --- |

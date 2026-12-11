@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "updated": "2026-11-24",
+ "updated": "2026-12-11",
  "howTo": "每个节点只改 done/todo/updated/status 等字段；状态枚举 done|active|partial|todo|blocked。改完运行 python -B scripts/progress_ui.py。规则：docs/references/progress-dashboard.md",
  "features": {
   "P001": {
@@ -36,9 +36,9 @@
    "sprints": []
   },
   "P006": {
-   "done": "分析状态存SQLite，任务中断后可恢复继续，已工程交付",
-   "todo": "未单独做质量评估，未发布",
-   "updated": "2026-10-25",
+   "done": "分析窗口和原任务持久化，已保存的进度可查",
+   "todo": "服务重启后仍需恢复批次与任务句柄，保留原账本并避免重发",
+   "updated": "2026-12-11",
    "sprints": []
   },
   "P007": {
@@ -1068,13 +1068,13 @@
      "id": "Grok-1",
      "name": "Grok工单一：Studio旁白工具与知识面板（T01–T32）",
      "status": "done",
-     "sprint": "grok-studio-coding-checklist-20261108"
+     "sprint": ""
     },
     {
      "id": "Grok-2",
      "name": "Grok工单二：核心接入、旁白可编辑（R01–R48）",
      "status": "done",
-     "sprint": "grok-studio-coding-round2-20261108"
+     "sprint": ""
     },
     {
      "id": "P030-beats",

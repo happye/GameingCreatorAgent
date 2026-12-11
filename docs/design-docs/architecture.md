@@ -2,7 +2,7 @@
 
 当前扩展：按[ADR-003](adr-003-full-product-delivery.md)增加Brief→Plan→EDL→Render→发布包主线，四层及旧分析证据保持；待人评不阻断实现。
 
-V3 提议（2026-12-11，待审核）：创作 Agent 运行时见[ADR-006](adr-006-agent-runtime.md)与[架构 V3](agent-architecture-v3.md)，检索升级见[检索架构 V3](retrieval-architecture-v3.md)。审核通过前，本文件描述的仍是现行实现。
+增量开发按 [V3.1](../exec-plans/studio-roadmap-v3.1.md) 执行。[导演试点](adr-006-agent-runtime.md)和[检索试验](retrieval-architecture-v3.md)的备选设计不代表已上线行为。
 
 作品身份由 `CreationWorkStore` 在 `.cache/workspace/creations/works` 保存不可变记录及整体hash，与素材项目及job分开。显式创建的requestId同时作为workId，跨重试幂等；根plan可引用同项目work，派生任务沿完整性已核的父链继承。新prepared冻结work或legacy根预算键；历史消费不随后续链变化改归属，旧无冻结记录坏链计入全局未知项。月额度仍共享，旧账本不回写。
 

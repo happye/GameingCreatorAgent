@@ -1,6 +1,6 @@
 # 全功能开发路线 V2.0
 
-2026-12-10 · 供审核。对应[产品总方案 V2](../../游戏内容创作与商业化产品总方案%20V2.0.txt)、[导演设计 V2](../design-docs/ai-native-creation-plan-v2.md)与[Phase 0 复验 V2](phase-0-plan-v2.md)。现行 51 项编号和通过条件见 [feature_list.json](../../feature_list.json)。
+2026-12-10 · 历史稿，开发顺序已由 [V3.1](studio-roadmap-v3.1.md) 取代。对应[产品总方案 V2](../../游戏内容创作与商业化产品总方案%20V2.0.txt)、[导演设计 V2](../design-docs/ai-native-creation-plan-v2.md)与[Phase 0 复验 V2](phase-0-plan-v2.md)。现行 51 项编号和通过条件见 [feature_list.json](../../feature_list.json)。
 
 | 顺序 | 产品变化 | 完成证据及进入下一步的条件 |
 | --- | --- | --- |
@@ -26,4 +26,4 @@
 | P043–P049 七模式 | 首批以玩法、攻略、解说验收新主线。活动、实况、高光、广告保留既有产品范围并各验样片。 |
 | P050–P051 商业 | 区分本地额度、沙箱与真实支付协作，保留对应发布证据。 |
 
-进度、证据和开放问题继续由 [联通清单](studio-feature-connection.md)、[STATUS](../../STATUS.md)和[验收旅程](journeys.json)维护。V2 审核不直接调整数字或翻转通过状态。
+进度、证据和开放问题继续由 [联通清单](studio-feature-connection.md)、[STATUS](../../STATUS.md)和[验收旅程](journeys.json)维护。

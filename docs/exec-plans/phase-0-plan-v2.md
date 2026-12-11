@@ -1,6 +1,6 @@
 # Phase 0 检索与长素材复验路线 V2.0
 
-2026-12-10 · 供审核。保留现有 [Phase 0 技术合同](../design-docs/phase-0-engineering-spec.md) 与 [十槽评分](../references/phase-0-benchmark.md)。人评阻断对应质量或发行结论。
+2026-12-10 · [V3.1](../exec-plans/studio-roadmap-v3.1.md) 专项核验参考。保留现有 [Phase 0 技术合同](../design-docs/phase-0-engineering-spec.md) 与 [十槽评分](../references/phase-0-benchmark.md)。人评阻断对应质量或发行结论。
 
 ## 按步骤复验
 
