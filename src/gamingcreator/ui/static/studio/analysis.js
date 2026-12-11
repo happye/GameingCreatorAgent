@@ -273,10 +273,10 @@ function CoverageGap({project, row, task, onDone}) {
 }
 
 export function AnalysisCost({cost}) {
-    if (!Number.isSafeInteger(cost?.remoteRequests) || !Number.isSafeInteger(cost?.remoteFrames)
-        || typeof cost.knownCny !== "string") return null;
+    if (!Number.isSafeInteger(cost?.remoteRequests) || typeof cost.knownCny !== "string") return null;
     const unknown = Number.isSafeInteger(cost.unknownAttempts) ? cost.unknownAttempts : null;
-    return html`<p class="hint">已发送 ${cost.remoteRequests} 次，共 ${cost.remoteFrames} 张抽帧。
+    const frames = Number.isSafeInteger(cost.remoteFrames) ? `共 ${cost.remoteFrames} 张抽帧` : "抽帧数量未确认";
+    return html`<p class="hint">已发送 ${cost.remoteRequests} 次，${frames}。
         ${cost.billingConfirmed ? "账本已确认" : "账本已知金额（含估算）"} ¥${cost.knownCny}。
         ${unknown === null ? "" : unknown ? `另有 ${unknown} 次费用未确认。` : ""}</p>`;
 }

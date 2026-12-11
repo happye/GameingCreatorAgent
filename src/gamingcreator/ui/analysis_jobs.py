@@ -18,11 +18,18 @@ from gamingcreator.application.analysis_recovery import (
     isolated_resume_quote,
     resume_snapshot_sha256,
 )
-from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE
+from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE, digest
 from gamingcreator.application.analysis_reuse import blocker_text
 from gamingcreator.application.inputs import PreparedAnalyze
+from gamingcreator.application.storage import RunTaskSnapshot
 from gamingcreator.application.tasks import task_payload, tasks_payload
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.analysis_batch_files import (
+    BatchJournal,
+    has_batch_owner,
+    read_receipt,
+    receipt_paths,
+)
 from gamingcreator.infrastructure.analysis_runtime import execute_analyze
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
@@ -159,14 +166,19 @@ def _one_task(payload: dict[str, object], run_id: str) -> dict[str, object]:
     return cast(dict[str, object], tasks[0])
 
 
-async def _prepare(project: Path, run_id: str, confirmed: str) -> PreparedAnalyze:
+def _identity(snapshot: RunTaskSnapshot) -> str:
+    run = snapshot.run
+    return digest([run.run_id, run.asset.media_id, run.asset.sha256, run.config_hash])
+
+
+async def _prepare_item(project: Path, run_id: str, confirmed: str) -> tuple[PreparedAnalyze, str]:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
         (snapshot,) = (await store.load_task_page(limit=1, run_id=run_id)).tasks
         _require_ready(task_payload(snapshot, project=project), run_id, confirmed)
     finally:
         await store.close()
-    return PreparedAnalyze(
+    prepared = PreparedAnalyze(
         snapshot.run.asset.source_path,
         project,
         None,
@@ -174,6 +186,11 @@ async def _prepare(project: Path, run_id: str, confirmed: str) -> PreparedAnalyz
         run_id,
         studio_snapshot_sha256=resume_snapshot_sha256(snapshot),
     )
+    return prepared, _identity(snapshot)
+
+
+async def _prepare(project: Path, run_id: str, confirmed: str) -> PreparedAnalyze:
+    return (await _prepare_item(project, run_id, confirmed))[0]
 
 
 async def _prepare_recovery(
@@ -220,10 +237,10 @@ async def _prepare_batch(project: Path, items: list[tuple[str, str]]) -> list[_J
     jobs = []
     for run_id, cap in items:
         try:
-            prepared = await _prepare(project, run_id, cap)
+            prepared, identity = await _prepare_item(project, run_id, cap)
         except AppError as error:
             raise AppError(error.code, error.message, error.exit_code, run_id) from error
-        jobs.append(_Job(uuid4().hex, project, run_id, cap, prepared))
+        jobs.append(_Job(uuid4().hex, project, run_id, cap, prepared, identity=identity))
     return jobs
 
 
@@ -284,6 +301,7 @@ class _Job:
     error: dict[str, object] | None = None
     started_at: str = field(default_factory=_clock)
     updated_at: str = field(default_factory=_clock)
+    identity: str | None = None
 
 
 @dataclass
@@ -291,11 +309,55 @@ class _Batch:
     batch_id: str
     project: Path
     jobs: list[_Job]
+    journal: BatchJournal
+    storage_error: str | None = None
     thread: threading.Thread | None = None
     status: str = "queued"
     cancel_requested: bool = False
     active: _Job | None = None
     costs: dict[str, object] = field(default_factory=dict)
+
+
+def _restore_batch(project: Path, reference: str, path: Path) -> dict[str, object]:
+    view = read_receipt(project, path)
+    if view["status"] not in TERMINAL:
+        owned = has_batch_owner(project) and receipt_paths(project)[:1] == [path]
+        # The original owner may have committed its terminal state during the lock probe.
+        view = read_receipt(project, path)
+        if view["status"] not in TERMINAL:
+            view["externalActive"] = owned
+            if not owned:
+                view["status"] = "interrupted"
+    view.update(project=reference, restored=True)
+    return view
+
+
+async def _refresh_items(project: Path, view: dict[str, object]) -> None:
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        for row in cast(list[dict[str, object]], view["items"]):
+            if view.get("restored") and not view.get("externalActive"):
+                if row["status"] in ("running", "cancelling"):
+                    row["status"] = "unknown"
+                elif row["status"] == "queued" or (
+                    row["status"] == "cancelled" and row["jobId"] is None
+                ):
+                    row["status"] = "skipped"
+            run_id = str(row["runId"])
+            identity = row.pop("identity")
+            try:
+                page = await store.load_task_page(limit=1, run_id=run_id)
+                if not page.tasks or identity != _identity(page.tasks[0]):
+                    row.update(unavailable=True, result=None, cost=None)
+                    continue
+                task = task_payload(page.tasks[0], project=project)
+                row["cost"] = task["cost"]
+                row["progress"] = task["progress"]
+                row["phaseLabel"] = task["phaseLabel"]
+            except (AppError, OSError):
+                row.update(unavailable=True, result=None, cost=None)
+    finally:
+        await store.close()
 
 
 class AnalysisJobs:
@@ -525,7 +587,6 @@ class AnalysisJobs:
 
         project = resolve_project(self.repository, project_reference)
         jobs = asyncio.run(_prepare_batch(project, items))
-        batch = _Batch(uuid4().hex, project, jobs)
         with self._lock:
             if self._closed:
                 raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
@@ -538,14 +599,21 @@ class AnalysisJobs:
                 if old is None:
                     raise _busy()
                 del self._batches[old]
+            identifier = uuid4().hex
+            batch = _Batch(identifier, project, jobs, BatchJournal(project, identifier))
             batch.thread = threading.Thread(
                 target=self._run_batch,
                 args=(batch,),
                 name=f"analysis-batch-{batch.batch_id}",
                 daemon=True,
             )
+            try:
+                self._checkpoint(batch)
+                batch.thread.start()
+            except BaseException:
+                batch.journal.owner.close()
+                raise
             self._batches[batch.batch_id] = batch
-            batch.thread.start()
             return self._batch_view(batch, project_reference)
 
     def get_batch(self, project_reference: str, batch_id: str) -> dict[str, object]:
@@ -563,6 +631,7 @@ class AnalysisJobs:
         from gamingcreator.ui.server import resolve_project
 
         project = resolve_project(self.repository, project_reference)
+        index: int | None = None
         with self._lock:
             batch = (
                 self._batches.get(batch_id)
@@ -572,12 +641,38 @@ class AnalysisJobs:
                     None,
                 )
             )
-            if batch is None or batch.project != project:
+            if batch is not None and batch.project != project:
                 raise _missing()
-            if cancel:
-                self._stop_batch(batch)
-            view = self._batch_view(batch, project_reference)
-            active = batch.active
+            if batch is None and cancel:
+                raise _missing()
+            if batch is not None and (cancel or batch.status not in TERMINAL):
+                if cancel:
+                    self._stop_batch(batch)
+                view = self._batch_view(batch, project_reference)
+                active = batch.active
+            else:
+                paths = receipt_paths(project)
+                index = next(
+                    (i for i, p in enumerate(paths) if batch_id is None or p.stem[21:] == batch_id),
+                    None,
+                )
+                if index is None:
+                    if batch is not None and batch.storage_error:
+                        return self._batch_view(batch, project_reference)
+                    raise _missing()
+                view = {}
+                if batch is not None and batch.journal.path == paths[index]:
+                    view = self._identified_view(batch, project_reference)
+                active = None
+        if index is not None:
+            if not view:
+                view = _restore_batch(project, project_reference, paths[index])
+            asyncio.run(_refresh_items(project, view))
+            if index:
+                view["newerBatchId"] = paths[index - 1].stem[21:]
+            if index + 1 < len(paths):
+                view["olderBatchId"] = paths[index + 1].stem[21:]
+            return view
         if active is not None:
             items = cast(list[dict[str, object]], view["items"])
             row = next(item for item in items if item["runId"] == active.run_id)
@@ -590,8 +685,10 @@ class AnalysisJobs:
                 "schemaVersion": BATCH_SCHEMA_VERSION,
                 "project": project_reference,
                 "batchId": batch.batch_id,
+                "createdAt": batch.jobs[0].started_at,
                 "status": batch.status,
                 "cancellationRequested": batch.cancel_requested,
+                "storageError": batch.storage_error,
                 "items": [
                     {
                         "runId": job.run_id,
@@ -607,14 +704,74 @@ class AnalysisJobs:
             }
         )
 
+    def _identified_view(self, batch: _Batch, reference: str) -> dict[str, object]:
+        view = self._batch_view(batch, reference)
+        for row, job in zip(cast(list[dict[str, object]], view["items"]), batch.jobs, strict=True):
+            row["identity"] = job.identity
+        return view
+
+    def _checkpoint(self, batch: _Batch) -> None:
+        view = self._identified_view(batch, str(batch.project))
+        for row in cast(list[dict[str, object]], view["items"]):
+            if row["error"]:
+                # Provider messages may contain sensitive request details. Store only the code.
+                error = cast(dict[str, object], row["error"])
+                error["message"] = f"原任务记录为 {error['code']}，请核对当前分析状态。"
+        batch.journal.save(view)
+
+    def _save_or_stop(self, batch: _Batch) -> bool:
+        try:
+            self._checkpoint(batch)
+            return True
+        except AppError as error:
+            batch.storage_error = error.message + (
+                " 最新结果未保存。" if batch.status in TERMINAL else " 已停止后续发送。"
+            )
+            batch.cancel_requested = True
+            return False
+
     def _stop_batch(self, batch: _Batch) -> None:
         if batch.status not in TERMINAL:
             batch.cancel_requested = True
             batch.status = "cancelling"
             if batch.active is not None:
                 self._stop_job(batch.active)
+            self._save_or_stop(batch)
 
     def _run_batch(self, batch: _Batch) -> None:
+        completed = False
+        try:
+            self._process_batch(batch)
+            completed = True
+        finally:
+            with self._lock:
+                batch.active = None
+                if not completed:
+                    batch.status = "failed"
+                    batch.storage_error = "批次意外停止，请核对原任务。后续录像没有继续发送。"
+                    for job in batch.jobs:
+                        if job.status == "queued":
+                            job.status = "skipped"
+                        elif job.status not in TERMINAL:
+                            job.status = "unknown"
+                            self._jobs.pop(job.job_id, None)
+                elif batch.cancel_requested or self._closed:
+                    for job in batch.jobs:
+                        if job.status == "queued":
+                            job.status = "cancelled"
+                    batch.status = "cancelled"
+                else:
+                    batch.status = (
+                        "finished"
+                        if any(job.status == "finished" for job in batch.jobs)
+                        else "failed"
+                    )
+                try:
+                    self._save_or_stop(batch)
+                finally:
+                    batch.journal.owner.close()
+
+    def _process_batch(self, batch: _Batch) -> None:
         for job in batch.jobs:
             with self._lock:
                 if self._closed or batch.cancel_requested:
@@ -624,26 +781,25 @@ class AnalysisJobs:
                 except AppError as error:
                     job.status = "failed"
                     job.error = _failure(error)
+                    self._save_or_stop(batch)
                     continue
                 batch.status = "running"
                 batch.active = job
                 job.thread = batch.thread
+                job.status = "running"
+                if not self._save_or_stop(batch):
+                    batch.active = None
+                    job.thread = None
+                    job.status = "skipped"
+                    break
                 self._jobs[job.job_id] = job
             self._run(job, recheck=True)
+            with self._lock:
+                self._save_or_stop(batch)
             cost = _cost(batch.project, job.run_id)
             with self._lock:
                 batch.costs[job.run_id] = cost
                 batch.active = None
-        with self._lock:
-            if batch.cancel_requested or self._closed:
-                for job in batch.jobs:
-                    if job.status == "queued":
-                        job.status = "cancelled"
-                batch.status = "cancelled"
-            else:
-                batch.status = (
-                    "finished" if any(job.status == "finished" for job in batch.jobs) else "failed"
-                )
 
     def get(self, project_reference: str, job_id: str) -> dict[str, object]:
         from gamingcreator.ui.server import resolve_project

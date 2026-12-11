@@ -20,7 +20,7 @@ export const CAPABILITIES = [
     {id: "M-RM", stage: "素材准备", name: "移除与恢复素材", summary: "从项目列表移除录像，原文件和分析保留，可随时恢复。", status: "ready", go: {ws: "assets", focus: ".recordings-list"}},
     {id: "C-INV", stage: "素材准备", name: "素材盘点与共用画面", summary: "盘点本机录像并发现多段录像共用的画面。", status: "cli", cli: "gamingcreator inventory-sources", plan: "UI-C3"},
     {id: "P003", stage: "理解与检索", name: "分析素材（视觉模型）", summary: "抽帧核对费用、明确确认后发送；进度、账本和失败接续都可查看。", status: "delivered", go: {dialog: "analysis"}, needs: "先选中录像"},
-    {id: "P052", related: ["P008"], stage: "理解与检索", name: "批量分析与复用", summary: "逐条确认，失败后继续下一条。重启后暂不能找回原批次。单条窗口复用见分析素材。", status: "partial", go: {dialog: "batch"}},
+    {id: "P052", related: ["P008"], stage: "理解与检索", name: "批量分析与复用", summary: "逐条确认，单条失败后继续下一条。重启可回看批次、查看账本和接续选项。", status: "partial", go: {dialog: "batch"}},
     {id: "P012", stage: "理解与检索", name: "本地语音识别", summary: "在导出页启用字幕和逐词高亮预览，选择已分析录像进行本机识别。", status: "delivered", go: {ws: "edit", tab: "export", focus: "[aria-label='逐词高亮预览']", fallback: ".subtitle-choice", tip: "启用逐词高亮预览后可选录像与本机识别模型。"}, needs: "先选择导出字幕，再启用逐词高亮预览。"},
     {id: "P009", stage: "理解与检索", name: "画面文字（OCR）", summary: "本机识别画面里的文字，按文字定位镜头。", status: "delivered", go: {ws: "assets", focus: ".frame-text button"}},
     {id: "P013", stage: "理解与检索", name: "语义时间线", summary: "按事件浏览整段录像，J/L 跳段，B 入篮。", status: "delivered", go: {ws: "assets", focus: "[aria-label='时间轴']"}, needs: "需要已分析的录像"},

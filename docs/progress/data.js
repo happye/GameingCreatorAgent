@@ -1684,14 +1684,17 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "服务重启后找回原批次和费用，实测 29/30 缺口的继续、保留和放弃。",
+   "remaining": "复验 29/30 缺口的继续、保留和放弃。真实补窗待验。旧版本未保留批次顺序，只能按原任务查询。",
    "evidence": [
     "tests/test_analysis_batch_jobs.py",
+    "tests/test_analysis_batch_restart.py",
+    "tests/test_studio_batch_recovery_browser.py",
+    "src/gamingcreator/infrastructure/analysis_batch_files.py",
     "src/gamingcreator/ui/static/studio/batch-analysis.js",
     "docs/exec-plans/studio-review-v3.1.md"
    ],
-   "done": "已能逐条确认，失败后继续下一条，停止时跳过未发项。",
-   "todo": "服务重启后找回原批次和费用，实测 29/30 缺口的继续、保留和放弃。",
+   "done": "逐条确认后顺序分析，失败继续下一条。新批次重启后可翻查历史、进度和费用。发送状态未知时只读核对。",
+   "todo": "复验 29/30 缺口的继续、保留和放弃。真实补窗待验。旧版本未保留批次顺序，只能按原任务查询。",
    "updated": "2026-12-11",
    "sprints": []
   },
@@ -1859,8 +1862,8 @@ window.PROGRESS_DATA = {
    {
     "id": "1.2",
     "name": "素材和分析恢复",
-    "status": "todo",
-    "note": "同批可继续下一条，服务重启会丢批次句柄。补任务重建、逐条回看和明确接续。"
+    "status": "active",
+    "note": "新批次已能从总览翻查历史、逐条核对进度和账本。三种中断均离线复验。继续验 29/30 缺口的保留、放弃和补窗选择，复查两段原片时间轴。"
    },
    {
     "id": "1.3",
@@ -2960,7 +2963,7 @@ window.PROGRESS_DATA = {
  "now": [
   "V3.1 范围复核后，新增跟踪批量分析恢复、多步导演、先稿找片和锁定局改。P020 缩为活动备忘。P014 原搜索证据保留，扩展时间定位后按部分实现统计。开发总览可按批次、新列和调整筛选。",
   "第 1.1 项进行中。总览与 Ctrl+K 已接通搜索模式、侧栏和预填确认。Edge 逐张核对 46 项，16 项受当前素材、方案或发布包条件限制。旧浏览器失败已定向复验通过。未新增人工验收。",
-  "继续验证有前提的入口和重开流程。第 1.2 项处理批量分析重启后找回原任务。test03《异人之下》29/30 仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。付费恢复原型尚未接入。"
+  "第 1.2 项进行中。P052 新批次可重启回看、翻查上一批和核对原任务费用。隔离进程三种中断与总览联通已验。旧批次顺序无法补建。test03《异人之下》29/30 仅模拟补齐，《蓝色星原：旅谣》真实接续仍待确认。付费恢复原型尚未接入。"
  ],
  "sprints": [
   {
