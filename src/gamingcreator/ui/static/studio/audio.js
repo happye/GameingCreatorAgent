@@ -44,6 +44,19 @@ const downloadTxt = (value) => {
     }
 };
 
+const STOPPED_NOTE = "已停止，可重新生成。";
+// Server marks a cancelled narration job "interrupted" with this error code (creation_jobs.py).
+const wasCancelled = (done) => done?.error?.code === "creation.cancelled";
+// Server-provided text link for a finished narration asset (narrationAsset.textUrl); anything else is not shown.
+const narrationTextHref = (asset) => asset?.assetJobId
+    ? client.sameOrigin(asset.textUrl, `/api/creation/jobs/${encodeURIComponent(asset.assetJobId)}/narration-files/narration.txt`) : null;
+const NarrationTextLink = ({asset}) => {
+    const href = narrationTextHref(asset);
+    return href ? html`<a class="btn ghost" href=${href} download="narration.txt">下载旁白文本</a>` : null;
+};
+// Asks the server to stop a running narration job; resolves true when a stop was accepted.
+const requestNarrationStop = async (jobId) => (await client.api("/api/creation/narration-cancel", {}, {body: {jobId}})).cancelRequested === true;
+
 // Same integer rule as validate_narration_fit: a start is allowed only when
 // sampleCount * fps <= (totalFrames - startFrame) * sampleRate.
 export function maxNarrationStart(totalFrames, fps, asset) {
@@ -564,6 +577,8 @@ function ProjectMusicLibrary(props) {
 function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId, voicesStatus, blocked}) {
     const [text, setText] = useState("");
     const [status, setStatus] = useState({});
+    const [jobId, setJobId] = useState("");
+    const [textAsset, setTextAsset] = useState(null);
     const request = useRef(null);
     const view = useRef(null);
     if (view.current?.epoch !== editing.editEpoch || view.current?.blocked !== blocked) {
@@ -589,12 +604,15 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
         const active = () => !controller.signal.aborted;
         const current = () => active() && view.current === startedFrom;
         setStatus({busy: true, message: "正在用本机声音合成选中镜头的旁白…"});
+        setTextAsset(null);
         try {
             const accepted = await client.submit("narration", {projectId: project, text: text.trim(), voiceId, segment}, scope);
             if (!current()) return;
+            setJobId(accepted.jobId);
             const done = await client.settle(accepted.jobId, controller.signal);
             if (!current()) return;
             client.forgetIntent("narration", scope);
+            if (wasCancelled(done)) { setStatus({message: STOPPED_NOTE}); return; }
             if (done.status !== "completed") throw Error(done.error?.message || client.jobStatus(done.status));
             const asset = done.narrationAsset;
             const placement = asset?.segmentPlacement;
@@ -609,12 +627,29 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
             }
             editing.ops.narration({assetJobId: asset.assetJobId, receiptSha256: asset.receiptSha256,
                 startFrame, gainDb, ducking}, asset);
+            setTextAsset(asset);
             setStatus({message: "已应用选中镜头的旁白和字幕。可试听、撤销或保存版本。"});
         } catch (error) {
             if (current()) setStatus({error: true, message: `选中镜头旁白合成失败：${error.message}`});
         } finally {
-            request.current = null;
+            if (request.current === controller) request.current = null;
+            setJobId("");
             if (active() && !current()) setStatus({error: true, message: "编辑状态已变化，当前音轨已保留。"});
+        }
+    };
+
+    const stop = async () => {
+        const controller = request.current;
+        if (!controller || !jobId) return;
+        try {
+            if (!await requestNarrationStop(jobId)) { setStatus({...status, message: "任务已结束，无需停止。"}); return; }
+            client.forgetIntent("narration", scope);
+            request.current = null;
+            controller.abort();
+            setJobId("");
+            setStatus({message: STOPPED_NOTE});
+        } catch (error) {
+            setStatus({...status, message: `停止失败：${error.message}`});
         }
     };
 
@@ -622,7 +657,9 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
         ${clip && html`<p class="hint">第 ${index + 1} 个镜头${voice ? ` · ${voice.description}（本机）` : ""}</p>
             <label class="form-row">选中镜头旁白文字<textarea class="input" rows="3" value=${text} disabled=${!!problem || status.busy}
                 onInput=${event => setText(event.currentTarget.value)}></textarea></label>
-            <button type="button" class="btn" disabled=${!!problem || status.busy || !text.trim()} onClick=${synthesize}>本机合成选中镜头旁白</button>`}
+            <button type="button" class="btn" disabled=${!!problem || status.busy || !text.trim()} onClick=${synthesize}>本机合成选中镜头旁白</button>
+            ${status.busy && jobId && html`<button type="button" class="btn ghost" onClick=${stop}>停止生成</button>`}
+            <${NarrationTextLink} asset=${textAsset} />`}
         ${problem && html`<p class="hint">${problem}</p>`}
         ${status.message && html`<p class=${status.error ? "note warn" : "note"} role="status" aria-label="选中镜头旁白状态">${status.message}</p>`}
     </div>`;
@@ -651,6 +688,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const [revisionText, setRevisionText] = useState("");
     const [revisionVoiceId, setRevisionVoiceId] = useState("");
     const [revisionNote, setRevisionNote] = useState("");
+    const [narrationJobId, setNarrationJobId] = useState("");
+    const narrationAbort = useRef(null);
     const busyEpoch = useRef(0);
     const draftEpoch = useRef(0);
     const synthEpoch = useRef(0);
@@ -890,11 +929,16 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         const chosen = voices.find((v) => v.voiceId === voiceId), body = text.trim();
         const token = ++synthEpoch.current;
         busy("voice"); setNote(chosen?.paid ? "正在用云端语音合成…" : "正在用本机语音合成…");
+        const controller = new AbortController();
+        narrationAbort.current = controller;
         try {
             const accepted = await client.submit("narration", {projectId: project, text: body, voiceId, ...(chosen?.paid ? {costConfirmationYuan: costOf(body, chosen)} : {})});
             if (synthEpoch.current !== token || !mounted.current) return;
-            const done = await client.settle(accepted.jobId);
+            // Stopping is offered for free local voices only: a paid job may already be billed.
+            if (!chosen?.paid) setNarrationJobId(accepted.jobId);
+            const done = await client.settle(accepted.jobId, controller.signal);
             if (synthEpoch.current !== token || !mounted.current) return;
+            if (wasCancelled(done)) { client.forgetIntent("narration"); setNote(STOPPED_NOTE); return; }
             if (done.status !== "completed" || !done.narrationAsset) throw new Error(`合成失败：${done.error?.message || done.status}`);
             client.forgetIntent("narration");
             const asset = done.narrationAsset;
@@ -904,7 +948,27 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         } catch (error) {
             if (synthEpoch.current === token && mounted.current) setNote(error.message);
         } finally {
+            if (narrationAbort.current === controller) { narrationAbort.current = null; if (mounted.current) setNarrationJobId(""); }
             if (synthEpoch.current === token && mounted.current) busy("");
+        }
+    };
+
+    // Stop the running local narration job: ask the server, stop polling, free the panel for a new try.
+    const stopNarration = async () => {
+        const controller = narrationAbort.current, id = narrationJobId, kind = working;
+        if (!controller || !id || !["voice", "revise"].includes(kind)) return;
+        const setMessage = kind === "revise" ? setRevisionNote : setNote;
+        try {
+            if (!await requestNarrationStop(id)) { setMessage("任务已结束，无需停止。"); return; }
+            if (kind === "revise") { revisionEpoch.current += 1; client.forgetIntent("narration", `revise:${attachedAssetJobId || "none"}`); }
+            else { synthEpoch.current += 1; client.forgetIntent("narration"); }
+            narrationAbort.current = null;
+            controller.abort();
+            setNarrationJobId("");
+            busy("");
+            setMessage(kind === "revise" ? "已停止，已保留旧音轨，可重新合成。" : STOPPED_NOTE);
+        } catch (error) {
+            setMessage(`停止失败：${error.message}`);
         }
     };
 
@@ -991,12 +1055,20 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         };
         busy("revise");
         setRevisionNote("正在用本机语音重新合成…");
+        const controller = new AbortController();
+        narrationAbort.current = controller;
         try {
             const payload = {projectId: project, text: body.trim(), voiceId: revisionVoiceId};
             const accepted = await client.submit("narration", payload, `revise:${attachedAssetJobId || "none"}`);
             if (revisionEpoch.current !== token || !mounted.current) return;
-            const done = await client.settle(accepted.jobId);
+            setNarrationJobId(accepted.jobId);
+            const done = await client.settle(accepted.jobId, controller.signal);
             if (revisionEpoch.current !== token || !mounted.current) return;
+            if (wasCancelled(done)) {
+                client.forgetIntent("narration", `revise:${attachedAssetJobId || "none"}`);
+                setRevisionNote("已停止，已保留旧音轨，可重新合成。");
+                return;
+            }
             // Still same attached scope?
             if (
                 scopeRef.current.project !== scopeSnapshot.project
@@ -1038,6 +1110,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 setRevisionNote(`重合成失败，已保留旧音轨：${error.message}`);
             }
         } finally {
+            if (narrationAbort.current === controller) { narrationAbort.current = null; if (mounted.current) setNarrationJobId(""); }
             if (revisionEpoch.current === token && mounted.current) busy("");
         }
     };
@@ -1109,6 +1182,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 : asset.captionCueCount === 0 ? html`<p class="hint">可在「编辑旁白文字」中用本机重新合成，生成旁白字幕。</p>` : null}
             <p class="hint clamp" aria-label="正在使用的旁白文字">${asset.text}</p>
             ${toolButtons(asset.text || "", "已挂接")}
+            <div class="actions-row"><${NarrationTextLink} asset=${asset} /></div>
             <div class="pair even">
                 <label class="form-row">起点（成片秒）<input class="input" type="number" min="0" step="0.5" max=${(maxNarrationStart(Math.round((totalUs * fps) / 1e6), fps, asset) / fps).toFixed(1)} disabled=${paramsLocked} value=${(n.startFrame / fps).toFixed(1)}
                     onChange=${(e) => editing.ops.narration({...n, startFrame: Math.max(0, Math.min(maxNarrationStart(Math.round((totalUs * fps) / 1e6), fps, asset), Math.round(Number(e.currentTarget.value) * fps)))})} /></label>
@@ -1145,6 +1219,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 ${revisionVoice?.paid ? html`<p class="note warn">付费音色已禁用该新增重合成路径。</p>` : html`<p class="hint">本机 Windows 语音重合成，免费离线。</p>`}
                 <div class="actions-row">
                     <button type="button" class="btn" disabled=${importing || revising || !!revisionVoice?.paid || !String(revisionText).trim()} onClick=${() => void resynthesize()}>${revising ? "正在重合成…" : "本机重新合成"}</button>
+                    ${revising && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}
                     <button type="button" class="btn ghost" disabled=${revising} onClick=${cancelRevision}>取消文字编辑</button>
                     <button type="button" class="btn ghost" disabled=${revising} onClick=${clearRevisionDraft}>清除本机草稿</button>
                 </div>
@@ -1185,7 +1260,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                     ${voices.map((v) => html`<option value=${v.voiceId} disabled=${v.paid && !v.available}>${v.description}${v.paid && !v.available ? "（未配置）" : ""}</option>`)}</select></label>
                 ${paid ? html`<p class="hint">云端付费，约 ￥${cost.toFixed(4)}（${billedCharacters(text.trim())} 计费字符上限）。本月已用约 ￥${billing.spent.toFixed(2)} / 上限 ￥${billing.cap.toFixed(0)}；同样的文字和音色不会重复付费。</p>`
                     : html`<p class="hint">本机 Windows 语音，免费离线，听感偏机械。${voices.some((v) => v.paid && !v.available) ? "云端音色需在启动工作台的终端里设置 DASHSCOPE_API_KEY 后重启。" : ""}</p>`}
-                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !text.trim() || !voiceId} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button></div>`
+                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !text.trim() || !voiceId} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button>
+                    ${working === "voice" && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}</div>`
             : null}
         <${ShotNarration} key=${segmentScope} scope=${segmentScope} segment=${segment} editing=${editing} project=${project}
             voices=${voices} defaultVoiceId=${defaultLocalVoiceId} voicesStatus=${voicesStatus}

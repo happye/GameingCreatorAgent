@@ -213,4 +213,4 @@ TD012补充（2026-10-24 TD006扩展组）：275项273通过／2失败。test_re
 | TD032 | 2026-12-11/检索规模 | high at scale; slow semantic search | 每次语义检索逐条读 JSON 向量缓存并用纯 Python 余弦，约 1.5 ms/条，20k 条热检索 34 s（E4，证据台账 D-02） | float32 矩阵向量库，旧缓存只读迁移（Codex 计划 R0） | open |
 | TD033 | 2026-12-11/文档与门禁 | low; misleading docs | 架构文档曾写 `LlmProvider` 做查询扩展/重排（未实现）；`prompts/` 为空；domain I/O 禁令比文档窄（D-06、D-09） | 架构文档已改正；prompt 文件化（A7）；盘点后再定是否扩大禁令（DOC-1） | partial: architecture.md 已改 |
 | TD034 | 2026-12-11/任务恢复 | medium; unverified | 分析任务注册表只在进程内存（`ui/analysis_jobs.py:302-306`），重启后界面任务句柄能否恢复未核对（D-05） | 开发机核对；不能恢复则持久化（DOC-1） | open: needs dev-machine check |
-| TD035 | 2026-12-11/旧版独有功能 | medium; features hidden in legacy pages | 活动规则解析、创作统计、候选镜头预览、旁白停止、旁白文本下载只在旧版页面（D-08） | 后四项迁入 Studio（UI-C4）；活动规则解析等用户决定 | partial |
+| TD035 | 2026-12-11/旧版独有功能 | medium; features hidden in legacy pages | 活动规则解析、创作统计、候选镜头预览、旁白停止、旁白文本下载只在旧版页面（D-08） | 后四项迁入 Studio（UI-C4）；活动规则解析等用户决定 | partial: 2026-12-11 四项已迁入，真实素材点测待开发机；活动规则解析待决定 |

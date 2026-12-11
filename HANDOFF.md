@@ -1,27 +1,37 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-10）
+## 最近一次会话（2026-12-11）
 
-在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度。
+在当前 `main` 开发。[STATUS](STATUS.md) 与 [Dashboard](docs/progress/index.html) 记录进度；主指标未变。
 
-Studio 切页与刷新可续作。V2 待审核，500 有效候选长策划已验证重建与采用。[验收及调整](docs/exec-plans/source-audit-v2-review.md)
+研究 dsh-superagent-prototype（commit 8c32a9d，只读副本）并用 4 个 spike 实测是否能借它的架构：结论是借工程模式，不移植框架。[ADR-006](docs/design-docs/adr-006-agent-runtime.md) · [架构 V3](docs/design-docs/agent-architecture-v3.md) · [检索 V3](docs/design-docs/retrieval-architecture-v3.md) · [证据台账](docs/exec-plans/evidence-ledger-v3.md) · [总方案 V3.0](游戏内容创作与商业化产品总方案%20V3.0.txt)
 
-Edge 实测两段原片生成代理，以及模拟选址拒绝后的直接下载 ZIP 与本机导出。`test03` 仍有 29 窗，模拟补齐 30/30，真实发送待验。[整改证据](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
+- E1 规则快路径：73 条留出指令，错编辑 0，召回 25/33，非快路径 40/40 拒绝。
+- E2 Agent 内核：Task/Step/Effect/Attention，付费外发 `sending → unknown` 不重发，最终状态经 `build_revision`；10/10。
+- E4 向量：现缓存 ~1.5 ms/条（20k 条 34 s）；float32 矩阵 100k 条 p95 41 ms。
+- E5 MCP 只读 stdio：7/7。
+- 命令与证据：`scripts/spikes/README.md`、`docs/exec-plans/evidence/`。
 
-P024 实拍从 1V1 缺口找素材、带回原镜头、保存重开。漫画群星旧方案也可带回同项目已分析的《代号 Atom》，先另存保留剪辑的来源扩充版本，再确认换镜并重开。零模型调用。证据 `.cache/scratch/studio-gap-external-20261203/`。
+Studio 改版（24420ef）：总览（46 项能力、真实状态、打开位置、仅命令行的给出命令与工单）、“需要你处理”收件箱与顶栏计数、Ctrl+K 命令面板（查功能，或把一句话交给本机规则/本机检索/AI 助手并带入文字）、新视觉系统、剪辑区无项目引导；启动脚本默认打开 `/studio`。`tests/test_studio_shell.py` + `tests/test_workspace_launcher.py` 15 passed；浏览器 1440/1100 px 手动检查（空项目）。
 
-第 3 批按镜头旁白已从 Edge 实拍验证相邻两段合成、改一段、保存重开、MP4 与 SRT。产物在 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`，声音和创作质量留待人评。
+旧版独有的旁白停止（只对本机免费音色显示）、旁白文本下载、候选镜头预览、创作漏斗已迁入 Studio（UI-C4）；39 项定向测试通过，交互未在真实素材上点测（无 Playwright、无录像）。活动规则解析被 Studio 测试刻意排除，等用户决定。
 
-按第 2 批继续。Edge 实拍验证语音、画面文字可回看、入篮并在刷新后直接剪辑。漫画群星从素材卡本机复用 24 窗，零视觉发送，刷新后仍可查看原分析、定位 88 秒并直接剪辑。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。分析接续真发与正式人评待做。
+## 环境限制
 
-添加素材默认使用 Windows 原生选片，实测缩略图、Alt+P 预览、取消重开、双选导入并播放，在 `.cache/scratch/studio-windows-picker-20261129/`。Edge 在 test02 从已分析《异人之下》切到《饥困荒野》两个来源，延迟媒体及刷新响应时选择仍正常。批量分析一次确认最多 20 段及合计上限，逐条经已有确认门禁串行执行。真实 UI 用模拟任务核对确认、逐项状态和跳回；未发送付费批次。素材、预览和时间轴布局调整，证据 `.cache/scratch/studio-switch-user/`。
+编写环境没有录像、没有项目锁定的 FFmpeg、未装 Playwright，DeepSeek 被网络屏蔽。spike 用脚本化假模型；真实模型（A3）、时序定位基线（R1）、A/C 对照需在开发机做。`.tools/`、`.venv` 已按项目锁定版本在本机建好（含 retrieval extra），E5 模型文件未下载。
 
-从素材时间轴直接点「分析素材」，可核对抽帧及费用、明确确认、追踪进度并看账本。Edge 对《蓝色星原：旅谣》实机片发起一次真实分析。模型第 3 窗的事件边界只差 1 微秒，未通过校验。已保存前两窗，账本为 3 次／27 帧，估算 ¥0.01916784，无未知尝试。原失败和账本留存，未重发。实测 `.cache/scratch/studio-approved-analysis-20261129/`。已有漫画群星剪辑版实际导出 MP4、生成 B 站 ZIP 并用「保存到本机导出目录」写入项目，Edge 的浏览器下载被取消。证据 `.cache/scratch/studio-project-video-ui-20261129/`。两段实测分别使用新导入与已分析素材，未调用模型。
+## 下一优先级
 
-架构检查禁止 UI 导入 CLI。Edge 隔离复验补窗 30/30、跨录像检索入篮直接剪辑、按需预览及只渲染所选方案。已有 B 站 ZIP 下载通过 CRC。[验收记录](docs/exec-plans/studio-feature-connection.md#12-月用户验收整改)
+1. 用户审核总方案 V3.0 第 8 节（human-inputs 已登记）。
+2. Codex 按 [计划 V3](docs/exec-plans/codex-plan-v3.md) 并行 A1 内核、R0 矩阵向量库、UI-C2/C3 API；界面由 Claude 接。
+3. 开发机：A3 DeepSeek 工具调用评测、D-05 任务恢复核对、F1 用户真实说法语料。
 
-## 下一优先级与约束
+延续事项（见 STATUS）：J2 十槽正式人评、J3 干净机、《蓝色星原：旅谣》真实接续需具体授权。
 
-按用户要求优先打通功能。手动剪辑已接通。默认 8765 的 Edge 新建项目后导入实机和宣传片，标非零入出点并调换顺序，刷新保留选段；拖动方案预览及输出时间轴，修改速度后保存版本、刷新并用该版本导出 MP4 与 B 站包。ZIP 7 项，无模型调用。证据 `.cache/scratch/studio-manual-e2e-20261129/`。首批用漫画群星与代号 Atom 已有分析从 Studio 跨录像检索、入篮、刷新、直接剪辑并调速保存，再刷新后导出 4.5 秒 MP4 和七项 B 站包。零模型调用，证据 `.cache/scratch/studio-search-to-package-de8eb9/`。Studio「回看前 10 名」已用同一真实查询实测两缺位、原片 20 秒回看、人工判断导出，证据 `.cache/scratch/studio-ten-slot-20261201/`。Studio 已接通单条失败分析的安全接续，Edge 只读显示《蓝色星原：旅谣》两窗完成、一窗拒绝、13 窗／115 张待发送。已知 ¥0.01916784，累计上限 ¥5。写锁内重验确认，显式接续每窗仅尝试一次。测试拦截发送，证据 `.cache/scratch/studio-recovery-quote-20261201/`。真实续跑需新的具体授权，并继续验证分析成功到剪辑。第三批已新增「AI 只换选中镜头」，Atom 实拍隔离试验只换第 2 段，保留 135 帧总长，撤销、重做、保存、重开和 MP4 实测。零远端请求，证据 `.cache/scratch/studio-targeted-dodge-20261201/8f6c03/`。详见 [联通清单](docs/exec-plans/studio-feature-connection.md)。J2 十槽、J3 干净机留到验收。
+## 费用与授权
 
-文字月 ¥30、单条 ¥1。指定视觉月 ¥50，具体素材须经过发送确认。本机语音。真实发布和支付另需授权。最近完整验证仍是用户中止的 2026-11-17 批次。
+文字月 ¥30、单条视频 ¥1 内自动；指定视觉月 ¥50，须发送确认；本机语音；真实发布和支付另需授权。本会话零付费调用、零模型发送。最近完整验证仍是用户中止的 2026-11-17 批次。
+
+## 测试与提交
+
+只跑受影响测试；完整或 Release 检查需用户明确要求。一项能力一个提交。本会话提交：047140e（spikes）、24420ef（Studio）、bb537af（V3 文档）及旧版功能迁入，均未推送。

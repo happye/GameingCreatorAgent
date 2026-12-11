@@ -394,6 +394,7 @@ function ReplacePicker({editing, clip, basket, gapPick, onDismissGap, onExtendGa
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
     const [error, setError] = useState("");
+    const [previewId, setPreviewId] = useState("");
     const {loadCandidates} = editing;
     const start = async () => { setOpen(true); setError(""); try { await loadCandidates(); } catch (e) { setError(e.message); } };
     useEffect(() => {
@@ -417,9 +418,15 @@ function ReplacePicker({editing, clip, basket, gapPick, onDismissGap, onExtendGa
         && !editing.candidates.sourceRunIds.includes(gapPick.runId);
     const shown = available.filter(c => c !== returned && terms.every(t => (c.scriptDraft || "").toLowerCase().includes(t)))
         .sort((a, b) => inBasket(b) - inBasket(a));
+    // previewUrl is server-built (replacement_jobs.py); only the same-origin candidate-video path is played.
+    const previewHref = (c) => editing.base?.jobId
+        ? client.sameOrigin(c.previewUrl, `/api/creation/jobs/${encodeURIComponent(editing.base.jobId)}/candidate-video`) : null;
     const choice = (c) => html`<div class="hit" key=${c.candidateId}>
         <span class="hit-text"><span class="meta">候选${list.indexOf(c) + 1} · ${inBasket(c) ? "片段篮 · " : ""}${(c.sourceName || "").slice(0, 12)} · ${(c.startUs / 1e6).toFixed(1)} 秒起 · 长 ${((c.endUs - c.startUs) / 1e6).toFixed(1)} 秒</span>${c.scriptDraft}</span>
-        <button class="btn ghost" type="button" onClick=${() => { editing.ops.replace(clip.clipId, c); close(); }}>换成这段</button></div>`;
+        ${previewHref(c) && html`<button class="btn ghost" type="button" aria-pressed=${previewId === c.candidateId}
+            onClick=${() => setPreviewId(previewId === c.candidateId ? "" : c.candidateId)}>${previewId === c.candidateId ? "收起预览" : "预览"}</button>`}
+        <button class="btn ghost" type="button" onClick=${() => { editing.ops.replace(clip.clipId, c); close(); }}>换成这段</button>
+        ${previewId === c.candidateId && previewHref(c) && html`<video controls preload="none" src=${previewHref(c)} style="max-width:100%" aria-label=${`候选${list.indexOf(c) + 1}预览`}></video>`}</div>`;
     return html`<div class="field replace-picker"><div class="k">替换这段画面（换成 1× 原速、直接切入）</div>
         ${error ? html`<p class="hint warn">${error}</p>` : !editing.candidates ? html`<p class="note">正在读取可替换的片段…</p>` : html`
             ${returned ? html`<section aria-label="从素材搜索带回的片段"><p class="hint">为「${gapPick.topic}」带回的片段</p>${choice(returned)}</section>`

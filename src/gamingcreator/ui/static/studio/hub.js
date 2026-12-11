@@ -4,6 +4,7 @@
 import {h} from "../vendor/preact.module.js";
 import {useEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {api} from "./api.js";
 
 const html = htm.bind(h);
 
@@ -108,6 +109,31 @@ export function attentionItems({project, runs, works, jobStatus}) {
     return items;
 }
 
+// Read-only usage funnel from saved records (GET /api/creation/feedback, creation_feedback.py). Loaded once per project.
+function CreationFunnel({project}) {
+    const [state, setState] = useState({data: null, error: ""});
+    useEffect(() => {
+        const controller = new AbortController();
+        setState({data: null, error: ""});
+        api("/api/creation/feedback", {projectId: project}, {signal: controller.signal})
+            .then(data => setState({data, error: ""}))
+            .catch(error => { if (!controller.signal.aborted) setState({data: null, error: error.message || "读取失败"}); });
+        return () => controller.abort();
+    }, [project]);
+    const {data, error} = state;
+    const funnel = data?.funnel || {};
+    const count = value => Number.isFinite(value) ? value : "—";
+    const steps = [["方案生成", data?.plansGenerated], ["选用", funnel.chosen], ["导出", funnel.rendered], ["发布包", funnel.packaged], ["已发布", funnel.published]];
+    return html`<section class="hub-section" aria-label="创作漏斗">
+        <h2>创作漏斗 <small>来自本机已保存的创作记录</small></h2>
+        ${error ? html`<p class="hint">创作漏斗暂时读取不了：${error}</p>` : !data ? html`<p class="hint">正在读取…</p>` : html`
+            <div class="hub-stats" style=${{gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))"}}>
+                ${steps.map(([label, value]) => html`<div class="stat" key=${label}><b>${count(value)}</b><span>${label}</span></div>`)}
+            </div>
+            <p class="hint">推荐采纳 ${count(data.recommendationAdopted)}/${count(data.recommendationOffered)} · 平均修改次数 ${data.averageRevisions ?? "—"}</p>`}
+    </section>`;
+}
+
 export function HubWorkspace({project, projectName, runs, works, jobStatus, onGo}) {
     const [query, setQuery] = useState("");
     const [stage, setStage] = useState("");
@@ -137,6 +163,7 @@ export function HubWorkspace({project, projectName, runs, works, jobStatus, onGo
                     <button class="btn ghost" type="button" onClick=${() => onGo(item.go)}>${item.action}</button>
                 </div>`)}</div>` : html`<p class="inbox-empty">没有需要你处理的事项。</p>`}
             </section>
+            ${project ? html`<${CreationFunnel} key=${project} project=${project} />` : null}
             <section class="hub-section" aria-label="全部功能">
                 <h2>全部功能 <small>${shown.length} 项</small></h2>
                 <div class="tabs" role="tablist" aria-label="按阶段筛选" style=${{marginBottom: "12px", width: "max-content", maxWidth: "100%", overflowX: "auto"}}>

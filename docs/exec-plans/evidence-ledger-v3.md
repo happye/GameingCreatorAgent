@@ -34,8 +34,8 @@
 | D-08 | 6 个接口只有旧版页面在用：活动规则解析、创作统计、候选镜头预览、旁白停止、旁白文本下载（两处）。`/api/match-details` 已在 Studio 使用（`studio/search-detail-check.js:25`），不属此列 | 旧版 `creation.js:1556-1589, 1536-1554, 904-905, 759/869-872, 716-772, 1141-1144`；Studio 无调用 | 后四项本轮补入 Studio（UI-C4）；活动规则解析被 `tests/test_studio_activity_rules_browser.py:127-133` 刻意排除，**需用户决定** |
 | D-09 | 分层测试对 domain 的 I/O 禁令比文档窄（只禁 sqlite3/subprocess/httpx/requests/faster_whisper） | `tests/test_architecture.py` | 开放；工单 DOC-1 |
 | D-10 | `ui/narration_jobs.py:24` 默认云端音色 `cosyvoice:longanyang`，与 AGENTS“云语音保持关闭”表述不一致（有 Key 与费用确认两道门） | 代码与 AGENTS 对照 | **需用户确认**，见 human-inputs |
-| D-11 | 剪辑区无项目时一直显示“正在恢复作品…” | 浏览器复现 | **已修复**（fc21f75） |
-| D-12 | 启动脚本默认打开旧版页面，新工作台标为“预览” | `scripts/start-workspace.ps1` | **已修复**（fc21f75） |
+| D-11 | 剪辑区无项目时一直显示“正在恢复作品…” | 浏览器复现 | **已修复**（24420ef） |
+| D-12 | 启动脚本默认打开旧版页面，新工作台标为“预览” | `scripts/start-workspace.ps1` | **已修复**（24420ef） |
 
 ## R 学术研究结论
 
@@ -67,7 +67,7 @@
 | S-05 | float32 矩阵向量库替代逐条 JSON 缓存 | D-02、E4 | 检索 V3 R0 |
 | S-06 | 工具按 MCP 形状定义；对外先只读 stdio | E5 | ADR-006 提议 |
 | S-07 | prompt 改为带版本的文件与不可变快照 | D-06；superagent prompts/versions | 工单 A7 |
-| S-08 | 界面只把需要人处理的事放进收件箱；能力地图标真实状态 | 本轮 UI 盘点；superagent overview | **已实现**（fc21f75） |
+| S-08 | 界面只把需要人处理的事放进收件箱；能力地图标真实状态 | 本轮 UI 盘点；superagent overview | **已实现**（24420ef） |
 | S-09 | 一次只问一个结构化问题（Attention），选项由后端核验 | superagent replies；E2 | ADR-006 提议 |
 
 ## H 待实验验证假设
