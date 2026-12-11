@@ -4,6 +4,7 @@ import {h} from "../vendor/preact.module.js";
 import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {usePrefill} from "./hub.js";
 
 import {clipFrames} from "./preview.js";
 
@@ -174,6 +175,7 @@ function mixedActionLabels(proposal, projection, original, fps) {
 
 export function ReasoningDock({editing, onPreview, onOverlayPreview = noop, mode = "edit", follow}) {
     const [text, setText] = useState("");
+    usePrefill("reasoning", setText);
     const [restoring, setRestoring] = useState(null);
     const scoped = mode === "scoped-replacement";
     const targetIndex = scoped ? editing.clips.findIndex(clip => clip.clipId === editing.selectedId) : -1;

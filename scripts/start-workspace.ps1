@@ -191,5 +191,6 @@ try {
   if ($lockAcquired) { $mutex.ReleaseMutex() }
   $mutex.Dispose()
 }
-if (-not $NoBrowser) { Start-Process -FilePath $url }
+# The Studio is the main workspace; the legacy pages stay reachable from its 更多 menu.
+if (-not $NoBrowser) { Start-Process -FilePath "${url}studio" }
 Write-Host 'Previewing and searching existing results does not start paid analysis.'

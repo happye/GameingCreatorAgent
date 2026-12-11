@@ -7,6 +7,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {clipFrames} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
+import {sendPrefill, usePrefill} from "./hub.js";
 import {projectCompanions} from "./timeline_companions.js";
 
 import {useClipDrafts, readSnapshot, rebuild, FULL_SCHEMA, V3_SCHEMA, V4_SCHEMA} from "./clip_drafts.js";
@@ -505,6 +506,7 @@ async function commandPreview(text, editing, follow) {
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
 function LocalCommandDock({editing, onPreview, blocked, follow, manual}) {
     const [text, setText] = useState("");
+    usePrefill("assistant", setText);
     const ready = editing.status === "ready" && !blocked;
     const draft = useTimelinePreview(editing, [text, blocked, follow], onPreview);
     const preview = async (event) => {
@@ -568,6 +570,11 @@ export function BeatSnap({editing, onPreview, blocked}) {
 export function CommandDock({editing, onPreview, blocked, showingPreview, manual, onOverlayPreview = () => {}}) {
     const [mode, setMode] = useState("local");
     const [follow, setFollow] = useState({narration: false, overlays: false});
+    usePrefill("assistant-ai", text => {
+        if (manual) { sendPrefill("assistant", text); return; }
+        onPreview(null); onOverlayPreview(null); setMode("ai");
+        setTimeout(() => sendPrefill("reasoning", text), 0);
+    });
     useLayoutEffect(() => setFollow({narration: false, overlays: false}), [editing.project, editing.base?.jobId, editing.base?.planId]);
     const followOption = (key, label) => html`<label class="check"><input type="checkbox" checked=${follow[key]}
         disabled=${blocked || showingPreview} onChange=${(e) => setFollow({...follow, [key]: e.currentTarget.checked})} />${label}</label>`;

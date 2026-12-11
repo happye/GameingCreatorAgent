@@ -114,6 +114,7 @@ ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/works.js": ("studio/works.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/hub.js": ("studio/hub.js", "text/javascript; charset=utf-8"),
     "/assets/studio/reasoning.js": ("studio/reasoning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/waveform.js": ("studio/waveform.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio-preview-graph.js": (

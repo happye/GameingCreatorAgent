@@ -10,6 +10,7 @@ import {maxClips, useManualPlan} from "./manual-selection.js";
 import {clipSelection, recordingRuns} from "./recordings.js";
 import {SearchDetailCheck} from "./search-detail-check.js";
 import {SearchReview} from "./search-review.js";
+import {usePrefill} from "./hub.js";
 
 const html = htm.bind(h);
 const STORE = "studio-basket-v1";
@@ -295,6 +296,7 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const [query, setQuery] = useState("");
     const [scope, setScope] = useState("current");
     const [mode, setMode] = useState("literal");
+    usePrefill("search", text => { setQuery(text); setMode("sentence"); });
     const planRuns = seed?.target?.sourceRunIds;
     useEffect(() => {
         if (seed?.text) { setQuery(seed.text); setScope(planRuns?.length ? "plan" : "all"); }

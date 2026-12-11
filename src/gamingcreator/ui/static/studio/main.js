@@ -22,10 +22,11 @@ import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
 import {clipSelection, groupRecordings} from "./recordings.js";
 import {unanalyzedBasketNote} from "./guidance.js";
+import {CommandPalette, HubWorkspace, NoProject, attentionItems, focusTarget, sendPrefill} from "./hub.js";
 
 const html = htm.bind(h);
 const STORE = "studio-v1";
-const WORKSPACES = [["assets", "素材"], ["edit", "剪辑"], ["deliver", "发布"]];
+const WORKSPACES = [["home", "总览"], ["assets", "素材"], ["edit", "剪辑"], ["deliver", "发布"]];
 const KIND = {render: "成片", plan: "方案", revision: "剪辑版本", publication: "封面与文案", package: "平台预览包", narration: "旁白"};
 const canPreviewRun = run => run.completedEligible || run.preparedPreview;
 const canOpenWork = (job) => job.status === "completed" && ["plan", "revision", "render", "publication", "package"].includes(job.kind);
@@ -104,6 +105,15 @@ function App() {
     const leaveEdit = useCallback(fn => leave(fn, "edit"), [leave]);
     const leaveDeliver = useCallback(fn => leave(fn, "deliver"), [leave]);
     useEffect(() => {
+        const onPaletteKey = (event) => {
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === "k" || event.key === "K")) {
+                event.preventDefault(); setPaletteOpen(open => !open);
+            }
+        };
+        window.addEventListener("keydown", onPaletteKey);
+        return () => window.removeEventListener("keydown", onPaletteKey);
+    }, []);
+    useEffect(() => {
         const warn = (event) => { if (Object.values(dirtyRef.current).some(Boolean)) { event.preventDefault(); event.returnValue = ""; } };
         window.addEventListener("beforeunload", warn);
         return () => window.removeEventListener("beforeunload", warn);
@@ -137,6 +147,8 @@ function App() {
     const projectNavigation = useRef(0);
     const preparedPreviewIntent = useRef(null);
     const [projectDialog, setProjectDialog] = useState(null);
+    const [paletteOpen, setPaletteOpen] = useState(false);
+    const [usageOpen, setUsageOpen] = useState(false);
     const [runsRefreshAt, setRunsRefreshAt] = useState(0);
     const [importProgress, setImportProgress] = useState(null);
     const [runs, setRuns] = useState([]), [runsLoaded, setRunsLoaded] = useState(false);
@@ -691,6 +703,28 @@ function App() {
         void openPreparedProject(projectDialog.path, "assets", undefined, id)
             .then(opened => { if (opened) setProjectDialog(null); }).catch(error => setStatus(error.message));
     };
+    const goTo = (target = {}, cap = null) => {
+        if (target.href) { if (leave(() => {})) location.href = target.href; return; }
+        if (target.panel === "usage") { setUsageOpen(true); return; }
+        if (target.dialog) {
+            if (target.dialog === "new" || (!project && target.dialog === "import")) { newProject(); return; }
+            if (target.dialog === "open") { setProjectDialog({kind: "open"}); return; }
+            if (!project) { setStatus("请先新建或打开一个项目。"); newProject(); return; }
+            if (target.dialog === "import") { addMedia(); return; }
+            if (target.dialog === "analysis") {
+                const run = target.run || currentRun;
+                if (!run) { setStatus(`${cap?.name || "分析素材"}：请先在素材箱选中一段录像。`); changeWorkspace("assets"); setTimeout(() => focusTarget(".recordings-list"), 0); return; }
+                setProjectDialog({kind: "analysis", path: project, run}); return;
+            }
+            setProjectDialog({kind: target.dialog, path: project}); return;
+        }
+        if (target.ws) changeWorkspace(target.ws);
+        if (target.text) sendPrefill(target.target, target.text);
+        if (target.focus) setTimeout(() => {
+            if (!focusTarget(target.focus) && (cap?.needs || target.needs)) setStatus(`${cap?.name || "这一项"}：${cap?.needs || target.needs}。`);
+        }, 0);
+    };
+    const attention = attentionItems({project, runs: activeRuns, works: visibleJobs, jobStatus: client.jobStatus});
     const catalog = workCatalog.project === project ? workCatalog.works : [];
     const filterControls = html`<label class="field form-row">按作品查看
         <select class="select" aria-label="按作品查看" value=${workId} disabled=${!project} onChange=${e => {
@@ -704,7 +738,10 @@ function App() {
         </select></label>
         <p class="hint" role="status">${filterStatus || (workCatalog.project === project ? workCatalog.status : "正在读取作品目录…")}</p>`;
     return html`<div class="shell">
-        <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"})}} />
+        <${TopBar} ...${{workspace, setWorkspace: changeWorkspace, projects, project, setProject: (p) => p === project || leave(() => changeProject(p)), layout, setLayout, status: linkStatus || status, onImport: newProject, onOpenProject: () => setProjectDialog({kind: "open"}),
+            usageOpen, setUsageOpen, onPalette: () => setPaletteOpen(true), attentionCount: project ? attention.length : 0, onAttention: () => changeWorkspace("home")}} />
+        ${visits.current.areas.has("home") && html`<${WorkspacePage} key="home" id="home" active=${workspace === "home"}>
+            <${HubWorkspace} project=${project} projectName=${game} runs=${activeRuns} works=${visibleJobs} jobStatus=${client.jobStatus} onGo=${goTo} /><//>`}
         ${visits.current.areas.has("assets") && html`<${WorkspacePage} key="assets" id="assets" active=${workspace === "assets"}>
             <div class=${work + " assets-work"}>
                 <${Bin} key=${project} project=${project} runs=${activeRuns} removedRuns=${removedRuns} onMaterialChange=${changeMaterial}
@@ -736,11 +773,13 @@ function App() {
                     onOpen=${openManualPlan} />`} project=${project} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div><//>`}
         ${visits.current.areas.has("edit") && html`<${WorkspacePage} key="edit" id="edit" active=${workspace === "edit"}>
-            <${WorksWorkspace} key=${project} active=${workspace === "edit"} onCatalogChanged=${refreshCatalog} leave=${leaveEdit} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open.edit?.project === project ? open.edit : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onEditDirty} onEditorLocation=${onEditorLocation} renderSecondsPerSecond=${secondsPerSecond} /><//>`}
+            ${!project ? html`<${NoProject} area="剪辑" onNew=${newProject} onOpen=${() => setProjectDialog({kind: "open"})} />`
+            : html`<${WorksWorkspace} key=${project} active=${workspace === "edit"} onCatalogChanged=${refreshCatalog} leave=${leaveEdit} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open.edit?.project === project ? open.edit : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onEditDirty} onEditorLocation=${onEditorLocation} renderSecondsPerSecond=${secondsPerSecond} />`}<//>`}
         ${visits.current.areas.has("deliver") && html`<${WorkspacePage} key="deliver" id="deliver" active=${workspace === "deliver"}>
             <${PublishWorkspace} key=${scope} active=${workspace === "deliver"} project=${project} workId=${workId} works=${visibleJobs} open=${open.deliver?.project === project ? open.deliver : null} leave=${leaveDeliver} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDeliverDirty} filterControls=${filterControls}
                 onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} /><//>`}
-        <${PanelResizers} layout=${layout} workspace=${workspace} />
+        ${workspace !== "home" && html`<${PanelResizers} layout=${layout} workspace=${workspace} />`}
+        ${paletteOpen && html`<${CommandPalette} onClose=${() => setPaletteOpen(false)} onGo=${goTo} />`}
         ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
@@ -759,8 +798,7 @@ function App() {
     </div>`;
 }
 
-function TopBar({workspace, setWorkspace, projects, project, setProject, layout, setLayout, status, onImport, onOpenProject}) {
-    const [usageOpen, setUsageOpen] = useState(false);
+function TopBar({workspace, setWorkspace, projects, project, setProject, layout, setLayout, status, onImport, onOpenProject, usageOpen, setUsageOpen, onPalette, attentionCount, onAttention}) {
     return html`<header class="topbar">
         <div class="brand">Gaming Creator</div>
         <div class="project-actions">
@@ -768,7 +806,7 @@ function TopBar({workspace, setWorkspace, projects, project, setProject, layout,
             <button class="btn ghost" type="button" onClick=${onOpenProject}>打开已有项目</button>
         </div>
         <div class="tabs" role="tablist" aria-label="工作区">
-            ${WORKSPACES.map(([id, label]) => html`<button role="tab" aria-selected=${workspace === id} onClick=${() => setWorkspace(id)}>${label}</button>`)}
+            ${WORKSPACES.map(([id, label]) => html`<button role="tab" aria-selected=${workspace === id} onClick=${() => setWorkspace(id)}>${label}${id === "home" && attentionCount ? html`<span class="badge warn count" aria-label=${`${attentionCount} 项待处理`}>${attentionCount}</span>` : null}</button>`)}
         </div>
         <select class="select" aria-label="项目" title=${(projects.find((p) => p.path === project)?.name) || project}
             value=${project} onChange=${(e) => { if (!setProject(e.currentTarget.value)) e.currentTarget.value = project; }}>
@@ -777,14 +815,20 @@ function TopBar({workspace, setWorkspace, projects, project, setProject, layout,
         <span class="status" role="status" aria-live="polite" title=${status}>${status}</span>
         <span class="spacer"></span>
         <div class="topbar-actions">
+            <button class="icon-btn" type="button" title="搜索功能或输入一句话指令（Ctrl+K）" aria-label="搜索功能或输入指令" onClick=${onPalette}><span class="btn-text">搜索功能</span> <kbd>Ctrl K</kbd></button>
+            ${attentionCount > 0 && html`<button class="icon-btn attention-btn" type="button" title="查看需要你处理的事项" onClick=${onAttention}>待处理 <span class="count">${attentionCount}</span></button>`}
+            <span class="topbar-sep" aria-hidden="true"></span>
             <button class="icon-btn" aria-expanded=${usageOpen} onClick=${() => setUsageOpen(!usageOpen)}>套餐与用量</button>
             <button class="icon-btn" aria-pressed=${layout.bin} title="显示或隐藏素材箱" onClick=${() => setLayout({...layout, bin: !layout.bin})}>素材箱</button>
             <button class="icon-btn" aria-pressed=${layout.insp} title="显示或隐藏检查器" onClick=${() => setLayout({...layout, insp: !layout.insp})}>检查器</button>
-            <details class="workspace-menu"><summary title="打开旧版工作台或验收工具">更多</summary>
+            <details class="workspace-menu"><summary title="打开验收、代理空间或旧版页面">更多</summary>
                 <nav aria-label="更多工具">
+                    <span class="menu-label">质量与素材</span>
+                    <a class="link" href="/acceptance">验收流程</a>
+                    <a class="link" href="/proxy-space">代理空间</a>
+                    <span class="menu-label">旧版页面（功能已并入工作台）</span>
                     <a class="link" href="/">旧版素材工作台</a>
                     <a class="link" href="/creation">旧版创作页</a>
-                    <a class="link" href="/acceptance">验收流程</a>
                 </nav>
             </details>
         </div>
