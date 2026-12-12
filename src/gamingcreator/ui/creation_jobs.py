@@ -75,6 +75,16 @@ def fail(code: str, message: str, conflict: bool = False) -> AppError:
     return AppError(code, message, ExitCode.STORAGE if conflict else ExitCode.INPUT)
 
 
+class RevisionConflict(AppError):
+    def __init__(self, comparison: dict[str, Any]) -> None:
+        super().__init__(
+            "creation.revision_conflict",
+            "同一方案已有新版本。当前修改仍保留，请核对后决定是否另存。",
+            ExitCode.STORAGE,
+        )
+        self.comparison = comparison
+
+
 def _verified_feedback_projection(
     report: dict[str, Any], request: dict[str, Any]
 ) -> dict[str, Any]:
@@ -221,7 +231,7 @@ class CreationJobs:
         )
 
     def submit(
-        self, kind: str, request: dict[str, Any], *, manual: bool = False
+        self, kind: str, request: dict[str, Any], *, manual: bool = False, interactive: bool = False
     ) -> dict[str, object]:
         if kind not in (
             "plan",
@@ -289,6 +299,7 @@ class CreationJobs:
                     "audioMix",
                     "candidateManifestSha256",
                     "sourceExtensionRunId",
+                    "revisionGuard",
                     "replacements",
                     "insertions",
                     "narration",
@@ -493,6 +504,8 @@ class CreationJobs:
                     if request["expectedParentReceiptSha256"] != chain.digest:
                         raise fail("creation.conflict", "父版本已更改，请重新打开编辑器。", True)
                     revised, _ = prepare_revision(self, request, chain)
+                    if interactive or "revisionGuard" in request:
+                        self._check_revision_guard(request, chain.project_id)
                     resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
                     resolve_audio(self, request, chain.audio_mix)
                     frames = (
@@ -1268,6 +1281,76 @@ class CreationJobs:
 
     def publication_file(self, job_id: str, name: str) -> MediaResource:
         return publication_jobs.resource(self, job_id, name)
+
+    def _check_revision_guard(self, request: dict[str, Any], project_id: str) -> None:
+        """Compare direct children while holding the job registration lock."""
+        from gamingcreator.ui.creation_budget_scope import request_digest
+
+        parent = request["parentJobId"]
+        plan = request["planId"]
+        children = []
+        for state in self._statuses():
+            if state.get("kind") != "revision" or state.get("parentJobId") != parent:
+                continue
+            directory = state["directory"]
+            stored = self.read(directory / "request.json")
+            saved = stored["request"]
+            if stored["digest"] != request_digest("revision", saved):
+                raise fail("creation.conflict", "已有版本的登记信息已变化。", True)
+            if saved["planId"] != plan:
+                continue
+            if (
+                state["projectId"] != project_id
+                or saved["parentJobId"] != parent
+                or stored["parentReceiptSha256"] != request["expectedParentReceiptSha256"]
+            ):
+                raise fail("creation.conflict", "无法核对同源版本，请检查原方案。", True)
+            if state["status"] in {"pending", "running"}:
+                # Reconcile an orphan without treating an active worker as a failed save.
+                self.get(directory.name)
+                state = self.read(directory / "status.json")
+                if state["status"] in {"pending", "running"}:
+                    raise fail("creation.revision_busy", "同一方案正在保存，请稍后再试。", True)
+            if state["status"] == "completed":
+                self._projection_identity(directory, state)
+                children.append(
+                    (state["createdAt"], directory.name, state["resultReceiptSha256"], saved)
+                )
+        guard = request.get("revisionGuard", "new")
+        if not children:
+            if guard != "new":
+                raise fail("creation.conflict", "对照版本已变化，请重新保存。", True)
+            return
+        children.sort()
+        intent = {k: v for k, v in request.items() if k not in ("requestId", "revisionGuard")}
+        token = request_digest(
+            "revision", {"intent": intent, "versions": [c[:3] for c in children]}
+        )
+        if guard == token:
+            return
+        _, job_id, _, latest = children[-1]
+        groups = {
+            "镜头顺序、时长或速度": ("clips",),
+            "素材": ("replacements", "insertions", "sourceExtensionRunId"),
+            "字幕": ("subtitleOverrides",),
+            "声音": ("audioMix", "narration"),
+            "图层": ("overlays",),
+        }
+        raise RevisionConflict(
+            {
+                "parentJobId": parent,
+                "planId": plan,
+                "jobId": job_id,
+                "revisionGuard": token,
+                "savedClips": len(latest["clips"]),
+                "draftClips": len(request["clips"]),
+                "differences": [
+                    name
+                    for name, keys in groups.items()
+                    if any(latest.get(key) != request.get(key) for key in keys)
+                ],
+            }
+        )
 
     def edit(self, job_id: str, plan_id: str) -> dict[str, Any]:
         return editor(load_chain(self, job_id, plan_id), job_id, include_candidate_topics=True)

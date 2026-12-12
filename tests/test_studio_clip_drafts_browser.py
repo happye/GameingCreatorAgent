@@ -769,3 +769,94 @@ def test_v3_out_of_duration_overlay_keeps_last_valid_snapshot(studio_replacement
     s.page.wait_for_function("() => ce.dirty")
     assert s.page.evaluate("ce.overlays") == original["overlays"]["items"]
     assert s.page.evaluate("draftModule.clipRows(ce.clips)") == original["rows"]
+
+
+def test_colliding_save_keeps_edit_and_requires_review_before_branch(studio_plan):
+    page, expect = studio_plan.page, studio_plan.expect
+    page.get_by_role("tab", name="镜头", exact=True).click()
+    page.locator(".timeline .clip").first.click()
+    speed = page.get_by_label("速度", exact=False)
+    speed.select_option("1/2")
+    expect(page.get_by_label("镜头快照状态")).to_contain_text("最近编辑快照")
+    requests = []
+
+    def register_other_window(route):
+        body = route.request.post_data_json
+        requests.append(body)
+        if len(requests) == 1:
+            other = dict(body, requestId="e" * 32, clips=body["clips"][1:])
+            response = page.request.post(
+                route.request.url, data=other, headers={"Origin": page.url.split("/studio")[0]}
+            )
+            assert response.status == 202, response.text()
+            job = response.json()["jobId"]
+            from concurrent.futures import ThreadPoolExecutor
+
+            from test_creation_jobs import finish
+
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                saved = worker.submit(finish, studio_plan.service, job).result()
+            assert saved["status"] == "completed", saved.get("error")
+        if len(requests) == 3:
+            response = route.fetch()
+            assert response.status == 202, response.text()
+            route.abort()
+            return
+        route.continue_()
+
+    page.route("**/api/creation/revisions", register_other_window)
+    save = page.get_by_role("button", name="保存版本", exact=True)
+    save.click()
+    conflict = page.get_by_role("dialog", name="保存版本冲突")
+    expect(conflict).to_be_visible(timeout=10000)
+    expect(conflict).to_contain_text("镜头顺序、时长或速度")
+    expect(conflict.get_by_role("link")).to_have_attribute("target", "_blank")
+    conflict.get_by_text("保留草稿，继续编辑").click()
+    expect(speed).to_have_value("1/2")
+    expect(page.get_by_label("镜头快照状态")).to_contain_text("最近编辑快照")
+    assert len(requests) == 1
+    save.click()
+    conflict.get_by_text("另存为独立版本").click()
+    expect(save).to_be_enabled(timeout=10000)
+    save.click()
+    expect(page.get_by_text("已保存的版本", exact=True)).to_be_visible(timeout=10000)
+    assert len(requests) == 4
+    assert requests[2] == requests[3]
+    assert requests[0]["revisionGuard"] == requests[1]["revisionGuard"] == "new"
+    assert len(requests[2]["revisionGuard"]) == 64
+    assert requests[0]["clips"] == requests[2]["clips"]
+
+
+def test_two_tabs_preserve_conflicting_draft_after_viewing_winner_and_reloading(studio_plan):
+    first, expect = studio_plan.page, studio_plan.expect
+    second = first.context.new_page()
+    second.route("**/api/evidence?*", lambda route: route.fulfill(status=204))
+    second.route(
+        "**/api/creation/reasoning/config", lambda route: route.fulfill(json={"available": False})
+    )
+    second.goto(first.url)
+    for page in (first, second):
+        page.get_by_role("tab", name="镜头", exact=True).click()
+        page.locator(".timeline .clip").first.click()
+        expect(page.get_by_label("速度", exact=False)).to_be_visible()
+    first.get_by_label("速度", exact=False).select_option("1/2")
+    expect(first.get_by_label("镜头快照状态")).to_contain_text("最近编辑快照")
+    second.get_by_label("速度", exact=False).select_option("2/1")
+    expect(second.get_by_label("镜头快照状态")).to_contain_text("另一标签页")
+    first.get_by_role("button", name="保存版本", exact=True).click()
+    expect(first.get_by_text("已保存的版本", exact=True)).to_be_visible(timeout=10000)
+    second.get_by_role("button", name="保存版本", exact=True).click()
+    conflict = second.get_by_role("dialog", name="保存版本冲突")
+    expect(conflict).to_be_visible(timeout=10000)
+    with second.expect_popup() as popup:
+        conflict.get_by_role("link").click()
+    winner = popup.value
+    expect(winner.get_by_text("已保存的版本", exact=True)).to_be_visible(timeout=10000)
+    winner.close()
+    conflict.get_by_text("保留草稿，继续编辑").click()
+    second.reload()
+    second.get_by_role("tab", name="镜头", exact=True).click()
+    second.get_by_text("恢复镜头快照", exact=True).click(timeout=10000)
+    second.locator(".timeline .clip").first.click()
+    expect(second.get_by_label("速度", exact=False)).to_have_value("2/1")
+    second.close()

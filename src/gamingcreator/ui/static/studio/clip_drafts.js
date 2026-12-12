@@ -115,10 +115,20 @@ export function supported(state, parentFields) {
         && item.fadeInFrames + item.fadeOutFrames <= item.endFrame - item.startFrame)
         && (!(Object.keys(state.replacements).length || state.insertions?.length) || !!replacementFields(state).candidateManifestSha256);
 }
+function fullSnapshot(state) {
+    return {schemaVersion: V4_SCHEMA, ...fullFields(state), ...replacementFields(state),
+        insertions: (state.insertions || []).map(({afterClipId, candidateId, startUs, endUs, newClipId, editMode}) => ({afterClipId, candidateId, startUs, endUs, newClipId, ...(editMode ? {editMode} : {})})),
+        expectedParentReceiptSha256: state.editor.expectedParentReceiptSha256, rows: clipRows(state.clips), partial: false};
+}
+
 export function useClipDrafts(state, project, workId, parentFields, keptCaptions, checks) {
     const key = state.base && draftKey(project, workId, state.base.jobId, state.base.planId, state.editor?.expectedParentReceiptSha256);
     const [view, setView] = useState({key: null, payload: null, message: "", ready: false});
     const restored = useRef(null);
+    const tab = useRef(false);
+    const scope = workId ? `${project}:work:${workId}` : project;
+    const pin = `studio-conflict-v1:${scope}`;
+    const storage = () => tab.current ? sessionStorage : localStorage;
     const version = useRef(null);
     const epoch = useRef(0), latest = useRef(null), previous = useRef({key: null, dirty: false}); latest.current = key;
     useLayoutEffect(() => {
@@ -128,7 +138,9 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
         if (!key || state.status !== "ready") return;
         void (async () => {
             try {
-                const raw = localStorage.getItem(key);
+                try { tab.current = sessionStorage.getItem(key) !== null; }
+                catch { tab.current = false; }
+                const raw = storage().getItem(key);
                 version.current = {key, raw};
                 const payload = await decodeSnapshot(raw, state.editor, checks);
                 if (mine === epoch.current) setView({key, payload, message: "", ready: true});
@@ -140,13 +152,19 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
     }, [key, state.editor]);
     function updateStorage(raw) {
         if (!key || latest.current !== key || version.current?.key !== key
-            || localStorage.getItem(key) !== version.current.raw) {
+            || storage().getItem(key) !== version.current.raw) {
             throw Error("另一标签页已更新镜头快照，当前输入仍在");
         }
         if (raw !== version.current.raw) {
-            if (raw === null) localStorage.removeItem(key);
-            else localStorage.setItem(key, raw);
-            version.current = {key, raw};
+            if (raw === null) {
+                storage().removeItem(key);
+                if (tab.current) {
+                    const pinned = JSON.parse(sessionStorage.getItem(pin) || "null");
+                    if (pinned?.key === key) sessionStorage.removeItem(pin);
+                    tab.current = false;
+                }
+            } else storage().setItem(key, raw);
+            version.current = {key, raw, written: raw !== null};
         }
     }
 
@@ -168,9 +186,7 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
                     if (mine === epoch.current) setView(v => ({...v, message: "当前修改无法备份为镜头快照"}));
                     return;
                 }
-                const payload = partial ? {...view.payload, partial: true} : {schemaVersion: V4_SCHEMA, ...fullFields(state), ...replacementFields(state),
-                    insertions: (state.insertions || []).map(({afterClipId, candidateId, startUs, endUs, newClipId, editMode}) => ({afterClipId, candidateId, startUs, endUs, newClipId, ...(editMode ? {editMode} : {})})),
-                    expectedParentReceiptSha256: state.editor.expectedParentReceiptSha256, rows: clipRows(state.clips), partial: false};
+                const payload = partial ? {...view.payload, partial: true} : fullSnapshot(state);
                 rebuild(payload, state.editor, ...checks);
                 const sha256 = await payloadHash(payload);
                 if (mine !== epoch.current || latest.current !== key) return;
@@ -183,12 +199,32 @@ export function useClipDrafts(state, project, workId, parentFields, keptCaptions
         }, 250);
         return () => { clearTimeout(timer); epoch.current++; };
     }, [state, key, view.ready]);
+    const keepConflict = async () => {
+        if (!key || key !== latest.current || !supported(state, parentFields, keptCaptions)) return false;
+        const mine = ++epoch.current;
+        const payload = fullSnapshot(state);
+        try {
+            rebuild(payload, state.editor, ...checks);
+            const raw = JSON.stringify({payload, sha256: await payloadHash(payload)});
+            if (mine !== epoch.current || key !== latest.current) return false;
+            sessionStorage.setItem(key, raw);
+            sessionStorage.setItem(pin, JSON.stringify({key, id: state.base.jobId, planId: state.base.planId}));
+            const prior = version.current;
+            if (!tab.current && prior?.key === key && prior.written && localStorage.getItem(key) === prior.raw) {
+                localStorage.removeItem(key);
+            }
+            tab.current = true;
+            version.current = {key, raw};
+            setView({key, payload, ready: true, message: "本标签页已保留最近编辑快照，刷新后可恢复。"});
+            return true;
+        } catch { return false; }
+    };
     const discard = () => {
         epoch.current++;
         try { if (key) updateStorage(null); setView(v => ({...v, payload: null, message: "已丢弃镜头快照"})); return true; }
         catch (error) { setView(v => ({...v, message: `无法清除镜头快照：${error.message}；保留原存储`})); return false; }
     };
-    return {...view, payload: view.key === key ? view.payload : null, discard,
+    return {...view, payload: view.key === key ? view.payload : null, discard, keepConflict, storage,
         markRestored: (next, raw) => {
             restored.current = next;
             if (raw !== undefined && latest.current === key) version.current = {key, raw};

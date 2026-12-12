@@ -116,8 +116,8 @@ def revisions(service, monkeypatch):  # noqa: F811
     return service, root, calls
 
 
-def payload(jobs, parent, token="b"):
-    snapshot = jobs.edit(parent, "hook-first")
+def payload(jobs, parent, token="b", plan="hook-first"):
+    snapshot = jobs.edit(parent, plan)
     return {
         "requestId": token * 32,
         "parentJobId": parent,
@@ -382,3 +382,65 @@ def test_speed_revisions_reload_render_and_restore_without_rewriting_old_files(r
     assert finish(jobs, restored)["status"] == "completed"
     assert load_chain(jobs, restored).plan.frames == load_chain(jobs, slow).plan.frames
     assert all(p.read_bytes() == data for p, data in original.items())
+
+
+def test_concurrent_studio_saves_require_explicit_branch_bound_to_versions_and_edits(revisions):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from gamingcreator.ui.creation_jobs import RevisionConflict
+
+    jobs, root, _ = revisions
+    requests = [dict(payload(jobs, root, token), revisionGuard="new") for token in ("b", "c")]
+    requests[1]["clips"].reverse()
+    barrier = Barrier(2)
+
+    def submit(value):
+        barrier.wait()
+        try:
+            return jobs.submit("revision", value)["jobId"]
+        except AppError as exc:
+            assert exc.code in {"creation.revision_busy", "creation.revision_conflict"}
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ids = list(pool.map(submit, requests))
+    assert ids.count(None) == 1
+    losing = ids.index(None)
+    winner = ids[1 - losing]
+    assert finish(jobs, winner)["status"] == "completed"
+    assert jobs.submit("revision", requests[1 - losing])["jobId"] == winner
+    other = requests[losing]
+    with pytest.raises(RevisionConflict) as captured:
+        jobs.submit("revision", other)
+    comparison = captured.value.comparison
+    assert comparison["jobId"] == winner
+    assert comparison["differences"] == ["镜头顺序、时长或速度"]
+    branch = dict(other, revisionGuard=comparison["revisionGuard"])
+    with pytest.raises(RevisionConflict):
+        jobs.submit("revision", dict(branch, clips=list(reversed(branch["clips"]))))
+    saved = jobs.submit("revision", branch)["jobId"]
+    assert saved != winner
+    assert finish(jobs, saved)["status"] == "completed"
+    with pytest.raises(RevisionConflict):
+        jobs.submit("revision", dict(branch, requestId="d" * 32))
+    assert jobs.submit("revision", branch)["jobId"] == saved
+    for job_id in (winner, saved):
+        assert jobs.edit(job_id, "hook-first")["parentJobId"] == job_id
+
+
+def test_corrupt_revision_receipt_blocks_only_its_own_plan(revisions):
+    jobs, root, _ = revisions
+    other_plan = next(
+        row["id"]
+        for row in jobs.get(root)["plans"]
+        if row.get("ready") and row["id"] != "hook-first"
+    )
+    child = jobs.submit("revision", payload(jobs, root))["jobId"]
+    assert finish(jobs, child)["status"] == "completed"
+    receipt = jobs.directory(child) / "result/receipt.json"
+    receipt.write_bytes(receipt.read_bytes() + b" ")
+    with pytest.raises((AppError, ValueError)):
+        jobs.submit("revision", payload(jobs, root, "c"), interactive=True)
+    other = jobs.submit("revision", payload(jobs, root, "d", other_plan), interactive=True)
+    assert finish(jobs, other["jobId"])["status"] == "completed"

@@ -73,6 +73,11 @@ function lastJob(project, value) {
         const all = JSON.parse(localStorage.getItem(LAST) || "{}");
         if (value === undefined) return all[project] || null;
         all[project] = value; localStorage.setItem(LAST, JSON.stringify(all));
+        const key = `studio-conflict-v1:${project}`;
+        const pin = JSON.parse(sessionStorage.getItem(key) || "null");
+        if (pin && value && (pin.id !== value.id || (value.planId && pin.planId !== value.planId))) {
+            sessionStorage.removeItem(key);
+        }
     } catch { /* Storage may be disabled. */ }
     return null;
 }
@@ -93,6 +98,23 @@ function useOutputCanvas(stage, width, height) {
     }, []);
     const scale = Math.min(bounds.width / width, bounds.height / height);
     return {width: width * scale, height: height * scale, scale};
+}
+
+function RevisionReview({comparison, project, backup, blocked, onSave, onClose}) {
+    const dialog = useRef(null);
+    useLayoutEffect(() => { dialog.current.showModal(); }, []);
+    return html`<dialog ref=${dialog} aria-label="保存版本冲突" onCancel=${onClose}>
+        <h3>同一方案已有新版本</h3>
+        <p>最近保存 ${comparison.savedClips} 镜，当前草稿 ${comparison.draftClips} 镜。</p>
+        <p>${comparison.differences.length ? "提交内容有差异的部分包括" + comparison.differences.join("、") : "两份提交的剪辑内容一致。"}</p>
+        <a href=${client.studioJobLink(project, comparison.jobId)} target="_blank" rel="noopener">在新窗口查看已保存版本</a>
+        ${backup && html`<p role="status">${backup}</p>`}
+        <p class="hint">另存会从原方案生成独立版本，两份修改都会保留。</p>
+        <div class="actions-row">
+            <button class="btn ghost" onClick=${onClose}>保留草稿，继续编辑</button>
+            <button class="btn" disabled=${blocked} onClick=${onSave}>另存为独立版本</button>
+        </div>
+    </dialog>`;
 }
 
 export function EditWorkspace({project, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
@@ -423,7 +445,17 @@ export function EditWorkspace({project, active = true, workId = null, workContro
             ready: planJob.plans.some(p => p.id === targetPlanId && p.ready),
             sourceRunIds: (base && editing.editor?.sourceRunIds) || planJob.sourceRunIds || []});
     };
-    const extendGapSource = async (pick) => {
+    const [conflict, setConflict] = useState(null);
+    const handleSaveError = (error, generation, gap = null) => {
+        if (!alive.current || generation !== adoptionGuard.current.generation) return;
+        const comparison = error.comparison;
+        if (comparison && comparison.parentJobId === editing.base?.jobId && comparison.planId === editing.base?.planId
+            && /^[0-9a-f]{64}$/.test(comparison.revisionGuard) && /^[0-9a-f]{32}$/.test(comparison.jobId)) {
+            setConflict({comparison, generation, gap, backup: error.backup});
+        }
+        setMessage(error.message);
+    };
+    const extendGapSource = async (pick, revisionGuard = "new") => {
         const context = extensionContext.current;
         if (!context.base || context.gap !== pick || !context.clipId || context.blocked || busy || extension.current) return;
         const {base, clipId} = context;
@@ -444,10 +476,11 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                 throw Error("录像来源或父版本已变化，请重新选择素材。");
             }
             const {projectId: _projectId, ...request} = quote;
-            const accepted = await client.submit("revision", request);
+            const accepted = await client.submitRevision(request, revisionGuard);
             if (!alive.current) return;
             const done = await follow(accepted.jobId, () => {});
             if (!alive.current) return;
+            if (done?.jobId === accepted.jobId && ["completed", "failed", "interrupted", "cancelled"].includes(done.status)) accepted.clearBranch?.();
             if (done?.status !== "completed" || done.kind !== "revision" || done.jobId !== accepted.jobId
                 || done.projectId !== project || done.parentJobId !== jobId) {
                 throw Error(done?.error?.message || "未能核对纳入录像的新版本。");
@@ -460,7 +493,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
             client.forgetIntent("revision");
             onAdvanceGap(pick, done.jobId, clipId);
             setMessage("录像已纳入方案。请确认是否用带回的片段替换镜头。");
-        } catch (error) { if (alive.current) setMessage(error.message); }
+        } catch (error) { if (current()) handleSaveError(error, generation, pick); }
         finally {
             extension.current = null;
             if (alive.current) setBusy(value => value === "extend-source" ? "" : value);
@@ -528,10 +561,11 @@ export function EditWorkspace({project, active = true, workId = null, workContro
         finally { if (timelineWork.current === controller) { timelineWork.current = null; setTimelineBusy(false); } }
     };
 
-    const saveVersion = async () => {
+    const saveVersion = async (revisionGuard = "new") => {
+        const generation = adoptionGuard.current.generation;
         setBusy("save"); setMessage("正在保存版本…"); player.stop();
-        try { const id = await editing.save((jobId) => follow(jobId, () => {})); if (!alive.current) return null; setMessage("已保存为新版本。"); onWorksChanged(); lastJob(scope, {id, kind: "revision"}); return id; }
-        catch (error) { setMessage(error.message); return null; }
+        try { const id = await editing.save((jobId) => follow(jobId, () => {}), revisionGuard); if (!alive.current) return null; setMessage("已保存为新版本。"); onWorksChanged(); lastJob(scope, {id, kind: "revision"}); return id; }
+        catch (error) { handleSaveError(error, generation); return null; }
         finally { setBusy(""); }
     };
 
@@ -805,6 +839,17 @@ export function EditWorkspace({project, active = true, workId = null, workContro
             </div>
             <div class="panel-body">
                 ${message && html`<p class="note" role="status">${message}</p>`}
+                ${active && conflict && conflict.generation === adoptionGuard.current.generation
+                    && (!conflict.gap || conflict.gap === activeGap) && html`<${RevisionReview}
+                        project=${project} comparison=${conflict.comparison} backup=${conflict.backup}
+                        blocked=${conflict.gap ? extensionBlocked || !!busy : !!saveReason}
+                        onClose=${() => { setConflict(null); setMessage(conflict.backup || "当前修改已保留，可继续编辑。"); }}
+                        onSave=${() => {
+                            setConflict(null);
+                            const token = conflict.comparison.revisionGuard;
+                            if (conflict.gap) void extendGapSource(conflict.gap, token);
+                            else void saveVersion(token);
+                        }} />`}
                 <div hidden=${inspTab !== "export"}>
                 <label class="form-row">作品名<input class="input" aria-label="作品名" maxLength="60" value=${draft.workName || ""} placeholder=${`默认：${draft.game.trim() || "作品"} + 日期`}
                     onInput=${(e) => update({workName: e.currentTarget.value})} /></label>
@@ -840,7 +885,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                         ${editing.drafts.payload && html`<div class="actions-row"><button class="btn ghost" disabled=${!!busy || commandPreview || audioBusy || overlayBusy} onClick=${() => { if (busy || commandPreview || audioBusy || overlayBusy) return; void editing.restoreDraft(confirmLeave, () => draftRestoreAllowed.current); }}>恢复镜头快照</button>
                         <button class="btn ghost" disabled=${!!busy || audioBusy || overlayBusy} onClick=${() => { if (busy || audioBusy || overlayBusy) return; editing.drafts.discard(); }}>丢弃镜头快照</button></div>`}`}
                     ${problem && html`<p class="hint warn">${problem}</p>`}
-                    ${editable && html`<p class="hint" role="status" aria-label="版本保存状态">${saveReason || "修改已就绪，可以保存新版本"}</p><div class="actions-row"><button class="btn ghost" disabled=${!!saveReason} title=${saveReason || "保存新版本"} onClick=${saveVersion}>保存版本</button>
+                    ${editable && html`<p class="hint" role="status" aria-label="版本保存状态">${saveReason || "修改已就绪，可以保存新版本"}</p><div class="actions-row"><button class="btn ghost" disabled=${!!saveReason} title=${saveReason || "保存新版本"} onClick=${() => saveVersion()}>保存版本</button>
                         ${editing.base?.kind === "revision" && html`<button type="button" class="btn ghost" onClick=${() => {
                             const link = client.studioJobLink(project, editing.base.jobId);
                             void client.copyText(link, () => setMessage("已复制剪辑版本链接。"), () => setMessage(link));

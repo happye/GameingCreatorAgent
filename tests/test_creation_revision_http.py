@@ -50,6 +50,13 @@ def test_http_edit_revision_render_roundtrip(revisions):  # noqa: F811
             assert response.status == 202
             revision = json.load(response)["jobId"]
         assert finish(server.creation_jobs, revision)["status"] == "completed"
+        with post("/api/creation/revisions", payload) as replay:
+            assert json.load(replay)["jobId"] == revision
+        with pytest.raises(HTTPError) as conflict:
+            post("/api/creation/revisions", dict(payload, requestId="e" * 32))
+        with conflict.value as response:
+            assert response.status == 409
+            assert json.load(response)["comparison"]["jobId"] == revision
         revised = get(f"/api/creation/jobs/{revision}")
         assert revised["editor"]["parentJobId"] == revision
         assert revised["editor"]["planId"] == "hook-first"

@@ -41,7 +41,7 @@ from gamingcreator.ui.asr_words_jobs import AsrWordsJobs
 from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
 from gamingcreator.ui.brand_templates import TEMPLATE_ROUTES, get_template, save_template
 from gamingcreator.ui.creation_budget_scope import resolve_budget_key
-from gamingcreator.ui.creation_jobs import CreationJobs
+from gamingcreator.ui.creation_jobs import CreationJobs, RevisionConflict
 from gamingcreator.ui.creation_reasoning_http import reasoning_config, reasoning_post
 from gamingcreator.ui.creation_reasoning_service import CreationReasoningService
 from gamingcreator.ui.creation_works_http import work_name_post, works_get, works_post
@@ -1230,7 +1230,22 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "narrations": "narration",
                 }[path.rsplit("/", 1)[1]]
                 try:
-                    accepted = self.creation_jobs.submit(kind, value)
+                    accepted = (
+                        self.creation_jobs.submit(kind, value, interactive=True)
+                        if kind == "revision"
+                        else self.creation_jobs.submit(kind, value)
+                    )
+                except RevisionConflict as error:
+                    self._json(
+                        409,
+                        {
+                            "code": error.code,
+                            "message": error.message,
+                            "comparison": error.comparison,
+                            "exitCode": int(error.exit_code),
+                        },
+                    )
+                    return
                 except ValueError as error:
                     # Creation checks explain themselves (e.g. a duplicate interval or narration
                     # longer than the output); say why instead of the generic request error.

@@ -15,7 +15,9 @@ export async function api(path, params = {}, {signal, body} = {}) {
     try { data = await response.json(); } catch { /* Non-JSON error bodies fall through to the status text. */ }
     if (!response.ok) {
         const error = data?.error;
-        throw new ApiError((typeof error === "string" ? error : error?.message) || data?.message || `请求失败（${response.status}）`, data?.code || error?.code || "", response.status);
+        const failure = new ApiError((typeof error === "string" ? error : error?.message) || data?.message || `请求失败（${response.status}）`, data?.code || error?.code || "", response.status);
+        if (failure.code === "creation.revision_conflict") failure.comparison = data.comparison;
+        throw failure;
     }
     return data;
 }
@@ -103,6 +105,33 @@ export function retryPackageIntent(scope, attempts) {
     // An old failed row says nothing about a newer POST still waiting for registration.
     // Only the task acknowledged for this exact intent can authorize a fresh request id.
     if (known?.jobId && attempts.some((row) => row.jobId === known.jobId && ["failed", "interrupted"].includes(row.status))) forgetIntent("package", scope);
+}
+
+// A lost acknowledgement must replay the exact confirmed branch, including its request ID.
+export async function submitRevision(payload, revisionGuard = "new") {
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const key = "studio-branch-v1:" + Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
+    let pending;
+    try {
+        pending = JSON.parse(sessionStorage.getItem(key) || "null");
+        if (pending && (!/^[a-f0-9]{32}$/.test(pending.requestId) || !/^[a-f0-9]{64}$/.test(pending.revisionGuard))) throw Error();
+        if (!pending && revisionGuard !== "new") {
+            pending = {requestId: requestId("revision", {...payload, revisionGuard}), revisionGuard};
+            sessionStorage.setItem(key, JSON.stringify(pending));
+        }
+    } catch { throw Error("无法核对本页另存记录，请恢复浏览器会话存储后再试。"); }
+    if (!pending) return submit("revision", {...payload, revisionGuard});
+    const clear = () => {
+        if (sessionStorage.getItem(key) === JSON.stringify(pending)) sessionStorage.removeItem(key);
+    };
+    try {
+        const accepted = await api("/api/creation/revisions", {}, {body: {...payload, ...pending}});
+        return {...accepted, clearBranch: clear};
+    } catch (error) {
+        if (error.code === "creation.revision_conflict") clear();
+        throw error;
+    }
 }
 
 export async function submit(kind, payload, scope = "") {

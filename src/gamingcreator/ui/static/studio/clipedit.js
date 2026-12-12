@@ -271,14 +271,14 @@ export function useClipEditor(project, workId = null) {
         if (!canRestore()) return;
         if (state.dirty && !confirm()) return;
         const before = state, mine = ++restoreEpoch.current, generation = loading.current;
-        const key = drafts.key, raw = localStorage.getItem(key);
+        const key = drafts.key, storage = drafts.storage(), raw = storage.getItem(key);
         const valid = () => canRestore() && current.current === before && mine === restoreEpoch.current
-            && generation === loading.current && localStorage.getItem(key) === raw;
+            && generation === loading.current && storage.getItem(key) === raw;
         try {
             const editor = await client.api(`/api/creation/jobs/${encodeURIComponent(state.base.jobId)}/edit`, {planId: state.base.planId});
             if (!valid() || editor.parentJobId !== state.base.jobId || editor.planId !== state.base.planId) return;
             if (editor.expectedParentReceiptSha256 !== state.editor.expectedParentReceiptSha256) throw Error("父版本已变化，不能恢复编辑快照");
-            const payload = await readSnapshot(localStorage, key, editor, [SPEEDS, clipFrames, transitionProblem]);
+            const payload = await readSnapshot(storage, key, editor, [SPEEDS, clipFrames, transitionProblem]);
             if (!valid() || !payload) return;
             let clips = rebuild(payload, editor, SPEEDS, clipFrames, transitionProblem);
             let restored = {...overlaysOf(editor), bounds: Object.fromEntries(normalize(editor).map(c => [c.clipId, {startUs: c.startUs, endUs: c.endUs}])), replacements: {}, insertions: editor.insertions ?? null, candidateManifestSha256: editor.candidateManifestSha256 ?? null, audio: audioOf(editor), subtitleOverrides: keptCaptions(editor.subtitleOverrides || [], clips)};
@@ -320,20 +320,31 @@ export function useClipEditor(project, workId = null) {
     }, [candidates, state.base]);
 
     // Save the local edit as a new version; returns the version's job id.
-    const save = useCallback(async (follow) => {
+    const save = useCallback(async (follow, revisionGuard = "new") => {
         if (saving.current) throw Error("正在保存版本");
         const {base, subtitleOverrides} = state;
         const problem = captionProblem(subtitleOverrides);
         if (problem) throw new Error(problem);
         saving.current = true;
         try {
-            const accepted = await client.submit("revision", revisionFields(state));
+            const accepted = await client.submitRevision(revisionFields(state), revisionGuard);
             const done = await follow(accepted.jobId);
+            if (done && done.jobId === accepted.jobId && ["completed", "failed", "interrupted", "cancelled"].includes(done.status)) accepted.clearBranch?.();
             if (done?.status !== "completed") throw new Error(done ? `保存失败：${done.error?.message || done.status}` : "保存已取消");
             drafts.discard();
             client.forgetIntent("revision");
             await load(done.jobId, base.planId, "revision");
             return done.jobId;
+        } catch (error) {
+            if (error.code === "creation.revision_conflict" || error.code === "creation.revision_busy") {
+                if (current.current === state) {
+                    error.backup = await drafts.keepConflict()
+                        ? "草稿保存在当前标签页，刷新可恢复。关闭标签页前请另存。"
+                        : "本页无法备份，刷新或关闭前请另存。";
+                    error.message += " " + error.backup;
+                }
+            }
+            throw error;
         } finally { saving.current = false; }
     }, [state, load]);
 

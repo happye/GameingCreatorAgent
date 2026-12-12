@@ -45,7 +45,7 @@ def studio_plan(service, engine, monkeypatch):  # noqa: F811
     try:
         with pw.sync_playwright() as runtime:
             browser = runtime.chromium.launch(headless=True)
-            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             prefs = json.dumps({"project": "artifacts/project", "workspace": "edit"})

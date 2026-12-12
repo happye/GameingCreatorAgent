@@ -14,7 +14,11 @@
     async function api(url, body) {
         const response = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
         const data = await response.json();
-        if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.error?.message || data.message || `请求失败 (${response.status})`);
+        if (!response.ok) {
+            const failure = new Error(typeof data.error === "string" ? data.error : data.error?.message || data.message || `请求失败 (${response.status})`);
+            if (data.code === "creation.revision_conflict") failure.comparison = data.comparison;
+            throw failure;
+        }
         return data;
     }
     function requestId(kind, payload) {
@@ -1326,10 +1330,30 @@
         if (state.busy) return;
         const epoch = state.epoch, view = state.view; state.busy = true; controls(); notice("正在提交任务…");
         try {
-            const result = await api(`/api/creation/${{plan: "plans", revision: "revisions", render: "renders", publication: "publications", package: "packages"}[kind]}`, {...payload, requestId: requestId(kind, payload)});
+            const path = `/api/creation/${{plan: "plans", revision: "revisions", render: "renders", publication: "publications", package: "packages"}[kind]}`;
+            const {revisionGuard, ...edits} = payload;
+            const confirmed = revisionGuard || state.branch?.edits === JSON.stringify(edits);
+            let result;
+            if (kind === "revision" && confirmed) {
+                state.branch = {edits: JSON.stringify(edits)};
+                const {submitRevision} = await import("/assets/studio/api.js");
+                result = await submitRevision(edits, revisionGuard);
+                result.clearBranch?.();
+                state.branch = null;
+            } else result = await api(path, {...payload, requestId: requestId(kind, payload)});
             if (epoch !== state.epoch || view !== state.view) return;
             delete state.intents[kind]; notice("任务已保存，可刷新页面继续查看。"); await openJob(result.jobId); void history(epoch);
-        } catch (error) { if (epoch === state.epoch && view === state.view) notice(`${error.message}。再次提交相同内容会复用请求，不重复创建任务。`); }
+        } catch (error) {
+            if (epoch !== state.epoch || view !== state.view) return;
+            const other = error.comparison;
+            if (kind === "revision" && other && other.parentJobId === payload.parentJobId && other.planId === payload.planId) {
+                const diff = other.differences.join("、") || "提交内容一致";
+                if (confirm(`同一方案已有 ${other.savedClips} 镜的版本，当前草稿 ${other.draftClips} 镜。${diff}。另存为独立版本吗？`)) {
+                    state.busy = false;
+                    await submit(kind, {...payload, revisionGuard: other.revisionGuard});
+                } else notice("当前修改已保留，可继续编辑。");
+            } else notice(`${error.message}。再次提交相同内容会复用请求，不重复创建任务。`);
+        }
         finally { if (epoch === state.epoch) { state.busy = false; if (state.editor) showEditor(); controls(); } }
     }
     $("package-platform").addEventListener("change", () => { const profile = platformProfiles.find((p) => p.Platform === $("package-platform").value); if (profile) fillProfile(profile); });

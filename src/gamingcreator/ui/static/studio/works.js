@@ -7,7 +7,12 @@ const html = htm.bind(h);
 const selectionKey = project => `studio-work-v1:${project}`;
 const saved = (key) => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
 const last = (project, workId) => {
-    try { return JSON.parse(localStorage.getItem("studio-last-job-v1") || "{}")[workId ? `${project}:work:${workId}` : project]; }
+    const scope = workId ? `${project}:work:${workId}` : project;
+    try {
+        const pin = JSON.parse(sessionStorage.getItem(`studio-conflict-v1:${scope}`) || "null");
+        if (pin?.key && sessionStorage.getItem(pin.key)) return {id: pin.id, planId: pin.planId};
+    } catch { /* Fall back to the saved project selection. */ }
+    try { return JSON.parse(localStorage.getItem("studio-last-job-v1") || "{}")[scope]; }
     catch { return null; }
 };
 function remember(project, work, job) {
