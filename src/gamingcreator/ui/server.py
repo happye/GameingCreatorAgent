@@ -82,6 +82,7 @@ from gamingcreator.ui.studio_local_picker import (
 )
 from gamingcreator.ui.studio_static_observations import (
     import_studio_observations,
+    search_studio_observations,
     studio_static_observations,
 )
 
@@ -783,6 +784,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/studio/materials",
                     "/api/studio/source-inventory",
                     "/api/studio/import-observations",
+                    "/api/studio/search-observations",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
                     "/api/detect-shots",
@@ -1258,6 +1260,29 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(200, studio_native_videos(self.repository, value))
                 else:
                     self._json(200, studio_video_locations(self.repository, value))
+                return
+            if path == "/api/studio/search-observations":
+                if (
+                    type(value) is not dict
+                    or set(value)
+                    != {"project", "run", "collectionId", "collectionSha256", "conditions"}
+                    or any(
+                        type(value[key]) is not str or not value[key].strip()
+                        for key in ("project", "run", "collectionId", "collectionSha256")
+                    )
+                ):
+                    raise ValueError("Expected static search conditions and collection.")
+                project = resolve_project(self.repository, value["project"])
+                result = asyncio.run(
+                    search_studio_observations(
+                        project,
+                        value["run"],
+                        value["collectionId"],
+                        value["collectionSha256"],
+                        value["conditions"],
+                    )
+                )
+                self._json(200, result)
                 return
             if path == "/api/studio/import-observations":
                 if self.headers.get("Origin") is None:

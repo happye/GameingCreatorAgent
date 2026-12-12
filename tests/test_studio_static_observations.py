@@ -187,12 +187,12 @@ def test_import_http_rechecks_identity_is_idempotent_and_refreshes_selection(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
-    def send(data, origin=True):
+    def send(data, origin=True, path="/api/studio/import-observations"):
         headers = {"Content-Type": "application/json"}
         if origin:
             headers["Origin"] = f"http://127.0.0.1:{server.server_port}"
         with closing(HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as client:
-            client.request("POST", "/api/studio/import-observations", json.dumps(data), headers)
+            client.request("POST", path, json.dumps(data), headers)
             response = client.getresponse()
             return response.status, json.loads(response.read())
 
@@ -208,6 +208,17 @@ def test_import_http_rechecks_identity_is_idempotent_and_refreshes_selection(
         )
         assert "sourcePath" not in result and "provenance" not in result
         assert send(body)[1]["status"] == "unchanged"
+        status, matches = send(
+            {
+                "project": "project",
+                "run": "run-1",
+                "collectionId": "look-1",
+                "collectionSha256": result["collectionSha256"],
+                "conditions": [{"partGroup": "head", "kind": "hair_color", "value": "black"}],
+            },
+            path="/api/studio/search-observations",
+        )
+        assert status == 200 and matches["matches"][0]["sourceTimeUs"] == 100_000
         stored = asyncio.run(studio.studio_static_observations(project, "run-1", 100000, 500000))
         assert stored["collections"][0]["collectionSha256"] == result["collectionSha256"]
         bundle.asset.source_path.write_bytes(b"replaced")
@@ -216,3 +227,41 @@ def test_import_http_rechecks_identity_is_idempotent_and_refreshes_selection(
         server.shutdown()
         server.server_close()
         thread.join(5)
+
+
+def test_search_uses_verified_whole_collection_and_rejects_stale_or_invalid_filters(
+    tmp_path: Path,
+) -> None:
+    from copy import deepcopy
+
+    project, bundle = create_project(tmp_path)
+    observations = default_observations(bundle)
+    second = deepcopy(observations[0])
+    second.update(localObservationId="obs-2", evidenceId=bundle.images[1].evidence_id)
+    observations.append(second)
+    package = package_document(project, bundle, observations=observations)
+    receipt = asyncio.run(
+        studio.import_studio_observations(project, "run-1", "look-1", json.dumps(package))
+    )
+    sha = receipt["collectionSha256"]
+    conditions = [
+        dict(partGroup="head", kind="hair_color", value="black"),
+        dict(partGroup="torso", kind="clothing_color", value="red"),
+    ]
+
+    def search(filters, digest=sha):
+        return asyncio.run(
+            studio.search_studio_observations(project, "run-1", "look-1", digest, filters)
+        )
+
+    result = search(conditions)
+    assert result["matchCount"] == 2
+    assert [hit["evidenceId"] for hit in result["matches"]] == [
+        image.evidence_id for image in bundle.images
+    ]
+    assert set(result["matches"][0]) == {"evidenceId", "actorId", "sourceTimeUs"}
+    assert search([dict(conditions[0], value="white")])["matches"] == []
+    with pytest.raises(AppError, match="集合已变化"):
+        search(conditions, "b" * 64)
+    with pytest.raises(AppError, match="静态画面条件"):
+        search([dict(conditions[0], kind="action")])

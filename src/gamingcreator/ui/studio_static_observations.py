@@ -10,14 +10,21 @@ from gamingcreator.application.static_observations import (
     StaticCollectionArtifact,
     build_static_collection_artifact,
     build_static_import_result,
+    match_static_observations,
     verify_stored_collection,
 )
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.domain.static_observations import UnsupportedStaticSchema
+from gamingcreator.domain.static_observations import (
+    STATIC_QUERY_SCHEMA_VERSION,
+    UnsupportedStaticSchema,
+)
 from gamingcreator.domain.time import SourceInstant, SourceRange
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
-from gamingcreator.infrastructure.static_observation_codec import loads_static_package
+from gamingcreator.infrastructure.static_observation_codec import (
+    loads_static_package,
+    loads_static_query,
+)
 from gamingcreator.infrastructure.static_observation_store import SqliteStaticObservationStore
 from gamingcreator.infrastructure.studio_materials import removed_imports, removed_sources
 
@@ -134,6 +141,44 @@ async def import_studio_observations(
             "observationCount",
             "status",
         )
+    }
+
+
+async def search_studio_observations(
+    project: Path, run_id: str, collection_id: str, collection_sha: str, conditions: object
+) -> dict[str, object]:
+    """Match the complete verified collection, independent of the selection display cap."""
+    try:
+        query = loads_static_query(
+            json.dumps(
+                {"schemaVersion": STATIC_QUERY_SCHEMA_VERSION, "actorAll": conditions}
+            ).encode(),
+            run_id=run_id,
+            collection_id=collection_id,
+        )
+    except ValueError:
+        raise AppError("static.query", "请核对静态画面条件，最多 16 项。", ExitCode.INPUT) from None
+    timeline = await _timeline(project, run_id)
+    with closing(SqliteStaticObservationStore.open(project, read_only=True)) as store:
+        stored = store.load_collection(run_id, collection_id)
+    artifact = verify_stored_collection(stored, timeline)
+    if artifact.package_sha256 != collection_sha:
+        raise AppError("static.collection", "观察集合已变化，请重新查询。", ExitCode.INPUT)
+    matches = match_static_observations(artifact, query, timeline.run.asset.duration_us)
+    return {
+        "runId": run_id,
+        "mediaId": timeline.run.asset.media_id,
+        "collectionId": collection_id,
+        "collectionSha256": collection_sha,
+        "matchCount": len(matches),
+        "matches": [
+            {
+                "actorId": match.actor_id,
+                "sourceTimeUs": match.source_range.start_us,
+                "evidenceId": match.evidence_id,
+            }
+            for match in matches[:_RESPONSE_OBSERVATIONS]
+        ],
     }
 
 

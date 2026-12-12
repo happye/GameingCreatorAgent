@@ -52,6 +52,67 @@ function ImportObservations({project, run, busy, onRefresh, onBusy}) {
     </details>`;
 }
 
+function SearchCollection({collection, project, run, label, clock, onSeek, timecode}) {
+    const choices = new Map();
+    for (const row of collection.observations) for (const actor of row.actors) {
+        for (const {kind, value, partGroup, status} of actor.attributes) {
+            if (status !== "observed" || !partGroup) continue;
+            const condition = {kind, value, partGroup};
+            choices.set(JSON.stringify(condition), condition);
+        }
+    }
+    const [chosen, setChosen] = useState([]);
+    const [state, setState] = useState({});
+    const request = useRef(null);
+    useEffect(() => () => request.current?.abort(), []);
+    if (!choices.size) return null;
+    const search = async () => {
+        if (request.current || !chosen.length) return;
+        const controller = new AbortController();
+        request.current = controller;
+        setState({busy: true});
+        try {
+            const {collectionId, collectionSha256} = collection;
+            const data = await api("/api/studio/search-observations", {}, {
+                signal: controller.signal, body: {project, run: run.id, collectionId, collectionSha256,
+                    conditions: chosen.map(key => choices.get(key))},
+            });
+            if (data?.runId !== run.id || data.mediaId !== run.mediaId
+                || data.collectionId !== collectionId || data.collectionSha256 !== collectionSha256) {
+                throw new Error("结果与当前观察集合不符，请重新查询。");
+            }
+            if (!controller.signal.aborted) setState({data});
+        } catch (error) {
+            if (!controller.signal.aborted) setState({error: error.message});
+        } finally { request.current = null; }
+    };
+    const toggle = key => {
+        setState({});
+        setChosen(old => old.includes(key) ? old.filter(item => item !== key) : [...old, key]);
+    };
+    return html`<details class="observation-search">
+        <summary>用画面特征找相似帧</summary>
+        <p class="hint">从选段勾选特征，在本集合全片中查找同一帧内同时满足条件的单个主体。不能据此确认是同一个人。</p>
+        ${[...choices].map(([key, item]) => html`<label class="field" key=${key}>
+            <input type="checkbox" checked=${chosen.includes(key)} onChange=${() => toggle(key)}
+                disabled=${state.busy || (chosen.length >= 16 && !chosen.includes(key))} />
+            ${label(item).slice(1).join(" · ")}
+        </label>`)}
+        <button type="button" class="btn ghost" disabled=${!chosen.length || state.busy} onClick=${search}>查整个集合</button>
+        ${state.busy && html`<p role="status">正在核对原片及观察记录…</p>`}
+        ${state.error && html`<p role="alert">${state.error}</p>`}
+        ${state.data && html`<p role="status">匹配 ${state.data.matchCount} 个主体记录${state.data.matchCount > state.data.matches.length ? "，仅列前 64 条" : ""}。</p>
+            ${state.data.matches.map(hit => html`<div class="actions-row">
+                <button type="button" class="btn ghost" onClick=${() => onSeek(hit.sourceTimeUs)}
+                    disabled=${!clock || hit.sourceTimeUs < clock.videoStartUs || hit.sourceTimeUs >= clock.videoEndUs}>
+                    回看 ${timecode(hit.sourceTimeUs)} · ${hit.actorId}
+                </button>
+                <a href=${"/api/evidence?" + new URLSearchParams({project, run: run.id, id: hit.evidenceId})}
+                    target="_blank" rel="noopener">核对证据图</a>
+            </div>`)}`}
+    </details>`;
+}
+
 export function SavedObservations({project, run, selected, clock, onSeek, timecode, options}) {
     const [state, setState] = useState({});
     const [importing, setImporting] = useState(false);
@@ -93,6 +154,8 @@ export function SavedObservations({project, run, selected, clock, onSeek, timeco
         ${state.data?.collections.map(collection => html`<details key=${collection.collectionId} open>
             <summary>${collection.observations.length} 帧 · ${collection.model || "已导入观察"}</summary>
             <p class="hint" title=${collection.collectionSha256}>${collection.collectionId} · ${collection.provenance.sourcePayloadVersion}</p>
+            <${SearchCollection} collection=${collection} project=${project} run=${run} label=${label}
+                clock=${clock} onSeek=${onSeek} timecode=${timecode} />
             ${collection.observations.map(row => {
                 const params = new URLSearchParams({project, run: run.id, id: row.evidenceId});
                 const canSeek = clock && row.sourceTimeUs >= clock.videoStartUs && row.sourceTimeUs < clock.videoEndUs;

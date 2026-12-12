@@ -241,7 +241,15 @@ def test_saved_observation_seeks_selected_recording_and_clears_on_switch(assets_
         "actors": [
             {
                 "actorId": "hero",
-                "attributes": [{"kind": "color", "value": "blue", "status": "uncertain"}],
+                "attributes": [
+                    {"kind": "color", "value": "blue", "status": "uncertain"},
+                    {
+                        "kind": "hair_color",
+                        "value": "black",
+                        "status": "observed",
+                        "partGroup": "head",
+                    },
+                ],
             }
         ],
     }
@@ -279,6 +287,40 @@ def test_saved_observation_seeks_selected_recording_and_clears_on_switch(assets_
     page.wait_for_function(
         "() => Math.abs(document.querySelector('.viewer video').currentTime - 2.4) < 0.05"
     )
+    search = panel.locator(".observation-search")
+    search.locator("summary").click()
+    expect(search.get_by_role("checkbox")).to_have_count(1)
+    search.get_by_role("checkbox").check()
+
+    def match(route):
+        route.fulfill(
+            json={
+                "runId": "first",
+                "mediaId": "media-first",
+                "collectionId": "saved1",
+                "collectionSha256": "c" * 64,
+                "matchCount": 1,
+                "matches": [{"sourceTimeUs": 5700000, "actorId": "other", "evidenceId": "ev2"}],
+            }
+        )
+
+    path = "**/api/studio/search-observations"
+    page.route(path, match)
+    with page.expect_request(path) as sent:
+        search.get_by_role("button", name="查整个集合").click()
+    assert sent.value.post_data_json == {
+        "project": "artifacts/project",
+        "run": "first",
+        "collectionId": "saved1",
+        "collectionSha256": "c" * 64,
+        "conditions": [{"kind": "hair_color", "value": "black", "partGroup": "head"}],
+    }
+    search.get_by_role("button", name="回看").click()
+    page.wait_for_function(
+        "() => Math.abs(document.querySelector('.viewer video').currentTime - 5.7) < 0.05"
+    )
+    search.get_by_role("checkbox").uncheck()
+    expect(search.get_by_role("button", name="回看")).to_have_count(0)
     page.locator(".recording > button.row").filter(has_text="乙游戏实机").click()
     page.locator(".timeline .clip").click()
     expect(panel).not_to_contain_text("saved1")
