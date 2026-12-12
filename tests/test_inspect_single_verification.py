@@ -99,7 +99,7 @@ def test_evidence_references_use_the_paths_that_were_hashed(tmp_path, hashed):
 def test_persist_without_the_verified_flag_still_hashes_every_artifact(tmp_path, hashed):
     """The benchmark (formal acceptance) path keeps its full re-hash before persisting."""
     from gamingcreator.application.retrieval import search_timeline
-    from gamingcreator.cli.main import _search_document
+    from gamingcreator.infrastructure.retrieval_runtime import run_search_document
 
     project, _, _ = seed_project(tmp_path)
 
@@ -108,7 +108,7 @@ def test_persist_without_the_verified_flag_still_hashes_every_artifact(tmp_path,
         try:
             timeline = await store.load_timeline("run-1")
             result = await search_timeline(timeline, "白色", top_k=10, mode="lexical")
-            document = _search_document(
+            document = run_search_document(
                 result, 0, {e.event_id: e.uncertainty for e in timeline.events}
             )
             hashed.clear()

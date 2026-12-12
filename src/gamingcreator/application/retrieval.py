@@ -2316,17 +2316,14 @@ async def search_timelines(
         min_semantic_margin=min_semantic_margin,
         supplement=supplement,
     )
-    owners = {
-        document.candidate_id: document.run_id
-        for timeline in timelines
-        for document in _documents(timeline)
-    }
+    # Scope validation enforces one run per media ID, including transcript-only hits.
+    owners = {run.asset.media_id: run.run_id for run in sources}
     project = ProjectSearchResult(
         scope_id,
         result.query,
         result.mode,
         sources,
-        tuple(ProjectCandidateClip(owners[item.candidate_id], item) for item in result.candidates),
+        tuple(ProjectCandidateClip(owners[item.media_id], item) for item in result.candidates),
         result.embedding_metadata,
         result.min_similarity,
         result.min_semantic_margin,

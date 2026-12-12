@@ -485,7 +485,7 @@ def test_local_completed_demo_phase0_search_document_and_sources_contracts():
             assert_search_document_contract,
             candidate_sources,
         )
-        from gamingcreator.cli.main import _search_document
+        from gamingcreator.infrastructure.retrieval_runtime import run_search_document
 
         store = await _open(DEMO_PHASE0)
         timeline = await store.load_completed_timeline(COMPLETED_RUN_DEMO)
@@ -494,7 +494,7 @@ def test_local_completed_demo_phase0_search_document_and_sources_contracts():
         assert len(sources) >= 50
 
         move = await search_timeline(timeline, "移动", mode="lexical", top_k=5)
-        move_doc = _search_document(move, elapsed_ms=2)
+        move_doc = run_search_document(move, elapsed_ms=2)
         assert_search_document_contract(move_doc)
         assert all(
             row["candidateId"] in {s.candidate_id for s in sources}
@@ -502,7 +502,7 @@ def test_local_completed_demo_phase0_search_document_and_sources_contracts():
         )
 
         jump = await search_timeline(timeline, "jump", mode="lexical", top_k=5)
-        jump_doc = _search_document(jump, elapsed_ms=1)
+        jump_doc = run_search_document(jump, elapsed_ms=1)
         assert jump_doc["abstentionReason"] == "no_positive_action_evidence"
         assert jump_doc["candidates"] == []
         assert_search_document_contract(jump_doc)
