@@ -2,7 +2,8 @@ import {h} from "../vendor/preact.module.js";
 import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
-import {recordingRuns} from "./recordings.js";
+import {Coverage, coverageFor, partialRun} from "./basket.js";
+import {groupRecordings} from "./recordings.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {useManualPlan} from "./manual-selection.js";
 
@@ -12,26 +13,35 @@ const seconds = us => (us / 1e6).toFixed(3);
 
 function parseRequest(text) {
     if (/旁白|锁定|保留|字幕|配乐/.test(text)) throw Error("新建试剪无法保留已有旁白或锁定内容，请回原作品编辑。");
-    if (/最后|首次|第一次|唯一|全部/.test(text)) throw Error("已有描述无法证明事件的先后或完整性，请去掉范围限定后核对候选。");
     const match = /^把([^，。和、]{1,24})和([^，。和、]{1,24})交叉剪(?:辑|在一起)?(?:，第[二2]段短([12一二两])秒)?[。！]?$/.exec(
         text.replace(/\s/g, "").replaceAll(",", "，"));
     if (!match) throw Error("请按示例写两个画面关键词，第二段可缩短 1 或 2 秒。");
     const terms = match.slice(1, 3).map(term => term.replace(/^[「“]|[」”]$/g, ""));
+    const ordinal = terms[1].match(/^(最后一次|第一次|首次)的?/);
+    if (ordinal) terms[1] = terms[1].slice(ordinal[0].length);
+    if (terms.some(term => /最后|首次|第一次|唯一|全部/.test(term))) {
+        throw Error("仅支持在第二镜指定首次或最后一次，请调整需求。");
+    }
     if (terms.some(term => !term)) throw Error("请写出两个画面关键词。");
     const trim = match[3] ? ("1一".includes(match[3]) ? 1 : 2) : 0;
-    return {terms, trim};
+    return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
 }
 
-function candidate(project, run, view, term, duration, previous) {
-    if (!client.matchesInspection(view, project, run)) throw Error("录像已变化，请刷新素材后重试。");
+function candidate(project, run, view, term, duration, previous, order) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
     const min = run.sourceClock?.videoStartUs ?? 0;
     const max = Math.min(run.durationUs, run.sourceClock?.videoEndUs ?? run.durationUs);
-    for (const event of view.timeline) {
+    const events = order ? [...view.timeline].sort((a, b) =>
+        (order === "最晚" ? -1 : 1) * (a.startUs - b.startUs || a.endUs - b.endUs)) : view.timeline;
+    for (const event of events) {
         const fact = [...(event.displayFacts || event.observableFacts || []), ...(event.mechanicTags || [])]
             .find(line => line.toLowerCase().includes(term.toLowerCase()));
-        if (!fact || !event.eventId || !Number.isSafeInteger(event.startUs) || !Number.isSafeInteger(event.endUs)
-            || event.startUs < min || event.endUs > max || event.startUs >= event.endUs || duration > max - min) continue;
+        if (!fact) continue;
+        if (!event.eventId || !Number.isSafeInteger(event.startUs) || !Number.isSafeInteger(event.endUs)
+            || event.startUs < min || event.endUs > max || event.startUs >= event.endUs || duration > max - min) {
+            if (order) throw Error("指定时序的候选无法定位，请核对原片。");
+            continue;
+        }
         const center = Math.floor((event.startUs + event.endUs) / 2);
         const startUs = Math.min(max - duration, Math.max(min, center - duration / 2));
         const endUs = startUs + duration;
@@ -39,9 +49,12 @@ function candidate(project, run, view, term, duration, previous) {
         const frame = event.evidenceIds?.map(id => frames.get(id)).find(row => row
             && Number.isSafeInteger(row.startUs) && row.startUs >= Math.max(startUs, event.startUs)
             && row.startUs <= event.endUs && row.startUs < endUs);
-        if (!frame) continue;
+        if (!frame) {
+            if (order) throw Error("找到的" + order + "匹配缺少可核对采样帧，请回原片检查。");
+            continue;
+        }
         const clip = {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
-        return {clip, fact, term, name: run.sourceName, eventId: event.eventId,
+        return {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
             thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs};
     }
     return null;
@@ -55,17 +68,23 @@ async function verifyFrame(row, signal) {
     signal.throwIfAborted();
 }
 
-async function findShots(project, pair, text, signal, update) {
-    const {terms, trim} = parseRequest(text);
+async function findShots(project, pair, text, signal, update, report) {
+    const {terms, trim, order} = parseRequest(text);
     const views = [];
     const shots = [];
     for (const i of [0, 1, 0]) {
         const run = pair[i];
         update(shots, `正在查找第 ${shots.length + 1} 镜 · ${terms[i]}`);
-        views[i] ??= await client.inspect(project, run.id, signal);
-        signal.throwIfAborted();
+        if (!views[i]) {
+            views[i] = await client.inspect(project, run.id, signal, !run.completedEligible);
+            signal.throwIfAborted();
+            if (!client.matchesInspection(views[i], project, run)) throw Error("录像已变化，请刷新素材后重试。");
+            const coverage = coverageFor(run, views[i]);
+            if (!run.completedEligible && !coverage) throw Error("部分分析的覆盖范围无法核对，请刷新或更换录像。");
+            if (coverage) report(coverage);
+        }
         const duration = (i ? 3 - trim : 3) * 1e6;
-        const shot = candidate(project, run, views[i], terms[i], duration, i ? null : shots[0]);
+        const shot = candidate(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "");
         if (!shot) throw Error(`录像 ${i ? "B" : "A"} 缺少${shots.length === 2 ? "另一段不重叠的" : ""}「${terms[i]}」画面或采样证据。请更换录像或关键词。`);
         await verifyFrame(shot, signal);
         shots.push(shot);
@@ -74,24 +93,27 @@ async function findShots(project, pair, text, signal, update) {
 }
 
 function ShotList({shots, review, disabled}) {
-    return html`<ol>${shots.map(({clip, fact, term, name, thumb, frameUs}, i) => html`
+    return html`<ol>${shots.map(({clip, fact, term, name, thumb, frameUs, order}, i) => html`
         <li data-crosscut-shot=${i + 1}>
             <strong>${name} · ${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒</strong>
             <div class="actions-row">
                 <img src=${thumb} width="100" alt=${`${seconds(frameUs)} 秒采样帧`} />
                 <button class="btn ghost" disabled=${disabled} onClick=${() => review(shots[i])}>回看第 ${i + 1} 镜</button>
             </div>
-            <p class="hint">${term} · ${fact}</p>
+            <p class="hint">${order && "已找到的" + order + "匹配 · "}${term} · ${fact}</p>
         </li>`)}</ol>`;
 }
 
-export function Crosscut({project, game, runs, onShow, onOpen}) {
-    const sources = recordingRuns(runs);
-    const scope = JSON.stringify(sources.map(r => [r.id, r.sourceSha256, r.durationUs]));
-    return html`<${Trial} key=${scope} project=${project} game=${game} sources=${sources} onShow=${onShow} onOpen=${onOpen} />`;
+export function Crosscut({project, game, runs, onShow, onRange, onOpen}) {
+    const sources = groupRecordings(runs).map(group => group.runs.find(r => r.completedEligible)
+        || group.runs.find(partialRun)).filter(Boolean);
+    const scope = JSON.stringify(sources.map(r => [r.id, r.sourceSha256, r.durationUs, r.completedEligible]));
+    return html`<${Trial} key=${scope} project=${project} game=${game} sources=${sources} onRange=${onRange} onShow=${onShow} onOpen=${onOpen} />`;
 }
 
-function Trial({project, game, sources, onShow, onOpen}) {
+function Trial({project, game, sources, onShow, onRange, onOpen}) {
+    const [reports, setReports] = useState([]);
+    const [accepted, setAccepted] = useState(false);
     const [open, setOpen] = useState(false);
     const [ids, setIds] = useState(sources.slice(0, 2).map(r => r.id));
     const [text, setText] = useState("");
@@ -108,7 +130,7 @@ function Trial({project, game, sources, onShow, onOpen}) {
         setStatus("已停止查找，已核对的镜头可继续回看。");
     };
     const close = () => { if (busy) stop(); setOpen(false); };
-    const reset = () => { setShots([]); setStatus(""); plan.clearMessage(); };
+    const reset = () => { setReports([]); setAccepted(false); setShots([]); setStatus(""); plan.clearMessage(); };
     const search = async () => {
         if (active.current || plan.busy) return;
         const controller = new AbortController();
@@ -116,7 +138,8 @@ function Trial({project, game, sources, onShow, onOpen}) {
         setBusy(true); reset();
         try {
             await findShots(project, ids.map(id => sources.find(r => r.id === id)), text,
-                controller.signal, (rows, message) => { setShots([...rows]); setStatus(message); });
+                controller.signal, (rows, message) => { setShots([...rows]); setStatus(message); },
+                report => setReports(items => [...items, report]));
         } catch (error) {
             if (!controller.signal.aborted) setStatus(error.message);
         } finally {
@@ -124,6 +147,14 @@ function Trial({project, game, sources, onShow, onOpen}) {
         }
     };
     const locked = busy || plan.busy;
+    const ordered = shots.some(row => row.order);
+    const needsConsent = ordered || reports.length > 0;
+    const review = row => {
+        close();
+        const run = sources.find(item => item.id === row.clip.runId);
+        if (!run.completedEligible) onRange(run, {...row.clip, origin: "部分分析"});
+        else onShow(row.clip.runId, row.eventId, row.clip);
+    };
     return html`<button class="btn ghost" id="crosscut-open" onClick=${() => setOpen(true)}>跨录像试剪</button>
         ${open && html`<${ProjectDialog} title="跨录像试剪" onClose=${close} closeDisabled=${plan.busy}>
             <p class="hint">本机按已有描述查找，免费。按 A、B、A 各取 3 秒，选用后新建独立方案，保留原声，旁白、字幕和配乐留空。</p>
@@ -131,16 +162,22 @@ function Trial({project, game, sources, onShow, onOpen}) {
             ${["录像 A", "录像 B"].map((name, i) => html`<label class="field">${name}
                 <select class="input" aria-label=${name} value=${ids[i]} disabled=${locked}
                     onChange=${e => { reset(); setIds(ids.with(i, e.currentTarget.value)); }}>
-                    ${sources.map(r => html`<option value=${r.id}>${r.sourceName}</option>`)}
+                    ${sources.map(r => html`<option value=${r.id}>${r.sourceName}${r.completedEligible ? "" : "（部分分析）"}</option>`)}
                 </select></label>`)}
             <label class="field">交叉剪辑需求<input class="input" disabled=${locked} value=${text}
                 placeholder=${example} onInput=${e => { reset(); setText(e.currentTarget.value); }} /></label>
-            <p class="hint">示例：${example}</p>
+            <p class="hint">示例：${example}。第二镜可写「最后一次采集」或「首次采集」，按已存描述的原片时间查找。</p>
             ${ids.length === 2 && ids[0] === ids[1] && html`<p>请为 A 和 B 选择不同录像。</p>`}
             ${busy ? html`<button class="btn ghost" onClick=${stop}>停止查找</button>`
                 : html`<button class="btn" disabled=${plan.busy || ids.length < 2 || ids[0] === ids[1] || !text.trim()} onClick=${search}>查找并试剪</button>`}
             <p role="status">${plan.message || status}</p>
-            <${ShotList} shots=${shots} disabled=${plan.busy} review=${row => { close(); onShow(row.clip.runId, row.eventId, row.clip); }} />
-            <button class="btn" disabled=${locked || shots.length !== 3} onClick=${plan.submit}>选用并打开剪辑</button>
+            <${Coverage} reports=${reports} onRange=${(run, range) => { close(); onRange(run, range); }} disabled=${plan.busy} />
+            <${ShotList} shots=${shots} disabled=${plan.busy} review=${review} />
+            ${needsConsent && shots.length === 3 && html`<label class="field">
+                <input type="checkbox" checked=${accepted} disabled=${locked}
+                    onChange=${e => setAccepted(e.currentTarget.checked)} />
+                仅采用已有证据中的候选${ordered ? "，无法证明是全片首次或最后一次" : "，未核验窗口可能另有匹配"}
+            </label>`}
+            <button class="btn" disabled=${locked || shots.length !== 3 || (needsConsent && !accepted)} onClick=${plan.submit}>选用并打开剪辑</button>
         <//>`}`;
 }

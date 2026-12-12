@@ -785,6 +785,9 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
             assert current.status == RunStatus.FAILED
             partial = await inspect_run(project, RUN_ID, "", tmp_path, partial=True)
             assert partial["partialCoverage"] == {"verifiedWindows": 2, "plannedWindows": 3}
+            assert partial["unverifiedWindows"] == [
+                {"stageId": "vision-000001", "startUs": 1_200_000, "endUs": 2_400_001}
+            ]
             assert partial["completedEligible"] is False and partial["searchEligible"] is False
             assert partial["timeline"] and transport.calls == 3
             with pytest.raises(AppError):

@@ -361,6 +361,13 @@ async def _require_window_completion(
     )
 
 
+def _window_source_range(window: tuple[EvidenceReference, ...]) -> dict[str, int]:
+    return {
+        "startUs": cast(SourceInstant, window[0].source_time).time_us,
+        "endUs": cast(SourceInstant, window[-1].source_time).time_us + 1,
+    }
+
+
 async def write_coverage(
     store: TimelineStore,
     run: StoredRun,
@@ -415,8 +422,7 @@ async def write_coverage(
                 "attempted": any(item.stage_id == stage for item in invocations),
                 "checkpointStatus": None if row is None else row.status.value,
                 "stopCode": None if row is None else row.error_code,
-                "startUs": cast(SourceInstant, window[0].source_time).time_us,
-                "endUs": cast(SourceInstant, window[-1].source_time).time_us + 1,
+                **_window_source_range(window),
             }
         )
     eligible = bool(entries) and all(
@@ -454,40 +460,44 @@ async def verified_partial_events(
     timeline: StoredTimeline,
     windows: tuple[tuple[EvidenceReference, ...], ...],
     stage_event_ids: dict[str, tuple[str, ...]],
-) -> tuple[tuple[SemanticEvent, ...], int]:
-    """Read independently verified completed windows without promoting the run."""
+) -> tuple[tuple[SemanticEvent, ...], list[dict[str, str | int]]]:
+    """Read verified events and source ranges for windows that did not pass verification."""
     run = timeline.run
     validate_policy(run, timeline.checkpoints, POLICY, False)
     checkpoints = {row.stage_id: row for row in timeline.checkpoints}
     sources: dict[str, StoredTimeline] = {}
     accepted_ids: set[str] = set()
-    count = 0
+    unverified_windows: list[dict[str, str | int]] = []
     for index, window in enumerate(windows):
         stage = f"vision-{index:06d}"
         row = checkpoints.get(stage)
         events = stage_event_ids.get(stage, ())
         if (
-            row is None
-            or row.status != StageStatus.COMPLETED
-            or row.input_hash != digest([frame.evidence_id for frame in window])
-            or row.output_hash != digest(list(events))
+            row is not None
+            and row.status == StageStatus.COMPLETED
+            and row.input_hash == digest([frame.evidence_id for frame in window])
+            and row.output_hash == digest(list(events))
         ):
-            continue
-        try:
-            await _require_window_completion(
-                store,
-                run,
-                window,
-                row,
-                tuple(item for item in timeline.invocations if item.stage_id == stage),
-                timeline.invocations,
-                sources,
-            )
-        except AppError:
-            continue
-        accepted_ids.update(events)
-        count += 1
-    return tuple(event for event in timeline.events if event.event_id in accepted_ids), count
+            try:
+                await _require_window_completion(
+                    store,
+                    run,
+                    window,
+                    row,
+                    tuple(item for item in timeline.invocations if item.stage_id == stage),
+                    timeline.invocations,
+                    sources,
+                )
+            except AppError:
+                pass
+            else:
+                accepted_ids.update(events)
+                continue
+        unverified_windows.append({"stageId": stage, **_window_source_range(window)})
+    return (
+        tuple(event for event in timeline.events if event.event_id in accepted_ids),
+        unverified_windows,
+    )
 
 
 # ---------------------------------------------------------------------------

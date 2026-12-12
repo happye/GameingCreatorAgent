@@ -598,7 +598,7 @@ async def inspect_run(
         timeline = await store.load_timeline(
             run_id, require_completed=run.status == RunStatus.COMPLETED
         )
-        partial_coverage: dict[str, int] | None = None
+        partial_payload: dict[str, object] = {}
         if partial:
             if run.status != RunStatus.FAILED or run.error_code != "analysis.coverage_gap":
                 raise AppError(
@@ -608,13 +608,19 @@ async def inspect_run(
                 )
             bundle = await store.load_media_bundle(run_id)
             windows = vision_windows(bundle, run.configuration.analysis)
-            events, count = await verified_partial_events(
+            events, unverified_windows = await verified_partial_events(
                 store,
                 timeline,
                 windows,
                 await store.vision_stage_event_ids(run_id, in_response_order=True),
             )
-            partial_coverage = {"verifiedWindows": count, "plannedWindows": len(windows)}
+            partial_payload = {
+                "partialCoverage": {
+                    "verifiedWindows": len(windows) - len(unverified_windows),
+                    "plannedWindows": len(windows),
+                },
+                "unverifiedWindows": unverified_windows,
+            }
             timeline = replace(timeline, events=events)
         reuse_sources = await store.window_reuse_sources(run_id)
     finally:
@@ -637,8 +643,7 @@ async def inspect_run(
         abstention = None if reason is None else str(reason)
     view = inspection_view(timeline, candidates, artifact, abstention_reason=abstention)
     payload = view_payload(view)
-    if partial_coverage is not None:
-        payload["partialCoverage"] = partial_coverage
+    payload.update(partial_payload)
     if reuse_sources:
         payload["visionWindowReuse"] = [
             {"sourceRunId": source_run_id, "windows": count}

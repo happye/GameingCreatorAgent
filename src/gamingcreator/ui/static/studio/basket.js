@@ -23,7 +23,35 @@ const write = (value) => { try { localStorage.setItem(STORE, JSON.stringify(valu
 export const factsOf = (event) => event.displayFacts || event.observableFacts || [];
 export const basketItemKey = item => item.kind === "source-range" ? item.rangeKey : item.eventId;
 const partialOrigin = "部分分析";
-const partialRun = run => run?.preparedPreview === true && run.errorCode === "analysis.coverage_gap";
+export const partialRun = run => run?.preparedPreview === true && run.errorCode === "analysis.coverage_gap";
+
+export function coverageFor(run, view) {
+    if (run.completedEligible) return null;
+    const {verifiedWindows, plannedWindows} = view.partialCoverage || {};
+    const gaps = view.unverifiedWindows;
+    if (!Number.isSafeInteger(verifiedWindows) || !Number.isSafeInteger(plannedWindows)
+        || verifiedWindows < 0 || verifiedWindows >= plannedWindows || !Array.isArray(gaps)
+        || gaps.length !== plannedWindows - verifiedWindows || gaps.some(gap =>
+            !Number.isSafeInteger(gap.startUs) || !Number.isSafeInteger(gap.endUs)
+            || gap.startUs < 0 || gap.startUs >= gap.endUs || gap.endUs > run.durationUs)) {
+        return null;
+    }
+    return {run, verifiedWindows, plannedWindows, gaps};
+}
+
+export function Coverage({reports, onRange, disabled}) {
+    const reviewGap = (run, gap) => {
+        onRange(run, {origin: "未核验窗口", startUs: Math.max(run.sourceClock?.videoStartUs ?? 0, gap.startUs - 1000000),
+            endUs: Math.min(run.sourceClock?.videoEndUs ?? run.durationUs, gap.endUs + 1000000)});
+    };
+    return reports.map(({run, verifiedWindows, plannedWindows, gaps}) => html`
+        <details class="group">
+            <summary>${run.sourceName} · 已核验 ${verifiedWindows} / ${plannedWindows} 窗口</summary>
+            <p class="hint">以下窗口未通过核验。时间取首末采样帧，邻窗可能重叠。</p>
+            ${gaps.map(gap => html`<button class="btn ghost" disabled=${disabled}
+                onClick=${() => reviewGap(run, gap)}>回看缺口 ${(gap.startUs / 1e6).toFixed(3)}–${(gap.endUs / 1e6).toFixed(3)} 秒</button>`)}
+        </details>`);
+}
 
 function validSourceRange(run, startUs, endUs, origin) {
     return (run?.completedEligible || (origin === partialOrigin && partialRun(run))) && /^[a-f0-9]{32}$/.test(run.id) && /^[a-f0-9]{64}$/.test(run.sourceSha256)
@@ -118,9 +146,8 @@ function useAllTimelines(project, runs) {
             const view = await cache.current.get(key);
             if (!client.matchesInspection(view, project, run)) continue;
             if (partial) {
-                const report = view.partialCoverage;
-                if (!Number.isSafeInteger(report?.verifiedWindows) || !Number.isSafeInteger(report?.plannedWindows)) continue;
-                coverage = report;
+                coverage = coverageFor(run, view);
+                if (!coverage) continue;
             }
             for (const row of viewRows(run, view)) rows.push(row);
         }
@@ -320,7 +347,9 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const literalAvailable = usable.length > 0 || partial;
     const availableRuns = scope === "all" ? runs.filter((run) => run.completedEligible) : usable;
     const sentence = useSentenceSearch(project, usable, availableRuns, searchText, scope, mode);
-    useEffect(() => { if (mode === "literal" && searchText && !all.loaded && !all.loading) void all.load(); }, [mode, searchText, all.loaded, all.loading, all.load]);
+    useEffect(() => {
+        if (mode === "literal" && (searchText || partial) && !all.loaded && !all.loading) void all.load();
+    }, [mode, searchText, partial, all.loaded, all.loading, all.load]);
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = useMemo(() => (terms.length ? all.rows.flatMap(row => {
         const facts = factsOf(row.event);
@@ -340,8 +369,10 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
         ${!detailMode && html`<input class="input" type="search" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
             onKeyDown=${(e) => { if (sentenceMode && e.key === "Enter" && !e.isComposing && !sentence.result?.loading) { e.preventDefault(); void sentence.submit(); } }}
             placeholder=${sentenceMode ? "例如：角色开大招击倒对手" : "搜索片段，例如：跳跃 金币"} aria-label="搜索片段" />`}
-        ${!detailMode && (partial ? html`<p class="note">当前录像有分析缺口。关键词匹配只读已核验窗口，命中可入篮并直接剪辑。${all.coverage ? ` 已核验 ${all.coverage.verifiedWindows}/${all.coverage.plannedWindows} 窗。` : ""}</p>`
+        ${!detailMode && (partial ? html`<p class="note">当前录像有分析缺口。关键词匹配只读已核验窗口，命中可入篮并直接剪辑。${all.loaded && !all.coverage ? " 无法核对覆盖范围，请刷新录像状态。" : ""}</p>`
             : !usable.length ? html`<p class="note">${unanalyzedSearchNote()}</p>` : null)}
+        ${partial && mode === "literal" && all.coverage?.run.id === runId && html`
+            <${Coverage} reports=${[all.coverage]} onRange=${onShowTranscript} />`}
         ${detailMode ? (!usable.length || usable.length > 100 ? html`<p class="note">${usable.length
             ? "每次最多核对 100 段录像，请缩小范围。" : "所选范围需要至少一段已完整分析的录像。"}</p>` : html`
             <${SearchDetailCheck} key=${JSON.stringify([project, scope, usable.map(run => [run.id, run.sourceSha256, run.mediaId, run.sourceName, run.durationUs]).sort()])}

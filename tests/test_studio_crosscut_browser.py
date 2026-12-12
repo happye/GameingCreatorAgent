@@ -114,6 +114,8 @@ def crosscut_media(tmp_path_factory):
         "blue",
         [
             (5_000_000, "角色蹲下采集矿石"),
+            (10_000_000, "角色采集木材"),
+            (1_000_000, "角色采集果实"),
         ],
     )
     image = root / "evidence.png"
@@ -122,8 +124,21 @@ def crosscut_media(tmp_path_factory):
 
 
 @pytest.fixture
-def crosscut(crosscut_media):
+def crosscut(crosscut_media, request):
     root, runs, views, image = crosscut_media
+    partial = getattr(request, "param", "") == "partial"
+    if partial:
+        runs = (
+            runs[0],
+            dict(
+                runs[1],
+                status="failed",
+                errorCode="analysis.coverage_gap",
+                preparedPreview=True,
+                completedEligible=False,
+                videoUrl=views[RUN_B]["media"]["videoUrl"],
+            ),
+        )
     state = {"delay_b": False, "hide_evidence_b": False, "posts": [], "delayed": []}
 
     def answer(route):
@@ -138,6 +153,17 @@ def crosscut(crosscut_media):
         elif url.path == "/api/inspect":
             run = params["run"][0]
             view = views[run]
+            if run == RUN_B and partial:
+                assert params["partial"] == ["1"]
+                view = dict(
+                    view,
+                    partialCoverage={"verifiedWindows": 2, "plannedWindows": 3},
+                    unverifiedWindows=[
+                        {"stageId": "vision-000002", "startUs": 11_000_000, "endUs": 12_000_001}
+                    ],
+                )
+            if run == RUN_B and state.get("missing_latest"):
+                view = {**view, "evidence": [view["evidence"][0], view["evidence"][2]]}
             if run == RUN_B and state["delay_b"]:
                 state["delayed"].append((route, view))
             else:
@@ -267,3 +293,51 @@ def test_crosscut_stops_a_pending_read_and_ignores_its_late_result(crosscut):
     playwright.expect(dialog.locator("li[data-crosscut-shot]")).to_contain_text("攻击敌人")
     playwright.expect(_confirm(dialog)).to_be_disabled()
     assert state["posts"] == []
+
+
+def test_crosscut_orders_by_source_time_and_never_skips_missing_latest(crosscut):
+    page, dialog, state = crosscut
+    second = dialog.locator("li[data-crosscut-shot]").nth(1)
+    for phrase, fact in [("首次", "果实"), ("最后一次", "木材")]:
+        _request_crosscut(dialog, f"把攻击和{phrase}采集交叉剪在一起，第二段短两秒")
+        playwright.expect(second).to_contain_text(fact)
+        consent = dialog.get_by_role("checkbox", name="仅采用已有证据中的候选")
+        playwright.expect(consent).not_to_be_checked()
+        playwright.expect(_confirm(dialog)).to_be_disabled()
+        consent.check()
+        playwright.expect(_confirm(dialog)).to_be_enabled()
+    assert not state["posts"]
+    state["missing_latest"] = True
+    _request_crosscut(dialog, "把攻击和最后一次采集交叉剪辑")
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("最晚匹配缺少")
+    playwright.expect(second).to_have_count(0)
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert not state["posts"]
+
+
+@pytest.mark.parametrize("crosscut", ["partial"], indirect=True)
+def test_crosscut_partial_windows_are_reviewable_and_require_consent(crosscut):
+    page, dialog, state = crosscut
+    _request_crosscut(dialog, "把攻击和最后一次采集交叉剪辑，第二段短2秒")
+    dialog.get_by_text("已核验 2 / 3 窗口", exact=False).click()
+    playwright.expect(dialog.locator("li[data-crosscut-shot]")).to_have_count(3)
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    bounds = page.get_by_label("预览窗").get_by_label("预览进度")
+    for name, start, end in [
+        ("回看缺口", 10_000_000, 13_000_000),
+        ("回看第 2 镜", 9_750_000, 10_750_000),
+    ]:
+        dialog.get_by_role("button", name=name).click()
+        playwright.expect(bounds).to_have_attribute("min", str(start))
+        playwright.expect(bounds).to_have_attribute("max", str(end))
+        if name == "回看缺口":
+            search = page.locator(".clip-search")
+            search.get_by_text("已核验 2 / 3 窗口", exact=False).click()
+            playwright.expect(search.get_by_role("button", name="回看缺口")).to_be_visible()
+        _open_crosscut(page)
+    assert not state["posts"]
+    dialog.get_by_role("checkbox", name="仅采用已有证据中的候选").check()
+    with page.expect_response(f"**{MANUAL_PLAN}") as accepted:
+        _confirm(dialog).click()
+    clip = accepted.value.request.post_data_json["clips"][1]
+    assert clip["runId"] == RUN_B and clip["startUs"] == 9_750_000 and clip["endUs"] == 10_750_000
