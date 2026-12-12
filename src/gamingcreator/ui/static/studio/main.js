@@ -409,13 +409,19 @@ function App() {
             const usable = list.filter(r => !r.removed && canPreviewRun(r));
             const previewRun = requestedRun && usable.find(r => r.id === requestedRun);
             const removedRequest = requestedRun && list.find(r => r.id === requestedRun && r.removed);
-            if (previewRun || removedRequest) preparedPreviewIntent.current = null;
+            if (requestedRun && !previewRun) {
+                if (removedRequest || attempt >= 4) preparedPreviewIntent.current = null;
+                setRunId("");
+                setStatus(removedRequest ? "这段录像已从项目移除。可以在「已移除素材」中恢复。"
+                    : attempt < 4 ? "正在等待所选录像准备好…" : "所选录像暂不可预览，请从导入记录重新打开。");
+                return;
+            }
+            if (previewRun) preparedPreviewIntent.current = null;
             setRunId((previous) => (previewRun
                 || usable.find((r) => r.id === previous)
                 || usable.find((r) => project === prefs.project && r.id === prefs.runId)
                 || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
-            setStatus(removedRequest ? "这段录像已从项目移除。可以在「已移除素材」中恢复。"
-                : usable.length ? "" : "这个项目还没有可预览的录像。");
+            setStatus(usable.length ? "" : "这个项目还没有可预览的录像。");
         };
         void read();
         reloadWorks();
@@ -483,6 +489,13 @@ function App() {
             setProjects(list);
             if (target === project) {
                 clearTranscript(); setPendingEvent(null);
+                if (runIdToPreview) {
+                    // The dialog closes before the refreshed list can verify the selected run.
+                    pendingSeek.current?.();
+                    video.current?.pause();
+                    setRunId("");
+                    setView(null);
+                }
                 setRunsRefreshAt((n) => n + 1);
             } else changeProject(target);
             preparedPreviewIntent.current = runIdToPreview ? {project: target, runId: runIdToPreview} : null;

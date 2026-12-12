@@ -487,9 +487,20 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             page.unroute("**/api/runs?*", delay_publication)
             check_analysis_handoff(page, batch, project, original[0])
             target_run = original[-1]
+            delayed = []
+            page.route("**/api/runs?*", lambda route: delayed.append(route))
+            # Nested project discovery verifies the path before the dialog closes.
+            page.route("**/api/runs?*", lambda route: route.continue_(), times=1)
             batch.locator(f'[data-run="{target_run}"]').get_by_role(
                 "button", name="预览原片"
             ).click()
+            playwright.expect(dialog).to_be_hidden()
+            playwright.expect(page.locator("section.viewer video")).to_have_count(0)
+            playwright.expect(page.get_by_role("button", name="播放", exact=True)).to_be_disabled()
+            page.unroute("**/api/runs?*")
+            assert delayed
+            for route in delayed:
+                route.continue_()
             playwright.expect(
                 page.locator(f'section.viewer video[src*="run={target_run}"]')
             ).to_be_visible()
