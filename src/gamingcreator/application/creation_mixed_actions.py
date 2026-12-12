@@ -153,7 +153,7 @@ def action_operations(snapshot: EditingSnapshot, output: dict[str, Any]) -> Mixe
     touched: dict[str, set[str]] = {}
     removed: set[str] = set()
     replacements, original_edits = [], []
-    insertions = []
+    insertions: list[dict[str, Any]] = []
     for step in actions:
         name = step.get("action") if isinstance(step, dict) else None
         if not isinstance(name, str) or name not in fields or set(step) != fields[name]:
