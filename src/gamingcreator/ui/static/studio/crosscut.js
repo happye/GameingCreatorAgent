@@ -27,7 +27,7 @@ function parseRequest(text) {
     return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
 }
 
-function candidate(project, run, view, term, duration, previous, order) {
+function* candidates(project, run, view, term, duration, previous, order) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
     const min = run.sourceClock?.videoStartUs ?? 0;
     const max = Math.min(run.durationUs, run.sourceClock?.videoEndUs ?? run.durationUs);
@@ -54,10 +54,9 @@ function candidate(project, run, view, term, duration, previous, order) {
             continue;
         }
         const clip = {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
-        return {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
+        yield {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
             thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs};
     }
-    return null;
 }
 
 async function verifyFrame(row, signal) {
@@ -72,6 +71,7 @@ async function findShots(project, pair, text, signal, update, report) {
     const {terms, trim, order} = parseRequest(text);
     const views = [];
     const shots = [];
+    let options;
     for (const i of [0, 1, 0]) {
         const run = pair[i];
         update(shots, `正在查找第 ${shots.length + 1} 镜 · ${terms[i]}`);
@@ -84,21 +84,80 @@ async function findShots(project, pair, text, signal, update, report) {
             if (coverage) report(coverage);
         }
         const duration = (i ? 3 - trim : 3) * 1e6;
-        const shot = candidate(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "");
+        const matches = candidates(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "");
+        const shot = matches.next().value;
+        if (i && !order) options = matches;
         if (!shot) throw Error(`录像 ${i ? "B" : "A"} 缺少${shots.length === 2 ? "另一段不重叠的" : ""}「${terms[i]}」画面或采样证据。请更换录像或关键词。`);
         await verifyFrame(shot, signal);
         shots.push(shot);
     }
     update(shots, `A → B → A · 共 ${9 - trim} 秒。${trim ? `第二镜从 3 秒缩短至 ${3 - trim} 秒。` : ""}请回看候选，确认画面含义。`);
+    return options && {matches: options, pending: null};
 }
 
-function ShotList({shots, review, disabled}) {
+function useAlternates(active, shots, setShots, setBusy, setStatus, resetConsent) {
+    const [options, setOptions] = useState(null);
+    const [history, setHistory] = useState([]);
+    const [redo, setRedo] = useState([]);
+    const reset = () => { setHistory([]); setRedo([]); setOptions(null); };
+    const apply = (row, prior, note) => {
+        resetConsent();
+        setHistory(prior);
+        setShots([shots[0], row, shots[2]]);
+        setStatus(note + "，首尾镜头和总时长不变。");
+    };
+    const undo = () => {
+        setRedo([shots[1], ...redo]);
+        apply(history.at(-1), history.slice(0, -1), "已撤销换镜");
+    };
+    const change = async () => {
+        if (active.current) return;
+        if (redo.length) {
+            setRedo(redo.slice(1));
+            apply(redo[0], [...history, shots[1]], "已替换第二镜");
+            return;
+        }
+        if (!options) return;
+        const controller = new AbortController();
+        active.current = controller;
+        setBusy(true);
+        setStatus("正在核对第二镜的备选采样帧…");
+        try {
+            while (true) {
+                const row = options.pending || options.matches.next().value;
+                if (!row) break;
+                if ([...history, shots[1]].some(previous => previous.eventId === row.eventId
+                    || (row.clip.startUs < previous.clip.endUs && previous.clip.startUs < row.clip.endUs))) continue;
+                options.pending = row;
+                await verifyFrame(row, controller.signal);
+                controller.signal.throwIfAborted();
+                options.pending = null;
+                apply(row, [...history, shots[1]], "已替换第二镜");
+                return;
+            }
+            setOptions(null);
+            setStatus("没有更多不重叠的匹配，已保留当前第二镜。");
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                options.pending = null;
+                setStatus(error.message + " 已保留当前第二镜。");
+            }
+        } finally {
+            if (active.current === controller) { active.current = null; setBusy(false); }
+        }
+    };
+    return {reset, setOptions, change: options || redo.length ? change : null, undo: history.length ? undo : null};
+}
+
+function ShotList({shots, review, disabled, alternate}) {
     return html`<ol>${shots.map(({clip, fact, term, name, thumb, frameUs, order}, i) => html`
         <li data-crosscut-shot=${i + 1}>
             <strong>${name} · ${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒</strong>
             <div class="actions-row">
                 <img src=${thumb} width="100" alt=${`${seconds(frameUs)} 秒采样帧`} />
                 <button class="btn ghost" disabled=${disabled} onClick=${() => review(shots[i])}>回看第 ${i + 1} 镜</button>
+                ${i === 1 && alternate.change && html`<button class="btn ghost" disabled=${disabled} onClick=${alternate.change}>换一个第二镜</button>`}
+                ${i === 1 && alternate.undo && html`<button class="btn ghost" disabled=${disabled} onClick=${alternate.undo}>撤销换镜</button>`}
             </div>
             <p class="hint">${order && "已找到的" + order + "匹配 · "}${term} · ${fact}</p>
         </li>`)}</ol>`;
@@ -123,6 +182,10 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
     const active = useRef(null);
     const plan = useManualPlan(project, game, shots.map(s => s.clip), job => { setOpen(false); onOpen(job); });
     useLayoutEffect(() => () => active.current?.abort(), []);
+    const alternate = useAlternates(active, shots, setShots, setBusy, setStatus, () => {
+        setAccepted(false);
+        plan.clearMessage();
+    });
     const stop = () => {
         active.current?.abort();
         active.current = null;
@@ -130,16 +193,17 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
         setStatus("已停止查找，已核对的镜头可继续回看。");
     };
     const close = () => { if (busy) stop(); setOpen(false); };
-    const reset = () => { setReports([]); setAccepted(false); setShots([]); setStatus(""); plan.clearMessage(); };
+    const reset = () => { alternate.reset(); setReports([]); setAccepted(false); setShots([]); setStatus(""); plan.clearMessage(); };
     const search = async () => {
         if (active.current || plan.busy) return;
         const controller = new AbortController();
         active.current = controller;
         setBusy(true); reset();
         try {
-            await findShots(project, ids.map(id => sources.find(r => r.id === id)), text,
+            const options = await findShots(project, ids.map(id => sources.find(r => r.id === id)), text,
                 controller.signal, (rows, message) => { setShots([...rows]); setStatus(message); },
                 report => setReports(items => [...items, report]));
+            if (!controller.signal.aborted) alternate.setOptions(options);
         } catch (error) {
             if (!controller.signal.aborted) setStatus(error.message);
         } finally {
@@ -172,7 +236,7 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
                 : html`<button class="btn" disabled=${plan.busy || ids.length < 2 || ids[0] === ids[1] || !text.trim()} onClick=${search}>查找并试剪</button>`}
             <p role="status">${plan.message || status}</p>
             <${Coverage} reports=${reports} onRange=${(run, range) => { close(); onRange(run, range); }} disabled=${plan.busy} />
-            <${ShotList} shots=${shots} disabled=${plan.busy} review=${review} />
+            <${ShotList} shots=${shots} alternate=${alternate} disabled=${locked} review=${review} />
             ${needsConsent && shots.length === 3 && html`<label class="field">
                 <input type="checkbox" checked=${accepted} disabled=${locked}
                     onChange=${e => setAccepted(e.currentTarget.checked)} />

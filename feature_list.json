@@ -1521,13 +1521,13 @@
             "delivery_status": "partial",
             "implementation_evidence": [
                 "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
-                "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only."
+                "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "现支持两条录像、两个关键词、三镜交叉与第二镜缩短。待接入已有版本和旁白锁定、缺口补证、局部修正与多步恢复。",
+            "remaining": "现支持两条录像、两个关键词、三镜交叉与第二镜缩短。待接入已有版本和旁白锁定、缺口补证、自动局部修正与多步恢复。",
             "batches": [
                 "1.3",
                 "2",

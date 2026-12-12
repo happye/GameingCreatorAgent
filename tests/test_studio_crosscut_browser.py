@@ -114,6 +114,8 @@ def crosscut_media(tmp_path_factory):
         "blue",
         [
             (5_000_000, "角色蹲下采集矿石"),
+            (5_250_000, "角色继续采集矿石"),
+            (7_000_000, "角色采集草药"),
             (10_000_000, "角色采集木材"),
             (1_000_000, "角色采集果实"),
         ],
@@ -139,7 +141,7 @@ def crosscut(crosscut_media, request):
                 videoUrl=views[RUN_B]["media"]["videoUrl"],
             ),
         )
-    state = {"delay_b": False, "hide_evidence_b": False, "posts": [], "delayed": []}
+    state = {"delay_b": False, "hide_evidence_b": False, "posts": [], "inspects": [], "delayed": []}
 
     def answer(route):
         request = route.request
@@ -152,7 +154,18 @@ def crosscut(crosscut_media, request):
             route.fulfill(json={"runs": runs})
         elif url.path == "/api/inspect":
             run = params["run"][0]
+            state["inspects"].append(run)
             view = views[run]
+            if run == RUN_B:
+                missing_frames = {7_250_000}
+                if state.get("missing_latest"):
+                    missing_frames.add(10_250_000)
+                view = dict(
+                    view,
+                    evidence=[
+                        row for row in view["evidence"] if row["startUs"] not in missing_frames
+                    ],
+                )
             if run == RUN_B and partial:
                 assert params["partial"] == ["1"]
                 view = dict(
@@ -162,8 +175,6 @@ def crosscut(crosscut_media, request):
                         {"stageId": "vision-000002", "startUs": 11_000_000, "endUs": 12_000_001}
                     ],
                 )
-            if run == RUN_B and state.get("missing_latest"):
-                view = {**view, "evidence": [view["evidence"][0], view["evidence"][2]]}
             if run == RUN_B and state["delay_b"]:
                 state["delayed"].append((route, view))
             else:
@@ -270,6 +281,60 @@ def test_crosscut_blocks_unsupported_directions_and_cuts_without_evidence(crossc
     assert state["posts"] == []
 
 
+def test_crosscut_swaps_and_undoes_only_the_second_shot_until_confirmation(crosscut):
+    page, dialog, state = crosscut
+    _request_crosscut(dialog)
+    shots = dialog.locator("li[data-crosscut-shot]")
+    middle = shots.nth(1)
+    swap = dialog.get_by_role("button", name="换一个第二镜", exact=True)
+    undo = dialog.get_by_role("button", name="撤销换镜", exact=True)
+    playwright.expect(swap).to_be_enabled()
+    playwright.expect(shots).to_have_count(3)
+    playwright.expect(middle).to_contain_text("角色蹲下采集矿石")
+    originals = shots.all_text_contents()
+    original_images = [shot.locator("img").get_attribute("src") for shot in shots.all()]
+    inspects = state["inspects"].copy()
+    assert RUN_A in inspects and RUN_B in inspects
+
+    swap.click()
+    playwright.expect(undo).to_be_enabled()
+    if "木材" in middle.inner_text():
+        start, end, frame = 9_750_000, 10_750_000, "10.250"
+    else:
+        playwright.expect(middle).to_contain_text("果实")
+        start, end, frame = 750_000, 1_750_000, "1.250"
+    image = middle.get_by_role("img", name=f"{frame} 秒采样帧")
+    playwright.expect(image).to_have_js_property("naturalWidth", 64)
+    assert image.get_attribute("src") != original_images[1]
+    replacement = middle.text_content()
+    playwright.expect(shots).to_have_text([originals[0], replacement, originals[2]])
+    playwright.expect(shots.first.locator("img")).to_have_attribute("src", original_images[0])
+    playwright.expect(shots.last.locator("img")).to_have_attribute("src", original_images[2])
+    assert state["inspects"] == inspects
+    assert not state["posts"]
+
+    undo.click()
+    playwright.expect(swap).to_be_enabled()
+    playwright.expect(shots).to_have_text(originals)
+    playwright.expect(middle.locator("img")).to_have_attribute("src", original_images[1])
+    assert state["inspects"] == inspects
+    assert not state["posts"]
+
+    swap.click()
+    playwright.expect(middle).to_have_text(replacement)
+    assert state["inspects"] == inspects
+    assert not state["posts"]
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        _confirm(dialog).click()
+    assert state["posts"] == [MANUAL_PLAN]
+    clips = saved.value.request.post_data_json["clips"]
+    assert [(clip["runId"], clip["startUs"], clip["endUs"]) for clip in clips] == [
+        (RUN_A, 750_000, 3_750_000),
+        (RUN_B, start, end),
+        (RUN_A, 7_750_000, 10_750_000),
+    ]
+
+
 def test_crosscut_stops_a_pending_read_and_ignores_its_late_result(crosscut):
     page, dialog, state = crosscut
     state["delay_b"] = True
@@ -306,6 +371,9 @@ def test_crosscut_orders_by_source_time_and_never_skips_missing_latest(crosscut)
         playwright.expect(_confirm(dialog)).to_be_disabled()
         consent.check()
         playwright.expect(_confirm(dialog)).to_be_enabled()
+        playwright.expect(
+            dialog.get_by_role("button", name="换一个第二镜", exact=True)
+        ).to_be_hidden()
     assert not state["posts"]
     state["missing_latest"] = True
     _request_crosscut(dialog, "把攻击和最后一次采集交叉剪辑")
@@ -341,3 +409,17 @@ def test_crosscut_partial_windows_are_reviewable_and_require_consent(crosscut):
         _confirm(dialog).click()
     clip = accepted.value.request.post_data_json["clips"][1]
     assert clip["runId"] == RUN_B and clip["startUs"] == 9_750_000 and clip["endUs"] == 10_750_000
+
+
+@pytest.mark.parametrize("crosscut", ["partial"], indirect=True)
+def test_crosscut_change_requires_fresh_consent_for_partial_analysis(crosscut):
+    _, dialog, state = crosscut
+    _request_crosscut(dialog)
+    consent = dialog.get_by_role("checkbox", name="仅采用已有证据中的候选")
+    for label in ("换一个第二镜", "撤销换镜"):
+        consent.check()
+        playwright.expect(_confirm(dialog)).to_be_enabled()
+        dialog.get_by_role("button", name=label, exact=True).click()
+        playwright.expect(consent).not_to_be_checked()
+        playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert not state["posts"]
