@@ -8,13 +8,18 @@ from pathlib import Path
 from gamingcreator.application.retrieval import load_searchable_timeline
 from gamingcreator.application.static_observations import (
     StaticCollectionArtifact,
+    build_static_collection_artifact,
+    build_static_import_result,
     verify_stored_collection,
 )
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.domain.static_observations import UnsupportedStaticSchema
 from gamingcreator.domain.time import SourceInstant, SourceRange
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.static_observation_codec import loads_static_package
 from gamingcreator.infrastructure.static_observation_store import SqliteStaticObservationStore
+from gamingcreator.infrastructure.studio_materials import removed_imports, removed_sources
 
 _RESPONSE_OBSERVATIONS = 64
 _COLLECTIONS_JSON_BYTES = 180_000
@@ -86,14 +91,56 @@ def _saved_collections(
     return collections, False
 
 
+async def _timeline(project: Path, run_id: str) -> StoredTimeline:
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        return await load_searchable_timeline(store, run_id)
+    finally:
+        await store.close()
+
+
+async def import_studio_observations(
+    project: Path, run_id: str, collection_id: str, declaration: str
+) -> dict[str, object]:
+    try:
+        package = loads_static_package(declaration.encode("utf-8"))
+    except UnsupportedStaticSchema:
+        raise AppError(
+            "static.schema_unsupported", "不支持此观察包版本。", ExitCode.INPUT
+        ) from None
+    except ValueError:
+        raise AppError(
+            "input.static_observation", "请使用不超过 1 MiB 的有效静态观察包。", ExitCode.INPUT
+        ) from None
+    if package.run_id != run_id or package.collection_id != collection_id:
+        raise AppError("static.scope", "观察包与所选分析或集合不符。", ExitCode.INPUT)
+    timeline = await _timeline(project, run_id)
+    artifact = build_static_collection_artifact(package, timeline)
+    asset = timeline.run.asset
+    # Loading the completed timeline already hashes the original and its evidence.
+    if asset.sha256 in removed_sources(project) or any(
+        run == run_id for _, run in removed_imports(project)
+    ):
+        raise AppError("static.removed", "请先恢复已移除的素材。", ExitCode.INPUT)
+    with closing(SqliteStaticObservationStore.open(project, read_only=False)) as store:
+        result = build_static_import_result(artifact, store.publish(artifact))
+    return {
+        key: result[key]
+        for key in (
+            "runId",
+            "mediaId",
+            "collectionId",
+            "collectionSha256",
+            "observationCount",
+            "status",
+        )
+    }
+
+
 async def studio_static_observations(
     project: Path, run_id: str, start_us: int, end_us: int
 ) -> dict[str, object]:
-    store = await SqliteTimelineStore.open(project, read_only=True)
-    try:
-        timeline = await load_searchable_timeline(store, run_id)
-    finally:
-        await store.close()
+    timeline = await _timeline(project, run_id)
     asset = timeline.run.asset
     try:
         selection = SourceRange(start_us, end_us, asset.duration_us)

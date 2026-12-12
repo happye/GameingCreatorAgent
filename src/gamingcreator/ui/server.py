@@ -80,7 +80,10 @@ from gamingcreator.ui.studio_local_picker import (
     studio_project_locations,
     studio_video_locations,
 )
-from gamingcreator.ui.studio_static_observations import studio_static_observations
+from gamingcreator.ui.studio_static_observations import (
+    import_studio_observations,
+    studio_static_observations,
+)
 
 STATIC = Path(__file__).with_name("static")
 # Largest rejected request body still read before replying, so the reply is not lost.
@@ -697,6 +700,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
             length = int(self.headers["Content-Length"])
             path = urlparse(self.path).path
             body_limit = {
+                "/api/studio/import-observations": 2_101_248,
                 "/api/benchmark-step": 8_388_608,
                 # A 10 MB rule file arrives base64-encoded inside JSON.
                 "/api/creation/activity-rules": 14_680_064,
@@ -778,6 +782,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/studio/projects",
                     "/api/studio/materials",
                     "/api/studio/source-inventory",
+                    "/api/studio/import-observations",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
                     "/api/detect-shots",
@@ -1253,6 +1258,24 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(200, studio_native_videos(self.repository, value))
                 else:
                     self._json(200, studio_video_locations(self.repository, value))
+                return
+            if path == "/api/studio/import-observations":
+                if self.headers.get("Origin") is None:
+                    self._json(403, {"code": "input.origin", "message": "请从本机工作台导入。"})
+                    return
+                if (
+                    type(value) is not dict
+                    or set(value) != {"project", "run", "collectionId", "declaration"}
+                    or any(type(field) is not str or not field.strip() for field in value.values())
+                ):
+                    raise ValueError("Expected an observation declaration and scope.")
+                project = resolve_project(self.repository, value["project"])
+                result = asyncio.run(
+                    import_studio_observations(
+                        project, value["run"], value["collectionId"], value["declaration"]
+                    )
+                )
+                self._json(200, result)
                 return
             if path == "/api/studio/source-inventory":
                 if self.headers.get("Origin") is None:

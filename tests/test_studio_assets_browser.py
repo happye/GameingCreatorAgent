@@ -623,3 +623,66 @@ def test_unadded_marks_survive_reload_by_recording(assets_page):
     page.reload()
     expect(marks).to_have_text("入点 — · 出点 —")
     expect(added).to_contain_text("00:01.000 – 00:03.000")
+
+
+def test_static_import_requires_matching_source_and_refreshes_selected_range(assets_page):
+    page, _ = assets_page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    page.locator(".timeline .clip").click()
+    panel = page.locator(".saved-observations")
+    panel.locator("> summary").click()
+    panel.get_by_text("导入已有观察包").click()
+    upload = panel.get_by_label("选择静态观察包")
+    button = panel.get_by_role("button", name="核对并导入")
+    expect(button).to_be_disabled()
+    posted = []
+
+    def save(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(
+            json={
+                "runId": "first",
+                "mediaId": "media-first",
+                "collectionId": "saved1",
+                "status": "created",
+                "observationCount": 1,
+            }
+        )
+
+    page.route("**/api/studio/import-observations", save)
+    page.route(
+        "**/api/studio/saved-observations?*",
+        lambda route: route.fulfill(
+            json={
+                "runId": "first",
+                "mediaId": "media-first",
+                "startUs": 500000,
+                "endUs": 3500000,
+                "collections": [],
+            }
+        ),
+    )
+
+    def select(sha):
+        text = json.dumps(
+            dict(
+                runId="first", mediaId="media-first", collectionId="saved1", sourceSha256=sha * 64
+            ),
+            indent=2,
+        )
+        upload.set_input_files(
+            {"name": "look.json", "mimeType": "application/json", "buffer": text.encode()}
+        )
+        return text
+
+    select("b")
+    button.click()
+    expect(panel).to_contain_text("与当前录像或分析版本不符")
+    assert not posted
+    raw = select("a")
+    button.click()
+    expect(panel).to_contain_text("已导入 · saved1 · 全片 1 条")
+    expect(panel).to_contain_text("所选时段没有已保存观察")
+    assert posted == [
+        dict(project="artifacts/project", run="first", collectionId="saved1", declaration=raw)
+    ]

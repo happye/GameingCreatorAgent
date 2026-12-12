@@ -29,7 +29,7 @@ export const CAPABILITIES = [
     {id: "P016", stage: "理解与检索", name: "多帧动作与证据", summary: "检查器里看采样帧、证据时刻和事件描述。", status: "partial", go: {ws: "assets", panel: "insp", focus: ".sample-frame", fallback: ".analysis-interval"}, needs: "请在时间轴点选有采样帧的分析片段。"},
     {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "partial", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
     {id: "P018", stage: "理解与检索", name: "游戏知识库", summary: "导入 Wiki、补丁说明、截图或 PDF，起草旁白时引用。", status: "partial", go: {ws: "edit", tab: "sound", focus: ".knowledge-panel"}, needs: "打开一个方案后在检查器「声音」页"},
-    {id: "C-STAT", stage: "理解与检索", name: "静态画面观察", summary: "查看所选片段的已有观察和证据。新增观察、导入与续跑可用命令行。", status: "partial", go: {ws: "assets", panel: "insp", focus: ".saved-observations summary"}, also: {cli: "gamingcreator prepare-static-observation-generation"}, plan: "UI-C2"},
+    {id: "C-STAT", stage: "理解与检索", name: "静态画面观察", summary: "查看选段的观察和证据，导入本机观察包。新增观察和续跑可用命令行。", status: "partial", go: {ws: "assets", panel: "insp", focus: ".saved-observations summary"}, also: {cli: "gamingcreator prepare-static-observation-generation"}, plan: "UI-C2"},
     {id: "P019", stage: "创作规划", name: "一句话需求", summary: "一句话转成类型、时长、平台和受众，可再细调。", status: "partial", go: {ws: "edit", focus: "[aria-label='一句话需求']"}},
     {id: "P043", stage: "创作规划", name: "七种创作模式", summary: "玩法展示、活动投稿、攻略、解说、实况精剪、高光、广告。", status: "partial", go: {ws: "edit", focus: "[aria-label='类型']"}},
     {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "逐套预览剪法和片源，有两套后可对照差异。", status: "partial", go: {ws: "edit", focus: ".proposal-comparison", fallback: ".preview-proposal"}, needs: "先预览两套方案，才能对照差异。"},

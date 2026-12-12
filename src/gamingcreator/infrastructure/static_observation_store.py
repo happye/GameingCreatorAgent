@@ -384,12 +384,18 @@ class SqliteStaticObservationStore:
                     artifact.package.run_id, artifact.package.collection_id
                 )
                 if existing is not None:
-                    self._load_collection(artifact.package.run_id, artifact.package.collection_id)
+                    saved = self._load_collection(
+                        artifact.package.run_id, artifact.package.collection_id
+                    )
                     if _text(existing["package_sha256"]) != artifact.package_sha256:
                         raise _error(
                             "static.collection_conflict",
                             "该集合已保存不同内容；请使用新的 collectionId。",
                         )
+                    if sorted(saved.records, key=lambda row: row.observation_id) != sorted(
+                        artifact.records, key=lambda row: row.observation_id
+                    ):
+                        raise _integrity_error()
                     return "unchanged"
                 self._insert_collection(artifact)
                 self._insert_records(artifact)

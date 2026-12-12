@@ -134,6 +134,13 @@ def test_drifted_projection_cannot_hide_selected_observations(
     with pytest.raises(AppError) as caught:
         asyncio.run(studio.studio_static_observations(project, "run-1", 0, 200_000))
     assert caught.value.code == "static.integrity"
+    with pytest.raises(AppError) as repeated:
+        asyncio.run(
+            studio.import_studio_observations(
+                project, "run-1", "look-1", (tmp_path / "look-1.json").read_text(encoding="utf-8")
+            )
+        )
+    assert repeated.value.code == "static.integrity"
 
 
 def test_deleted_projection_cannot_hide_a_frame_in_signed_package(tmp_path: Path) -> None:
@@ -157,3 +164,55 @@ def test_large_results_keep_verified_prefix_and_signal_truncation(
     (collection,) = result["collections"]
     (observation,) = collection["observations"]
     assert observation["sourceTimeUs"] == 100_000
+
+
+def test_import_http_rechecks_identity_is_idempotent_and_refreshes_selection(
+    tmp_path: Path,
+) -> None:
+    import threading
+    from http.client import HTTPConnection
+
+    from gamingcreator.ui.server import create_server
+
+    project, bundle = create_project(tmp_path)
+    package = package_document(project, bundle)
+    declaration = json.dumps(package)
+    body = {
+        "project": "project",
+        "run": "run-1",
+        "collectionId": "look-1",
+        "declaration": declaration,
+    }
+    server = create_server("127.0.0.1", 0, tmp_path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    def send(data, origin=True):
+        headers = {"Content-Type": "application/json"}
+        if origin:
+            headers["Origin"] = f"http://127.0.0.1:{server.server_port}"
+        with closing(HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as client:
+            client.request("POST", "/api/studio/import-observations", json.dumps(data), headers)
+            response = client.getresponse()
+            return response.status, json.loads(response.read())
+
+    try:
+        assert send(body, False)[0] == 403
+        assert send(dict(body, collectionId="elsewhere"))[0] == 400
+        assert send(dict(body, declaration='{"runId":"run-1",' + declaration[1:]))[0] == 400
+        assert not (project / STORE_FILE_NAME).exists()
+        status, result = send(dict(body, declaration=declaration + " " * 70000))
+        assert status == 200, result
+        assert result["status"] == "created" and result["observationCount"] == len(
+            package["observations"]
+        )
+        assert "sourcePath" not in result and "provenance" not in result
+        assert send(body)[1]["status"] == "unchanged"
+        stored = asyncio.run(studio.studio_static_observations(project, "run-1", 100000, 500000))
+        assert stored["collections"][0]["collectionSha256"] == result["collectionSha256"]
+        bundle.asset.source_path.write_bytes(b"replaced")
+        assert send(body)[1]["code"] == "storage.integrity"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
