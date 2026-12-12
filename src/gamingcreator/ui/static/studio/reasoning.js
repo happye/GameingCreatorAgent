@@ -166,8 +166,7 @@ function reasoningActions(flow, editing, text, onPreview, onOverlayPreview, mode
             let result;
             try { result = await post({action: "execute_budget", preparedHash: quote.preparedHash, snapshotFingerprint: quote.snapshotFingerprint}); }
             catch (error) {
-                // A refusal (4xx) happens before anything is sent: fall back to explicit confirmation.
-                if (error.status >= 400 && error.status < 500) { markRead(quote.preparedHash); flow.update({sent: false}); throw new Error(`${error.message}（本次未发送）`); }
+                // Even a 400 can follow a paid send if saving the result failed.
                 throw new Error(`${error.message}。结果可能尚未取回，请读取本次结果，不会重复付费。`);
             }
             show(result, quote.preparedHash);

@@ -243,6 +243,36 @@ def test_within_budget_one_click_sends_and_previews(studio, monkeypatch):
     assert len(studio.transport.calls) == 1
 
 
+def test_budget_400_after_send_keeps_recovery_and_blocks_duplicate(studio, monkeypatch):
+    monkeypatch.setattr(ai_budget, "MONTHLY_CAP_CNY", Decimal(30))
+    page = studio.page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    actions = []
+
+    def fail_after_send(route):
+        action = route.request.post_data_json["action"]
+        actions.append(action)
+        if action == "execute_budget":
+            assert route.fetch().ok
+            route.fulfill(status=400, json={"message": "结果暂时不可读"})
+        else:
+            route.continue_()
+
+    page.route("**/api/creation/reasoning", fail_after_send)
+    prepare(studio)
+    expect(page.get_by_role("button", name="读取本次结果（不重新调用）")).to_be_enabled()
+    expect(page.get_by_text("本次未发送", exact=False)).to_have_count(0)
+    expect(page.get_by_label("同意本次文字发送和费用上限")).to_have_count(0)
+    page.reload()
+    page.get_by_label("创作助手模式").select_option("ai")
+    page.get_by_label("创作对话需求").fill("第二个镜头节奏太急，最后一个镜头可以去掉")
+    expect(page.get_by_role("button", name="交给 AI")).to_be_disabled()
+    page.get_by_role("button", name="读取原请求结果（不重发）").click()
+    expect(page.get_by_role("button", name="应用AI建议")).to_be_visible()
+    assert actions == ["prepare", "execute_budget", "result", "validate"]
+    assert len(studio.transport.calls) == 1
+
+
 def test_scoped_replacement_binds_selected_clip_and_discards_late_quote(studio):
     page = studio.page
     expect = pytest.importorskip("playwright.sync_api").expect
