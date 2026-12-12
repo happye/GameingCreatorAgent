@@ -11,6 +11,7 @@ import sys
 from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from typing import ClassVar
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -72,12 +73,14 @@ from gamingcreator.ui.service import (
     search_detail_payload,
 )
 from gamingcreator.ui.shots import cached_shots_payload, detect_shots_payload
+from gamingcreator.ui.studio_inventory import project_inventory
 from gamingcreator.ui.studio_local_picker import (
     create_studio_project,
     studio_native_videos,
     studio_project_locations,
     studio_video_locations,
 )
+from gamingcreator.ui.studio_static_observations import studio_static_observations
 
 STATIC = Path(__file__).with_name("static")
 # Largest rejected request body still read before replying, so the reply is not lost.
@@ -105,6 +108,14 @@ ASSETS = {
     "/assets/proxy-space.js": ("proxy-space.js", "text/javascript; charset=utf-8"),
     "/assets/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/assets/studio/main.js": ("studio/main.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/source-inventory.js": (
+        "studio/source-inventory.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/studio/saved-observations.js": (
+        "studio/saved-observations.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/source-filmstrip.js": (
         "studio/source-filmstrip.js",
         "text/javascript; charset=utf-8",
@@ -343,6 +354,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
     analysis_jobs: AnalysisJobs
     asr_words_jobs: AsrWordsJobs
     benchmark_workflows: BenchmarkWorkflows
+    source_inventory_lock: Lock
 
     def log_message(self, format: str, *args: object) -> None:
         return
@@ -651,6 +663,30 @@ class InspectionHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:  # noqa: N802 - stdlib handler name
         self.do_GET()
 
+    def _source_inventory(self, value: object) -> None:
+        if (
+            type(value) is not dict
+            or set(value) != {"project", "runIds"}
+            or type(value["project"]) is not str
+            or not value["project"].strip()
+            or type(value["runIds"]) is not list
+            or not value["runIds"]
+            or any(type(run) is not str or not run for run in value["runIds"])
+            or len(set(value["runIds"])) != len(value["runIds"])
+        ):
+            raise ValueError("Expected a project and distinct registered runs.")
+        project = resolve_project(self.repository, value["project"])
+        if not self.source_inventory_lock.acquire(blocking=False):
+            self._json(
+                409, {"code": "inventory.busy", "message": "另一份素材盘点正在运行，请稍后再试。"}
+            )
+            return
+        try:
+            result = asyncio.run(project_inventory(project, self.repository, value["runIds"]))
+        finally:
+            self.source_inventory_lock.release()
+        self._json(200, result)
+
     def do_POST(self) -> None:  # noqa: N802 - stdlib handler name
         try:
             if (
@@ -741,6 +777,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/studio/native-videos",
                     "/api/studio/projects",
                     "/api/studio/materials",
+                    "/api/studio/source-inventory",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
                     "/api/detect-shots",
@@ -1217,6 +1254,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 else:
                     self._json(200, studio_video_locations(self.repository, value))
                 return
+            if path == "/api/studio/source-inventory":
+                if self.headers.get("Origin") is None:
+                    self._json(403, {"code": "input.origin", "message": "请从本机工作台盘点素材。"})
+                    return
+                self._source_inventory(value)
+                return
             if path == "/api/studio/materials":
                 if self.headers.get("Origin") is None:
                     self._json(403, {"code": "input.origin", "message": "请从本机工作台操作素材。"})
@@ -1562,6 +1605,26 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path in self.static_assets:
                 content, mime = self.static_assets[path]
                 self._send(200, content, mime)
+                return
+            if path == "/api/studio/saved-observations":
+                query = _query(self.path)
+                if (
+                    set(query) != {"project", "run", "startUs", "endUs"}
+                    or not query["project"].strip()
+                    or not query["run"]
+                    or any(
+                        not (value.isascii() and value.isdecimal() and len(value) <= 16)
+                        for value in (query["startUs"], query["endUs"])
+                    )
+                ):
+                    raise ValueError("Expected a registered run and source time range.")
+                project = resolve_project(self.repository, query["project"])
+                result = asyncio.run(
+                    studio_static_observations(
+                        project, query["run"], int(query["startUs"]), int(query["endUs"])
+                    )
+                )
+                self._json(200, result)
                 return
             if path in {"/api/proxy-space", "/api/proxy-space.json", "/api/proxy-space.csv"}:
                 if urlparse(self.path).query:
@@ -2268,6 +2331,7 @@ def create_server(host: str, port: int, repository: Path) -> ThreadingHTTPServer
             "analysis_jobs": analyses,
             "asr_words_jobs": words,
             "benchmark_workflows": workflows,
+            "source_inventory_lock": Lock(),
         },
     )
     server = WorkspaceServer((host, port), handler)

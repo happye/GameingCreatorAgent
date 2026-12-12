@@ -15,6 +15,8 @@ import {ManualSelection} from "./manual-selection.js";
 import {BatchAnalysis} from "./batch-analysis.js";
 import {ProjectCoverageGaps} from "./analysis.js";
 import {EventDetailCheck} from "./search-detail-check.js";
+import {SavedObservations} from "./saved-observations.js";
+import {SourceInventory} from "./source-inventory.js";
 import {ProxyBatchTools} from "./proxy-batch.js";
 import {PanelResizers} from "./panel-layout.js";
 import {PublishWorkspace} from "./publish.js";
@@ -776,7 +778,7 @@ function App() {
         ${visits.current.areas.has("assets") && html`<${WorkspacePage} key="assets" id="assets" active=${workspace === "assets"}>
             <div class=${work + " assets-work"}>
                 <${Bin} key=${project} project=${project} runs=${activeRuns} removedRuns=${removedRuns} onMaterialChange=${changeMaterial}
-                    hiddenImports=${hiddenImports} onImportChange=${changeImport}
+                    hiddenImports=${hiddenImports} onImportChange=${changeImport} onInventoryPreview=${showTranscript}
                     runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
                         <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
@@ -945,7 +947,7 @@ function videoFacts({width, height, durationSeconds, sizeBytes}) {
     return [`${shape} ${width}×${height}`, clock, sizeBytes ? `${(sizeBytes / 1048576).toFixed(1)} MB` : null].filter(Boolean).join(" · ");
 }
 
-function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, hidden, top, filterControls}) {
+function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, onInventoryPreview, hidden, top, filterControls}) {
     const [confirming, setConfirming] = useState(null);
     const [busy, setBusy] = useState(false);
     const [materialMessage, setMaterialMessage] = useState(null);
@@ -962,6 +964,7 @@ function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMater
     };
     const groups = Object.keys(KIND).map((kind) => [kind, works.filter((job) => job.kind === kind)]).filter(([, list]) => list.length);
     const active = groupRecordings(runs), removed = groupRecordings(removedRuns);
+    const inventoryRuns = active.map(group => group.runs.find(run => run.completedEligible) || group.runs[0]);
     const registeredIds = new Set([...runs, ...removedRuns].map(run => run.id));
     for (const item of hiddenImports) registeredIds.add(item.runId);
     const hiddenCount = removed.length + hiddenImports.length;
@@ -977,6 +980,8 @@ function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMater
                 <button class="btn ghost" type="button" title="勾选多段录像，确认后按顺序分析" onClick=${onBatch}>批量分析</button>
                 <button class="btn ghost" type="button" title="查看导入任务和历史" onClick=${onHistory}>导入记录</button>
             </div>`}
+            ${project && html`<${SourceInventory} key=${JSON.stringify(inventoryRuns.map(run => [run.id, run.sourceSha256]))}
+                project=${project} runs=${inventoryRuns} onSelect=${setRunId} onPreview=${onInventoryPreview} />`}
             <div class="section-label">原始录像（${active.length} 个文件${importing.length ? ` · 另有 ${importing.length} 个${importProgress.live ? "导入中" : "待处理"}` : ""}）</div>
             <div class="recordings-list">${registering.map(name => html`<div class="row"><span class="name">${name}</span><span class="meta">正在登记</span></div>`)}
                 ${active.map(group => html`<${Recording} key=${group.key} group=${group} runId=${runId} onSelect=${setRunId}
@@ -1246,6 +1251,10 @@ function Inspector({project, view, selected, run, hidden, inBasket, onBasket, on
         <div class="panel-head">检查器</div>
         <div class="panel-body">
             ${manualSelection}
+            ${project && html`<${SavedObservations}
+                key=${JSON.stringify([project, run?.id, run?.sourceSha256, selected?.startUs, selected?.endUs])}
+                project=${project} run=${run} selected=${selected} clock=${sourceClock} onSeek=${onSeekEvidence}
+                timecode=${timecode} options=${view?.detailQueryOptions} />`}
             ${Array.isArray(view?.visionWindowReuse) && view.visionWindowReuse.length > 0 && html`
                 <div class="field"><div class="k">复用的视觉窗口</div>
                     <ul class="facts">${view.visionWindowReuse.map(({sourceRunId, windows}) => html`

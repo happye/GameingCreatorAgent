@@ -17,7 +17,7 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
     page.get_by_title("显示或隐藏检查器").click()
     page.get_by_role("tab", name="总览", exact=True).click()
     expect(page.locator(".cap")).to_have_count(46)
-    expect(page.locator(".hub-stats")).to_contain_text("3 项仅命令行")
+    expect(page.locator(".hub-stats")).to_contain_text("1 项仅命令行")
     page.locator('[data-capability="P017"] button').click()
     mode = page.get_by_label("搜索方式", exact=True)
     expect(mode).to_have_value("detail")
@@ -59,14 +59,29 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
         batch = page.get_by_role("dialog", name="批量分析")
         expect(batch).to_be_visible()
         batch.get_by_role("button", name="关闭", exact=True).click()
-    for cap, command in [
-        ("C-INV", "gamingcreator inventory-sources"),
-        ("C-STAT", "gamingcreator prepare-static-observation-generation"),
-        ("P039", "scripts/build-app.ps1"),
-    ]:
+    palette(page, "P039").press("Enter")
+    expect(page.locator(".palette-route")).to_contain_text("scripts/build-app.ps1")
+    page.keyboard.press("Escape")
+    assert not studio.ctx.transport.calls
+
+
+def test_hub_and_palette_reveal_material_tools(studio):  # noqa: F811
+    page, expect = studio.page, studio.expect
+    page.get_by_title("显示或隐藏素材箱").click()
+    page.get_by_title("显示或隐藏检查器").click()
+    for cap, selector in (("C-INV", ".source-inventory"), ("C-STAT", ".saved-observations")):
+        page.get_by_role("tab", name="总览", exact=True).click()
+        card = page.locator(f'[data-capability="{cap}"]')
+        if cap == "C-STAT":
+            expect(card.locator(".cap-cli")).to_contain_text(
+                "prepare-static-observation-generation"
+            )
+        card.get_by_role("button", name="打开").click()
+        summary = page.locator(f"{selector} > summary")
+        expect(summary).to_be_focused()
+        page.get_by_role("tab", name="总览", exact=True).click()
         palette(page, cap).press("Enter")
-        expect(page.locator(".palette-route")).to_contain_text(command)
-        page.keyboard.press("Escape")
+        expect(summary).to_be_focused()
     assert not studio.ctx.transport.calls
 
 

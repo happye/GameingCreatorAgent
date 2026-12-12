@@ -1,0 +1,159 @@
+"""Studio reads saved, verified static collections in original source time."""
+
+import asyncio
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from test_static_observations import (
+    collection_artifact,
+    create_project,
+    default_observations,
+    package_document,
+    write_json,
+)
+
+from gamingcreator.domain.errors import AppError
+from gamingcreator.domain.media import MediaPreprocessingResult
+from gamingcreator.infrastructure.static_observation_store import (
+    STORE_FILE_NAME,
+    SqliteStaticObservationStore,
+)
+from gamingcreator.ui import studio_static_observations as studio
+
+
+def _save(
+    project: Path, bundle: MediaPreprocessingResult, *, collection_id: str = "look-1"
+) -> None:
+    observations = default_observations(bundle) + [
+        {"localObservationId": "obs-2", "evidenceId": bundle.images[1].evidence_id, "actors": []}
+    ]
+    package = package_document(
+        project, bundle, collection_id=collection_id, observations=observations
+    )
+    del package["pipelineHash"]  # This optional field was absent in older imports.
+    package["provenance"] = {
+        "sourceNote": str(bundle.asset.source_path),
+        "sourcePayloadVersion": "fixture-source-v1",
+        "sourcePayloadSha256": "c" * 64,
+    }
+    package_path = project.parent / f"{collection_id}.json"
+    write_json(package_path, package)
+    artifact = collection_artifact(project, package_path)
+    with closing(SqliteStaticObservationStore.open(project, read_only=False)) as store:
+        assert store.publish(artifact) == "created"
+
+
+def test_missing_store_is_an_empty_read_without_creating_files(tmp_path: Path) -> None:
+    project, _ = create_project(tmp_path)
+    result = asyncio.run(studio.studio_static_observations(project, "run-1", 100_000, 500_000))
+    assert result == {
+        "runId": "run-1",
+        "mediaId": "media-1",
+        "startUs": 100_000,
+        "endUs": 500_000,
+        "collections": [],
+        "truncated": False,
+    }
+    assert list(project.glob(f"{STORE_FILE_NAME}*")) == []
+
+
+@pytest.mark.parametrize("start,end", [(-1, 1), (100_000, 100_000), (0, 2_000_001), (False, 1)])
+def test_range_must_be_a_valid_exact_source_interval(tmp_path: Path, start: int, end: int) -> None:
+    project, _ = create_project(tmp_path)
+    with pytest.raises(AppError, match="原片时钟范围"):
+        asyncio.run(studio.studio_static_observations(project, "run-1", start, end))
+
+
+def test_old_collection_keeps_identity_and_exact_half_open_range(tmp_path: Path) -> None:
+    project, bundle = create_project(tmp_path)
+    _save(project, bundle)
+    result = asyncio.run(studio.studio_static_observations(project, "run-1", 100_000, 500_000))
+    (collection,) = result["collections"]
+    assert collection["collectionId"] == "look-1"
+    assert collection["model"] is None
+    assert collection["provenance"] == {
+        "sourcePayloadVersion": "fixture-source-v1",
+        "sourcePayloadSha256": "c" * 64,
+    }
+    (observation,) = collection["observations"]
+    assert observation["observationId"].startswith("static-")
+    assert observation["evidenceId"] == bundle.images[0].evidence_id
+    assert observation["sourceTimeUs"] == 100_000
+    (actor,) = observation["actors"]
+    assert actor["actorId"] == "actor-a"
+    assert {attribute["kind"] for attribute in actor["attributes"]} == {
+        "hair_color",
+        "clothing_color",
+        "clothing_shape",
+        "held_shape",
+        "held_class",
+    }
+    assert "source.fixture" not in json.dumps(result)
+    assert "frame-0.png" not in json.dumps(result)
+    excluded = asyncio.run(studio.studio_static_observations(project, "run-1", 100_001, 500_000))
+    assert excluded["collections"] == []
+
+
+def test_run_scope_and_current_source_integrity(tmp_path: Path) -> None:
+    project, bundle = create_project(tmp_path)
+    _save(project, bundle)
+    create_project(tmp_path, "run-2")
+    result = asyncio.run(studio.studio_static_observations(project, "run-2", 0, 500_000))
+    assert result["collections"] == []
+    bundle.asset.source_path.write_bytes(b"replacement source")
+    with pytest.raises(AppError) as caught:
+        asyncio.run(studio.studio_static_observations(project, "run-1", 0, 500_000))
+    assert caught.value.code == "storage.integrity"
+
+
+def test_changed_evidence_bytes_are_refused(tmp_path: Path) -> None:
+    project, bundle = create_project(tmp_path)
+    _save(project, bundle)
+    bundle.images[0].path.write_bytes(b"replacement frame")
+    with pytest.raises(AppError) as caught:
+        asyncio.run(studio.studio_static_observations(project, "run-1", 0, 500_000))
+    assert caught.value.code == "storage.integrity"
+
+
+@pytest.mark.parametrize(
+    "column,value", [("source_time_us", 900_000), ("evidence_id", "run-2:wrong")]
+)
+def test_drifted_projection_cannot_hide_selected_observations(
+    tmp_path: Path, column: str, value: str | int
+) -> None:
+    project, bundle = create_project(tmp_path)
+    _save(project, bundle)
+    with closing(sqlite3.connect(project / STORE_FILE_NAME)) as connection, connection:
+        connection.execute(
+            f"UPDATE static_observations SET {column}=? WHERE local_observation_id='obs-1'",
+            (value,),
+        )
+    with pytest.raises(AppError) as caught:
+        asyncio.run(studio.studio_static_observations(project, "run-1", 0, 200_000))
+    assert caught.value.code == "static.integrity"
+
+
+def test_deleted_projection_cannot_hide_a_frame_in_signed_package(tmp_path: Path) -> None:
+    project, bundle = create_project(tmp_path)
+    _save(project, bundle)
+    with closing(sqlite3.connect(project / STORE_FILE_NAME)) as connection, connection:
+        connection.execute("DELETE FROM static_observations WHERE local_observation_id='obs-1'")
+    with pytest.raises(AppError) as caught:
+        asyncio.run(studio.studio_static_observations(project, "run-1", 0, 200_000))
+    assert caught.value.code == "static.integrity"
+
+
+def test_large_results_keep_verified_prefix_and_signal_truncation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, bundle = create_project(tmp_path)
+    _save(project, bundle)
+    monkeypatch.setattr(studio, "_RESPONSE_OBSERVATIONS", 1)
+    result = asyncio.run(studio.studio_static_observations(project, "run-1", 0, 600_000))
+    assert result["truncated"] is True
+    (collection,) = result["collections"]
+    (observation,) = collection["observations"]
+    assert observation["sourceTimeUs"] == 100_000

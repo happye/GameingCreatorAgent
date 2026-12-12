@@ -63,7 +63,7 @@ def assets_page(service, monkeypatch, tmp_path, request):  # noqa: F811
             "completedEligible": identity != "failed",
             "status": "failed" if identity == "failed" else "completed",
             "durationUs": clock["durationUs"],
-            **({"sourceClock": clock} if kind == "removal" else {}),
+            **({"sourceClock": clock} if kind in {"removal", "inventory"} else {}),
         }
         for identity, title, sha in (
             ("a" * 32 if kind == "marks" else "first", "甲游戏PV", "a"),
@@ -229,6 +229,126 @@ def test_recordings_deduplicate_search_scope_and_keep_selected_ranges(assets_pag
     assert posted[0]["clipRanges"] == [
         {"runId": "first", "eventId": "first:m:event:0", "startUs": 0, "endUs": 4_000_000}
     ]
+
+
+def test_saved_observation_seeks_selected_recording_and_clears_on_switch(assets_page):
+    page, _ = assets_page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    observation = {
+        "observationId": "frame1",
+        "evidenceId": "ev1",
+        "sourceTimeUs": 2_400_000,
+        "actors": [
+            {
+                "actorId": "hero",
+                "attributes": [{"kind": "color", "value": "blue", "status": "uncertain"}],
+            }
+        ],
+    }
+    collection = {
+        "collectionId": "saved1",
+        "collectionSha256": "c" * 64,
+        "provenance": {"sourcePayloadVersion": "v1"},
+        "observations": [observation],
+    }
+    response = {
+        "runId": "first",
+        "mediaId": "media-first",
+        "startUs": 500_000,
+        "endUs": 3_500_000,
+        "collections": [collection],
+    }
+    endpoint = "**/api/studio/saved-observations?*"
+    page.route(endpoint, lambda route: route.fulfill(json=response))
+    expect(page.locator(".viewer")).to_have_attribute("data-source-clock", "ready")
+    page.locator(".timeline .clip").click()
+    panel = page.locator(".saved-observations")
+    panel.locator("> summary").click()
+    with page.expect_request(endpoint) as lookup:
+        panel.get_by_role("button", name="查已有观察").click()
+    assert parse_qs(urlsplit(lookup.value.url).query) == {
+        "project": ["artifacts/project"],
+        "run": ["first"],
+        "startUs": ["500000"],
+        "endUs": ["3500000"],
+    }
+    expect(panel).to_contain_text("不确定 · color · blue")
+    link = panel.get_by_role("link", name="查看证据图")
+    assert parse_qs(urlsplit(link.get_attribute("href")).query)["id"] == ["ev1"]
+    panel.get_by_role("button", name="定位原片").click()
+    page.wait_for_function(
+        "() => Math.abs(document.querySelector('.viewer video').currentTime - 2.4) < 0.05"
+    )
+    page.locator(".recording > button.row").filter(has_text="乙游戏实机").click()
+    page.locator(".timeline .clip").click()
+    expect(panel).not_to_contain_text("saved1")
+    expect(panel.locator("a")).to_have_count(0)
+
+
+@pytest.mark.parametrize("assets_page", ["inventory"], indirect=True)
+def test_inventory_respects_recording_selection_and_previews_shared_frames(assets_page):
+    page, _ = assets_page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    endpoint = "**/api/studio/source-inventory"
+    shared = {
+        "runA": "first",
+        "runB": "second",
+        "matchedFramesA": 2,
+        "aFirstSeconds": 1,
+        "aLastSeconds": 2,
+        "bFirstSeconds": 4,
+        "bLastSeconds": 5,
+    }
+
+    def inventory(route):
+        ids = route.request.post_data_json["runIds"]
+        sources = [
+            {
+                "runId": run,
+                "name": run,
+                "durationUs": 8_000_000,
+                "byteSize": 1024,
+                "video": {"width": 64, "height": 48},
+            }
+            for run in ids
+        ]
+        route.fulfill(
+            json={
+                "runIds": ids,
+                "sources": sources,
+                "shared": [shared] if len(ids) == 2 else [],
+                "duplicates": [],
+                "failed": [],
+                "notComparable": [],
+            }
+        )
+
+    page.route(endpoint, inventory)
+    panel = page.locator(".source-inventory")
+    panel.locator("> summary").click()
+    expect(panel.get_by_role("checkbox")).to_have_count(2)
+    second = panel.get_by_role("checkbox", name="乙游戏实机")
+    second.uncheck()
+    scan = panel.get_by_role("button", name="开始本机盘点")
+    with page.expect_request(endpoint) as single:
+        scan.click()
+    assert single.value.post_data_json == {"project": "artifacts/project", "runIds": ["first"]}
+    expect(panel.get_by_role("status")).to_contain_text("已读 1 / 1")
+    second.check()
+    expect(panel.locator(".inventory-report")).to_have_count(0)
+    with page.expect_request(endpoint) as both:
+        scan.click()
+    assert both.value.post_data_json["runIds"] == ["first", "second"]
+    for title, run, start in (("乙游戏实机", "second", 4), ("甲游戏PV", "first", 1)):
+        panel.get_by_role("button", name=f"回看 {title}").click()
+        page.wait_for_function(
+            """([run, start]) => {
+                const v = document.querySelector('.viewer video');
+                return v?.currentSrc && new URL(v.currentSrc).searchParams.get('run') === run
+                    && !v.seeking && Math.abs(v.currentTime - start) < 0.35;
+            }""",
+            arg=[run, start],
+        )
 
 
 @pytest.mark.parametrize("assets_page", ["removal"], indirect=True)

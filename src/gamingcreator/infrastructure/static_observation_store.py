@@ -1,10 +1,11 @@
 """Independent project-local SQLite store for immutable imported static collections."""
 
 import hashlib
+import json
 import re
 import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Generator, Iterator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -25,6 +26,7 @@ from gamingcreator.domain.static_observations import (
     observation_id,
     package_sha256,
 )
+from gamingcreator.domain.time import SourceRange
 from gamingcreator.infrastructure.static_observation_codec import loads_static_package
 
 STORE_FILE_NAME = "static-observations.sqlite3"
@@ -190,7 +192,7 @@ def _store_path(project: Path) -> Path:
 
 
 class SqliteStaticObservationStore:
-    """One explicit (runId, collectionId) lookup at a time; no cross-collection fallback."""
+    """Read immutable collections within an explicit run."""
 
     def __init__(self, project: Path, *, read_only: bool) -> None:
         self.project = _resolve_project(project, create=not read_only)
@@ -405,6 +407,45 @@ class SqliteStaticObservationStore:
             return self._load_collection(run_id, collection_id)
         except AppError:
             raise
+        except sqlite3.Error as error:
+            raise _error("static.database", "静态观察库读取失败。") from error
+
+    def collections_for_range(
+        self, run_id: str, source_range: SourceRange, evidence_ids: tuple[str, ...]
+    ) -> Generator[StoredStaticCollection]:
+        # Either projection can identify a candidate. The caller verifies both against
+        # registered evidence before showing it, even if the other projection drifted.
+        try:
+            with closing(
+                self._db.execute(
+                    """
+                WITH selected AS (SELECT value FROM json_each(:ids)),
+                candidates AS (
+                SELECT collection_id, source_time_us FROM static_observations
+                WHERE run_id=:run AND (
+                    (source_time_us>=:start AND source_time_us<:end)
+                    OR evidence_id IN selected
+                )
+                UNION ALL
+                SELECT collection_id, NULL FROM static_collections AS c
+                WHERE run_id=:run AND EXISTS (
+                    SELECT 1 FROM json_each(c.canonical_payload, '$.observations') AS obs
+                    WHERE json_extract(obs.value, '$.evidenceId') IN selected
+                )
+                )
+                SELECT collection_id FROM candidates
+                GROUP BY collection_id ORDER BY min(source_time_us), collection_id
+                """,
+                    {
+                        "run": run_id,
+                        "start": source_range.start_us,
+                        "end": source_range.end_us,
+                        "ids": json.dumps(evidence_ids),
+                    },
+                )
+            ) as cursor:
+                for row in cursor:
+                    yield self._load_collection(run_id, _text(row["collection_id"]))
         except sqlite3.Error as error:
             raise _error("static.database", "静态观察库读取失败。") from error
 

@@ -689,7 +689,11 @@
             "name": "人物、持有物与静态画面核对",
             "first_product": false,
             "delivery_status": "partial",
-            "implementation_evidence": [],
+            "implementation_evidence": [
+                "tests/test_studio_static_observations.py",
+                "tests/test_studio_assets_browser.py",
+                "docs/exec-plans/studio-feature-connection.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",

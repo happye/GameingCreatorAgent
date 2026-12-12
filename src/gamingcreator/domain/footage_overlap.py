@@ -279,7 +279,6 @@ def find_shared_offsets(
     size = len(a) + len(b) - 1
     compared = [0] * size
     matched = [0] * size
-    hits: dict[int, list[tuple[int, int]]] = {}
     limit = settings.max_distance
     for i, hash_a in a_items:
         row = i + base
@@ -288,7 +287,6 @@ def find_shared_offsets(
             compared[k] += 1
             if (hash_a ^ hash_b).bit_count() <= limit:
                 matched[k] += 1
-                hits.setdefault(k, []).append((i, j))
     total_pairs = len(a_items) * len(b_items)
     background = min(max(sum(matched) / total_pairs, settings.background_floor), 1.0)
     radius = settings.merge_radius
@@ -320,10 +318,16 @@ def find_shared_offsets(
     b_ranges: list[tuple[int, int]] = []
     rate = settings.samples_per_second
     for corrected, _, k, window_compared, window_matched in candidates:
+        # Reconstruct only significant offsets. Repeated menu frames can otherwise
+        # retain millions of pairs even when no offset passes the background test.
         pairs = [
-            pair
+            (i, j)
             for neighbour in range(max(0, k - radius), min(size, k + radius + 1))
-            for pair in hits.get(neighbour, ())
+            if matched[neighbour]
+            for i, hash_a in a_items
+            if 0 <= (j := i + base - neighbour) < len(b)
+            and (candidate_hash := b[j]) is not None
+            and (hash_a ^ candidate_hash).bit_count() <= limit
         ]
         groups = _clusters(list({i for i, _ in pairs}), settings.cluster_gap)
         cluster = max(groups, key=lambda group: (len(group), -group[0]))

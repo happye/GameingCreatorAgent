@@ -156,6 +156,13 @@ details.group > summary::-webkit-details-marker { display: none; }
 details.group > summary::before { content: ""; width: 6px; height: 6px; border: solid var(--ink-3); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s var(--ease); margin-right: 2px; }
 details.group[open] > summary::before { transform: rotate(45deg); }
 details.group > summary:hover { color: var(--ink-1); }
+.source-inventory, .saved-observations { min-width: 0; overflow-wrap: anywhere; }
+.source-inventory fieldset { display: grid; gap: 6px; min-width: 0; margin: 0 var(--s-2); padding: var(--s-2); border: 1px solid var(--line); border-radius: var(--r-2); }
+.source-inventory legend { color: var(--ink-2); padding: 0 4px; }
+.inventory-report, .saved-observations > :not(summary) { margin: var(--s-2) var(--s-3); }
+.inventory-report .btn, .source-inventory .check { white-space: normal; width: 100%; text-align: left; height: auto; overflow-wrap: anywhere; }
+.inventory-report .btn { display: grid; justify-items: start; gap: 3px; }
+.inventory-report small { color: var(--ink-2); font-weight: normal; }
 
 /* Rows (bin lists) */
 .row {
