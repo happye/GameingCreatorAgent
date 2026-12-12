@@ -15,8 +15,8 @@ window.PROGRESS_DATA = {
   "planned": 55,
   "delivery": {
    "delivered": 12,
-   "partial": 40,
-   "not_started": 3
+   "partial": 41,
+   "not_started": 2
   },
   "changes": {
    "retained": 35,
@@ -1723,15 +1723,17 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
    "first": false,
-   "delivery": "not_started",
+   "delivery": "partial",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "先用离线任务验证检索、复看、取消和版本冲突。独立原型未接入 Studio。",
-   "evidence": [],
-   "done": "",
-   "todo": "先用离线任务验证检索、复看、取消和版本冲突。独立原型未接入 Studio。",
-   "updated": "",
+   "remaining": "现支持两条录像、两个关键词、三镜交叉与第二镜缩短。待接入已有版本和旁白锁定、覆盖判断、局部修正与多步恢复。",
+   "evidence": [
+    "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md."
+   ],
+   "done": "素材页或 Ctrl+K 打开跨录像试剪。两段录像按关键词找三镜，核对采样帧后可回看，选用后进入剪辑。实拍已导出 7 秒。",
+   "todo": "现支持两条录像、两个关键词、三镜交叉与第二镜缩短。待接入已有版本和旁白锁定、覆盖判断、局部修正与多步恢复。",
+   "updated": "2026-12-12",
    "sprints": []
   },
   {
@@ -1893,8 +1895,8 @@ window.PROGRESS_DATA = {
    {
     "id": "2",
     "name": "受限导演试剪",
-    "status": "todo",
-    "note": "用同一跨录像任务先验证检索、复看、提案和预览。"
+    "status": "active",
+    "note": "选两段已分析录像，按关键词查找并回看三镜，确认后建方案。已验 7 秒实拍导出。待接已有版本、旁白锁定和范围判断。"
    },
    {
     "id": "3",
@@ -2977,7 +2979,7 @@ window.PROGRESS_DATA = {
   "V3.1 范围复核后，新增跟踪批量分析恢复、多步导演、先稿找片和锁定局改。P020 缩为活动备忘。P014 原搜索证据保留，扩展时间定位后按部分实现统计。开发总览可按批次、新列和调整筛选。",
   "第 1.1 项进行中。总览与 Ctrl+K 已接通搜索模式、侧栏和预填确认。Edge 逐张核对 46 项，16 项受当前素材、方案或发布包条件限制。旧浏览器失败已定向复验通过。未新增人工验收。",
   "第 1.2 项已验实拍准备期间移除、重开和恢复预览。同源重复导入可单独移除。P052 新批次可重启回看与核对费用，旧批次顺序无法补建。两段原片时间轴及《异人之下》29/30 保留后继续检索已验。补齐仅模拟。《蓝色星原：旅谣》真实接续仍待确认。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。",
-  "第 1.3 项的[离线恢复试验](docs/exec-plans/studio-review-v3.1.md)已验证撤权、并发发送、二次中断、旧记录回读与迟到结果。单轮剪辑助手可取消准备、停止等待、保留草稿并取回原结果。同一父版本同方案的并发保存已接通差异提示、当前标签页恢复与明确另存。[离线多步演练](scripts/spikes/README.md#e2-monitor)已验四个场景、历史回看与重开。真实跨录像多步试剪仍待开发。",
+  "第 1.3 项的[离线恢复试验](docs/exec-plans/studio-review-v3.1.md)已验证撤权、并发发送、二次中断、旧记录回读与迟到结果。单轮剪辑助手可取消准备、停止等待、保留草稿并取回原结果。同一父版本同方案的并发保存已接通差异提示、当前标签页恢复与明确另存。[离线多步演练](scripts/spikes/README.md#e2-monitor)已验四个场景、历史回看与重开。第 2 批 P053 已接通两段录像本机交叉试剪，选用后导出 7 秒。既有旁白锁定与最后一次判定待做。",
   "第 1.4 项已从素材箱实拍验证共用画面双向回看。检查器支持按原片时段查询已有静态观察、定位和查看证据，重新策划可查看候选覆盖并回素材继续找，可导入观察包并从选段勾选特征查找全片同集合的其他帧。单帧观察已离线走通报价、授权确认、重开恢复与集合占用保护。三段实拍联合检索已计时，五条查询在改动前后的排名一致。自动改稿遇到 400 仍可重读原请求。"
  ],
  "sprints": [

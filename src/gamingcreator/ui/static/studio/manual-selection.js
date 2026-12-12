@@ -70,7 +70,7 @@ export function useManualPlan(project, game, clips, onOpen) {
             }
         }
     };
-    return {busy, message, submit};
+    return {busy, message, submit, clearMessage: () => setMessage("")};
 }
 
 export function ManualSelection({project, game, run, runs, clock, ready, capture, timecode, onOpen}) {

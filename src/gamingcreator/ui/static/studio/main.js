@@ -11,6 +11,7 @@ import {ImportRecordings, NewStudioProject, OpenStudioProject, SelectedAnalysis}
 import {LocalShotSegments, ShotMarkers, ShotStatus, useShotBoundaries} from "./shot-boundaries.js";
 import {SourceFilmstrip} from "./source-filmstrip.js";
 import {FrameText} from "./frame-text.js";
+import {Crosscut} from "./crosscut.js";
 import {ManualSelection} from "./manual-selection.js";
 import {BatchAnalysis} from "./batch-analysis.js";
 import {ProjectCoverageGaps} from "./analysis.js";
@@ -808,6 +809,8 @@ function App() {
                     runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
                     top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
                         <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
+                        ${project && html`<${Crosscut} key=${project} project=${project} game=${game}
+                            runs=${activeRuns} onShow=${showEvent} onOpen=${openManualPlan} />`}
                         <${FrameText} project=${project} view=${analysisView ? sourceView : null} seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <${ProxyBatchTools} project=${project} runs=${activeRuns} currentRun=${currentRun}

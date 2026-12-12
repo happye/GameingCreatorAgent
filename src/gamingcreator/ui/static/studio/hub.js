@@ -38,6 +38,7 @@ export const CAPABILITIES = [
     {id: "M-MAN", stage: "创作规划", name: "手动选段直接剪辑", summary: "不分析也能标入出点、排序后直接出片。", status: "ready", go: {ws: "assets", focus: "#manual-selection, [aria-controls='manual-selection']"}, needs: "先选中录像"},
     {id: "F008", stage: "创作规划", name: "片段篮", summary: "把搜到或选中的片段放进篮里，只用篮里的片段生成方案。", status: "delivered", go: {ws: "assets", focus: ".basket"}},
     {id: "P027", stage: "剪辑制作", name: "镜头编辑", summary: "裁剪、换镜、调速、转场，拖动时间轴，随时撤销。", status: "partial", go: {ws: "edit", tab: "shot", focus: "[aria-label='镜头编辑']"}, needs: "打开一个方案或剪辑版本"},
+    {id: "P053", stage: "剪辑制作", name: "跨录像试剪", summary: "选两段录像，用已有描述找画面，核对三个镜头后再开始剪辑。", status: "partial", go: {ws: "assets", focus: "#crosscut-open"}, needs: "两段不同的已分析录像"},
     {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机免费预览，确认后应用。", status: "partial", go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
     {id: "P-AI", stage: "剪辑制作", name: "AI 换镜、插入与组合剪辑", summary: "按描述换镜或插入片段，预算内自动，应用前可预览。", status: "partial", go: {ws: "edit", mode: "ai", focus: "[aria-label='创作助手模式']"}, needs: "打开一个方案"},
     {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "partial", go: {ws: "edit", focus: ".export-movie"}, needs: "打开一个方案"},
@@ -243,7 +244,7 @@ export function CommandPalette({project, onClose, onGo}) {
                 <code class="cap-cli">${info.cli}</code>未执行命令。</div>`
                 : route && html`<div class="palette-route">${entries[index]?.cap ? "打开功能或查看使用条件" : route.kind === "choose" ? route.label : "只填入文字，不自动执行"}</div>`}
             <ul role="listbox">${entries.map((entry, i) => html`<li key=${entry.key}>
-                <button type="button" role="option" aria-selected=${i === index} onMouseEnter=${() => setIndex(i)} onClick=${() => choose(entry)}>
+                <button type="button" role="option" aria-selected=${i === index} onMouseMove=${event => { if (event.movementX || event.movementY) setIndex(i); }} onClick=${() => choose(entry)}>
                     <span>${entry.title}<small>${entry.hint}</small></span>${entry.cap?.status === "cli" ? html`<span class="badge bad">仅命令行</span>` : null}
                 </button></li>`)}</ul>
             <div class="palette-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></div>

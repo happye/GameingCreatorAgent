@@ -183,7 +183,7 @@ function PreparationHistory({catalog, job, disabled, onResume, onPreview, read, 
 }
 
 
-function ProjectDialog({title, onClose, closeDisabled, children}) {
+export function ProjectDialog({title, onClose, closeDisabled, children}) {
     const dialog = useRef(null);
     useEffect(() => { dialog.current?.showModal(); }, []);
     return html`<dialog class="project-dialog" ref=${dialog} aria-label=${title}

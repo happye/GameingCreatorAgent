@@ -1518,13 +1518,15 @@
             "group": "C",
             "name": "跨录像多步导演试剪",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "partial",
+            "implementation_evidence": [
+                "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md."
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "先用离线任务验证检索、复看、取消和版本冲突。独立原型未接入 Studio。",
+            "remaining": "现支持两条录像、两个关键词、三镜交叉与第二镜缩短。待接入已有版本和旁白锁定、覆盖判断、局部修正与多步恢复。",
             "batches": [
                 "1.3",
                 "2",

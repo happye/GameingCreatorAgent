@@ -178,6 +178,7 @@ ASSETS = {
     "/assets/studio/overlays.js": ("studio/overlays.js", "text/javascript; charset=utf-8"),
     "/assets/studio/narration_ai.js": ("studio/narration_ai.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/crosscut.js": ("studio/crosscut.js", "text/javascript; charset=utf-8"),
     "/assets/studio/basket.js": ("studio/basket.js", "text/javascript; charset=utf-8"),
     "/assets/studio/proxy-batch.js": ("studio/proxy-batch.js", "text/javascript; charset=utf-8"),
     "/assets/studio/panel-layout.js": ("studio/panel-layout.js", "text/javascript; charset=utf-8"),
