@@ -5,8 +5,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
-from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.retrieval import load_searchable_timeline
 from gamingcreator.application.static_observation_generation import (
     MAX_STATIC_GENERATION_AUTHORIZATION_BYTES,
@@ -15,29 +13,16 @@ from gamingcreator.application.static_observation_generation import (
     StaticGenerationProposal,
     build_prepare_report,
     build_static_generation_proposal,
-    execute_static_observation_generation,
     generation_paths,
     loads_static_generation_authorization,
     loads_static_generation_proposal,
     proposal_file_bytes,
 )
-from gamingcreator.application.static_observations import (
-    PublishStatus,
-    StaticCollectionArtifact,
-)
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.infrastructure.deepseek_static_observations import (
-    DeepSeekStaticObservationProvider,
-)
 from gamingcreator.infrastructure.http_transport import HttpxVisionTransport, VisionTransport
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
-from gamingcreator.infrastructure.static_observation_attempts import (
-    SqliteStaticGenerationLedger,
-)
-from gamingcreator.infrastructure.static_observation_store import (
-    SqliteStaticObservationStore,
-)
+from gamingcreator.infrastructure.static_generation_runtime import run_static_generation
 
 
 def build_vision_transport() -> VisionTransport:
@@ -90,14 +75,6 @@ async def _timeline(project: Path, run_id: str) -> StoredTimeline:
         return await load_searchable_timeline(store, run_id)
     finally:
         await store.close()
-
-
-def _publish(project: Path, artifact: StaticCollectionArtifact) -> PublishStatus:
-    store = SqliteStaticObservationStore.open(project, read_only=False)
-    try:
-        return store.publish(artifact)
-    finally:
-        store.close()
 
 
 def _write_frozen_proposal(path: Path, data: bytes) -> str:
@@ -188,26 +165,9 @@ async def execute_dispatch_static_observation_generation(
         project, proposal_path, authorization_path
     )
     timeline = await _timeline(project_root, proposal.run_id)
-    ledger = SqliteStaticGenerationLedger(project_root)
-    try:
-        provider = DeepSeekStaticObservationProvider(
-            build_vision_transport(), price_snapshot=DEEPSEEK_FLASH_20261004
-        )
-        context = CancellationContext(
-            proposal.run_id, float(proposal.parameters.timeout_seconds + 5)
-        )
-        return await execute_static_observation_generation(
-            proposal=proposal,
-            authorization=authorization,
-            timeline=timeline,
-            ledger=ledger,
-            publisher=lambda artifact: _publish(project_root, artifact),
-            provider=provider,
-            context=context,
-            operation="dispatch",
-        )
-    finally:
-        ledger.close()
+    return await run_static_generation(
+        project_root, proposal, authorization, timeline, "dispatch", build_vision_transport
+    )
 
 
 async def execute_resume_static_observation_generation(
@@ -218,17 +178,4 @@ async def execute_resume_static_observation_generation(
         project, proposal_path, authorization_path
     )
     timeline = await _timeline(project_root, proposal.run_id)
-    ledger = SqliteStaticGenerationLedger(project_root)
-    try:
-        return await execute_static_observation_generation(
-            proposal=proposal,
-            authorization=authorization,
-            timeline=timeline,
-            ledger=ledger,
-            publisher=lambda artifact: _publish(project_root, artifact),
-            provider=None,
-            context=None,
-            operation="resume",
-        )
-    finally:
-        ledger.close()
+    return await run_static_generation(project_root, proposal, authorization, timeline, "resume")

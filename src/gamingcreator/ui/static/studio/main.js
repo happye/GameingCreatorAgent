@@ -1254,19 +1254,26 @@ function Timeline({clock, sourceUrl, onAnalysis, onManualSelection, onPlanSource
 }
 
 function Inspector({project, view, selected, run, hidden, inBasket, onBasket, onRange, manualSelection, sourceClock, onSeekEvidence}) {
-    const images = useMemo(() => {
-        if (!selected || !view) return [];
-        const byId = Object.fromEntries(view.evidence.filter((e) => e.kind === "image").map((e) => [e.id, e]));
-        return selected.evidenceIds.map((id) => byId[id]).filter(Boolean).map(({id, startUs, url}) =>
-            ({id, startUs, src: client.sameOrigin(url, "/api/evidence")})).filter(({src}) => src);
-    }, [view, selected]);
+    const {images, registered} = useMemo(() => {
+        const frames = (view?.evidence || []).filter(e => e.kind === "image");
+        const byId = new Map(frames.map(({id, startUs, url}) => [id, {
+            id, startUs, src: client.sameOrigin(url, "/api/evidence"),
+        }]));
+        const chosen = new Set(selected?.evidenceIds || []);
+        const images = [...chosen].map(id => byId.get(id)).filter(frame => frame?.src);
+        const registered = [...images, ...[...byId.values()].filter(frame => !chosen.has(frame.id))]
+            .filter(frame => Number.isSafeInteger(frame.startUs) && frame.startUs >= 0)
+            .map(({id, startUs}) => ({id, startUs,
+                src: "/api/evidence?" + new URLSearchParams({project, run: run?.id, id})}));
+        return {images, registered};
+    }, [view, selected, project, run?.id]);
     return html`<aside class="panel" hidden=${hidden} aria-label="检查器">
         <div class="panel-head">检查器</div>
         <div class="panel-body">
             ${manualSelection}
             ${project && html`<${SavedObservations}
-                key=${JSON.stringify([project, run?.id, run?.sourceSha256, selected?.startUs, selected?.endUs])}
-                project=${project} run=${run} selected=${selected} clock=${sourceClock} onSeek=${onSeekEvidence}
+                key=${JSON.stringify([project, run?.id, run?.mediaId, run?.sourceSha256, selected?.eventId, selected?.startUs, selected?.endUs, images, registered[0]?.id])}
+                project=${project} run=${run} selected=${selected} images=${registered} clock=${sourceClock} onSeek=${onSeekEvidence}
                 timecode=${timecode} options=${view?.detailQueryOptions} />`}
             ${Array.isArray(view?.visionWindowReuse) && view.visionWindowReuse.length > 0 && html`
                 <div class="field"><div class="k">复用的视觉窗口</div>

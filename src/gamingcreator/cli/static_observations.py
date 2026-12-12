@@ -6,8 +6,6 @@ from pathlib import Path
 from gamingcreator.application.detail_query import loads_constraint
 from gamingcreator.application.retrieval import load_searchable_timeline
 from gamingcreator.application.static_observations import (
-    PublishStatus,
-    StaticCollectionArtifact,
     StoredStaticCollection,
     build_static_collection_artifact,
     build_static_import_result,
@@ -24,6 +22,7 @@ from gamingcreator.domain.static_observations import (
     UnsupportedStaticSchema,
 )
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.static_generation_runtime import publish_static_import
 from gamingcreator.infrastructure.static_observation_codec import (
     loads_static_package,
     loads_static_query,
@@ -127,14 +126,6 @@ async def _completed_timeline(project: Path, run_id: str) -> StoredTimeline:
         await store.close()
 
 
-def _publish(project: Path, artifact: StaticCollectionArtifact) -> PublishStatus:
-    store = SqliteStaticObservationStore.open(project, read_only=False)
-    try:
-        return store.publish(artifact)
-    finally:
-        store.close()
-
-
 def _load(project: Path, run_id: str, collection_id: str) -> StoredStaticCollection:
     store = SqliteStaticObservationStore.open(project, read_only=True)
     try:
@@ -156,7 +147,7 @@ async def execute_import_static_observations(
     package = _load_package(input_path, run_id, collection_id)
     timeline = await _completed_timeline(project, run_id)
     artifact = build_static_collection_artifact(package, timeline)
-    status = await asyncio.to_thread(_publish, project, artifact)
+    status = await asyncio.to_thread(publish_static_import, project, artifact)
     return build_static_import_result(artifact, status)
 
 

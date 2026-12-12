@@ -432,6 +432,22 @@ class _NonBlockingFileLock:
             handle.close()
 
 
+@contextmanager
+def static_collection_guard(project: Path, run_id: str, collection_id: str) -> Iterator[None]:
+    """Serialize import and generation for a destination even across distinct proposals."""
+    scope = hashlib.sha256(json.dumps([run_id, collection_id]).encode()).hexdigest()
+    path = project / f".static-collection-{scope}.lock"
+    _assert_plain_file(path)
+    lock = _NonBlockingFileLock(
+        path, "static_generation.request_busy", "该观察集合正在写入，请稍后查询已有观察。"
+    )
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 class _BlockingInitializationLock:
     """Serializes one-time ledger initialization; released by the OS after a crash."""
 
@@ -1354,14 +1370,45 @@ class SqliteStaticGenerationLedger:
                 "SELECT request_key FROM generation_attempts ORDER BY request_key"
             ).fetchall(),
         )
+        keys = {cast(str, item["request_key"]) for item in rows}
+        # A crash can leave a durable plan just before its SQLite insert.
+        indexed = {_attempt_id_for(key) for key in keys}
+        try:
+            for path in self._attempts.iterdir():
+                if path.suffix != ".json" or path.stem in indexed:
+                    continue
+                found = self._read_attempt_file(path.stem)
+                if found is None or found[0].attempt_id != path.stem:
+                    raise _inconsistent()
+                keys.add(found[0].request_key)
+        except OSError:
+            raise _inconsistent() from None
         attempts: list[StaticAttemptState] = []
-        for item in rows:
-            state = self._reconcile_locked(cast(str, item["request_key"]))
+        for key in sorted(keys):
+            state = self._reconcile_locked(key)
             if state is None:
                 raise _inconsistent()
             self._verify_authorization_binding(state)
             attempts.append(state)
         return tuple(attempts)
+
+    def require_unreserved_collection(self, run_id: str, collection_id: str) -> None:
+        """Called under the destination lock before a new send or an external import."""
+        try:
+            with self._budget_lock():
+                for state in self._all_attempts():
+                    if (state.run_id, state.collection_id) != (run_id, collection_id):
+                        continue
+                    if state.published or (
+                        state.result is not None and state.result.status in ("failed", "cancelled")
+                    ):
+                        continue
+                    raise _busy_error(
+                        "static_generation.collection_reserved",
+                        "该集合有未完成的单帧请求，请先用原授权恢复，不能覆盖。",
+                    )
+        except sqlite3.Error:
+            raise _corrupt() from None
 
     def _authorization_attempts(
         self, authorization_id: str, authorization_sha256: str

@@ -80,6 +80,7 @@ from gamingcreator.ui.studio_local_picker import (
     studio_project_locations,
     studio_video_locations,
 )
+from gamingcreator.ui.studio_observation_generation import studio_observation_generation
 from gamingcreator.ui.studio_static_observations import (
     import_studio_observations,
     search_studio_observations,
@@ -118,6 +119,10 @@ ASSETS = {
     ),
     "/assets/studio/saved-observations.js": (
         "studio/saved-observations.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/studio/observation-generation.js": (
+        "studio/observation-generation.js",
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/source-filmstrip.js": (
@@ -701,6 +706,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
             length = int(self.headers["Content-Length"])
             path = urlparse(self.path).path
             body_limit = {
+                "/api/studio/observation-generation": 147_456,
                 "/api/studio/import-observations": 2_101_248,
                 "/api/benchmark-step": 8_388_608,
                 # A 10 MB rule file arrives base64-encoded inside JSON.
@@ -785,6 +791,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/studio/source-inventory",
                     "/api/studio/import-observations",
                     "/api/studio/search-observations",
+                    "/api/studio/observation-generation",
                     "/api/benchmark-workflows",
                     "/api/benchmark-step",
                     "/api/detect-shots",
@@ -1260,6 +1267,15 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     self._json(200, studio_native_videos(self.repository, value))
                 else:
                     self._json(200, studio_video_locations(self.repository, value))
+                return
+            if path == "/api/studio/observation-generation":
+                if len(self.headers.get_all("Origin", [])) != 1:
+                    self._json(403, {"code": "input.origin", "message": "请从本机工作台操作。"})
+                    return
+                if type(value) is not dict or type(value.get("project")) is not str:
+                    raise ValueError("Expected an observation operation.")
+                project = resolve_project(self.repository, value["project"])
+                self._json(200, asyncio.run(studio_observation_generation(project, value)))
                 return
             if path == "/api/studio/search-observations":
                 if (

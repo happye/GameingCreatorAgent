@@ -1108,7 +1108,7 @@ def test_existing_collection_is_never_overwritten_and_attempt_is_not_retried(
     code, _, stderr = dispatch(capsys, project, proposal_path, authorization_path)
     assert code == 5
     assert error_code(stderr) == "static.collection_conflict"
-    assert len(transport.payloads) == 1
+    assert transport.payloads == []
     store = SqliteStaticObservationStore.open(project, read_only=True)
     try:
         assert store.load_collection("run-1", COLLECTION).package_sha256 == existing_sha
@@ -1118,10 +1118,10 @@ def test_existing_collection_is_never_overwritten_and_attempt_is_not_retried(
     with pytest.MonkeyPatch.context() as patch:
         blocked = FakeVisionTransport([])
         patch.setattr(cli_generation, "build_vision_transport", lambda: blocked)
-        code, _, stderr = resume(capsys, project, proposal_path, authorization_path)
-        assert code == 5
+        code, report, stderr = resume(capsys, project, proposal_path, authorization_path)
+        assert code == 0 and report["status"] == "nothing_to_resume"
         assert blocked.payloads == []
-    assert len(attempt_files(project)) == 1
+    assert not attempt_files(project)
 
 
 def test_same_proposal_with_different_authorization_is_rejected_without_send(

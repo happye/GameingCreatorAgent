@@ -728,3 +728,153 @@ def test_static_import_requires_matching_source_and_refreshes_selected_range(ass
     assert posted == [
         dict(project="artifacts/project", run="first", collectionId="saved1", declaration=raw)
     ]
+
+
+@pytest.fixture
+def generation_recording(monkeypatch, tmp_path):
+    from fake_vision_transport import FakeVisionTransport
+    from test_static_observation_generation import ACTORS_CONTENT, static_reply
+    from test_static_observations import create_project
+
+    from gamingcreator.ui import studio_observation_generation
+
+    _, bundle = create_project(tmp_path / "artifacts", run_id="first")
+    transport = FakeVisionTransport([static_reply(ACTORS_CONTENT)])
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "synthetic-offline-test")
+    monkeypatch.setattr(studio_observation_generation, "HttpxVisionTransport", lambda: transport)
+    server = create_server("127.0.0.1", 0, tmp_path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+            browser = runtime.chromium.launch(headless=True)
+            try:
+                yield (
+                    bundle,
+                    transport,
+                    browser.new_page(),
+                    f"http://127.0.0.1:{server.server_port}/studio",
+                )
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+def _open_generation_panel(bundle, page, url, *, with_event=True):
+    frame = bundle.images[0].evidence_id
+    asset = bundle.asset
+    run = {
+        "id": "first",
+        "mediaId": asset.media_id,
+        "sourceName": "录像甲",
+        "sourceSha256": asset.sha256,
+        "durationUs": asset.duration_us,
+        "completedEligible": True,
+        "status": "completed",
+    }
+    page.route("**/api/runs?*", lambda route: route.fulfill(json={"runs": [run]}))
+    page.route(
+        "**/api/inspect?*",
+        lambda route: route.fulfill(
+            json={
+                "runId": "first",
+                "media": {
+                    "id": asset.media_id,
+                    "sha256": asset.sha256,
+                    "durationUs": asset.duration_us,
+                    "videoUrl": "/api/media?project=artifacts%2Fproject&run=first",
+                },
+                "timeline": [
+                    dict(
+                        eventId="first:m:event:0",
+                        startUs=0,
+                        endUs=1000000,
+                        startTimecode="00:00:00.000",
+                        endTimecode="00:00:01.000",
+                        displayFacts=["测试"],
+                        mechanicTags=[],
+                        evidenceIds=[frame],
+                    )
+                ]
+                if with_event
+                else [],
+                "evidence": [
+                    dict(
+                        id=frame,
+                        kind="image",
+                        startUs=100000,
+                        url="/api/evidence?project=artifacts%2Fproject&run=first&id=" + frame,
+                    )
+                ],
+            }
+        ),
+    )
+    page.route("**/api/evidence?*", lambda route: route.fulfill(status=204))
+    page.goto(url)
+    if with_event:
+        page.locator(".timeline .clip").click()
+    panel = page.locator(".saved-observations")
+    panel.locator("> summary").click()
+    panel.get_by_text("生成单帧静态观察").click()
+    return panel, frame
+
+
+def test_single_frame_browser_quote_download_dispatch_and_reopen(
+    generation_recording, tmp_path, monkeypatch
+):
+    from test_static_observation_generation import authorization_document
+
+    expect = pytest.importorskip("playwright.sync_api").expect
+    bundle, transport, page, url = generation_recording
+    panel, frame = _open_generation_panel(bundle, page, url)
+    panel.get_by_role("button", name="本机报价").click()
+    with page.expect_download() as dl:
+        panel.get_by_text("下载提案").click()
+    proposal = tmp_path / "download.json"
+    dl.value.save_as(proposal)
+    assert json.loads(proposal.read_text())["evidenceId"] == frame
+    assert not transport.payloads
+    send = panel.get_by_role("button", name="发送一次")
+    expect(send).to_be_disabled()
+    auth = authorization_document(proposal)
+    upload = panel.get_by_label("选择独立授权 JSON")
+    upload.set_input_files(
+        {
+            "name": "permission.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(auth).encode(),
+        }
+    )
+    expect(panel).to_contain_text("授权上限 ¥0.5")
+    expect(send).to_be_disabled()
+    confirm = panel.get_by_role("checkbox", name="确认向模型发送这一帧并承担费用")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    confirm.check()
+    send.click()
+    expect(panel).to_contain_text("没有有效的 DeepSeek 密钥")
+    expect(send).to_have_count(0)
+    panel.get_by_role("button", name="仅本机恢复").click()
+    expect(panel).to_contain_text("未查到发送记录")
+    expect(send).to_be_disabled()
+    assert not transport.payloads
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "synthetic-offline-test")
+    confirm.check()
+    send.click()
+    expect(panel).to_contain_text("观察已保存")
+    expect(send).to_have_count(0)
+    expect(panel).to_contain_text("frame-100000")
+    panel, _ = _open_generation_panel(bundle, page, url, with_event=False)
+    panel.get_by_role("button", name="本机报价").click()
+    panel.get_by_label("选择独立授权 JSON").set_input_files(
+        {
+            "name": "permission.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(auth).encode(),
+        }
+    )
+    panel.get_by_role("button", name="仅本机恢复").click()
+    expect(panel).to_contain_text("本次请求模型 0 次")
+    assert len(transport.payloads) == 1

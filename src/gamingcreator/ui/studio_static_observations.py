@@ -21,6 +21,7 @@ from gamingcreator.domain.static_observations import (
 )
 from gamingcreator.domain.time import SourceInstant, SourceRange
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.static_generation_runtime import publish_static_import
 from gamingcreator.infrastructure.static_observation_codec import (
     loads_static_package,
     loads_static_query,
@@ -98,7 +99,7 @@ def _saved_collections(
     return collections, False
 
 
-async def _timeline(project: Path, run_id: str) -> StoredTimeline:
+async def load_observation_timeline(project: Path, run_id: str) -> StoredTimeline:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
         return await load_searchable_timeline(store, run_id)
@@ -121,7 +122,7 @@ async def import_studio_observations(
         ) from None
     if package.run_id != run_id or package.collection_id != collection_id:
         raise AppError("static.scope", "观察包与所选分析或集合不符。", ExitCode.INPUT)
-    timeline = await _timeline(project, run_id)
+    timeline = await load_observation_timeline(project, run_id)
     artifact = build_static_collection_artifact(package, timeline)
     asset = timeline.run.asset
     # Loading the completed timeline already hashes the original and its evidence.
@@ -129,8 +130,8 @@ async def import_studio_observations(
         run == run_id for _, run in removed_imports(project)
     ):
         raise AppError("static.removed", "请先恢复已移除的素材。", ExitCode.INPUT)
-    with closing(SqliteStaticObservationStore.open(project, read_only=False)) as store:
-        result = build_static_import_result(artifact, store.publish(artifact))
+    status = await asyncio.to_thread(publish_static_import, project, artifact)
+    result = build_static_import_result(artifact, status)
     return {
         key: result[key]
         for key in (
@@ -158,7 +159,7 @@ async def search_studio_observations(
         )
     except ValueError:
         raise AppError("static.query", "请核对静态画面条件，最多 16 项。", ExitCode.INPUT) from None
-    timeline = await _timeline(project, run_id)
+    timeline = await load_observation_timeline(project, run_id)
     with closing(SqliteStaticObservationStore.open(project, read_only=True)) as store:
         stored = store.load_collection(run_id, collection_id)
     artifact = verify_stored_collection(stored, timeline)
@@ -185,7 +186,7 @@ async def search_studio_observations(
 async def studio_static_observations(
     project: Path, run_id: str, start_us: int, end_us: int
 ) -> dict[str, object]:
-    timeline = await _timeline(project, run_id)
+    timeline = await load_observation_timeline(project, run_id)
     asset = timeline.run.asset
     try:
         selection = SourceRange(start_us, end_us, asset.duration_us)

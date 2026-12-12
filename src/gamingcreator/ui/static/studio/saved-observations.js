@@ -2,6 +2,7 @@ import {h} from "../vendor/preact.module.js";
 import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import {api} from "./api.js";
+import {ObservationGeneration} from "./observation-generation.js";
 
 const html = htm.bind(h);
 const statuses = {observed: "有支持", uncertain: "不确定", absent: "未见", opposed: "有相反证据"};
@@ -113,14 +114,15 @@ function SearchCollection({collection, project, run, label, clock, onSeek, timec
     </details>`;
 }
 
-export function SavedObservations({project, run, selected, clock, onSeek, timecode, options}) {
+export function SavedObservations({project, run, selected, images = [], clock, onSeek, timecode, options}) {
     const [state, setState] = useState({});
     const [importing, setImporting] = useState(false);
     const current = useRef(null);
     useEffect(() => () => current.current?.abort(), []);
-    const lookup = async () => {
-        if (!selected || !run?.completedEligible || current.current) return;
-        const {startUs, endUs} = selected;
+    const scope = selected || (images.length && {startUs: 0, endUs: run?.durationUs});
+    const lookup = async (range = scope) => {
+        if (!range || !run?.completedEligible || current.current) return;
+        const {startUs, endUs} = range;
         const request = new AbortController();
         current.current = request;
         setState({busy: true});
@@ -144,12 +146,16 @@ export function SavedObservations({project, run, selected, clock, onSeek, timeco
     };
     return html`<details class="group saved-observations">
         <summary>核对这段 · 静态画面</summary>
-        ${!selected || !run?.completedEligible ? html`<p class="hint">请在时间轴选择已分析片段。</p>`
-            : html`<button type="button" class="btn ghost" disabled=${state.busy || importing} onClick=${lookup}>查已有观察</button>
+        ${!scope || !run?.completedEligible ? html`<p class="hint">请在时间轴选择已分析片段。</p>`
+            : html`<button type="button" class="btn ghost" disabled=${state.busy || importing} onClick=${() => lookup()}>查已有观察${!selected && "（全片）"}</button>
                 <${ImportObservations} project=${project} run=${run} busy=${state.busy || importing}
-                    onBusy=${setImporting} onRefresh=${lookup} />`}
+                    onBusy=${setImporting} onRefresh=${lookup} />
+                <${ObservationGeneration} images=${images} timecode=${timecode}
+                    project=${project} run=${run} busy=${state.busy || importing}
+                    onBusy=${setImporting} onRefresh=${startUs => lookup({startUs, endUs: startUs + 1})} />`}
         ${state.busy && html`<p class="hint" role="status">正在核对已保存的观察与原片。</p>`}
         ${state.error && html`<p class="note" role="alert">${state.error}</p>`}
+        ${state.data && state.data.endUs - state.data.startUs === 1 && html`<p class="hint">正在核对单帧 ${timecode(state.data.startUs)}</p>`}
         ${state.data && !state.data.collections.length && html`<p class="hint" role="status">所选时段没有已保存观察。</p>`}
         ${state.data?.collections.map(collection => html`<details key=${collection.collectionId} open>
             <summary>${collection.observations.length} 帧 · ${collection.model || "已导入观察"}</summary>
