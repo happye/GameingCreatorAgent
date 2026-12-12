@@ -726,6 +726,10 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                 <${StructureFeedback} contentType=${draft.contentType} platform=${draft.platforms[0]} saved=${structureFeedback.saved} plan=${plan} job=${planJob} disabled=${!!busy}
                     update=${value => setSaved(structureFeedback.write(value) ? value ? "结构偏好已保存" : "结构偏好已清除" : "浏览器不允许保存结构偏好")} />
                 ${planJob && planJob.sourceMode !== "manual" ? html`<${PlanReasoningPanel} key=${`${project}:${planJob.jobId}`} project=${project} jobId=${planJob.jobId}
+                    runs=${availableRuns} onBrowse=${(run, sample) => onFindMaterial("", {
+                        project, workId, id: editing.base?.jobId || planJob.jobId, kind: editing.base?.kind || "plan",
+                        planId, browseCandidates: true, sourceRunIds: planJob.sourceRunIds || [], run, sample,
+                    })}
                     disabled=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onAdopt=${adoptPlans} />` : null}
             </div>
         </aside>

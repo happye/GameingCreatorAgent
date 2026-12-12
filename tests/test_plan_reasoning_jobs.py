@@ -84,6 +84,11 @@ def test_prepare_confirm_adopt_real_jobs_and_render_validation(planning):
     assert prep["purpose"] == "plan" and not ctx.transport.calls
     assert prep["originalRequest"]["brief"]["targetDuration"] == 6
     assert "sourcePath" not in json.dumps(prep)
+    (coverage,) = prep["candidateCoverage"]
+    assert coverage["eligibleCount"] == coverage["includedCount"] == 3
+    assert coverage["omittedCount"] == 0 and not coverage["omittedSamples"]
+    assert not coverage["samplesTruncated"]
+    assert "candidateCoverage" not in prep["payloadPreview"]["user"]
     result = execute(ctx, prep)
     assert result["status"] == "completed"
     assert len(ctx.transport.calls) == 1
@@ -365,16 +370,53 @@ def test_mis_copied_fingerprint_echo_is_recorded_not_trusted(planning):
     assert len(ctx.transport.calls) == 1
 
 
-def test_long_plan_prepares_a_bounded_replayable_window(planning, monkeypatch):
-    from gamingcreator.application import plan_reasoning
-    from gamingcreator.application.creation_reasoning import (
-        MAX_REASONING_TEXT_BYTES,
-        reasoning_text_size,
+def test_plan_byte_boundary_and_explicit_range_coverage(planning):
+    from gamingcreator.application.creation_reasoning import reasoning_text_size
+    from gamingcreator.application.plan_proposals import create_plan_snapshot
+    from gamingcreator.application.plan_reasoning import (
+        fit_plan_context,
+        plan_candidate_coverage,
+        plan_reasoning_request,
     )
-    from gamingcreator.application.plan_proposals import validate_plan_proposal
-    from gamingcreator.application.plan_reasoning import plan_reasoning_request
+
+    snapshot, _ = original_snapshot(planning.jobs, planning.root)
+    timeline = planning.timeline
+    ranges = [
+        {"runId": "run", "eventId": "0", "startUs": 0, "endUs": 2_000_000},
+        {"runId": "run", "eventId": "1", "startUs": 3_100_000, "endUs": 5_999_999},
+    ]
+
+    def explicit(padding):
+        timeline.events = (
+            timeline.events[0],
+            replace(timeline.events[1], observable_facts=("稀有" + "x" * padding,)),
+            timeline.events[2],
+        )
+        return create_plan_snapshot(snapshot.brief, (timeline,), 30, ("0", "1"), ranges)
+
+    padding = 200_000 - reasoning_text_size(plan_reasoning_request(explicit(0)))
+    exact = explicit(padding)
+    assert reasoning_text_size(plan_reasoning_request(exact)) == 200_000
+    assert fit_plan_context(exact) is exact
+    over = explicit(padding + 1)
+    assert reasoning_text_size(plan_reasoning_request(over)) == 200_001
+    fitted = fit_plan_context(over)
+    assert reasoning_text_size(plan_reasoning_request(fitted)) <= 200_000
+    (coverage,) = plan_candidate_coverage(over, fitted)
+    assert coverage["eligibleCount"] == 2
+    assert coverage["omittedCount"] == coverage["includedCount"] == 1
+    assert not coverage["samplesTruncated"]
+    (sample,) = coverage["omittedSamples"]
+    assert sample == {
+        key: over.payload["candidates"][int(sample["eventId"])][key]
+        for key in ("candidateId", "eventId", "startUs", "endUs")
+    }
+    assert {sample["eventId"], fitted.payload["candidates"][0]["eventId"]} == {"0", "1"}
+
+
+@pytest.fixture
+def long_planning(planning):
     from gamingcreator.domain.time import SourceRange
-    from gamingcreator.ui import creation_reasoning_service
 
     ctx = planning
     template = ctx.timeline.events[0]
@@ -385,15 +427,52 @@ def test_long_plan_prepares_a_bounded_replayable_window(planning, monkeypatch):
         duration_us=duration,
         streams=(replace(asset.streams[0], duration_ts=duration // 1_000_000),),
     )
+    rare = {0: "开场信号", 249: "罕见转折", 499: "结尾彩蛋"}
     ctx.timeline.events = tuple(
         replace(
             template,
             event_id=str(index),
             source_range=SourceRange(index * 3_000_000, (index + 1) * 3_000_000, duration),
-            observable_facts=("角色沿着峡谷的窄路行进，召唤盾牌后攻击守路的敌人。" * 9,),
+            observable_facts=(
+                "角色沿着峡谷的窄路行进，召唤盾牌后攻击守路的敌人。" * 9 + rare.get(index, ""),
+            ),
         )
         for index in range(500)
     )
+    return ctx, rare
+
+
+def test_long_plan_keeps_rare_topics_across_sources(long_planning):
+    from gamingcreator.application.plan_proposals import create_plan_snapshot
+    from gamingcreator.application.plan_reasoning import fit_plan_context, plan_candidate_coverage
+
+    ctx, rare = long_planning
+    snapshot, _ = original_snapshot(ctx.jobs, ctx.root)
+    other = timelines()[0]
+    other.run.run_id = "second"
+    other.events = (replace(other.events[0], run_id="second", event_id="500"),)
+    targeted = create_plan_snapshot(
+        replace(snapshot.brief, mandatory_topics=tuple(rare.values())), (ctx.timeline, other), 30
+    )
+    targeted_window = fit_plan_context(targeted)
+    assert set(rare) <= {int(row["eventId"]) for row in targeted_window.payload["candidates"]}
+    groups = {row["runId"]: row for row in plan_candidate_coverage(targeted, targeted_window)}
+    assert groups["run"]["eligibleCount"] == 500 and groups["run"]["omittedCount"] > 0
+    assert groups["second"]["eligibleCount"] == groups["second"]["includedCount"] == 1
+
+
+def test_long_plan_prepares_a_bounded_replayable_window(long_planning, monkeypatch):
+    from gamingcreator.application import plan_reasoning
+    from gamingcreator.application.creation_reasoning import (
+        MAX_REASONING_TEXT_BYTES,
+        reasoning_text_size,
+    )
+    from gamingcreator.application.plan_proposals import validate_plan_proposal
+    from gamingcreator.application.plan_reasoning import plan_reasoning_request
+    from gamingcreator.ui import creation_reasoning_service
+
+    ctx, _ = long_planning
+    asset = ctx.timeline.run.asset
     snapshot, _ = original_snapshot(ctx.jobs, ctx.root)
     assert len(snapshot.clips) == 500
     assert reasoning_text_size(plan_reasoning_request(snapshot)) > MAX_REASONING_TEXT_BYTES
@@ -414,6 +493,16 @@ def test_long_plan_prepares_a_bounded_replayable_window(planning, monkeypatch):
     assert prep["payloadSummary"]["eligibleCandidateCount"] == 500
     assert 0 < prep["payloadSummary"]["clipCount"] == len(selected) < 500
     assert any(int(row["eventId"]) >= 450 for row in selected)
+    (coverage,) = prep["candidateCoverage"]
+    assert coverage["runId"] == "run" and coverage["sourceSha256"] == asset.sha256
+    assert coverage["eligibleCount"] == 500 and coverage["includedCount"] == len(selected)
+    included = {row["candidateId"] for row in selected}
+    missing = [row for row in snapshot.payload["candidates"] if row["candidateId"] not in included]
+    assert coverage["omittedCount"] == len(missing) and coverage["samplesTruncated"]
+    assert coverage["omittedSamples"] == [
+        {key: row[key] for key in ("candidateId", "eventId", "startUs", "endUs")}
+        for row in (missing[0], missing[len(missing) // 2], missing[-1])
+    ]
 
     def no_rerank(_snapshot):
         pytest.fail("A frozen candidate window must be restored without reranking.")

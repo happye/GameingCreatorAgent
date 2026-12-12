@@ -547,3 +547,119 @@ def test_within_budget_one_click_plans_and_a_lost_response_never_resends(
         "共 500 个"
     )
     assert len(studio.ctx.transport.calls) == 1
+
+
+@pytest.fixture
+def omitted_video(tmp_path):
+    from test_benchmark_source_clock_browser import probe_source, synthesize
+
+    from gamingcreator.application.browser_source_clock import build_source_clock, clock_document
+
+    source = tmp_path / "omitted.mp4"
+    synthesize(source, "zero")
+    clock = clock_document(build_source_clock(probe_source(source)))
+    return source, clock
+
+
+def test_candidate_coverage_opens_the_original_recording_and_returns_without_sending(
+    omitted_video, studio
+):
+    from urllib.parse import parse_qs, urlsplit
+
+    source, clock = omitted_video
+    page, expect = studio.page, studio.expect
+    run = {
+        "id": "target",
+        "sourceName": "实机甲.mp4",
+        "sourceSha256": "a" * 64,
+        "mediaId": "media-a",
+        "durationUs": clock["durationUs"],
+        "status": "completed",
+        "completedEligible": True,
+    }
+    first = dict(run, id="run", mediaId="media-b", sourceSha256="b" * 64, sourceName="实机乙.mp4")
+    page.route("**/api/runs?*", lambda route: route.fulfill(json={"runs": [first, run]}))
+
+    def inspect_recording(route):
+        identity = parse_qs(urlsplit(route.request.url).query)["run"][0]
+        row = run if identity == "target" else first
+        route.fulfill(
+            json={
+                "runId": identity,
+                "timeline": [],
+                "evidence": [],
+                "media": {
+                    "id": row["mediaId"],
+                    "sha256": row["sourceSha256"],
+                    "durationUs": clock["durationUs"],
+                    "sourceClock": clock,
+                    "videoUrl": f"/api/media?project=artifacts%2Fproject&run={identity}",
+                },
+            }
+        )
+
+    page.route("**/api/inspect?*", inspect_recording)
+
+    def media_response(route):
+        data = source.read_bytes()
+        offset = int(route.request.headers.get("range", "bytes=0-").split("=")[1].split("-")[0])
+        route.fulfill(
+            status=206,
+            body=data[offset:],
+            content_type="video/mp4",
+            headers={
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(data) - offset),
+                "Content-Range": f"bytes {offset}-{len(data) - 1}/{len(data)}",
+            },
+        )
+
+    page.route("**/api/media?*", media_response)
+    page.reload()
+    expect(page.locator(".timeline .clip")).to_have_count(2)
+    page.locator(".dynamic-planning > summary").click()
+
+    def offer(route):
+        assert route.request.post_data_json["action"] == "prepare_plan"
+        response = route.fetch()
+        quote = response.json()
+        quote["candidateCoverage"] = [
+            {
+                "runId": "target",
+                "mediaId": "media-a",
+                "sourceSha256": "a" * 64,
+                "eligibleCount": 500,
+                "includedCount": 3,
+                "omittedCount": 497,
+                "samplesTruncated": True,
+                "omittedSamples": [
+                    {"candidateId": "c1", "eventId": "e1", "startUs": 750_000, "endUs": 1_500_000}
+                ],
+            }
+        ]
+        quote["payloadSummary"]["eligibleCandidateCount"] = 500
+        route.fulfill(response=response, json=quote)
+
+    page.route("**/api/creation/reasoning", offer)
+    prepare(studio)
+    page.locator(".candidate-coverage summary").click()
+    expect(page.locator(".candidate-coverage")).to_contain_text("未选入 497 个")
+    page.get_by_role("button", name="回看 0.75–1.50 秒").click()
+    expect(page.get_by_role("tab", name="素材", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.locator(".recording button.row").filter(has_text="实机甲")).to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(page.locator(".source-viewer")).to_contain_text("仅播放未入选的策划候选片段")
+    page.wait_for_function("""() => {
+        const v = document.querySelector('.source-viewer video');
+        return v.currentSrc.includes('run=target') && v.currentTime >= 0.74 && v.currentTime <= 1.55;
+    }""")
+    page.get_by_role("button", name="返回原方案").click()
+    expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.get_by_role("button", name="去素材继续查找").click()
+    expect(page.get_by_label("搜索片段", exact=True)).to_be_focused()
+    assert not studio.ctx.transport.calls

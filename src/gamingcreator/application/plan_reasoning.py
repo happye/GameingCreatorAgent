@@ -188,6 +188,36 @@ def fit_plan_context(snapshot: PlanSnapshot) -> PlanSnapshot:
     return fitted
 
 
+def plan_candidate_coverage(eligible: PlanSnapshot, fitted: PlanSnapshot) -> list[dict[str, Any]]:
+    """Local quote only. Omitted examples are candidate framings, not analysis gaps."""
+    included = {row["candidateId"] for row in fitted.payload["candidates"]}
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in eligible.payload["candidates"]:
+        groups[row["runId"], row["sourceSha256"]].append(row)
+    coverage = []
+    for (run_id, source_sha), rows in groups.items():
+        omitted = [row for row in rows if row["candidateId"] not in included]
+        omitted.sort(key=lambda row: (row["startUs"], row["endUs"]))
+        count = len(omitted)
+        indices = range(count) if count <= 3 else (0, count // 2, count - 1)
+        coverage.append(
+            {
+                "runId": run_id,
+                "sourceSha256": source_sha,
+                "mediaId": rows[0]["mediaId"],
+                "eligibleCount": len(rows),
+                "includedCount": len(rows) - count,
+                "omittedCount": count,
+                "samplesTruncated": count > 3,
+                "omittedSamples": [
+                    {key: omitted[i][key] for key in ("candidateId", "eventId", "startUs", "endUs")}
+                    for i in indices
+                ],
+            }
+        )
+    return coverage
+
+
 def replay_plan_window(snapshot: PlanSnapshot, frozen: dict[str, Any]) -> PlanSnapshot:
     """Restore the exact offered rows even if current selection preferences change."""
     payload = snapshot.payload

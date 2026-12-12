@@ -786,7 +786,9 @@
                 "docs/exec-plans/sprint-creation-workspace.md",
                 "docs/exec-plans/sprint-ai-plan-duration.md",
                 "tests/test_creation_jobs.py",
-                "tests/test_creation_workspace_browser.py"
+                "tests/test_creation_workspace_browser.py",
+                "tests/test_plan_reasoning_jobs.py",
+                "tests/test_studio_planning_browser.py"
             ],
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",

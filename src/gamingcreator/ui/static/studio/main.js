@@ -122,6 +122,7 @@ function App() {
         return () => window.removeEventListener("beforeunload", warn);
     }, []);
     const findMaterial = useCallback((text, target) => {
+        if (target.browseCandidates) setLayout(old => ({...old, bin: true}));
         setGapPick(null); setSearchSeed({text, target, at: Date.now()}); setWorkspace("assets");
     }, []);
     const [layout, setLayout] = useState({bin: prefs.bin !== false, insp: prefs.insp !== false});
@@ -541,6 +542,18 @@ function App() {
         setSelected(null); setPendingEvent(null); setRunId(run.id);
         setTranscriptHit({project, run, startUs: candidate.startUs, endUs: candidate.endUs, origin: candidate.origin || "语音转录"});
     };
+    useEffect(() => {
+        const target = gapSearch?.target;
+        if (!target?.browseCandidates) return;
+        if (target.run && target.sample) {
+            const run = activeRuns.find(row => row.id === target.run.id && row.mediaId === target.run.mediaId
+                && row.sourceSha256 === target.run.sourceSha256 && canPreviewRun(row));
+            if (run) showTranscript(run, {...target.sample, origin: "未入选的策划候选"});
+            else setStatus("原录像已移除或变化，请重新选择。");
+        } else {
+            requestAnimationFrame(() => document.querySelector(".clip-search input[type=search]")?.focus());
+        }
+    }, [gapSearch]);
     const showBasketItem = (item) => {
         if (item.kind !== "source-range") return showEvent(item.runId, item.eventId, item);
         const run = runsScope.current === project && sourceRangeRun(item, activeRuns);

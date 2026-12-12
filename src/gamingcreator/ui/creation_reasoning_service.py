@@ -85,6 +85,7 @@ from gamingcreator.application.plan_proposals import (
 )
 from gamingcreator.application.plan_reasoning import (
     fit_plan_context,
+    plan_candidate_coverage,
     plan_reasoning_request,
     replay_plan_window,
 )
@@ -374,8 +375,10 @@ class CreationReasoningService:
                 snapshot.brief.objective,
             ),
         )
-        snapshot = fit_plan_context(with_topics(snapshot, mapping_version="plan-topics-v2"))
+        eligible = with_topics(snapshot, mapping_version="plan-topics-v2")
+        snapshot = fit_plan_context(eligible)
         result = self._prepare(snapshot, original["projectId"], job_id, "", "", "plan")
+        result["candidateCoverage"] = plan_candidate_coverage(eligible, snapshot)
         result["knowledge"] = snapshot.payload.get("knowledge", [])
         if window := snapshot.payload.get("candidateWindow"):
             result["payloadSummary"]["eligibleCandidateCount"] = window["eligibleCount"]
