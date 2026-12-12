@@ -602,6 +602,23 @@ TOOLS = frozenset(
 )
 
 
+def replacement_script(script_extra: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    rows = current_rows()
+    # Use the fifth source range in slot two and keep the others by swapping the two clips.
+    replacement = {**rows[4], "startUs": 41_000_000, "speed": {"numerator": 1, "denominator": 2}}
+    new_state = [rows[0], replacement, *rows[2:4], rows[1]]
+    observe = {
+        "tool": "vision.observe",
+        "args": {"runId": "run-a", "startUs": 41_000_000, "endUs": 42_000_000, "frames": 12},
+    }
+    return [
+        {"tool": "timeline.read"},
+        {"tool": "search.clips", "args": {"q": "暴击"}},
+        *(script_extra or [observe]),
+        {"tool": "proposal.submit", "args": {"clips": new_state}},
+    ]
+
+
 def scenario(
     name: str,
     tmp: Path,
@@ -622,19 +639,7 @@ def scenario(
     mandate = Mandate("p1", "v1", tools, frozenset({"run-a"}), cap, mode=mode)
     entry = runtime.submit("p1", "把第2个镜头换成同一场战斗里打出暴击的画面并慢放", mandate)
     rows = current_rows()
-    # Use the fifth source range in slot two and keep the others by swapping the two clips.
-    replacement = {**rows[4], "startUs": 41_000_000, "speed": {"numerator": 1, "denominator": 2}}
-    new_state = [rows[0], replacement, *rows[2:4], rows[1]]
-    observe = {
-        "tool": "vision.observe",
-        "args": {"runId": "run-a", "startUs": 41_000_000, "endUs": 42_000_000, "frames": 12},
-    }
-    script: list[dict[str, Any]] = [
-        {"tool": "timeline.read"},
-        {"tool": "search.clips", "args": {"q": "暴击"}},
-        *(script_extra or [observe]),
-        {"tool": "proposal.submit", "args": {"clips": new_state}},
-    ]
+    script = replacement_script(script_extra)
     crashed = None
     try:
         if bump_version:

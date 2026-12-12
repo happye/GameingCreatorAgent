@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>多步剪辑任务演练</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 100%/1.55 system-ui, "Microsoft YaHei", sans-serif;
+      color: #182437;
+      background: #f1f4f8;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { width: min(100% - 2rem, 68rem); margin: 0 auto; padding: 2.5rem 0; }
+    header { margin-bottom: 1.5rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); line-height: 1.25; }
+    h2 { font-size: 1.15rem; }
+    h3 { font-size: 1rem; }
+    p, li, dd { overflow-wrap: anywhere; }
+    .muted { color: #4b5d74; }
+    header p { margin-top: .5rem; }
+    .card { background: #fff; padding: 1.25rem; border: 1px solid #ced8e5; border-radius: .75rem; }
+    .toolbar, .task-actions, .section-title { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+    .toolbar { margin: 0 0 1rem; }
+    .scenario { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+    .toolbar .refresh { margin-inline-start: auto; }
+    .task-actions { margin-top: 1rem; }
+    button, select {
+      min-height: 2.75rem;
+      border: 1px solid #8698ae;
+      border-radius: .5rem;
+      padding: .45rem .8rem;
+      font: inherit;
+      color: inherit;
+      background: #fff;
+    }
+    button { cursor: pointer; }
+    button:hover:not(:disabled, [aria-disabled="true"]) { background: #e9f0f8; }
+    button.primary { color: #fff; background: #174e92; border-color: #174e92; }
+    button.primary:hover:not(:disabled, [aria-disabled="true"]) { background: #123d73; }
+    button:disabled, button[aria-disabled="true"] {
+      cursor: default; color: #526175; background: #e8edf2; border-color: #b6c3d0;
+    }
+    :focus-visible { outline: 3px solid #1764bb; outline-offset: 3px; }
+    #feedback { min-height: 1.6rem; margin: .6rem 0 1rem; color: #344a64; }
+    #feedback[data-error="true"] { color: #9b2c26; }
+    .section-title { justify-content: space-between; }
+    .state { font-weight: 650; color: #174e92; background: #e7f0fd; padding: .15rem .65rem; border-radius: .4rem; }
+    .state[data-stage="blocked"] { color: #774007; background: #fff0d3; }
+    .state[data-stage="cancelled"] { color: #3f4e61; background: #e8edf2; }
+    .state[data-stage="review"] { color: #165741; background: #e1f3eb; }
+    .task-meta { margin: .25rem 0 .8rem; font-size: .875rem; }
+    .task-request { white-space: pre-wrap; }
+    .reason { margin-top: .9rem; border-inline-start: .25rem solid #b17621; background: #fff6e7; padding: .55rem .8rem; }
+    .overview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; margin: 1rem 0; }
+    .card h2 { margin-bottom: .55rem; }
+    .card .section-title h2 { margin-bottom: 0; }
+    .progress-label { display: block; margin: .5rem 0 .3rem; }
+    progress { display: block; width: 100%; height: .65rem; accent-color: #174e92; }
+    ol { margin: .9rem 0 0; padding-inline-start: 1.5rem; }
+    ol > li + li { margin-top: .7rem; }
+    dl { margin: 0; }
+    .budget div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem .6rem; padding: .45rem 0; }
+    .budget div + div { border-top: 1px solid #e0e6ee; }
+    dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .budget dd { font-weight: 650; }
+    .budget-note { margin-top: .5rem; color: #774007; }
+    .draft-list { margin-top: .4rem; padding: 0; list-style: none; }
+    .draft-list li { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 5rem; gap: .2rem .9rem; align-items: baseline; padding: .7rem 0; }
+    .draft-list li + li { margin: 0; border-top: 1px solid #e0e6ee; }
+    .time { display: block; font-variant-numeric: tabular-nums; }
+    .time span { display: inline-block; }
+    @media (max-width: 42rem) {
+      main { padding: 1.25rem 0; }
+      .overview { grid-template-columns: 1fr; }
+      .toolbar .refresh { margin-inline-start: 0; }
+    }
+    @media (max-width: 30rem) {
+      .draft-list li { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>多步剪辑任务演练</h1>
+      <p class="muted">仅限离线模拟。原片只读，无真实费用。</p>
+    </header>
+    <div class="toolbar" aria-label="演练控制" role="group">
+      <div class="scenario">
+        <label for="scenario">演练场景</label>
+        <select id="scenario" aria-label="演练场景">
+          <option value="normal">正常推进</option>
+          <option value="limit">额度不足</option>
+          <option value="unknown">费用未知</option>
+          <option value="conflict">父版本冲突</option>
+        </select>
+        <button id="restart" type="button" disabled>重新演练</button>
+      </div>
+      <div class="scenario">
+        <label for="history">查看记录</label>
+        <select id="history" disabled></select>
+      </div>
+      <button id="refresh" class="refresh" type="button">刷新状态</button>
+    </div>
+    <p class="muted" id="pending" hidden></p>
+    <p id="feedback" role="status" aria-atomic="true">正在读取任务状态…</p>
+
+    <div id="task" hidden>
+      <section class="card" aria-labelledby="task-title">
+        <div class="section-title">
+          <h2 id="task-title" tabindex="-1">当前任务</h2>
+          <p id="stage" class="state"></p>
+        </div>
+        <p id="task-meta" class="task-meta muted"></p>
+        <p id="request" class="task-request"></p>
+        <p id="reason" class="reason" hidden></p>
+        <div class="task-actions">
+          <button id="advance" class="primary" type="button" disabled>执行下一步</button>
+          <button id="cancel" type="button" disabled>取消并保留草稿</button>
+        </div>
+      </section>
+
+      <div class="overview">
+        <section class="card" aria-labelledby="steps-title">
+          <h2 id="steps-title">已完成步骤</h2>
+          <label class="progress-label" for="progress" id="progress-label"></label>
+          <progress id="progress" value="0" max="4"></progress>
+          <ol id="steps"></ol>
+        </section>
+        <section class="card" aria-labelledby="budget-title">
+          <h2 id="budget-title">模拟费用</h2>
+          <dl class="budget">
+            <div><dt>已用</dt><dd id="spent"></dd></div>
+            <div><dt>预留</dt><dd id="reserved"></dd></div>
+            <div><dt>额度上限</dt><dd id="cap"></dd></div>
+          </dl>
+          <p id="unknown" class="budget-note" hidden>仍有未知费用的预留。</p>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="draft-title">
+        <h2 id="draft-title">时间线草稿</h2>
+        <p id="empty-draft" class="muted">当前没有草稿。</p>
+        <ol id="draft" class="draft-list" role="list" hidden></ol>
+      </section>
+    </div>
+  </main>
+  <script>
+    "use strict";
+
+    const byId = id => document.getElementById(id);
+    const scenario = byId("scenario");
+    const buttons = Array.from(document.querySelectorAll("button"));
+    const stageNames = {working: "执行中", review: "待审阅", blocked: "已阻塞", cancelled: "已取消"};
+    const scenarioNames = new Map(Array.from(scenario.options, option => [option.value, option.textContent]));
+    let task;
+    let busy = false;
+
+    function write(id, value) {
+      byId(id).textContent = value;
+    }
+
+    function element(tag, value, className) {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function sourceTime(microseconds) {
+      const seconds = Math.floor(microseconds / 1000000);
+      const hh = String(Math.floor(seconds / 3600)).padStart(2, "0");
+      const mm = String(Math.floor(seconds / 60) % 60).padStart(2, "0");
+      const ss = String(seconds % 60).padStart(2, "0");
+      const us = String(microseconds % 1000000).padStart(6, "0");
+      return `${hh}:${mm}:${ss}.${us}`;
+    }
+
+    function draftRow(clip) {
+      const row = element("li", "");
+      const source = element("div", `原片第 ${clip.source} 段`);
+      const range = element("span", "", "time");
+      range.append(element("span", sourceTime(clip.startUs)), " 至 ", element("span", sourceTime(clip.endUs)));
+      source.append(range);
+      row.append(element("strong", `第 ${clip.position} 位`), source, element("span", `${clip.speed} 倍速`));
+      return row;
+    }
+
+    function render(next) {
+      if (!task) scenario.value = next.scenario;
+      task = next;
+      byId("task").hidden = false;
+      write("stage", stageNames[task.stage]);
+      byId("stage").dataset.stage = task.stage;
+      const records = task.history.map((record, index) => {
+        const prefix = index === 0 ? "当前" : `记录 ${task.history.length - index}`;
+        const suffix = record.unknown ? " · 费用待核对" : "";
+        return new Option(`${prefix} · ${scenarioNames.get(record.scenario)}${suffix}`, record.id);
+      });
+      byId("history").replaceChildren(...records);
+      byId("history").value = task.taskId;
+      const pending = task.history.filter(record => record.unknown).length;
+      byId("pending").hidden = pending === 0;
+      write("pending", `有 ${pending} 次演练的模拟费用待核对，可在查看记录中打开。`);
+      const label = task.archived ? "历史记录，只读" : "当前演练";
+      write("task-meta", `${label} · ${scenarioNames.get(task.scenario)} · ${task.taskId.slice(0, 8)}`);
+      write("request", task.request);
+      write("reason", task.reason);
+      byId("reason").hidden = !task.reason;
+      write("spent", `¥${task.spent}`);
+      write("reserved", `¥${task.reserved}`);
+      write("cap", `¥${task.cap}`);
+      byId("unknown").hidden = !task.unknown;
+      write("progress-label", `完成 ${task.steps.length} / ${task.total} 步`);
+      byId("progress").max = task.total;
+      byId("progress").value = task.steps.length;
+      byId("steps").replaceChildren(...task.steps.map(step => {
+        const row = element("li", "");
+        row.append(element("h3", step.title), element("p", step.detail, "muted"));
+        return row;
+      }));
+      byId("draft").replaceChildren(...task.draft.slice().sort((a, b) => a.position - b.position).map(draftRow));
+      byId("draft").hidden = task.draft.length === 0;
+      byId("empty-draft").hidden = task.draft.length > 0;
+    }
+
+    function controls() {
+      const focused = document.activeElement;
+      byId("history").disabled = busy || !byId("history").options.length;
+      byId("advance").disabled = task?.archived || task?.stage !== "working";
+      byId("cancel").disabled = task?.archived || !task?.canCancel;
+      byId("restart").disabled = !task || task.archived;
+      for (const button of buttons) {
+        if (busy && !button.disabled) button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
+      }
+      if (buttons.includes(focused) && focused.disabled) {
+        const target = task ? byId("task-title") : byId("refresh");
+        target.focus();
+      }
+    }
+
+    function feedback(message, error = false) {
+      byId("feedback").dataset.error = String(error);
+      write("feedback", message);
+    }
+
+    async function readTask(options, selected) {
+      const url = selected ? `/api/task?task=${encodeURIComponent(selected)}` : "/api/task";
+      const response = await fetch(url, {cache: "no-store", ...options});
+      const data = await response.json();
+      if (!response.ok) {
+        const error = new Error(data.error || `读取失败（HTTP ${response.status}）`);
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    async function act(action, selected) {
+      if (busy || (action && (!task || byId(action).disabled))) return;
+      busy = true;
+      controls();
+      feedback(action ? "正在提交操作…" : "正在读取任务状态…");
+      try {
+        const options = action ? {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            taskId: task.taskId,
+            revision: task.revision,
+            action,
+            scenario: action === "restart" ? scenario.value : task.scenario,
+          }),
+        } : undefined;
+        render(await readTask(options, selected));
+        const messages = {
+          advance: `完成 ${task.steps.length} / ${task.total} 步，任务${stageNames[task.stage]}。`,
+          cancel: "任务已取消，草稿和已完成步骤已保留。",
+          restart: "已开始新的演练。",
+        };
+        feedback(action ? messages[action] : "状态已刷新。");
+      } catch (error) {
+        task = undefined;
+        if (error.status === 409) {
+          try {
+            render(await readTask());
+            feedback(`状态有冲突，已刷新。${error.message}`, true);
+          } catch (refreshError) {
+            feedback(`状态有冲突。自动刷新失败，请点击刷新状态。下方保留上次读到的内容。${refreshError.message}`, true);
+          }
+        } else {
+          const visible = byId("task").hidden ? "" : "下方保留上次读到的内容。";
+          feedback(`无法确认最新状态，请点击刷新状态。${visible}${error.message}`, true);
+        }
+      } finally {
+        busy = false;
+        controls();
+      }
+    }
+
+    for (const action of ["advance", "cancel", "restart"]) {
+      byId(action).addEventListener("click", () => act(action));
+    }
+    byId("history").addEventListener("change", event => act(null, event.target.value));
+    byId("refresh").addEventListener("click", () => act(null, task?.archived ? task.taskId : null));
+    act();
+  </script>
+</body>
+</html>

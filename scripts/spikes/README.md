@@ -21,3 +21,11 @@ Limits: the E1 corpus and its labels were written by the agent, so E1 is enginee
 not user acceptance. E2 uses a fixture EDL and a fake vision provider. E4 uses random unit
 vectors (ranking quality is not measured, only cost). None of these flips `passes` or any
 delivery status.
+
+## E2 monitor
+
+在仓库根目录加载 `. ./scripts/env.ps1` 后运行 `python -B scripts/spikes/e2_monitor.py`，打开 [本机演练页](http://127.0.0.1:8802/)。如端口已占用，传 `--port` 并使用启动时显示的地址。
+
+选择场景后点「重新演练」，每次点击「执行下一步」推进一项。正常演练只读五个模拟镜头，跳过观察发送，沿用真实剪辑校验器核对草稿。第四步可看到第 5 段的 41–42 秒在第 2 镜以 0.5 倍速播放。取消并刷新后可查看草稿。父版本冲突与额度不足都应停在 2/4。费用未知场景仅调用一次本机假服务，模拟发送后中断，保留模拟预留 ¥0.0084。
+
+每次重新演练创建独立模拟项目。历史记录只读，切回「当前」可继续操作。关闭进程后重开可恢复，数据存于 `.cache/spikes/e2-monitor/`，清除这份演练缓存会失去演练历史。此入口独立于 Studio 的正式任务与账本。
