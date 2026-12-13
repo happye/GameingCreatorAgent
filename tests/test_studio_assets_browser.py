@@ -201,6 +201,32 @@ def test_project_switch_does_not_inspect_previous_recording(assets_page):
     ]
 
 
+def test_asset_link_chooses_named_project_and_never_substitutes_a_different_one(assets_page):
+    page, _ = assets_page
+    expect = pytest.importorskip("playwright.sync_api").expect
+    page.route(
+        "**/api/projects",
+        lambda route: route.fulfill(
+            json={
+                "projects": [
+                    {"path": "artifacts/project", "name": "甲"},
+                    {"path": "artifacts/other", "name": "乙"},
+                ]
+            }
+        ),
+    )
+    picker = page.get_by_label("项目", exact=True)
+    url = page.url.split("?")[0]
+    page.goto(url + "?project=artifacts%2Fother")
+    expect(picker).to_have_value("artifacts/other")
+    page.goto(url + "?project=artifacts%2Fother&project=artifacts%2Fproject")
+    expect(page.get_by_text("素材链接的项目不可用", exact=False)).to_be_visible()
+    expect(picker).to_have_value("")
+    picker.select_option("artifacts/project")
+    expect(picker).to_have_value("artifacts/project")
+    expect(page).to_have_url(url)
+
+
 def test_recordings_deduplicate_search_scope_and_keep_selected_ranges(assets_page):
     page, posted = assets_page
     expect = pytest.importorskip("playwright.sync_api").expect
@@ -319,6 +345,42 @@ def test_saved_observation_seeks_selected_recording_and_clears_on_switch(assets_
     page.wait_for_function(
         "() => Math.abs(document.querySelector('.viewer video').currentTime - 5.7) < 0.05"
     )
+
+    def across(route):
+        body = route.request.post_data_json
+        number = body.get("page", 1)
+        route.fulfill(
+            json={
+                "runId": "first",
+                "mediaId": "media-first",
+                "collectionId": "saved1",
+                "collectionSha256": "c" * 64,
+                "allCollections": body["allCollections"],
+                "matchCount": 2,
+                "page": number,
+                "hasNext": number == 1,
+                "snapshot": "e" * 64,
+                "matches": [
+                    {
+                        "collectionId": f"saved{number}",
+                        "collectionSha256": ("c" if number == 1 else "d") * 64,
+                        "sourceTimeUs": 2_400_000 if number == 1 else 5_700_000,
+                        "actorId": f"actor-{number}",
+                        "evidenceId": f"ev{number}",
+                    }
+                ],
+            }
+        )
+
+    page.route(path, across)
+    search.get_by_role("button", name="查本录像全部集合").click()
+    search.get_by_role("button", name="下一页").click()
+    expect(search).to_contain_text("saved2")
+    expect(search.get_by_role("button", name="回看")).to_contain_text("actor-2")
+    evidence = search.get_by_role("link", name="核对证据图").get_attribute("href")
+    assert parse_qs(urlsplit(evidence).query)["id"] == ["ev2"]
+    search.get_by_role("button", name="上一页").click()
+    expect(search.get_by_role("button", name="回看")).to_contain_text("actor-1")
     search.get_by_role("checkbox").uncheck()
     expect(search.get_by_role("button", name="回看")).to_have_count(0)
     page.locator(".recording > button.row").filter(has_text="乙游戏实机").click()

@@ -67,7 +67,7 @@ function SearchCollection({collection, project, run, label, clock, onSeek, timec
     const request = useRef(null);
     useEffect(() => () => request.current?.abort(), []);
     if (!choices.size) return null;
-    const search = async () => {
+    const search = async (allCollections, page = 1, snapshot = null) => {
         if (request.current || !chosen.length) return;
         const controller = new AbortController();
         request.current = controller;
@@ -76,10 +76,14 @@ function SearchCollection({collection, project, run, label, clock, onSeek, timec
             const {collectionId, collectionSha256} = collection;
             const data = await api("/api/studio/search-observations", {}, {
                 signal: controller.signal, body: {project, run: run.id, collectionId, collectionSha256,
+                    ...(allCollections && {allCollections}), ...(snapshot && {page}),
                     conditions: chosen.map(key => choices.get(key))},
             });
             if (data?.runId !== run.id || data.mediaId !== run.mediaId
-                || data.collectionId !== collectionId || data.collectionSha256 !== collectionSha256) {
+                || data.collectionId !== collectionId || data.collectionSha256 !== collectionSha256
+                || (data.allCollections ?? false) !== allCollections || (data.page ?? 1) !== page
+                || (snapshot && snapshot !== data.snapshot)
+                || (allCollections && data.matches.some(hit => !hit.collectionId || !hit.collectionSha256))) {
                 throw new Error("结果与当前观察集合不符，请重新查询。");
             }
             if (!controller.signal.aborted) setState({data});
@@ -93,17 +97,25 @@ function SearchCollection({collection, project, run, label, clock, onSeek, timec
     };
     return html`<details class="observation-search">
         <summary>用画面特征找相似帧</summary>
-        <p class="hint">从选段勾选特征，在本集合全片中查找同一帧内同时满足条件的单个主体。不能据此确认是同一个人。</p>
+        <p class="hint">勾选特征，在当前分析的一个或全部集合中查找。每条记录须由同一帧内的单个主体满足所有条件。不同集合可能记录同一帧，不能据此确认是同一个人。</p>
         ${[...choices].map(([key, item]) => html`<label class="field" key=${key}>
             <input type="checkbox" checked=${chosen.includes(key)} onChange=${() => toggle(key)}
                 disabled=${state.busy || (chosen.length >= 16 && !chosen.includes(key))} />
             ${label(item).slice(1).join(" · ")}
         </label>`)}
-        <button type="button" class="btn ghost" disabled=${!chosen.length || state.busy} onClick=${search}>查整个集合</button>
+        <button type="button" class="btn ghost" disabled=${!chosen.length || state.busy} onClick=${() => search(false)}>查整个集合</button>
+        <button type="button" class="btn ghost" disabled=${!chosen.length || state.busy} onClick=${() => search(true)}>查本录像全部集合</button>
         ${state.busy && html`<p role="status">正在核对原片及观察记录…</p>`}
         ${state.error && html`<p role="alert">${state.error}</p>`}
-        ${state.data && html`<p role="status">匹配 ${state.data.matchCount} 个主体记录${state.data.matchCount > state.data.matches.length ? "，仅列前 64 条" : ""}。</p>
+        ${state.data && html`<p role="status">${state.data.allCollections ? "全部集合" : "当前集合"} · 匹配 ${state.data.matchCount} 个主体记录 · 第 ${state.data.page || 1} 页</p>
+            <div class="actions-row">
+                ${state.data.page > 1 && html`<button type="button" class="btn ghost"
+                    onClick=${() => search(state.data.allCollections, state.data.page - 1, state.data.snapshot)}>上一页</button>`}
+                ${state.data.hasNext && html`<button type="button" class="btn ghost"
+                    onClick=${() => search(state.data.allCollections, state.data.page + 1, state.data.snapshot)}>下一页</button>`}
+            </div>
             ${state.data.matches.map(hit => html`<div class="actions-row">
+                <span class="hint" title=${hit.collectionSha256 || collection.collectionSha256}>${hit.collectionId || collection.collectionId}</span>
                 <button type="button" class="btn ghost" onClick=${() => onSeek(hit.sourceTimeUs)}
                     disabled=${!clock || hit.sourceTimeUs < clock.videoStartUs || hit.sourceTimeUs >= clock.videoEndUs}>
                     回看 ${timecode(hit.sourceTimeUs)} · ${hit.actorId}

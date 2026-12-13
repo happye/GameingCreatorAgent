@@ -611,7 +611,10 @@
             "name": "本地语音识别 ASR",
             "first_product": false,
             "delivery_status": "delivered",
-            "implementation_evidence": [],
+            "implementation_evidence": [
+                "2026-12-13 · 本机段级及逐词识别。已用《异人之下》的转录定位“你很能打”之后三秒，入篮重开并剪辑。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "batches": [
@@ -625,7 +628,10 @@
             "name": "视频语义时间线",
             "first_product": false,
             "delivery_status": "delivered",
-            "implementation_evidence": [],
+            "implementation_evidence": [
+                "2026-12-13 · 分析时间线与原片分轨。已有实拍可按事件回看、定位采样帧和跨来源入篮。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "batches": [
@@ -638,10 +644,12 @@
             "group": "B",
             "name": "跨录像语义检索与时间定位",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
                 "docs/exec-plans/sprint-studio-workbench.md",
-                "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations."
+                "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations.",
+                "2026-12-13 · 跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
@@ -659,7 +667,10 @@
             "name": "检索质量人工验收（Phase 0 门槛）",
             "first_product": true,
             "delivery_status": "partial",
-            "implementation_evidence": [],
+            "implementation_evidence": [
+                "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "batches": [
@@ -671,8 +682,11 @@
             "group": "B",
             "name": "多帧动作与事件先后核验",
             "first_product": false,
-            "delivery_status": "partial",
-            "implementation_evidence": [],
+            "delivery_status": "delivered",
+            "implementation_evidence": [
+                "2026-12-13 · 从事件或时间搜索进入多帧动作核对。实拍定位四个相邻帧并限段回放。离线已测否定、语音与画面文字冲突及缺帧。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
@@ -688,11 +702,13 @@
             "group": "B",
             "name": "人物、持有物与静态画面核对",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
                 "tests/test_studio_static_observations.py",
                 "tests/test_studio_assets_browser.py",
-                "docs/exec-plans/studio-feature-connection.md"
+                "docs/exec-plans/studio-feature-connection.md",
+                "2026-12-13 · 可导入观察、按同一主体跨集合分页检索、看证据图、定位原片。旧实发结果已重开并跳至 28.500 秒。新单帧实测报价，确认及恢复经离线验证。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
@@ -716,7 +732,9 @@
                 "docs/exec-plans/sprint-game-knowledge.md",
                 "docs/exec-plans/sprint-studio-narration-revision.md",
                 "2026-11-08: Studio manages local knowledge and imports real PNG/PDF with OCR source warnings. Matched current knowledge is frozen into v2 planning requests/quotes and adopted citations; empty context retains v1. Fake transport and baseline-v1 disk compatibility verified; real AI and human quality remain unassessed.",
-                "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup."
+                "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup.",
+                "2026-12-13 · 素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。已核对漫画群星两版实存资料。",
+                "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",

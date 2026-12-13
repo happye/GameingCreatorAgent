@@ -301,9 +301,23 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             playwright.expect(review.get_by_role("status")).to_have_text(
                 "已判断 2 / 2 · 可用 1 / 10 · 重复 1 · 缺位 7"
             )
+            review.get_by_text("记录漏掉的画面", exact=False).first.click()
+            review.get_by_label("漏检入点秒").fill("0.5")
+            review.get_by_label("漏检出点秒").fill("0.1")
+            playwright.expect(review.get_by_role("button", name="核对区间")).to_be_disabled()
+            review.get_by_label("漏检出点秒").fill("0.95")
+            review.get_by_role("button", name="核对区间").click()
+            playwright.expect(progress).to_have_attribute("min", "500000")
+            playwright.expect(progress).to_have_attribute("max", "950000")
+            review.get_by_label("漏检说明").fill("动作持续至下一帧")
+            review.get_by_role("button", name="记录漏检").click()
             with page.expect_download() as download:
                 review.get_by_role("button", name="下载本次回看记录").click()
             exported = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
+            assert exported["searchAndResolveMs"] >= 0
+            assert exported["misses"] == [
+                {**source, "startUs": 500_000, "endUs": 950_000, "reason": "动作持续至下一帧"}
+            ]
             assert exported["searchId"] == "1" * 32
             assert exported["searchSha256"] == "2" * 64
             assert exported["project"] == reference
@@ -459,7 +473,7 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
             submit = search.get_by_role("button", name="一句话搜索", exact=True)
             submit.click()
             review = search.locator(".search-review")
-            review.locator("summary").click()
+            review.locator("> summary").click()
             assert len(submitted) == 1
             original_runs = submitted[0]
             assert len(original_runs) == 2

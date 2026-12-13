@@ -1,0 +1,192 @@
+// Time queries use source microseconds. A matching description is a lead, never a full-film verdict.
+import {h} from "../vendor/preact.module.js";
+import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
+import htm from "../vendor/htm.module.js";
+import * as client from "./api.js";
+import {groupRecordings} from "./recordings.js";
+import {Coverage, coverageFor, partialRun, sourceRangeItem, SourceRangeBasketButton} from "./basket.js";
+
+const html = htm.bind(h);
+const seconds = us => (us / 1e6).toFixed(3);
+const hint = "例如 00:12–00:18、片尾5秒、首次攻击前2秒、语音「你很能打」后3秒";
+const second = 1000000;
+
+function timestamp(text) {
+    const parts = text.replace(/^第/, "").replace(/秒$/, "").replace(/分/, ":").split(":");
+    if (parts.length > 3 || !/^\d+(?:\.\d{1,6})?$/.test(parts.at(-1))
+        || parts.slice(0, -1).some(value => !/^\d+$/.test(value))
+        || parts.slice(1).some(value => Number(value) >= 60)) throw Error("时间格式有误。" + hint);
+    const us = Math.round(parts.reduce((n, v) => n * 60 + Number(v), 0) * second);
+    if (!Number.isSafeInteger(us)) throw Error("时间过长，请检查输入。");
+    return us;
+}
+
+export function timeRequest(text) {
+    const query = text.trim().replace(/\s+/g, "").replaceAll("：", ":").replace(/^(?:帮我)?(?:定位到|跳到|找到|找一下|找|取|从)/, "");
+    const range = query.match(/^((?:第)?[\d:.分]+秒?)(?:到|至|[-–—~～])((?:第)?[\d:.分]+秒?)$/);
+    if (range) {
+        const start = timestamp(range[1]), end = timestamp(range[2]);
+        if (start >= end) throw Error("结束时间必须晚于开始时间。");
+        return {start, end};
+    }
+    if (/^第?[\d:.分]+秒?$/.test(query)) {
+        const start = timestamp(query);
+        return {start, end: start + 3 * second};
+    }
+    const edge = query.match(/^(片头|开头|最初|前|片尾|结尾|最后|后)(?:的)?(\d+(?:\.\d{1,6})?)(秒|分钟)$/);
+    if (edge) {
+        const length = timestamp(edge[2]) * (edge[3] === "秒" ? 1 : 60);
+        if (!length || !Number.isSafeInteger(length)) throw Error("请输入大于零的有效时长。");
+        return {length, tail: /片尾|结尾|最后|后/.test(edge[1])};
+    }
+    const relative = query.match(/^(首次|第一次|最后一次|末次)?(?:的)?(语音|画面)?(.+?)(?:之)?(前后|前|后)(?:的)?(\d+(?:\.\d{1,6})?)秒$/);
+    const ordered = query.match(/^(首次|第一次|最后一次|末次)(?:的)?(语音|画面)?(.+)$/);
+    const match = relative || ordered;
+    if (!match) throw Error(hint);
+    const term = match[3].replace(/^[「“"]|[」”"]$/g, "").toLowerCase();
+    const length = relative ? timestamp(match[5]) : null;
+    if (!term || length === 0 || /^(第\d+次|每次|最后一次|首次|第一次)/.test(term)) throw Error(hint);
+    return {term, kind: match[2] || "画面", order: match[1] ? (/最后|末次/.test(match[1]) ? -1 : 1) : 0,
+        side: match[4], length};
+}
+
+export function looksTimed(text) {
+    return /^(?:第?\d+(?:[:：分]|\.\d+秒|\d*秒(?:$|到|至|[-–—]))|片头|片尾|开头|结尾|最后一次|首次|第一次|末次)|(?:前|后)(?:的)?\d+(?:\.\d+)?秒$/.test(text.trim());
+}
+
+// A negative observation is not evidence for the action it explicitly rules out.
+export function supportedFact(event, term) {
+    const target = term.toLowerCase();
+    const facts = event.displayFacts || event.observableFacts || [];
+    for (const line of facts) {
+        for (const clause of line.toLowerCase().split(/[，。！？；,;!?]/)) {
+            const index = clause.indexOf(target);
+            if (index < 0) continue;
+            if (/(?:没有|并未|未见|未出现|未显示|未发现|未观察到|未能|无法确认|看不到|尚未|并无|未(?!来)|无(?!限|敌)|不(?!断|停|时))[^，。]{0,10}$/.test(clause.slice(0, index))
+                || /^(?:并未|未发生|未出现|不存在|不可见|没有出现)/.test(clause.slice(index + target.length))) return null;
+        }
+    }
+    return [...facts, ...(event.mechanicTags || [])].find(line => line.toLowerCase().includes(target));
+}
+
+function anchors(view, spec) {
+    const speech = spec.kind === "语音";
+    const rows = speech ? view.transcripts || [] : view.timeline;
+    const found = [];
+    for (const row of rows) {
+        const fact = speech ? row.text?.toLowerCase().includes(spec.term) && row.text : supportedFact(row, spec.term);
+        if (!fact || !Number.isSafeInteger(row.startUs) || !Number.isSafeInteger(row.endUs)
+            || row.startUs < 0 || row.startUs > row.endUs || row.endUs > view.media.durationUs) continue;
+        found.push({fact, eventId: speech ? null : row.eventId, startUs: row.startUs, endUs: row.endUs});
+    }
+    found.sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
+    return spec.order ? (spec.order < 0 ? found.slice(-1) : found.slice(0, 1)) : found;
+}
+
+function locate(run, spec, anchor) {
+    const clock = run.sourceClock;
+    const lo = clock.videoStartUs, hi = clock.videoEndUs;
+    let {start, end, length, side} = spec;
+    let fact = "原片时间定位";
+    if (anchor) {
+        const {startUs, endUs} = anchor;
+        fact = spec.kind + " " + seconds(startUs) + "–" + seconds(endUs) + " 秒 · " + anchor.fact;
+        if (side === "前") { start = startUs - length; end = startUs; }
+        else if (side === "后") { start = endUs; end = endUs + length; }
+        else {
+            const pad = length ?? Math.max(0, Math.ceil((3 * second - endUs + startUs) / 2));
+            start = startUs - pad; end = endUs + pad;
+        }
+    } else if (length) {
+        start = spec.tail ? hi - length : lo;
+        end = spec.tail ? hi : lo + length;
+    }
+    const startUs = Math.max(lo, start), endUs = Math.min(hi, end);
+    if (!globalThis.SourceClock.intervalReplayable(clock, startUs, endUs)) return null;
+    return {startUs, endUs, fact, anchor, origin: "时间定位", clipped: startUs !== start || endUs !== end};
+}
+
+async function searchRun(project, run, spec, signal) {
+    const partial = !run.completedEligible && partialRun(run);
+    if (!(run.preparedPreview || run.completedEligible) || !run.sourceClock
+        || run.sourceClock.durationUs !== run.durationUs) throw Error("原片时钟不可用，请先准备录像。");
+    let coverage, view;
+    if (partial || (spec.term && run.completedEligible)) {
+        view = await client.inspect(project, run.id, signal, partial);
+        if (!client.matchesInspection(view, project, run)) throw Error("录像身份已变化，请刷新后重试。");
+        if (partial) coverage = coverageFor(run, view);
+    }
+    if (spec.term && !run.completedEligible && !coverage) throw Error("没有可核验的分析范围，可按时间直接找原片。");
+    const matches = spec.term ? anchors(view, spec) : [null];
+    const hits = matches.map(anchor => locate(run, spec, anchor)).filter(Boolean);
+    for (const hit of hits) {
+        hit.gap = coverage?.gaps.some(gap => gap.startUs < hit.endUs && gap.endUs > hit.startUs);
+    }
+    const note = !matches.length ? "已有记录中没有匹配。" : hits.length < matches.length
+        ? (matches.length - hits.length) + " 个区间超出可播放画面。" : "";
+    return {run, hits, note, coverage, unverified: !run.completedEligible && !coverage};
+}
+
+function TimeGroup({group, basket, onRange, onShow}) {
+    const {run, hits, note, coverage, unverified} = group;
+    const [limit, setLimit] = useState(10);
+    return html`<section data-time-run=${run.id}>
+        <strong>${run.sourceName}</strong>
+        ${coverage && html`<${Coverage} reports=${[coverage]} onRange=${onRange} />`}
+        ${unverified && html`<p class="hint">整段未核验，仅定位原片。</p>`}
+        ${note && html`<p class="note">${note}</p>`}
+        ${hits.slice(0, limit).map(hit => {
+            const item = sourceRangeItem(run, hit);
+            return html`<div class="hit">
+                <button class="hit-main" type="button" onClick=${() => onRange(run, hit)} title=${hit.fact}>
+                    <span class="hit-text"><span class="meta">回看 ${seconds(hit.startUs)}–${seconds(hit.endUs)} 秒${hit.clipped ? " · 已截到画面边界" : ""}${hit.gap ? " · 含未核验窗口" : ""}</span>${hit.fact}</span>
+                </button>
+                ${hit.anchor?.eventId && run.completedEligible && html`<button type="button" class="btn ghost"
+                    onClick=${() => onShow(run, hit.anchor)}>核对动作</button>`}
+                ${item ? html`<${SourceRangeBasketButton} basket=${basket} item=${item} />` : "不足一帧"}
+            </div>`;
+        })}
+        ${hits.length > limit && html`<button type="button" class="btn ghost" onClick=${() => setLimit(limit + 10)}>更多匹配（余 ${hits.length - limit}）</button>`}
+    </section>`;
+}
+
+export function TimeSearch({project, runs, scope, query, basket, onRange, onQuery, onShow, selectedId}) {
+    const [result, setResult] = useState(null);
+    const active = useRef(null);
+    useLayoutEffect(() => () => active.current?.abort(), []);
+    const submit = async event => {
+        event.preventDefault();
+        active.current?.abort();
+        const control = new AbortController();
+        active.current = control;
+        const started = performance.now();
+        try {
+            const spec = timeRequest(query);
+            const selected = scope !== "all" ? runs : groupRecordings(runs).map(({runs: group}) =>
+                group.find(r => r.id === selectedId && r.completedEligible) || group.find(r => r.completedEligible) || group.find(partialRun) || group.find(r => r.preparedPreview) || group[0]);
+            if (!selected.length) throw Error("请先选择录像。");
+            const groups = [];
+            for (const run of selected) {
+                setResult({loading: true, text: "正在核对 " + (groups.length + 1) + " / " + selected.length});
+                try { groups.push(await searchRun(project, run, spec, control.signal)); }
+                catch (error) { groups.push({run, hits: [], note: error.message}); }
+                if (control.signal.aborted) return;
+            }
+            setResult({groups, elapsed: Math.round(performance.now() - started), spec});
+        } catch (error) { setResult({error: error.message}); }
+    };
+    return html`<form onSubmit=${submit}>
+        <input type="search" class="input" aria-label="搜索片段" value=${query} placeholder="输入时间或事件"
+            onInput=${event => { active.current?.abort(); setResult(null); onQuery(event.currentTarget.value); }} />
+        <p class="hint">${hint}。单个时间点向后取 3 秒。画面按已有描述和标签匹配，语音按转录原文匹配。</p>
+        <button class="btn" disabled=${!query.trim() || !!result?.loading}>按时间定位</button>
+        ${result?.loading && html`<button class="btn ghost" type="button" onClick=${() => { active.current?.abort(); setResult(null); }}>取消</button>`}
+        ${result?.error && html`<p role="alert">${result.error}</p>`}
+        ${result?.loading && html`<p role="status">${result.text}</p>`}
+        ${result?.groups && html`<div class="hits">
+            <p class="hint" role="status">找到 ${result.groups.reduce((n, group) => n + group.hits.length, 0)} 段 · 读取与定位 ${result.elapsed} 毫秒</p>
+            ${result.spec.term && html`<p class="hint">按每条录像的已存匹配排序。采样可能遗漏，不能证明全片首次或最后一次。请回看原片确认。</p>`}
+            ${result.groups.map(group => html`<${TimeGroup} key=${group.run.id} group=${group} basket=${basket} onRange=${onRange} onShow=${onShow} />`)}
+        </div>`}
+    </form>`;
+}

@@ -1,4 +1,4 @@
-// Local game knowledge panel for Studio sound inspector.
+// Local game knowledge shared by Assets and the sound inspector.
 import {h} from "../vendor/preact.module.js";
 import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
@@ -115,8 +115,12 @@ function KnowledgeComparison({value, onOpen}) {
     </section>`;
 }
 
-export function KnowledgePanel({project, game}) {
-    const gameName = String(game || "").trim();
+export function KnowledgePanel({project, game, standalone = false}) {
+    const panelRoot = useRef(null);
+    const [library, setLibrary] = useState("");
+    const [draftGame, setDraftGame] = useState(game || "");
+    const gameScope = standalone ? library : game;
+    const gameName = String(gameScope || "").trim();
     const [query, setQuery] = useState("");
     const [entries, setEntries] = useState(null);
     const [searchNote, setSearchNote] = useState("");
@@ -176,7 +180,7 @@ export function KnowledgePanel({project, game}) {
         importEpoch.current += 1;
     }, []);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         panelEpoch.current += 1;
         searchEpoch.current += 1;
         saveEpoch.current += 1;
@@ -250,6 +254,7 @@ export function KnowledgePanel({project, game}) {
         try {
             const data = await api("/api/knowledge", {game: gameName, q});
             if (searchEpoch.current !== token || panelEpoch.current !== panel || !mounted.current) return;
+            if (panelRoot.current?.closest("[hidden]")) return;
             const list = data.entries || [];
             setEntries(list);
             setSearchNote(list.length ? `找到 ${list.length} 条` : "没有匹配的知识条目");
@@ -555,9 +560,26 @@ export function KnowledgePanel({project, game}) {
         ? importItems
         : importItems.filter((row) => row.status === importFilter);
 
-    return html`<details class="group knowledge-panel">
+    const chooseGame = event => {
+        event.preventDefault();
+        const next = draftGame.trim();
+        if (!next || next === library || saving || importing || web.busy) return;
+        if ((editingCurrent || title || text || file || web.text || sourceLabel || importDir)
+            && !globalThis.confirm("切换游戏会清空未保存的知识输入，已保存的版本不受影响。继续吗？")) return;
+        setSourceLabel(""); setImportDir(""); setImportLabel(""); setSaving(false);
+        setLibrary(next);
+    };
+    return html`<details ref=${panelRoot} class=${standalone ? "group asset-knowledge" : "group knowledge-panel"}>
         <summary>游戏知识（本机）</summary>
-        <p class="note">当前游戏：${gameName || "（未设置，请先生成/选中带游戏名的方案）"}。知识只存本机；保存后可用「起草旁白稿」引用。展开本身不请求知识。</p>
+        ${standalone && html`<form onSubmit=${chooseGame}>
+            <p class="hint">先确认游戏名。剪辑时填写同名游戏，即可在策划和旁白中查到这些资料。不同项目共用本机知识库。</p>
+            <label class="form-row">游戏名<input class="input" aria-label="知识库游戏名" value=${draftGame} maxlength="100"
+                onInput=${event => setDraftGame(event.currentTarget.value)} /></label>
+            <button class="btn ghost" disabled=${!draftGame.trim() || draftGame.trim() === library || saving || importing || web.busy}>
+                ${library ? "切换知识库" : "打开知识库"}</button>
+        </form>`}
+        ${standalone && !library ? null : html`<div>
+        <p class="note">当前游戏：${gameName || "（未设置，请先生成/选中带游戏名的方案）"}。知识只存本机；保存后可复制带出处的正文。策划和旁白按同名游戏与主题查找资料。展开本身不请求知识。</p>
         <form class="knowledge-search" onSubmit=${onSearchSubmit}>
             <label class="form-row">关键词<input class="input" value=${query} aria-label="知识关键词"
                 onInput=${(e) => { invalidateSearch(); setQuery(e.currentTarget.value); }} /></label>
@@ -586,6 +608,9 @@ export function KnowledgePanel({project, game}) {
             <div class="field"><div class="k">创建时间</div><div class="v">${viewing.createdAt || ""}</div></div>
             <div class="field"><div class="k">条目 ID</div><div class="v" style=${{overflowWrap: "anywhere"}}>${viewing.entryId}</div></div>
             <div class="actions-row">
+                <button type="button" class="btn ghost" onClick=${() => void copyText(
+                    [viewing.text, viewing.game + " · " + viewing.title + " " + sourceLine(viewing), "版本 " + viewing.entryId].join("\n"),
+                    () => setCopyNote("已复制正文、出处和版本"), () => setCopyNote("复制失败，请手动选取正文及出处"))}>复制带出处的正文</button>
                 <button type="button" class="btn ghost" onClick=${() => void copyText(viewing.text, () => setCopyNote("已复制正文"), () => setCopyNote("无法自动复制正文，请手动选择"))}>复制正文</button>
                 <button type="button" class="btn ghost" onClick=${() => void copyText(viewing.entryId, () => setCopyNote("已复制条目 ID"), () => setCopyNote("无法自动复制条目 ID，请手动选择"))}>复制条目 ID</button>
                 ${canEditSelected ? html`<button type="button" class="btn ghost" disabled=${saving} onClick=${() => beginEdit(viewing)}>修改并保存新版本</button>` : null}
@@ -621,6 +646,7 @@ export function KnowledgePanel({project, game}) {
                     onChange=${() => changeMode("web")} /> 公开网页</label>
             </div>
             ${mode === "web" && html`<div class="field">
+                <p class="hint">只读取公开正文。若页面需登录或脚本加载，请用文本粘贴有权使用的摘录并填写出处，或导入截图、PDF。请勿粘贴账号或登录凭证。</p>
                 <label class="form-row">公开网页 URL<input class="input" value=${web.url} disabled=${saving} placeholder="https://"
                     onInput=${e => { web.reset(e.currentTarget.value); setFormError(""); }} /></label>
                 <button type="button" class="btn ghost" disabled=${saving || web.busy || !web.url.trim()}
@@ -700,5 +726,6 @@ export function KnowledgePanel({project, game}) {
                 </li>`)}
             </ul>`}
         </form>
+        </div>`}
     </details>`;
 }

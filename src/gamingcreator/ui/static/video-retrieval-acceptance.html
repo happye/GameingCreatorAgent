@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视频理解与检索 · 人工验收单</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#182d37;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:940px;margin:auto;padding:24px 16px 60px}h1,h2,h3,p{margin:0 0 .6em}h1{font-size:clamp(24px,5vw,34px)}
+a{color:#005f77;text-underline-offset:4px}nav,footer,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+nav{margin:18px 0}nav a,button{border:1px solid #066259;border-radius:9px;text-decoration:none;padding:7px 13px;color:#065e57;background:white}
+button,nav a:first-child{background:#065e57;color:white;cursor:pointer}section,article{background:white;margin:14px 0;border:1px solid #cfdee2;border-radius:14px;padding:18px}
+h2{font-size:20px}h3{font-size:18px}small,header{color:#48616f}b{color:#00665b}code{background:#edf4f6;color:#173949;padding:1px 4px;border-radius:4px}
+input,select,button,textarea{font:inherit}input,select,textarea{border:1px solid #94abb5;background:white;border-radius:6px;color:#192e39;padding:6px;max-width:100%}
+textarea{width:100%;display:block;resize:vertical}label{display:block}footer{position:sticky;bottom:0;background:#e2eeed;padding:10px;border-radius:10px;justify-content:space-between}summary{cursor:pointer}
+@media print{nav,footer,button{display:none}article{break-inside:avoid}body{background:white}}
+</style>
+<main>
+<header>STUDIO　/　V3.1　/　工作板 B 组　·　2026-12-13</header>
+<h1>视频理解与检索 · 人工验收单</h1>
+<p>先用现有录像试操作，再单独评检索质量。每项可以标记通过、失败或缺少条件。此页只保存试用笔记，不能改写项目、费用或正式评分。</p>
+<nav><a data-path="/studio?project=artifacts%2Ftest02">打开 test02</a><a data-path="/studio?project=artifacts%2Ftest03">打开缺口样本</a><a data-path="/studio?project=artifacts%2Fdemo-phase0">打开 Atom</a><a data-path="/acceptance">正式验收流程</a></nav><input aria-label="本机项目地址" id="address" style="width:100%" hidden readonly>
+<div class="row"><label id="endpoint">本机工作台端口 <input id="port" type="number" min="1" max="65535" value="8810" style="width:100px"></label><span id="saved" role="status"></span></div>
+<p><small>在 Studio 的“更多 → 视频检索验收单”直接打开各项目。离线打开本页时，请复制项目地址到浏览器地址栏。若服务未启动，在项目根目录运行 <code>./scripts/start-workspace.ps1 -Port 8810</code>。用 Ctrl+K 输入编号可定位功能。全程无需重新分析、发送图片或调用云端模型。</small></p>
+<section><h2>先确认项目与分析版本</h2>
+<p>在 test02 素材页选《异人之下 - TapTap.mp4》。以下时间对应分析编号 <code>0bd8ba7f</code> 开头的记录。同名多版本时展开“分析记录”。换录像时请按自己的原片核对。缺样本选“缺少条件”。</p>
+<p>建议先试 P014 和 P016，再回看 P012、P013。原片时间以播放器与可播放画面为准，核对边界时允许显示取整和帧步进。跳错录像、把缺口说成确证、覆盖旧版本或未经确认发起付费，均判失败。</p></section>
+<article id="P014"><h2>P014　跨录像找片、定位与剪辑</h2>
+<p>素材 → 搜索方式“时间定位”。依次查 <code>00:12–00:18</code>、<code>片头2秒</code>、<code>片尾3秒</code>、<code>首次攻击前2秒</code>，点结果回看。试一次 <code>00:65</code> 和一个完全不存在的事件。</p>
+<p><b>通过条件</b>　依次显示 12–18、0.046–2.046、102.013–105.013、11.046–13.046 秒。最后一项只表示已有记录中最早的匹配。非法时间有提示，无匹配时清空旧结果。选“全部录像”，从两条录像各加入一段，刷新后点“用片段篮直接剪辑”，两镜头的来源和入出点都应保留。此步会在本机创建一份新方案。</p>
+<p>切到“一句话”，在全部录像中搜“攻击”。逐个回看不同来源，确认显示查询耗时。进入 P015 前不要重搜。</p></article>
+<article id="P015"><h2>P015　固定十个位置，记录漏检</h2>
+<p>展开“回看前 10 名”，按原排名回看并判断。在“记录漏掉的画面”选择录像，填写真实漏掉的原片起止秒和原因，先“核对区间”再“记录漏检”。没有漏检可留空。重新搜索或刷新前点“下载本次回看记录”。</p>
+<p><b>通过条件</b>　下载的 JSON 保留原搜索、版本、十个位置和人工选择。缺位不补位。漏检记录在 <code>misses</code>，不挤进原排名。<code>searchAndResolveMs</code> 为搜索和候选核对耗时。正式质量单独看本页末尾。</p></article>
+<article id="P016"><h2>P016　动作先后与证据冲突</h2>
+<p>在 test02 重新按时间查“首次攻击前2秒”，点《异人之下》的“核对动作”，展开检查器的“多帧动作核对”。依次点 12.546、13.046、13.546、14.046 秒，再“回放核对窗口”。</p>
+<p><b>通过条件</b>　每帧可定位同一原片，回放到窗口末端停下。语音、已存画面文字和采样帧能分辨，缺证据时有提示。若有人说“没完成”而画面提示“完成”，可以选冲突。观察只在本页临时保留，不提交为人评。</p>
+<p>再开 test03 的同名录像（<code>39082e17</code>，29/30），在当前录像查 <code>00:07–00:12</code>。应能回看约 7.046–11.046 秒的缺口。查“最后一次攻击”时不能断言全片最后一次。不要点补分析。</p></article>
+<article id="P012"><h2>P012　语音识别与对白定位</h2>
+<p>回 test02 查 <code>语音「你很能打」后3秒</code>。另在有已保存方案时，从剪辑 → 导出 → 字幕 → 逐词高亮预览，选择有对白的原片和本机识别模型，听一句并对照文字。</p>
+<p><b>通过条件</b>　已有转写在 4.380–5.380 秒，选段应为 5.380–8.380 秒。逐词结果随原声推进。若只有段级转写，记录缺少逐词条件。专名错字、漏句和明显提前或滞后请记下秒数。</p></article>
+<article id="P013"><h2>P013　原片与语义时间线</h2>
+<p>分别打开《异人之下》和《饥困荒野》，点“适配”，拖到开头、中间、结尾。点分析片段，试 J/L 切换、B 入篮，再回看。</p>
+<p><b>通过条件</b>　原片预览按真实时长铺开，分析片段宽度随持续时间变化，空档仍能预览原片。检查器描述、证据帧、播放范围和入篮来源一致。记录错位、无法预览或分析空档被误填的时间点。</p></article>
+<article id="P017"><h2>P017　从画面特征回到原片</h2>
+<p>打开 Atom，选“实机 代号：Atom”分析记录 <code>f601fb9b</code>。不选片段，展开检查器“核对这段 · 静态画面”，查已有观察（全片）。在 <code>static-frame-pilot-v2-20261024</code> 展开“用画面特征找相似帧”，勾衣物颜色“灰”，查本录像全部集合。</p>
+<p><b>通过条件</b>　至少找到旧集合 28.500 秒的记录，能回看和看证据图。多条件必须由同帧同一主体满足，切分析版本后不能沿用旧结果。可在有登记帧的选段点“本机报价”，未确认时不能发送。不要点“发送一次”。真实新发送及失败接续未在本轮实发。</p></article>
+<article id="P018"><h2>P018　无方案时管理游戏资料</h2>
+<p>按 Ctrl+K 输入 P018，填写一个测试游戏名，点“打开知识库”。用有权保存的补丁说明填标题、正文和来源，保存后修改一个数值并保存新版本。刷新后用同名游戏查找，查看历史，对比新旧，复制带出处的正文。换一个游戏再查。</p>
+<p><b>通过条件</b>　能看到差异和原版本。复制内容有来源与版本号，换游戏不串资料。同名游戏在本机跨项目共享。公开 HTTPS 正文可摘录，需登录或脚本加载的页面用有权使用的文本、截图或 PDF。外部模型是否正确引用另验。</p></article>
+<section><h2>正式验收 J2　每条主查询至少 7/10</h2>
+<p>上述开发样本已看过结果，不能用于独立盲评。用“更多 → 验收流程”或 Ctrl+K → P015。依次登记来源与事前查询、标原片、核对标注、冻结、关联分析、检索、评审、计分。先按原始录制分组，同源切片不可跨集。保存评审人、日期、标注版本和可用区间。分析未授权时停在关联前。</p>
+<p>主查询须事前有至少 10 个独立可用事件。逐位给 0 无关、1 相关但不可用、2 可用、3 高度相关。只计 2 或 3，每个事件最多计一次，缺位及已计事件的重复记零。第 11 名不能补位。即使平均达标，只要一条主查询低于 7/10 就未通过。</p>
+<p>只有 1–9 个可用事件的查询单列召回与精度。无匹配单列误报。时间定位另用约 100 条事前标注，核对前 5 和前 10 命中、多证据召回、交并比 0.5 和 0.7、首末顺序及无匹配误报。未标注的指标留空。正式结果以第八步报告为准。</p>
+<span id="docs"><a href="../../../../docs/references/benchmark-workspace-guide.md">八步操作指南</a> · <a href="../../../../docs/references/phase-0-benchmark.md">评分规则</a> · <a href="../../../../docs/progress/index.html#features">返回工作板</a></span></section>
+<footer><strong id="count">尚未检查</strong><button id="download" type="button">下载试用反馈 TXT</button></footer>
+</main>
+<script src="video-retrieval-acceptance.js"></script>
+</html>

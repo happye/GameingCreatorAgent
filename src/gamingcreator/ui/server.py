@@ -108,6 +108,14 @@ ASSETS = {
     "/assets/benchmark-workflow.css": ("benchmark-workflow.css", "text/css; charset=utf-8"),
     # Studio workbench (preview): ES modules, vendored Preact + htm, no build step.
     "/studio": ("studio.html", "text/html; charset=utf-8"),
+    "/video-retrieval-acceptance.html": (
+        "video-retrieval-acceptance.html",
+        "text/html; charset=utf-8",
+    ),
+    "/video-retrieval-acceptance.js": (
+        "video-retrieval-acceptance.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/proxy-space": ("proxy-space.html", "text/html; charset=utf-8"),
     "/assets/proxy-space.css": ("proxy-space.css", "text/css; charset=utf-8"),
     "/assets/proxy-space.js": ("proxy-space.js", "text/javascript; charset=utf-8"),
@@ -180,6 +188,14 @@ ASSETS = {
     "/assets/studio/narration_ai.js": ("studio/narration_ai.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
     "/assets/studio/crosscut.js": ("studio/crosscut.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/time-location.js": (
+        "studio/time-location.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/studio/action-review.js": (
+        "studio/action-review.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/basket.js": ("studio/basket.js", "text/javascript; charset=utf-8"),
     "/assets/studio/proxy-batch.js": ("studio/proxy-batch.js", "text/javascript; charset=utf-8"),
     "/assets/studio/panel-layout.js": ("studio/panel-layout.js", "text/javascript; charset=utf-8"),
@@ -1297,7 +1313,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path == "/api/studio/search-observations":
                 if (
                     type(value) is not dict
-                    or set(value)
+                    or set(value) - {"allCollections", "page"}
                     != {"project", "run", "collectionId", "collectionSha256", "conditions"}
                     or any(
                         type(value[key]) is not str or not value[key].strip()
@@ -1313,6 +1329,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         value["collectionId"],
                         value["collectionSha256"],
                         value["conditions"],
+                        all_collections=value.get("allCollections", False),
+                        page=value.get("page", 1),
                     )
                 )
                 self._json(200, result)

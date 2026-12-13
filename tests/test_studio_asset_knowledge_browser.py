@@ -1,0 +1,51 @@
+"""Knowledge can be sourced and attributed before a user creates a plan."""
+
+import pytest
+from test_inspection_http import workspace
+from test_preview_clock_align_browser import seed_playable_project
+
+playwright = pytest.importorskip("playwright.sync_api")
+pytestmark = pytest.mark.browser
+
+
+def test_asset_knowledge_without_plan_keeps_game_and_citation(tmp_path):
+    seed_playable_project(tmp_path)
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            posts = []
+            page.on(
+                "request",
+                lambda request: posts.append(request.url) if request.method == "POST" else None,
+            )
+            page.goto(f"{base}/studio")
+            page.keyboard.press("Control+k")
+            command = page.get_by_label("命令输入", exact=True)
+            command.fill("P018")
+            command.press("Enter")
+            panel = page.locator(".asset-knowledge")
+            game = panel.get_by_label("知识库游戏名")
+            playwright.expect(game).to_be_focused()
+            game.fill("解谜测试")
+            panel.get_by_role("button", name="打开知识库").click()
+            panel.get_by_label("知识标题").fill("补丁 1.1")
+            panel.get_by_label("知识正文").fill("解开三个机关后才会亮灯。")
+            panel.get_by_label("知识来源说明").fill("开发者日志第九期")
+            panel.get_by_role("button", name="保存知识", exact=True).click()
+            playwright.expect(panel.get_by_label("知识保存状态")).to_contain_text("已保存")
+            panel.get_by_role("button", name="查看全文").click()
+            page.evaluate("navigator.clipboard.writeText = async text => {window.cited = text}")
+            panel.get_by_role("button", name="复制带出处的正文").click()
+            text = page.evaluate("window.cited")
+            for part in ("解开三个机关", "解谜测试", "补丁 1.1", "开发者日志第九期", "版本 "):
+                assert part in text
+            game.fill("另一个游戏")
+            page.once("dialog", lambda dialog: dialog.accept())
+            panel.get_by_role("button", name="切换知识库").click()
+            panel.get_by_role("button", name="查找", exact=True).click()
+            playwright.expect(panel.get_by_label("知识查找状态")).to_contain_text("没有匹配")
+            playwright.expect(panel).not_to_contain_text("开发者日志第九期")
+            assert posts == [f"{base}/api/knowledge"]
+        finally:
+            browser.close()

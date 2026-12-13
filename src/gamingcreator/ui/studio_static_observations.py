@@ -1,8 +1,11 @@
 """Read saved static observations for a Studio selection in original source time."""
 
 import asyncio
+import hashlib
 import json
+from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 from gamingcreator.application.retrieval import load_searchable_timeline
@@ -145,10 +148,39 @@ async def import_studio_observations(
     }
 
 
+def _search_collections(
+    project: Path, timeline: StoredTimeline, collection_id: str, all_collections: bool
+) -> Iterator[StaticCollectionArtifact]:
+    run_id = timeline.run.run_id
+    with closing(SqliteStaticObservationStore.open(project, read_only=True)) as store:
+        if not all_collections:
+            yield verify_stored_collection(store.load_collection(run_id, collection_id), timeline)
+            return
+        duration = timeline.run.asset.duration_us
+        full = SourceRange(0, duration, duration)
+        evidence_ids = tuple(
+            item.evidence_id
+            for item in timeline.evidence
+            if isinstance(item.source_time, SourceInstant)
+        )
+        with closing(store.collections_for_range(run_id, full, evidence_ids)) as candidates:
+            for stored in candidates:
+                yield verify_stored_collection(stored, timeline)
+
+
 async def search_studio_observations(
-    project: Path, run_id: str, collection_id: str, collection_sha: str, conditions: object
+    project: Path,
+    run_id: str,
+    collection_id: str,
+    collection_sha: str,
+    conditions: object,
+    *,
+    all_collections: bool = False,
+    page: int = 1,
 ) -> dict[str, object]:
-    """Match the complete verified collection, independent of the selection display cap."""
+    """Page by collection, then source time, independently of the selection display cap."""
+    if type(all_collections) is not bool or type(page) is not int or page < 1:
+        raise AppError("input.static_page", "请核对查询范围和页码。", ExitCode.INPUT)
     try:
         query = loads_static_query(
             json.dumps(
@@ -160,26 +192,45 @@ async def search_studio_observations(
     except ValueError:
         raise AppError("static.query", "请核对静态画面条件，最多 16 项。", ExitCode.INPUT) from None
     timeline = await load_observation_timeline(project, run_id)
-    with closing(SqliteStaticObservationStore.open(project, read_only=True)) as store:
-        stored = store.load_collection(run_id, collection_id)
-    artifact = verify_stored_collection(stored, timeline)
-    if artifact.package_sha256 != collection_sha:
+    offset = (page - 1) * _RESPONSE_OBSERVATIONS
+    hits: list[dict[str, object]] = []
+    count = 0
+    anchor_valid = False
+    snapshot = hashlib.sha256()
+    for artifact in _search_collections(project, timeline, collection_id, all_collections):
+        current = artifact.package.collection_id
+        if current == collection_id:
+            anchor_valid = artifact.package_sha256 == collection_sha
+        snapshot.update(artifact.package_sha256.encode("ascii"))
+        matches = match_static_observations(
+            artifact, replace(query, collection_id=current), timeline.run.asset.duration_us
+        )
+        start = max(0, offset - count)
+        for match in matches[start : start + _RESPONSE_OBSERVATIONS - len(hits)]:
+            hit: dict[str, object] = {
+                "actorId": match.actor_id,
+                "sourceTimeUs": match.source_range.start_us,
+                "evidenceId": match.evidence_id,
+            }
+            if all_collections:
+                hit.update(collectionId=current, collectionSha256=artifact.package_sha256)
+            hits.append(hit)
+        count += len(matches)
+    if not anchor_valid:
         raise AppError("static.collection", "观察集合已变化，请重新查询。", ExitCode.INPUT)
-    matches = match_static_observations(artifact, query, timeline.run.asset.duration_us)
+    if page > 1 and not hits:
+        raise AppError("input.static_page", "此页已无记录，请重新查询。", ExitCode.INPUT)
     return {
         "runId": run_id,
         "mediaId": timeline.run.asset.media_id,
         "collectionId": collection_id,
         "collectionSha256": collection_sha,
-        "matchCount": len(matches),
-        "matches": [
-            {
-                "actorId": match.actor_id,
-                "sourceTimeUs": match.source_range.start_us,
-                "evidenceId": match.evidence_id,
-            }
-            for match in matches[:_RESPONSE_OBSERVATIONS]
-        ],
+        "allCollections": all_collections,
+        "snapshot": snapshot.hexdigest(),
+        "page": page,
+        "hasNext": offset + len(hits) < count,
+        "matchCount": count,
+        "matches": hits,
     }
 
 

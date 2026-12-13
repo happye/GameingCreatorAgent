@@ -3,6 +3,7 @@ import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {Coverage, coverageFor, partialRun} from "./basket.js";
+import {supportedFact} from "./time-location.js";
 import {groupRecordings} from "./recordings.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {useManualPlan} from "./manual-selection.js";
@@ -25,21 +26,6 @@ function parseRequest(text) {
     if (terms.some(term => !term)) throw Error("请写出两个画面关键词。");
     const trim = match[3] ? ("1一".includes(match[3]) ? 1 : 2) : 0;
     return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
-}
-
-// A negative observation is not evidence for the action it explicitly rules out.
-function supportedFact(event, term) {
-    const target = term.toLowerCase();
-    const facts = event.displayFacts || event.observableFacts || [];
-    for (const line of facts) {
-        for (const clause of line.toLowerCase().split(/[，。！？；,;!?]/)) {
-            const index = clause.indexOf(target);
-            if (index < 0) continue;
-            if (/(?:没有|并未|未见|未出现|未显示|未发现|未观察到|未能|无法确认|看不到|尚未|并无|未(?!来)|无(?!限|敌)|不(?!断|停|时))[^，。]{0,10}$/.test(clause.slice(0, index))
-                || /^(?:并未|未发生|未出现|不存在|不可见|没有出现)/.test(clause.slice(index + target.length))) return null;
-        }
-    }
-    return [...facts, ...(event.mechanicTags || [])].find(line => line.toLowerCase().includes(target));
 }
 
 export function* candidates(project, run, view, term, duration, previous, order) {

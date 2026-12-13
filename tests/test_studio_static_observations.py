@@ -168,6 +168,7 @@ def test_large_results_keep_verified_prefix_and_signal_truncation(
 
 def test_import_http_rechecks_identity_is_idempotent_and_refreshes_selection(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import threading
     from http.client import HTTPConnection
@@ -219,6 +220,32 @@ def test_import_http_rechecks_identity_is_idempotent_and_refreshes_selection(
             path="/api/studio/search-observations",
         )
         assert status == 200 and matches["matches"][0]["sourceTimeUs"] == 100_000
+        monkeypatch.setattr(studio, "_RESPONSE_OBSERVATIONS", 1)
+        _save(project, bundle, collection_id="look-2")
+        query = {
+            "project": "project",
+            "run": "run-1",
+            "collectionId": "look-1",
+            "collectionSha256": result["collectionSha256"],
+            "conditions": [{"partGroup": "head", "kind": "hair_color", "value": "black"}],
+            "allCollections": True,
+        }
+        path = "/api/studio/search-observations"
+        status, first = send(query, path=path)
+        assert status == 200 and first["matchCount"] == 2 and first["hasNext"]
+        assert first["matches"][0]["collectionId"] == "look-1"
+        status, last = send(dict(query, page=2), path=path)
+        assert status == 200 and last["page"] == 2 and not last["hasNext"]
+        assert first["snapshot"] == last["snapshot"]
+        (hit,) = last["matches"]
+        assert (
+            hit["collectionId"] == "look-2"
+            and hit["collectionSha256"] != result["collectionSha256"]
+        )
+        assert hit["actorId"] == "actor-a" and hit["sourceTimeUs"] == 100_000
+        assert hit["evidenceId"] == bundle.images[0].evidence_id
+        for fields in ({"page": True}, {"page": 0}, {"page": 3}, {"allCollections": "false"}):
+            assert send(dict(query, **fields), path=path)[0] == 400
         stored = asyncio.run(studio.studio_static_observations(project, "run-1", 100000, 500000))
         assert stored["collections"][0]["collectionSha256"] == result["collectionSha256"]
         bundle.asset.source_path.write_bytes(b"replaced")
@@ -265,3 +292,40 @@ def test_search_uses_verified_whole_collection_and_rejects_stale_or_invalid_filt
         search(conditions, "b" * 64)
     with pytest.raises(AppError, match="静态画面条件"):
         search([dict(conditions[0], kind="action")])
+
+
+def test_all_collections_never_combines_different_actors_or_frames(tmp_path: Path) -> None:
+    project, bundle = create_project(tmp_path)
+    conditions = [
+        dict(partGroup="head", kind="hair_color", value="black"),
+        dict(partGroup="torso", kind="clothing_color", value="red"),
+    ]
+
+    def actor(name, condition):
+        attribute = dict(condition, partId=condition["partGroup"], status="observed")
+        return {"actorId": name, "attributes": [attribute]}
+
+    for index, actors in enumerate(
+        [[actor("a", conditions[0]), actor("b", conditions[1])], [actor("a", conditions[1])]]
+    ):
+        name = f"look-{index}"
+        observation = {
+            "localObservationId": "obs-1",
+            "evidenceId": bundle.images[index].evidence_id,
+            "actors": actors,
+        }
+        package = package_document(project, bundle, collection_id=name, observations=[observation])
+        receipt = asyncio.run(
+            studio.import_studio_observations(project, "run-1", name, json.dumps(package))
+        )
+
+    def search(digest):
+        return asyncio.run(
+            studio.search_studio_observations(
+                project, "run-1", "look-1", digest, conditions, all_collections=True
+            )
+        )
+
+    assert search(receipt["collectionSha256"])["matches"] == []
+    with pytest.raises(AppError, match="集合已变化"):
+        search("b" * 64)

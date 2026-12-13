@@ -35,7 +35,7 @@ function checkedReport(report, project, view, density) {
     return {status: "ready", report};
 }
 
-function useFrameText(project, view) {
+export function useFrameText(project, view) {
     const [state, setState] = useState(null);
     const active = useRef(null);
     const load = useCallback(async (density = "") => {
@@ -108,10 +108,10 @@ function FrameTextStatus({status, report, error}) {
             本机识别可能有错字，未经人工核对。` : null}</p>`;
 }
 
-function FrameTextSession({project, view, seekReady, onSeek, timecode, basket, basketItem}) {
+function FrameTextSession({view, seekReady, onSeek, timecode, basket, basketItem, frameText}) {
     const [density, setDensity] = useState("quick");
     const [query, setQuery] = useState("");
-    const {status, report, error, load} = useFrameText(project, view);
+    const {status, report, error, load} = frameText;
     const pattern = useMemo(() => literalQuery(query), [query]);
     const hits = useMemo(() => {
         if (!report || !pattern) return [];
@@ -143,14 +143,15 @@ function FrameTextSession({project, view, seekReady, onSeek, timecode, basket, b
     </section>`;
 }
 
-export function FrameText({project, view, seekReady, onSeek, timecode, basket, basketItem}) {
+export function FrameText({project, view, seekReady, onSeek, timecode, basket, basketItem, frameText, onActivate}) {
     const [panel, setPanel] = useState({open: false, retainedScope: null});
     const scope = JSON.stringify([project, view?.runId]);
+    useLayoutEffect(() => { if (panel.open && view) onActivate(); }, [panel.open, view, onActivate]);
     return html`<div class="frame-text">
         <button class="btn ghost" type="button" aria-expanded=${panel.open}
             onClick=${() => setPanel({open: !panel.open, retainedScope: scope})}>画面文字</button>
         ${panel.open || panel.retainedScope === scope ? html`<div hidden=${!panel.open}>
-            <${FrameTextSession} key=${scope} project=${project} view=${view} seekReady=${seekReady} onSeek=${onSeek} timecode=${timecode} basket=${basket} basketItem=${basketItem} />
+            <${FrameTextSession} key=${scope} view=${view} seekReady=${seekReady} onSeek=${onSeek} timecode=${timecode} basket=${basket} basketItem=${basketItem} frameText=${frameText} />
         </div>` : null}
     </div>`;
 }

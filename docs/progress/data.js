@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 12,
-   "partial": 43
+   "delivered": 15,
+   "partial": 40
   },
   "changes": {
    "retained": 35,
@@ -36,7 +36,7 @@ window.PROGRESS_DATA = {
    "open": 7
   },
   "tdTotal": 35,
-  "humanPending": 14,
+  "humanPending": 15,
   "journeyAgentPass": 3,
   "journeyHumanUsable": 1,
   "journeyTotal": 3
@@ -65,9 +65,9 @@ window.PROGRESS_DATA = {
    "name": "一句话找片段：Top-10 中可用 ≥70%",
    "steps": "选已完成录像 → 输入一句话查询 → 看前10名并逐个打分",
    "agent_run": {
-    "date": "2026-11-22",
+    "date": "2026-12-13",
     "result": "pass",
-    "evidence": "Studio 素材页用漫画群星真实录像（run f76f5d64…）一句话搜索“3V3积分争夺模式”，按本机混合检索顺序显示8个候选（artifacts/demo-phase0/project-searches/cb5706d5b95d4548a563fff624f50f69/result.json）。首位从原片18.500秒开始播放，入篮保留原事件和20.000秒证据时刻。无分析调用和费用预留。验证截图和明细在 .cache/scratch/j2-studio-20261122/。11月11日命令行结果 bc39275f… 保留。12月1日 Edge 跨录像一句话检索漫画群星与代号 Atom，从原片回看后选择两段并入篮，刷新保留。用片段篮直接剪辑，调速后保存版本，刷新再从该版本导出 4.5 秒成片和七项 B 站包。零模型调用，见 .cache/scratch/studio-search-to-package-de8eb9/。Studio 日常搜索回看固定十槽也已实测，保留两缺位及重复提示，可导出匹配原搜索身份的人工判断，见 .cache/scratch/studio-ten-slot-20261201/。冻结评测集固定十槽可用率待人评，F006仍为false。"
+    "evidence": "Studio 素材页用漫画群星真实录像（run f76f5d64…）一句话搜索“3V3积分争夺模式”，按本机混合检索顺序显示8个候选（artifacts/demo-phase0/project-searches/cb5706d5b95d4548a563fff624f50f69/result.json）。首位从原片18.500秒开始播放，入篮保留原事件和20.000秒证据时刻。无分析调用和费用预留。验证截图和明细在 .cache/scratch/j2-studio-20261122/。11月11日命令行结果 bc39275f… 保留。12月1日 Edge 跨录像一句话检索漫画群星与代号 Atom，从原片回看后选择两段并入篮，刷新保留。用片段篮直接剪辑，调速后保存版本，刷新再从该版本导出 4.5 秒成片和七项 B 站包。零模型调用，见 .cache/scratch/studio-search-to-package-de8eb9/。Studio 日常搜索回看固定十槽也已实测，保留两缺位及重复提示，可导出匹配原搜索身份的人工判断，见 .cache/scratch/studio-ten-slot-20261201/。12 月 13 日 Edge 在 test02 的三段已完成录像上做 20 次跨录像检索，五组排名各自稳定。另在隔离副本按对白和原片时间取两段，刷新后直接建双镜头方案。见 docs/exec-plans/studio-feature-connection.md#b-review。冻结评测集固定十槽可用率待人评，F006仍为false。"
    },
    "human_check": {
     "date": null,
@@ -388,10 +388,13 @@ window.PROGRESS_DATA = {
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
-   "evidence": [],
-   "done": "本机段级识别和显式逐词识别。Studio 语音检索命中《异人之下》10.310–12.230 秒，回看入篮并在刷新后直接剪辑",
-   "todo": "识别与实况成片质量待人评",
-   "updated": "2026-12-02",
+   "evidence": [
+    "2026-12-13 · 本机段级及逐词识别。已用《异人之下》的转录定位“你很能打”之后三秒，入篮重开并剪辑。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+   ],
+   "done": "本机段级及逐词识别。已用《异人之下》的转录定位“你很能打”之后三秒，入篮重开并剪辑。",
+   "todo": "对白、专名、逐词同步及实况成片节奏待人评。",
+   "updated": "2026-12-13",
    "sprints": []
   },
   {
@@ -410,10 +413,13 @@ window.PROGRESS_DATA = {
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
-   "evidence": [],
-   "done": "录像可生成带时间点的语义时间线（F004），已工程交付",
-   "todo": "未单独做质量评估，未发布",
-   "updated": "2026-10-24",
+   "evidence": [
+    "2026-12-13 · 分析时间线与原片分轨。已有实拍可按事件回看、定位采样帧和跨来源入篮。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+   ],
+   "done": "分析时间线与原片分轨。已有实拍可按事件回看、定位采样帧和跨来源入篮。",
+   "todo": "请核对真实动作边界、空档和描述准确度。",
+   "updated": "2026-12-13",
    "sprints": []
   },
   {
@@ -428,18 +434,20 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
     "docs/exec-plans/sprint-studio-workbench.md",
-    "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations."
+    "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations.",
+    "2026-12-13 · 跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "Studio 可一句话跨录像搜索并按原排名回看。漫画群星和代号 Atom 的两段选片刷新后保留，可从片段篮直接剪辑、保存、渲染和出包",
-   "todo": "补时间条件、漏召回与全程计时。原语义检索已交付，扩展后整项按部分实现跟踪。人评单列 P015。",
-   "updated": "2026-12-11",
+   "done": "跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。",
+   "todo": "独立时间标注和规模测试待做。固定十槽人评见 P015。",
+   "updated": "2026-12-13",
    "sprints": [
     "sprint-studio-workbench"
    ]
@@ -459,10 +467,13 @@ window.PROGRESS_DATA = {
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
-   "evidence": [],
-   "done": "Phase 0检索验收8步工具就绪。Studio 已实测日常搜索固定十槽、原区间回看、重复提示和人工判断导出",
-   "todo": "真实执行0/8：需你登记素材与参考、批准付费分析、人工评分",
-   "updated": "2026-10-27",
+   "evidence": [
+    "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+   ],
+   "done": "正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
+   "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。",
+   "updated": "2026-12-13",
    "sprints": []
   },
   {
@@ -477,15 +488,18 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "用原片及相邻帧核对先后、成功和否定。缺少覆盖时不得断言“最后一次”。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
-   "evidence": [],
-   "done": "Studio 检查器可点击事件的采样帧，按原片时间定位。漫画群星实拍验证同一动作分别定位到 84 秒与 88 秒",
-   "todo": "补字幕与画面冲突、否定和覆盖缺口的复看测试及人评。",
-   "updated": "2026-12-11",
+   "evidence": [
+    "2026-12-13 · 从事件或时间搜索进入多帧动作核对。实拍定位四个相邻帧并限段回放。离线已测否定、语音与画面文字冲突及缺帧。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
+   ],
+   "done": "从事件或时间搜索进入多帧动作核对。实拍定位四个相邻帧并限段回放。离线已测否定、语音与画面文字冲突及缺帧。",
+   "todo": "首末、成功与冲突由人核对。页面观察临时保留，动作质量待人评。",
+   "updated": "2026-12-13",
    "sprints": []
   },
   {
@@ -500,7 +514,7 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "从素材页查看已有观察与来源，能定位原片。新增观察单独确认报价，失败能接续。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
@@ -508,11 +522,13 @@ window.PROGRESS_DATA = {
    "evidence": [
     "tests/test_studio_static_observations.py",
     "tests/test_studio_assets_browser.py",
-    "docs/exec-plans/studio-feature-connection.md"
+    "docs/exec-plans/studio-feature-connection.md",
+    "2026-12-13 · 可导入观察、按同一主体跨集合分页检索、看证据图、定位原片。旧实发结果已重开并跳至 28.500 秒。新单帧实测报价，确认及恢复经离线验证。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "总览打开后直接进入细节核对。人物、衣物、持有物细节识别与检索已实现（F010）",
-   "todo": "接通静态观察的导入、检索、报价与恢复，保留细节检索人评。",
-   "updated": "2026-12-11",
+   "done": "可导入观察、按同一主体跨集合分页检索、看证据图、定位原片。旧实发结果已重开并跳至 28.500 秒。新单帧实测报价，确认及恢复经离线验证。",
+   "todo": "新一轮真实外发与失败恢复未实发复验，须另行确认。细节准确率待人评。",
+   "updated": "2026-12-13",
    "sprints": []
   },
   {
@@ -537,11 +553,13 @@ window.PROGRESS_DATA = {
     "docs/exec-plans/sprint-game-knowledge.md",
     "docs/exec-plans/sprint-studio-narration-revision.md",
     "2026-11-08: Studio manages local knowledge and imports real PNG/PDF with OCR source warnings. Matched current knowledge is frozen into v2 planning requests/quotes and adopted citations; empty context retains v1. Fake transport and baseline-v1 disk compatibility verified; real AI and human quality remain unassessed.",
-    "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup."
+    "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup.",
+    "2026-12-13 · 素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。已核对漫画群星两版实存资料。",
+    "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "知识条目带出处和版本历史，可导入本机文本/目录/PNG/PDF、公开 HTTPS 网页摘录；接入 Studio 策划检索和同游戏版本对比",
-   "todo": "脚本生成正文的网页、登录页面、真实 AI 引用与人评待验",
-   "updated": "2026-11-21",
+   "done": "素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。已核对漫画群星两版实存资料。",
+   "todo": "真实模型引用和人评待验。动态或登录网页须手动导入有权使用的摘录。",
+   "updated": "2026-12-13",
    "sprints": [
     "sprint-game-knowledge",
     "sprint-studio-narration-revision",
@@ -1896,7 +1914,7 @@ window.PROGRESS_DATA = {
     "id": "1.4",
     "name": "本机找片与长素材",
     "status": "active",
-    "note": "素材箱可盘点并回看共用画面，检查器可从选段核对已存静态观察。策划报价可分录像查看入选数和遗漏示例，回到素材继续找。已接入观察包导入和跨选段特征检索。单帧本机报价、独立授权发送与恢复已离线联通。三段实拍已测耗时和排名一致性，长素材规模与人评待验，真实单帧另需新授权。"
+    "note": "素材箱可盘点并回看共用画面，检查器可从选段核对已存静态观察。策划报价可分录像查看入选数和遗漏示例，回到素材继续找。已接入观察包导入、同一分析版本跨集合检索和原片定位。单帧本机报价、独立授权发送与恢复已离线联通。三段实拍已测耗时和排名一致性，长素材规模与人评待验，真实单帧另需新授权。"
    },
    {
     "id": "2",
@@ -1913,8 +1931,8 @@ window.PROGRESS_DATA = {
    {
     "id": "4",
     "name": "检索质量与速度",
-    "status": "todo",
-    "note": "先量基线，再看时间定位、漏召回、完整耗时与排名。"
+    "status": "active",
+    "note": "工作板 B 组优先。已验时间和语音定位、多帧核对、静态观察回看、检索计时与漏检记录。待独立标注、质量计分、真实模型引文与长素材规模验证。"
    },
    {
     "id": "5",
@@ -2982,11 +3000,10 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "V3.1 范围复核后，新增跟踪批量分析恢复、多步导演、先稿找片和锁定局改。P020 缩为活动备忘。P014 原搜索证据保留，扩展时间定位后按部分实现统计。开发总览可按批次、新列和调整筛选。",
-  "总览原 46 张卡已点查，16 项需补验。另增 P053–P055。按稿找画面已验 TXT、本机配音、两源实拍、丢响应重开和导出。可手动按旁白时长补片，无需整片分析。",
-  "第 1.2 项已验实拍准备期间移除、重开和恢复预览。同源重复导入可单独移除。P052 新批次可重启回看与核对费用，旧批次顺序无法补建。两段原片时间轴及《异人之下》29/30 保留后继续检索已验。补齐仅模拟。《蓝色星原：旅谣》真实接续仍待确认。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。",
-  "第 1.3 项的[离线恢复试验](docs/exec-plans/studio-review-v3.1.md)已验证撤权、并发发送、二次中断、旧记录回读与迟到结果。单轮剪辑助手可取消准备、停止等待、保留草稿并取回原结果。同一父版本同方案的并发保存已接通差异提示、当前标签页恢复与明确另存。[离线多步演练](scripts/spikes/README.md#e2-monitor)已验四个场景、历史回看与重开。第 2 批 P053 已接通两段录像本机交叉试剪，选用后导出 7 秒。已支持回看缺口，按已有证据找最早或最晚的第二镜，用户确认后采用。未指定时序时可单独替换第二镜、撤销及再选。P055 保护首镜、顺序、旁白、字幕设置和图层，可跨版本继承、单独保存或解除。实拍只改第二镜，重开导出 166 帧。任意段锁定待做。",
-  "第 1.4 项已从素材箱实拍验证共用画面双向回看。检查器支持按原片时段查询已有静态观察、定位和查看证据，重新策划可查看候选覆盖并回素材继续找，可导入观察包并从选段勾选特征查找全片同集合的其他帧。单帧观察已离线走通报价、授权确认、重开恢复与集合占用保护。三段实拍联合检索已计时，五条查询在改动前后的排名一致。自动改稿遇到 400 仍可重读原请求。"
+  "按用户要求优先推进工作板 B 组 P012–P018。入口为 Studio → 更多 → 视频检索验收单，另有[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。验收与实现分开，J2 仍待独立人工打分。",
+  "绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和耗时下载。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
+  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。真实模型引文、独立时间标注和规模测试尚待验证。",
+  "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
   {
@@ -4202,6 +4219,12 @@ window.PROGRESS_DATA = {
   }
  ],
  "human": [
+  {
+   "item": "工作板 B 组试用",
+   "how": "[七项验收单](../../src/gamingcreator/ui/static/video-retrieval-acceptance.html)可按实拍样本检查并下载反馈",
+   "when": "开发版体验与操作验收，独立检索质量另走八步",
+   "state": "待用户试用。仅复用已有分析，不要求新增发送或付费"
+  },
   {
    "item": "新导演真实对照",
    "how": "在离线风险关闭后冻结跨录像任务、盲评、模型调用范围与费用，真实表达优先使用已有明确反馈",

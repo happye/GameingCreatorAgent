@@ -37,8 +37,8 @@ function reviewSlots(hits, topK) {
     });
 }
 
-function downloadReview(search, slots, judgments) {
-    const doc = {schemaVersion: "studio-search-review-v1", ...search, exportedAt: new Date().toISOString(),
+function downloadReview(search, slots, judgments, misses, elapsed) {
+    const doc = {schemaVersion: "studio-search-review-v1", ...search, misses, searchAndResolveMs: elapsed, exportedAt: new Date().toISOString(),
         slots: slots.map(slot => ({...slot, judgment: judgments[slot.rank] || null}))};
     const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2) + "\n"], {type: "application/json;charset=utf-8"}));
     const link = document.createElement("a");
@@ -74,7 +74,52 @@ function ReviewSlot({slot, hit, judgment, onJudgment, onShow, onShowTranscript})
     </li>`;
 }
 
-export function SearchReview({search, hits, onShow, onShowTranscript}) {
+function MissedMoments({runs, misses, setMisses, onShow}) {
+    const [id, setId] = useState(runs[0]?.id);
+    const [start, setStart] = useState("");
+    const [end, setEnd] = useState("");
+    const [reason, setReason] = useState("");
+    const run = runs.find(row => row.id === id);
+    const parse = value => /^\d+(?:\.\d{1,6})?$/.test(value) ? Math.round(Number(value) * 1e6) : null;
+    const startUs = parse(start), endUs = parse(end);
+    const valid = run && globalThis.SourceClock.intervalReplayable(run.sourceClock, startUs, endUs);
+    const repeated = misses.some(row => row.runId === id && row.startUs === startUs && row.endUs === endUs);
+    const show = (source, a, b) => onShow(source, {startUs: a, endUs: b, origin: "待核对的漏检"});
+    const add = () => {
+        if (!valid || !reason.trim() || repeated) return;
+        setMisses([...misses, {runId: id, sourceSha256: run.sourceSha256, mediaId: run.mediaId,
+            sourceName: run.sourceName, startUs, endUs, reason: reason.trim()}]);
+        setStart(""); setEnd(""); setReason("");
+    };
+    return html`<details>
+        <summary>记录漏掉的画面（${misses.length}）</summary>
+        <p class="hint">按原片秒数填写。记录随本次回看一起下载，不改变原排名和评分。</p>
+        <label>录像<select class="select" aria-label="漏检录像" value=${id}
+            onChange=${e => { setId(e.currentTarget.value); setStart(""); setEnd(""); setReason(""); }}>
+            ${runs.map(row => html`<option value=${row.id}>${row.sourceName}</option>`)}
+        </select></label>
+        <div class="pair even">
+            <input class="input" aria-label="漏检入点秒" placeholder="入点秒" value=${start} onInput=${e => setStart(e.currentTarget.value)} />
+            <input class="input" aria-label="漏检出点秒" placeholder="出点秒" value=${end} onInput=${e => setEnd(e.currentTarget.value)} />
+        </div>
+        ${start && end && !valid && html`<p role="alert">请按可播放画面填写递增秒数，最多六位小数。</p>`}
+        ${repeated && html`<p class="hint">此区间已记录。</p>`}
+        <input class="input" aria-label="漏检说明" placeholder="这段出现了什么？" maxlength="500" value=${reason} onInput=${e => setReason(e.currentTarget.value)} />
+        <div class="actions-row">
+            <button type="button" class="btn ghost" disabled=${!valid} onClick=${() => show(run, startUs, endUs)}>核对区间</button>
+            <button type="button" class="btn ghost" disabled=${!valid || !reason.trim() || repeated} onClick=${add}>记录漏检</button>
+        </div>
+        ${misses.map((row, i) => html`<div class="field">
+            <button type="button" class="btn ghost" onClick=${() => show(runs.find(r => r.id === row.runId), row.startUs, row.endUs)}>
+                ${row.sourceName} · ${seconds(row.startUs)}–${seconds(row.endUs)} 秒</button>
+            ${row.reason}
+            <button class="btn ghost" type="button" onClick=${() => setMisses(misses.filter(item => item !== row))}>移除此条</button>
+        </div>`)}
+    </details>`;
+}
+
+export function SearchReview({search, hits, runs, elapsed, onShow, onShowTranscript}) {
+    const [misses, setMisses] = useState([]);
     const [judgments, setJudgments] = useState({});
     const slots = reviewSlots(hits, search.topK);
     const reviewed = Object.values(judgments).filter(Boolean);
@@ -85,7 +130,9 @@ export function SearchReview({search, hits, onShow, onShowTranscript}) {
         <summary>回看前 10 名</summary>
         <p class="hint">当前查询的人工回看记录。正式验收使用固定测试集。请在重新搜索、离开素材页或刷新前下载记录。</p>
         <p class="hint" role="status">已判断 ${reviewed.length} / ${available} · 可用 ${count("useful")} / ${search.topK} · 重复 ${count("duplicate")} · 缺位 ${search.topK - hits.length}</p>
-        <button type="button" class="btn ghost" onClick=${() => downloadReview(search, slots, judgments)}>下载本次回看记录</button>
+        <button type="button" class="btn ghost" onClick=${() => downloadReview(search, slots, judgments, misses, elapsed)}>下载本次回看记录</button>
+        <${MissedMoments} runs=${runs} misses=${misses} setMisses=${setMisses} onShow=${onShowTranscript} />
+        <p class="hint">同一事件只算一次，缺位和重复记零。<a href="/acceptance" target="_blank" rel="noopener">打开正式验收流程</a></p>
         <ol class="hits" style=${{listStyle: "none", padding: 0}}>
             ${slots.map((slot, index) => html`<${ReviewSlot} key=${slot.rank} slot=${slot} hit=${hits[index]}
                 judgment=${judgments[slot.rank]} onJudgment=${setJudgment} onShow=${onShow} onShowTranscript=${onShowTranscript} />`)}

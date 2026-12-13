@@ -335,7 +335,7 @@ function currentPlan(){
   return '<div class="panel pad plan-head"><div><h2>'+esc(plan.title)+'</h2>'+
     '<div class="muted small">更新于 '+esc(D.nodesUpdated)+' · '+esc(scopeSummary())+'</div></div>'+
     '<div class="plan-links"><a href="#roadmap">查看执行总表 ↓</a><a href="../exec-plans/'+esc(plan.file)+'">开发方案 ↗</a>'+
-    '<a href="../exec-plans/studio-review-v3.1.md">审计复验 ↗</a></div>'+
+    '<a href="../exec-plans/studio-review-v3.1.md">审计复验 ↗</a><a href="../../src/gamingcreator/ui/static/video-retrieval-acceptance.html">视频理解与检索 · 人工验收单 ↗</a></div>'+
     active.map(function(r){return '<div class="plan-active">'+chip(NODE,r.status)+' <b>'+esc(r.id+" "+r.name)+'</b> '+esc(r.note)+'</div>';}).join("")+'</div>';
 }
 function overview(){
