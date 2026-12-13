@@ -111,6 +111,92 @@ def _report(review):
     return json.loads(save.value.path().read_text(encoding="utf-8"))
 
 
+def test_time_reference_draft_reload_isolated_clear_and_conflict(crosscut):
+    page, _, state = crosscut
+    _search(page)
+    text = "首次攻击 | 1-4 | 2-3"
+    review = _review(page, text)
+    expect(review.get_by_role("region")).to_be_visible()
+    form = _search(page)
+    form.get_by_label("搜索范围").select_option("current")
+    review.locator("summary").click()
+    field = review.get_by_label("时间定位事前参考")
+    expect(field).to_have_value(text)
+    expect(review).to_contain_text("已恢复本机")
+    expect(review.get_by_role("region")).to_have_count(0)
+    page.locator(".recording > button.row").filter(has_text="采集录像").click()
+    expect(field).to_have_value("")
+    page.locator(".recording > button.row").filter(has_text="攻击录像").click()
+    expect(field).to_have_value(text)
+    review.locator("summary").click()
+    key = page.evaluate("Object.keys(localStorage).find(k=>k.startsWith('studio-time-refs-v1:'))")
+    page.evaluate("k=>localStorage.setItem(k, '另一页的参考')", key)
+    field.fill("片头2秒|0-2")
+    expect(review).to_contain_text("本页未覆盖")
+    assert page.evaluate("k=>localStorage.getItem(k)", key) == "另一页的参考"
+    page.evaluate("([k,v])=>localStorage.setItem(k,v)", [key, text])
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    review.get_by_role("button", name="清空参考").click()
+    expect(field).to_have_value("片头2秒|0-2")
+    page.once("dialog", lambda dialog: dialog.accept())
+    review.get_by_role("button", name="清空参考").click()
+    expect(field).to_have_value("")
+    assert page.evaluate("k=>localStorage.getItem(k)", key) is None
+    assert not state["posts"]
+
+
+@pytest.mark.parametrize("crosscut", ["partial"], indirect=True)
+def test_time_search_uses_selected_partial_version_over_complete(crosscut, crosscut_media):
+    page, _, state = crosscut
+    _, (first, second), views, _ = crosscut_media
+    variant = "c" * 32
+    partial = dict(
+        second,
+        status="failed",
+        errorCode="analysis.coverage_gap",
+        completedEligible=False,
+        preparedPreview=True,
+        videoUrl=views[RUN_B]["media"]["videoUrl"],
+    )
+    runs = [first, dict(second, id=variant), partial]
+    page.route("**/api/runs?*", lambda route: route.fulfill(json={"runs": runs}))
+    panel = _search(page)
+    _find(panel, "11-12")
+    expect(panel.locator(f'[data-time-run="{variant}"]')).to_have_count(1)
+    page.locator(".recording details summary").click()
+    page.locator(f'[data-analysis-run="{RUN_B}"]').click()
+    expect(panel).to_contain_text("已切换分析版本")
+    _find(panel, "11-12")
+    hit = panel.locator(f'[data-time-run="{RUN_B}"]')
+    expect(hit).to_contain_text("含未核验窗口")
+    expect(hit).to_contain_text("版本 bbbbbbbb")
+    expect(panel.locator(f'[data-time-run="{variant}"]')).to_have_count(0)
+    expect(panel).not_to_contain_text("已切换分析版本")
+    assert not state["posts"]
+
+
+def test_unanalysed_video_keeps_absolute_review_beside_missing_actions(crosscut, crosscut_media):
+    page, _, state = crosscut
+    _, (first, second), views, _ = crosscut_media
+    raw = dict(
+        second,
+        status="prepared",
+        completedEligible=False,
+        preparedPreview=True,
+        videoUrl=views[RUN_B]["media"]["videoUrl"],
+    )
+    page.route("**/api/runs?*", lambda route: route.fulfill(json={"runs": [first, raw]}))
+    _search(page)
+    page.locator(".recording > button.row").filter(has_text="采集录像").click()
+    review = _review(page, "首次攻击 | 无\n片头2秒 | 0-2")
+    data = _report(review)
+    assert data["summary"]["unscored"] == 2
+    assert data["rows"][0]["hits"] == []
+    assert data["rows"][1]["hits"][0]["endUs"] == 2_000_000
+    assert data["summary"]["falsePositive"]["total"] == 0
+    assert not state["posts"]
+
+
 def test_time_review_measures_actual_candidates_and_separates_missing_evidence(crosscut):
     page, _, state = crosscut
     _search(page)

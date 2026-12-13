@@ -121,7 +121,10 @@ async function searchBatch(project, run, specs, signal) {
 }
 
 function findInRun(run, view, spec, coverage) {
-    if (spec.term && !run.completedEligible && !coverage) throw Error("没有可核验的分析范围，可按时间直接找原片。");
+    if (spec.term && !run.completedEligible && !coverage) {
+        const note = "没有可核验的分析范围，可按时间直接找原片。";
+        return {run, hits: [], note, unavailable: note, unverified: true};
+    }
     const unavailable = !spec.term ? "" : spec.kind === "语音"
         ? (!view.transcripts?.length ? "没有可核对的语音转录" : "")
         : (!view.timeline?.length ? "没有可核对的事件记录" : "");
@@ -139,7 +142,7 @@ function TimeGroup({group, basket, onRange, onShow}) {
     const {run, hits, note, coverage, unverified} = group;
     const [limit, setLimit] = useState(10);
     return html`<section data-time-run=${run.id}>
-        <strong>${run.sourceName}</strong>
+        <strong>${run.sourceName}</strong> <span class="hint">版本 ${run.id.slice(0, 8)}</span>
         ${coverage && html`<${Coverage} reports=${[coverage]} onRange=${onRange} />`}
         ${unverified && html`<p class="hint">整段未核验，仅定位原片。</p>`}
         ${note && html`<p class="note">${note}</p>`}
@@ -158,6 +161,13 @@ function TimeGroup({group, basket, onRange, onShow}) {
     </section>`;
 }
 
+function chooseTimeRuns(runs, selectedId) {
+    return groupRecordings(runs).map(({runs: group}) =>
+        group.find(r => r.id === selectedId && (r.completedEligible || r.preparedPreview))
+        || group.find(r => r.completedEligible) || group.find(partialRun)
+        || group.find(r => r.preparedPreview) || group[0]);
+}
+
 export function TimeSearch({project, runs, scope, query, basket, onRange, onQuery, onShow, selectedId}) {
     const [result, setResult] = useState(null);
     const active = useRef(null);
@@ -170,8 +180,7 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
         const started = performance.now();
         try {
             const spec = timeRequest(query);
-            const selected = scope !== "all" ? runs : groupRecordings(runs).map(({runs: group}) =>
-                group.find(r => r.id === selectedId && r.completedEligible) || group.find(r => r.completedEligible) || group.find(partialRun) || group.find(r => r.preparedPreview) || group[0]);
+            const selected = scope === "all" ? chooseTimeRuns(runs, selectedId) : runs;
             if (!selected.length) throw Error("请先选择录像。");
             const groups = [];
             for (const run of selected) {
@@ -183,6 +192,9 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
             setResult({groups, elapsed: Math.round(performance.now() - started), spec});
         } catch (error) { setResult({error: error.message}); }
     };
+    const selected = runs.find(r => r.id === selectedId);
+    const changed = scope === "all" && selected && result?.groups?.some(({run}) =>
+        run.sourceSha256 && run.sourceSha256 === selected.sourceSha256 && run.id !== selectedId);
     const current = scope === "current" ? runs.find(r => r.id === selectedId) : null;
     return html`<form onSubmit=${submit}>
         <input type="search" class="input" aria-label="搜索片段" value=${query} placeholder="输入时间或事件"
@@ -195,6 +207,7 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
         ${result?.groups && html`<div class="hits">
             <p class="hint" role="status">找到 ${result.groups.reduce((n, group) => n + group.hits.length, 0)} 段 · 读取与定位 ${result.elapsed} 毫秒</p>
             ${result.spec.term && html`<p class="hint">按每条录像的已存匹配排序。采样可能遗漏，不能证明全片首次或最后一次。请回看原片确认。</p>`}
+            ${changed && html`<p class="note warn" role="status">已切换分析版本。下方保留上次结果，重新定位可使用当前版本。</p>`}
             ${result.groups.map(group => html`<${TimeGroup} key=${group.run.id} group=${group} basket=${basket} onRange=${onRange} onShow=${onShow} />`)}
         </div>`}
         ${current && html`<${TimeReview} project=${project} run=${current} parse=${timeRequest} onRange=${onRange}

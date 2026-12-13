@@ -19,8 +19,8 @@ textarea{width:100%;display:block;resize:vertical}label{display:block}footer{pos
 <h1>视频理解与检索 · 人工验收单</h1>
 <p>先用现有录像试操作，再单独评检索质量。每项可以标记通过、失败或缺少条件。此页只保存试用笔记，不能改写项目、费用或正式评分。</p>
 <nav><a data-path="/studio?project=artifacts%2Ftest02">打开 test02</a><a data-path="/studio?project=artifacts%2Ftest03">打开缺口样本</a><a data-path="/studio?project=artifacts%2Fdemo-phase0">打开 Atom</a><a data-path="/acceptance">正式验收流程</a></nav><input aria-label="本机项目地址" id="address" style="width:100%" hidden readonly>
-<div class="row"><label id="endpoint">本机工作台端口 <input id="port" type="number" min="1" max="65535" value="8811" style="width:100px"></label><span id="saved" role="status"></span></div>
-<p><small>在 Studio 的“更多 → 视频检索验收单”直接打开各项目。离线打开本页时，请复制项目地址到浏览器地址栏。若服务未启动，在项目根目录运行 <code>./scripts/start-workspace.ps1 -Port 8811</code>。用 Ctrl+K 输入编号可定位功能。全程无需重新分析、发送图片或调用云端模型。</small></p>
+<div class="row"><label id="endpoint">本机工作台端口 <input id="port" type="number" min="1" max="65535" value="8765" style="width:100px"></label><span id="saved" role="status"></span></div>
+<p><small>在 Studio 的“更多 → 视频检索验收单”直接打开各项目。离线打开本页时，请复制项目地址到浏览器地址栏。若服务未启动，在项目根目录运行 <code>./scripts/start-workspace.ps1</code>。默认端口 8765，若启动时指定了其他端口，请在上方修改。用 Ctrl+K 输入编号可定位功能。全程无需重新分析、发送图片或调用云端模型。</small></p>
 <section><h2>先确认项目与分析版本</h2>
 <p>在 test02 素材页选《异人之下 - TapTap.mp4》。以下时间对应分析编号 <code>0bd8ba7f</code> 开头的记录。同名多版本时展开“分析记录”。换录像时请按自己的原片核对。缺样本选“缺少条件”。</p>
 <p>建议先试 P014 和 P016，再回看 P012、P013。原片时间以播放器与可播放画面为准，核对边界时允许显示取整和帧步进。跳错录像、把缺口说成确证、覆盖旧版本或未经确认发起付费，均判失败。</p></section>
@@ -30,7 +30,7 @@ textarea{width:100%;display:block;resize:vertical}label{display:block}footer{pos
 <p><b>通过条件</b>　依次显示 12–18、0.046–2.046、102.013–105.013、11.046–13.046 秒。最后一项只表示已有记录中最早的匹配。非法时间有提示，无匹配时清空旧结果。选“全部录像”，从两条录像各加入一段，刷新后点“用片段篮直接剪辑”，两镜头的来源和入出点都应保留。此步会在本机创建一份新方案。</p>
 <details><summary>可选 · 用你事先记好的区间批量对照</summary>
 <p>搜索范围选“当前录像”，搜索方式选“时间定位”。展开“用事前标注检查时间定位”。一行一题，可以直接粘贴电子表格的两列或三列。第一列为查询，第二列为期望片段，第三列可写首次或末次事件本身的范围。例如 <code>首次攻击前2秒 | 11.046-13.046 | 13.046-13.546</code>。同一题的多段参考用逗号分开，没有正确片段填“无”。</p>
-<p>点“批量对照”，从下拉框选择一条题目，点参考区间和实际命中分别回看。下载报告后再切换版本。每个实际片段最多匹配一个参考区间。缺少覆盖或所需转录时显示未计分，不能把这些算作正确无匹配。此页不核验标注独立性，也不提交正式分数。</p></details>
+<p>刷新并返回同一原片，参考应恢复，旧得分不应恢复。换到其他录像或项目应隔离。点“批量对照”，从下拉框选择一条题目，点参考区间和实际命中分别回看。下载报告后再切换版本。需要删除草稿可点“清空参考”。同一原片有多个分析版本时，先选有缺口的版本，在“全部录像”中检索。结果应标注该版本，不能借用完整版本掩盖缺口。每个实际片段最多匹配一个参考区间。缺少覆盖或所需转录时显示未计分，不能把这些算作正确无匹配。此页不核验标注独立性，也不提交正式分数。</p></details>
 <p>切到“一句话”，在全部录像中搜“攻击”。逐个回看不同来源，确认显示查询耗时。进入 P015 前不要重搜。</p></article>
 <article id="P015"><h2>P015　固定十个位置，记录漏检</h2>
 <p>展开“回看前 10 名”，按原排名回看并判断。在“记录漏掉的画面”选择录像，填写真实漏掉的原片起止秒和原因，先“核对区间”再“记录漏检”。没有漏检可留空。重新搜索或刷新前点“下载本次回看记录”。</p>

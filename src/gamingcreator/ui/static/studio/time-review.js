@@ -122,8 +122,36 @@ function TimeReport({report, play}) {
     </section>`;
 }
 
+function useTimeReferences(project, run) {
+    const clock = run?.sourceClock;
+    // Reference times belong to original footage. Never reload scores or old search hits.
+    const key = clock && /^[a-f0-9]{64}$/.test(run.sourceSha256) && project
+        ? "studio-time-refs-v1:" + JSON.stringify([project, run.sourceSha256,
+            run.durationUs, clock.videoStartUs, clock.videoEndUs]) : null;
+    const [draft, setDraft] = useState(() => {
+        try {
+            const text = key && localStorage.getItem(key);
+            return {text: text || "", note: text ? "已恢复本机的原片参考，需重新对照当前版本。" : ""};
+        } catch { return {text: "", note: "浏览器存储不可用，请自行保留参考。"}; }
+    });
+    const previous = useRef(draft.text);
+    const update = text => {
+        let note = "当前输入未保存，请先复制到本机文件。";
+        try {
+            if (key && (localStorage.getItem(key) || "") === previous.current) {
+                if (text) localStorage.setItem(key, text);
+                else localStorage.removeItem(key);
+                previous.current = text;
+                note = text ? "原片参考已保存在本机浏览器。" : "本机参考已清空。";
+            } else if (key) note = "其他页面已修改参考，本页未覆盖。请复制当前内容后刷新。";
+        } catch { /* Keep the current input editable when storage is unavailable. */ }
+        setDraft({text, note});
+    };
+    return [draft, update];
+}
+
 export function TimeReview({project, run, parse, search, onRange}) {
-    const [text, setText] = useState("");
+    const [{text, note}, setText] = useTimeReferences(project, run);
     const [state, setState] = useState({});
     const pending = useRef(null);
     useLayoutEffect(() => () => pending.current?.abort(), []);
@@ -156,7 +184,11 @@ export function TimeReview({project, run, parse, search, onRange}) {
         <textarea class="input" rows="4" aria-label="时间定位事前参考" value=${text} disabled=${state.busy}
             placeholder=${"首次采集前2秒 | 3-5 | 5-6\n采集前后1秒 | 4-7,9-12\n最后一次跳跃 | 无"}
             onInput=${e => {setText(e.currentTarget.value);setState({});}}></textarea>
+        <p class="hint">同一项目、原片和时钟共用参考草稿。只保存输入，不保留分数。<span role="status">${note}</span></p>
         <button type="button" class="btn ghost" disabled=${!text.trim() || state.busy} onClick=${compare}>批量对照</button>
+        ${text && !state.busy && html`<button type="button" class="btn ghost" onClick=${() => {
+            if (confirm("清空该项目这条原片在本机浏览器中的参考及当前对照结果？")) { setText(""); setState({}); }
+        }}>清空参考</button>`}
         ${state.busy && html`<button type="button" class="btn ghost" onClick=${() => {pending.current?.abort();pending.current = null;setState({});}}>取消对照</button>`}
         ${state.error && html`<p role="alert">${state.error}</p>`}
         ${state.report && html`<${TimeReport} key=${state.report.submittedAt} report=${state.report}
