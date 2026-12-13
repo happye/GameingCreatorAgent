@@ -1560,13 +1560,14 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
-                "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py."
+                "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py.",
+                "2026-12-13: Saved protection survives child revisions and restart. Explicit unlock leaves parent unchanged. See tests/test_version_protection.py and studio-feature-connection.md for the two-source 166-frame export."
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "在已有作品锁住文字、镜头、顺序或音轨，只改指定一段。冲突需说明，撤销、另存、重开和成片都保留未改部分。",
-            "remaining": "目前仅本标签页当前版本，允许试改，保存与导出时拦截。待接任意段锁定、跨版本继承、自动重排及实拍音画核对。",
+            "remaining": "待接任意段锁定和自动局部重排，实拍成片的音画质量仍待人评。",
             "batches": [
                 "3"
             ]

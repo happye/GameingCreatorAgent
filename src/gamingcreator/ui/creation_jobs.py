@@ -55,6 +55,7 @@ from gamingcreator.ui.creation_work_catalog import jobs_in_work
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
 from gamingcreator.ui.revision_jobs import (
     MAX_REVISION_ANCESTORS,
+    check_version_protection,
     editor,
     load_chain,
     missing_ad_voice_evidence,
@@ -306,6 +307,7 @@ class CreationJobs:
                     "candidateManifestSha256",
                     "sourceExtensionRunId",
                     "revisionGuard",
+                    "versionProtection",
                     "replacements",
                     "insertions",
                     "narration",
@@ -523,6 +525,7 @@ class CreationJobs:
                     if request["expectedParentReceiptSha256"] != chain.digest:
                         raise fail("creation.conflict", "父版本已更改，请重新打开编辑器。", True)
                     revised, _ = prepare_revision(self, request, chain)
+                    check_version_protection(chain, request, revised)
                     if interactive or "revisionGuard" in request:
                         self._check_revision_guard(request, chain.project_id)
                     resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
@@ -1354,6 +1357,7 @@ class CreationJobs:
             "字幕": ("subtitleOverrides",),
             "声音": ("audioMix", "narration"),
             "图层": ("overlays",),
+            "版本保护": ("versionProtection",),
         }
         raise RevisionConflict(
             {

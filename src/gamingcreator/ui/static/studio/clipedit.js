@@ -320,14 +320,14 @@ export function useClipEditor(project, workId = null) {
     }, [candidates, state.base]);
 
     // Save the local edit as a new version; returns the version's job id.
-    const save = useCallback(async (follow, revisionGuard = "new") => {
+    const save = useCallback(async (follow, revisionGuard = "new", protection = {}) => {
         if (saving.current) throw Error("正在保存版本");
         const {base, subtitleOverrides} = state;
         const problem = captionProblem(subtitleOverrides);
         if (problem) throw new Error(problem);
         saving.current = true;
         try {
-            const accepted = await client.submitRevision(revisionFields(state), revisionGuard);
+            const accepted = await client.submitRevision({...revisionFields(state), ...protection}, revisionGuard);
             const done = await follow(accepted.jobId);
             if (done && done.jobId === accepted.jobId && ["completed", "failed", "interrupted", "cancelled"].includes(done.status)) accepted.clearBranch?.();
             if (done?.status !== "completed") throw new Error(done ? `保存失败：${done.error?.message || done.status}` : "保存已取消");

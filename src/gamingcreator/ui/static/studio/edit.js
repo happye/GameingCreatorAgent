@@ -63,9 +63,17 @@ function useVersionProtection(editing, project, workId) {
     const key = editing.status === "ready" && editor?.clips?.length
         ? "studio-protect-v1:" + JSON.stringify([project, workId, base.jobId, base.planId, editor.expectedParentReceiptSha256]) : "";
     const [local, setLocal] = useState(null);
+    // Leaving the editor discards this draft. Browser reload keeps sessionStorage.
+    useLayoutEffect(() => {
+        setLocal(null);
+        return () => {
+            if (key) try { sessionStorage.removeItem(key); } catch {}
+        };
+    }, [key]);
     const stored = useMemo(() => {
         if (!key) return {};
-        try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; }
+        const baseline = Object.fromEntries((editor.versionProtection || []).map(name => [name, true]));
+        try { return JSON.parse(sessionStorage.getItem(key)) || baseline; } catch { return baseline; }
     }, [key]);
     const flags = local?.key === key ? local.flags : stored;
     const toggle = (name, value) => {
@@ -75,7 +83,14 @@ function useVersionProtection(editing, project, workId) {
         setLocal({key, flags: next, temporary});
     };
     const problem = key ? protectionConflict(editor, {...editing, narration: editing.audio.narration}, flags) : "";
-    return {key, flags, toggle, problem, temporary: local?.key === key && local.temporary};
+    const selected = ["captions", "first", "layers", "order", "voice"].filter(name => flags[name] === true);
+    const changed = !!key && selected.join() !== (editor.versionProtection || []).join();
+    const fields = changed ? {versionProtection: selected} : {};
+    const saved = () => {
+        try { sessionStorage.removeItem(key); } catch {}
+        setLocal({key, flags: Object.fromEntries((editor.versionProtection || []).map(name => [name, true]))});
+    };
+    return {key, flags, toggle, problem, changed, fields, saved, temporary: local?.key === key && local.temporary};
 }
 
 function ProtectionControls({guard, editor, disabled}) {
@@ -90,7 +105,7 @@ function ProtectionControls({guard, editor, disabled}) {
             <input type="checkbox" checked=${!!guard.flags[id]}
                 onChange=${event => guard.toggle(id, event.currentTarget.checked)} />${label}
         </label>`)}</div>
-        <p class="hint">以当前保存的内容为准。可试改，有冲突时不能保存或导出。保护仅在本标签页对当前版本有效。
+        <p class="hint">以当前保存的内容为准。可试改，有冲突时不能保存或导出。保存版本后，保护会随新版本保留。取消保护后保存也不会改动旧版。
             旁白、手写字幕和图层保存后可保护。
             ${guard.temporary ? "浏览器无法记录选择，刷新后需重新勾选。" : ""}</p>
     </fieldset>`;
@@ -227,6 +242,8 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
     const canvas = useOutputCanvas(stage, canvasWidth, canvasHeight);
     const planVideo = useRef(null), planVideoNext = useRef(null), resultVideo = useRef(null), work = useRef(null), restoring = useRef(null);
     const editing = useClipEditor(project, workId);
+    const protection = useVersionProtection(editing, project, workId);
+    const dirty = editing.dirty || protection.changed;
     const [command, setCommand] = useState(null);
     const commandRows = command?.rows;
     const setCommandRows = useCallback((rows, projection = null) => setCommand(current => rows
@@ -235,7 +252,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
         ? current : rows ? {rows, projection, owner: "beat"} : null), []);
     const [commandOverlays, setCommandOverlays] = useState(null);
     const commandPreview = !!commandRows || !!commandOverlays;
-    useLayoutEffect(() => { onDirtyChange(!!editing.dirty || commandPreview); }, [editing.dirty, commandPreview]);
+    useLayoutEffect(() => { onDirtyChange(!!dirty || commandPreview); }, [dirty, commandPreview]);
     useLayoutEffect(() => () => onDirtyChange(false), []);
     const editorJobId = editing.base?.planId === planId ? editing.base.jobId : planJob?.jobId;
     useLayoutEffect(() => {
@@ -423,7 +440,6 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
     const defaultMusicPace = MUSIC_PACE_BY_TYPE.get(musicType);
     const musicDurationUs = defaultMusicPace && plan && editable && matchesAdoptedEditor && !commandPreview && fps
         ? Math.round(totalFrames * 1e6 / fps) : 0;
-    const protection = useVersionProtection(editing, project, workId);
     const problem = editable ? protection.problem || captionProblem(editing.subtitleOverrides) || transitionProblem(editing.clips, fps) || narrationProblem(editing.audio, items.length ? items.at(-1).outStartUs + items.at(-1).outDurUs : 0, fps)
         || overlayProblem(editing.overlays, editing.overlayAssets, totalFrames, canvasWidth, canvasHeight) : "";
     const groups = useMemo(() => shots(items), [items]);
@@ -500,7 +516,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
     draftRestoreAllowed.current = !busy && !commandPreview && !audioBusy && !overlayBusy;
     const saveReason = !editable ? "正在读取可编辑镜头" : busy ? "任务正在处理，完成后可保存"
         : commandPreview ? "请先应用或取消创作助手的改动" : audioBusy ? "声音任务正在处理，完成后可保存" : overlayBusy ? "叠加素材正在处理，完成后可保存"
-        : problem || (!editing.dirty ? "修改镜头、声音或叠加后可保存新版本" : "");
+        : problem || (!dirty ? "修改镜头、声音或叠加后可保存新版本" : "");
     // The inspector has three pages so sound and export stay reachable while a clip is selected.
     const [inspTab, setInspTab] = useState("shot");
     usePrefill("inspector", setInspTab);
@@ -554,7 +570,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                 throw Error("录像来源或父版本已变化，请重新选择素材。");
             }
             const {projectId: _projectId, ...request} = quote;
-            const accepted = await client.submitRevision(request, revisionGuard);
+            const accepted = await client.submitRevision({...request, ...protection.fields}, revisionGuard);
             if (!alive.current) return;
             const done = await follow(accepted.jobId, () => {});
             if (!alive.current) return;
@@ -569,6 +585,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
             if (!alive.current) return;
             if (!editor) throw Error("录像已纳入新版本。请从作品列表重新打开。");
             client.forgetIntent("revision");
+            protection.saved();
             onAdvanceGap(pick, done.jobId, clipId);
             setMessage("录像已纳入方案。请确认是否用带回的片段替换镜头。");
         } catch (error) { if (current()) handleSaveError(error, generation, pick); }
@@ -587,7 +604,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
     const [timelineWithoutMusic, setTimelineWithoutMusic] = useState("");
     const timelineWork = useRef(null);
     const timelineReason = !plan?.ready || !editing.base || editing.status !== "ready" ? "先选择并读取已保存方案"
-        : editing.dirty ? "请先保存版本" : commandPreview ? "请先应用或取消创作助手的改动"
+        : dirty ? "请先保存版本" : commandPreview ? "请先应用或取消创作助手的改动"
         : busy || audioBusy || overlayBusy ? "任务正在处理" : problem;
     const referenceRender = renderJob?.status === "completed" && renderJob?.parentJobId === editing.base?.jobId
         && renderJob.artifact?.planId === editing.base?.planId && renderJob.artifact?.receiptSha256
@@ -643,7 +660,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
         if (protection.problem) { setMessage(protection.problem); return null; }
         const generation = adoptionGuard.current.generation;
         setBusy("save"); setMessage("正在保存版本…"); player.stop();
-        try { const id = await editing.save((jobId) => follow(jobId, () => {}), revisionGuard); if (!alive.current) return null; setMessage("已保存为新版本。"); onWorksChanged(); lastJob(scope, {id, kind: "revision"}); return id; }
+        try { const id = await editing.save((jobId) => follow(jobId, () => {}), revisionGuard, protection.fields); if (!alive.current) return null; protection.saved(); setMessage("已保存为新版本。"); onWorksChanged(); lastJob(scope, {id, kind: "revision"}); return id; }
         catch (error) { handleSaveError(error, generation); return null; }
         finally { setBusy(""); }
     };
@@ -663,7 +680,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
         finally { setBusy(value => value === "adopt" ? "" : value); }
     };
 
-    const durationBlocked = mode !== "plan" || !!busy || editing.status !== "ready" || editing.dirty || commandPreview || audioBusy || overlayBusy;
+    const durationBlocked = mode !== "plan" || !!busy || editing.status !== "ready" || dirty || commandPreview || audioBusy || overlayBusy;
     const completeDuration = async (requestedPlan) => {
         if (durationBlocked || !canCompleteDuration(requestedPlan)) return;
         const generation = adoptionGuard.current.generation;
@@ -703,7 +720,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
         // Unsaved edits become a version first; the video is always rendered from a saved state.
         // Compare preview must not change the adopted plan or the render source.
         let source = {planJobId: planJob.jobId, planId: plan.id};
-        if (editable && editing.dirty) { const id = await saveVersion(); if (!id) return; source = {revisionJobId: id}; }
+        if (editable && dirty) { const id = await saveVersion(); if (!id) return; source = {revisionJobId: id}; }
         else if (editable && editing.base?.kind === "revision") source = {revisionJobId: editing.base.jobId};
         setBusy("render"); setMessage("正在生成成片，60 秒的视频大约需要一分钟…"); player.stop();
         try {
@@ -814,14 +831,14 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
             <div class="panel-body">
                 ${workControls}
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
-                    blocked=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
+                    blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${availableRuns} onApply=${focusBrief} />
                 <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
                 ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}
                     sourceFor=${sourceFor} disabled=${!!busy || overlayBusy || audioBusy || commandPreview}
                     onPreview=${openProposalSource} canAddPreview=${canAddProposalSource}
                     onAdopt=${() => {
-                        if (editing.dirty && !confirmLeave()) return;
+                        if (dirty && !confirmLeave()) return;
                         setProposalView(null); setCommand(null); showPlan(latestProposal, latestProposal.plans[0].id);
                         lastJob(`${scope}:proposal`, null); setProposals([]); setMessage(""); onWorksChanged();
                     }} />`}
@@ -832,12 +849,12 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
                     durationBlocked=${durationBlocked} onComplete=${() => completeDuration(p)}
                     durationMessage=${durationFeedback?.planId === p.id ? durationFeedback.text : ""}
-                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (editing.dirty && !confirmLeave()) return; setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
+                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (dirty && !confirmLeave()) return; setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
                     : null}
                 ${adBatchPlan(planJob, project) && html`<${AdBatches} key=${JSON.stringify([scope, planJob.jobId, planJob.resultReceiptSha256])}
                     project=${project} planJob=${planJob} selectedPlanId=${planId}
                     revisionRefreshId=${editing.base?.kind === "revision" ? editing.base.jobId : ""}
-                    dirty=${editing.dirty || commandPreview} disabled=${!!busy || overlayBusy || audioBusy} onChanged=${onWorksChanged} />`}
+                    dirty=${dirty || commandPreview} disabled=${!!busy || overlayBusy || audioBusy} onChanged=${onWorksChanged} />`}
                 <${StructureFeedback} contentType=${draft.contentType} platform=${draft.platforms[0]} saved=${structureFeedback.saved} plan=${plan} job=${planJob} disabled=${!!busy}
                     update=${value => setSaved(structureFeedback.write(value) ? value ? "结构偏好已保存" : "结构偏好已清除" : "浏览器不允许保存结构偏好")} />
                 ${planJob && planJob.sourceMode !== "manual" ? html`<${PlanReasoningPanel} key=${`${project}:${planJob.jobId}`} project=${project} jobId=${planJob.jobId}
@@ -845,7 +862,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                         project, workId, id: editing.base?.jobId || planJob.jobId, kind: editing.base?.kind || "plan",
                         planId, browseCandidates: true, sourceRunIds: planJob.sourceRunIds || [], run, sample,
                     })}
-                    disabled=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onAdopt=${adoptPlans} />` : null}
+                    disabled=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onAdopt=${adoptPlans} />` : null}
             </div>
         </aside>
         <div class="center">
@@ -897,7 +914,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                     ${resultNarrationText ? html`<a class="btn ghost" href=${resultNarrationText} download="narration.txt">下载旁白文本</a>` : null}
                     ${result ? html`<button type="button" class="btn" onClick=${() => onPublish(renderJob.jobId)}>去发布：写标题和封面</button>` : null}
                     ${plan && exportBlocker && !busy ? html`<span class="hint" role="status" aria-label="导出状态">${exportBlocker}</span>` : null}
-                    <button class="btn export-movie" disabled=${!plan?.ready || !!busy || audioBusy || overlayBusy || !!problem || commandPreview} title=${exportBlocker || (editing.dirty ? "先保存为新版本，再渲染 MP4" : "按当前内容渲染 MP4")} onClick=${exportVideo}>${busy === "render" ? "正在生成…" : busy === "save" ? "正在保存…" : "导出成片"}</button>
+                    <button class="btn export-movie" disabled=${!plan?.ready || !!busy || audioBusy || overlayBusy || !!problem || commandPreview} title=${exportBlocker || (dirty ? "先保存为新版本，再渲染 MP4" : "按当前内容渲染 MP4")} onClick=${exportVideo}>${busy === "render" ? "正在生成…" : busy === "save" ? "正在保存…" : "导出成片"}</button>
                 </div>
             </section>
             <${ProgramTrack} items=${items} totalUs=${player.totalUs} outUs=${player.outUs} thumb=${thumb} selectedId=${editing.selectedId} changed=${changed} preview=${!!commandRows} lanes=${editable ? audioLanes(previewAudio, music.tracks, fps, player.totalUs) : []}
@@ -961,7 +978,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                 </div>
                 </div>
                 ${plan && html`<div class="field"><div class="k">编辑状态</div>
-                    <div class="v">${editing.status === "loading" ? "正在读取镜头…" : !editable ? `只能预览和导出${editing.reason ? `（${editing.reason}）` : ""}` : editing.dirty ? "有未保存的修改" : editing.base?.kind === "revision" ? "已保存的版本" : "方案原样"}</div>
+                    <div class="v">${editing.status === "loading" ? "正在读取镜头…" : !editable ? `只能预览和导出${editing.reason ? `（${editing.reason}）` : ""}` : dirty ? "有未保存的修改" : editing.base?.kind === "revision" ? "已保存的版本" : "方案原样"}</div>
                     ${editable && html`<p class="hint" role="status" aria-label="镜头快照状态">${editing.draftError || editing.drafts.message}</p>
                         ${editing.drafts.payload && html`<div class="actions-row"><button class="btn ghost" disabled=${!!busy || commandPreview || audioBusy || overlayBusy} onClick=${() => { if (busy || commandPreview || audioBusy || overlayBusy) return; void editing.restoreDraft(confirmLeave, () => draftRestoreAllowed.current); }}>恢复镜头快照</button>
                         <button class="btn ghost" disabled=${!!busy || audioBusy || overlayBusy} onClick=${() => { if (busy || audioBusy || overlayBusy) return; editing.drafts.discard(); }}>丢弃镜头快照</button></div>`}`}
@@ -975,7 +992,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                         }}>复制已保存版本的链接</button>`}
                         <button class="btn ghost" disabled=${!editing.canUndo || !!busy || commandPreview} title="Ctrl+Z" onClick=${() => editing.ops.undo()}>撤销一步</button>
                         <button class="btn ghost" disabled=${!editing.canRedo || !!busy || commandPreview} title="Ctrl+Shift+Z" onClick=${() => editing.ops.redo()}>重做</button>
-                        <button class="btn ghost" disabled=${!editing.dirty || !!busy} onClick=${() => editing.ops.reset()}>撤销修改</button></div>`}</div>`}
+                        <button class="btn ghost" disabled=${!dirty || !!busy} onClick=${() => { protection.saved(); editing.ops.reset(); }}>撤销修改</button></div>`}</div>`}
                 <div hidden=${inspTab !== "shot"}>
                 <${TopicCoverage} plan=${plan} clips=${matchesAdoptedEditor ? shownClips : null}
                     preview=${!!commandRows} onFind=${text => findGap(text, plan?.id)} onSeek=${seekClip} />

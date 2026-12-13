@@ -76,6 +76,65 @@ class Chain:
     narration_asset: NarrationArtifact | None = None
     overlays: CreationOverlays = field(default_factory=lambda: CreationOverlays(()))
     overlay_assets: tuple[OverlayAsset, ...] = ()
+    version_protection: tuple[str, ...] | None = None
+
+
+def selected_protection(
+    request: dict[str, Any], inherited: tuple[str, ...] | None
+) -> tuple[str, ...] | None:
+    if "versionProtection" not in request:
+        return inherited
+    values = request["versionProtection"]
+    allowed = {"first", "order", "voice", "captions", "layers"}
+    if (
+        not isinstance(values, list)
+        or any(not isinstance(item, str) or item not in allowed for item in values)
+        or values != sorted(set(values))
+    ):
+        raise ValueError("版本保护选项无效，请重新选择。")
+    return tuple(values)
+
+
+def check_version_protection(
+    chain: Chain, request: dict[str, Any], revised: dict[str, Any]
+) -> None:
+    flags = selected_protection(request, chain.version_protection)
+    if not flags:
+        return
+    before = editable_clips(chain.edl, chain.root_sha)
+    after = editable_clips(revised, chain.root_sha)
+    if "first" in flags:
+        speed = {"numerator": 1, "denominator": 1}
+        cut = {"type": "cut", "frames": 0}
+        keys = ("clipId", "runId", "sourceSha256", "startUs", "endUs", "outputFrames")
+        if (
+            any(before[0].get(k) != after[0].get(k) for k in keys)
+            or before[0].get("speed", speed) != after[0].get("speed", speed)
+            or (before[1] if len(before) > 1 else {}).get("transitionIn", cut)
+            != (after[1] if len(after) > 1 else {}).get("transitionIn", cut)
+        ):
+            raise ValueError("首镜受保护，请撤销改动或取消保护。")
+    if "order" in flags and (
+        len(before) != len(after)
+        or [r["clipId"] for r in before] != [r["clipId"] for r in request["clips"]]
+    ):
+        raise ValueError("镜头顺序受保护，请撤销改动或取消保护。")
+    if "captions" in flags:
+        overrides = resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
+        if not chain.subtitle_overrides or any(
+            r not in overrides for r in chain.subtitle_overrides
+        ):
+            raise ValueError("请保留原版本的字幕设置或取消保护。")
+    if "voice" in flags and (
+        chain.narration is None
+        or ("narration" in request and request["narration"] != chain.narration.to_json())
+    ):
+        raise ValueError("请保留原版本的旁白或取消保护。")
+    if "layers" in flags and (
+        not chain.overlays.items
+        or ("overlays" in request and request["overlays"] != chain.overlays.to_json())
+    ):
+        raise ValueError("请保留原版本的叠加图层或取消保护。")
 
 
 def missing_ad_voice_evidence(chain: Chain) -> tuple[str, ...]:
@@ -226,6 +285,7 @@ def load_chain(
         timelines = root_sources(jobs, root_id)
     plan = validate_render_plan(root_edl, report, timelines)
     edl = root_edl
+    protection: tuple[str, ...] | None = None
     parent_sha = root_sha
     overrides: list[dict[str, str]] = []
     audio_mix = AudioMix()
@@ -280,6 +340,9 @@ def load_chain(
             expected_metadata["insertions"] = request["insertions"]
         if "sourceExtensionRunId" in request:
             expected_metadata["sourceExtensionRunId"] = request["sourceExtensionRunId"]
+        protection = selected_protection(request, protection)
+        if "versionProtection" in request:
+            expected_metadata["versionProtection"] = request["versionProtection"]
         if metadata != expected_metadata:
             raise ValueError("Revision metadata changed")
         revised = jobs.read(directory / "result/edit-decision.json")
@@ -377,6 +440,7 @@ def load_chain(
         else None,
         overlays,
         resolve_assets(OverlayAssetLibrary(jobs.repository), overlays),
+        protection,
     )
 
 
@@ -442,6 +506,11 @@ def editor(chain: Chain, job_id: str, *, include_candidate_topics: bool = False)
             else {}
         ),
         "ancestry": chain.ancestry,
+        **(
+            {"versionProtection": list(chain.version_protection)}
+            if chain.version_protection is not None
+            else {}
+        ),
         "subtitleOverrides": [dict(item) for item in chain.subtitle_overrides],
         "audioMix": chain.audio_mix.to_json(),
         **(
@@ -466,6 +535,7 @@ def editor(chain: Chain, job_id: str, *, include_candidate_topics: bool = False)
 
 def save_revision(jobs: Any, directory: Path, request: dict[str, Any], chain: Chain) -> None:
     revised, manifest = prepare_revision(jobs, request, chain)
+    check_version_protection(chain, request, revised)
     metadata = {
         "rootJobId": chain.root_id,
         "rootPlanId": chain.plan_id,
@@ -495,6 +565,8 @@ def save_revision(jobs: Any, directory: Path, request: dict[str, Any], chain: Ch
         metadata["narration"] = request["narration"]
     if "overlays" in request:
         metadata["overlays"] = request["overlays"]
+    if "versionProtection" in request:
+        metadata["versionProtection"] = request["versionProtection"]
     files: dict[str, object] = {"revision.json": metadata, "edit-decision.json": revised}
     if manifest is not None:
         metadata.update(

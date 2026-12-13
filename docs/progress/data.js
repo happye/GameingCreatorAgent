@@ -1774,12 +1774,13 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "目前仅本标签页当前版本，允许试改，保存与导出时拦截。待接任意段锁定、跨版本继承、自动重排及实拍音画核对。",
+   "remaining": "待接任意段锁定和自动局部重排，实拍成片的音画质量仍待人评。",
    "evidence": [
-    "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py."
+    "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py.",
+    "2026-12-13: Saved protection survives child revisions and restart. Explicit unlock leaves parent unchanged. See tests/test_version_protection.py and studio-feature-connection.md for the two-source 166-frame export."
    ],
-   "done": "剪辑页可保护首镜、顺序和已存旁白、字幕设置、图层。冲突可撤销。第二镜慢放后另存、重开和下载已验。",
-   "todo": "目前仅本标签页当前版本，允许试改，保存与导出时拦截。待接任意段锁定、跨版本继承、自动重排及实拍音画核对。",
+   "done": "剪辑页可保护首镜、顺序和已存旁白、字幕设置、图层。子版本继承，可单独保存或解除。实拍只改第二镜，重开后导出 166 帧。",
+   "todo": "待接任意段锁定和自动局部重排，实拍成片的音画质量仍待人评。",
    "updated": "2026-12-13",
    "sprints": []
   }
@@ -1907,7 +1908,7 @@ window.PROGRESS_DATA = {
     "id": "3",
     "name": "稿件与素材双向创作",
     "status": "active",
-    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。待补长稿和跨版本继承。"
+    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。待补长稿、任意段锁定与局部重排。"
    },
    {
     "id": "4",
@@ -2984,7 +2985,7 @@ window.PROGRESS_DATA = {
   "V3.1 范围复核后，新增跟踪批量分析恢复、多步导演、先稿找片和锁定局改。P020 缩为活动备忘。P014 原搜索证据保留，扩展时间定位后按部分实现统计。开发总览可按批次、新列和调整筛选。",
   "总览原 46 张卡已点查，16 项需补验。另增 P053–P055。按稿找画面已验 TXT、本机配音、两源实拍、丢响应重开和导出。可手动按旁白时长补片，无需整片分析。",
   "第 1.2 项已验实拍准备期间移除、重开和恢复预览。同源重复导入可单独移除。P052 新批次可重启回看与核对费用，旧批次顺序无法补建。两段原片时间轴及《异人之下》29/30 保留后继续检索已验。补齐仅模拟。《蓝色星原：旅谣》真实接续仍待确认。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。",
-  "第 1.3 项的[离线恢复试验](docs/exec-plans/studio-review-v3.1.md)已验证撤权、并发发送、二次中断、旧记录回读与迟到结果。单轮剪辑助手可取消准备、停止等待、保留草稿并取回原结果。同一父版本同方案的并发保存已接通差异提示、当前标签页恢复与明确另存。[离线多步演练](scripts/spikes/README.md#e2-monitor)已验四个场景、历史回看与重开。第 2 批 P053 已接通两段录像本机交叉试剪，选用后导出 7 秒。已支持回看缺口，按已有证据找最早或最晚的第二镜，用户确认后采用。未指定时序时可单独替换第二镜、撤销及再选。P055 可在当前标签页保护已存首镜、顺序、旁白、字幕设置和图层，已验单改第二镜、重开及下载。跨版本继承待做。",
+  "第 1.3 项的[离线恢复试验](docs/exec-plans/studio-review-v3.1.md)已验证撤权、并发发送、二次中断、旧记录回读与迟到结果。单轮剪辑助手可取消准备、停止等待、保留草稿并取回原结果。同一父版本同方案的并发保存已接通差异提示、当前标签页恢复与明确另存。[离线多步演练](scripts/spikes/README.md#e2-monitor)已验四个场景、历史回看与重开。第 2 批 P053 已接通两段录像本机交叉试剪，选用后导出 7 秒。已支持回看缺口，按已有证据找最早或最晚的第二镜，用户确认后采用。未指定时序时可单独替换第二镜、撤销及再选。P055 保护首镜、顺序、旁白、字幕设置和图层，可跨版本继承、单独保存或解除。实拍只改第二镜，重开导出 166 帧。任意段锁定待做。",
   "第 1.4 项已从素材箱实拍验证共用画面双向回看。检查器支持按原片时段查询已有静态观察、定位和查看证据，重新策划可查看候选覆盖并回素材继续找，可导入观察包并从选段勾选特征查找全片同集合的其他帧。单帧观察已离线走通报价、授权确认、重开恢复与集合占用保护。三段实拍联合检索已计时，五条查询在改动前后的排名一致。自动改稿遇到 400 仍可重读原请求。"
  ],
  "sprints": [
