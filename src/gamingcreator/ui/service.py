@@ -23,7 +23,12 @@ from gamingcreator.application.detail_refinement_budget import canonical_detail_
 from gamingcreator.application.inspection import InspectionView, inspection_view
 from gamingcreator.application.invocation_diagnostics import invocation_failure_diagnostics
 from gamingcreator.application.observation_text import FACTS_PROJECTION_VERSION, display_facts
-from gamingcreator.application.retrieval import RETRIEVAL_VERSION, CandidateClip, RetrievalMode
+from gamingcreator.application.retrieval import (
+    RETRIEVAL_VERSION,
+    CandidateClip,
+    ProjectSearchResult,
+    RetrievalMode,
+)
 from gamingcreator.application.retrieval_diagnostics import retrieval_diagnostics
 from gamingcreator.application.search_detail_query import search_snapshot_sha256
 from gamingcreator.application.storage import (
@@ -388,6 +393,42 @@ async def change_studio_material(
     return {"sourceSha256": source_sha256, "removed": removed}
 
 
+def _ranked_view(timeline: StoredTimeline, ids: set[str], reference: str) -> dict[str, object]:
+    """Return only the ranked events, projected from the same verified timeline as the ranking."""
+    run = timeline.run
+    identity = {"project": reference, "run": run.run_id}
+    events = [row for row in timeline.events if row.event_id in ids]
+    thumbs = {row.evidence_ids[0] for row in events if row.evidence_ids}
+    return {
+        "runId": run.run_id,
+        "media": {
+            "id": run.asset.media_id,
+            "durationUs": run.asset.duration_us,
+            "sha256": run.asset.sha256,
+            "videoUrl": "/api/media?" + urlencode(identity),
+        },
+        "timeline": [
+            {
+                "eventId": row.event_id,
+                "startUs": row.source_range.start_us,
+                "endUs": row.source_range.end_us,
+                "displayFacts": list(display_facts(row.observable_facts)),
+                "evidenceIds": list(row.evidence_ids),
+            }
+            for row in events
+        ],
+        "evidence": [
+            {
+                "id": item.evidence_id,
+                "kind": item.kind,
+                "url": "/api/evidence?" + urlencode({**identity, "id": item.evidence_id}),
+            }
+            for item in timeline.evidence
+            if item.kind == "image" and item.evidence_id in thumbs
+        ],
+    }
+
+
 async def project_search_payload(
     project: Path,
     run_ids: list[str],
@@ -399,15 +440,38 @@ async def project_search_payload(
     project_reference: str,
     detail_profile: str | None = None,
     include_screen_text: bool = False,
+    include_candidate_views: bool = False,
 ) -> dict[str, object]:
+    views: dict[str, dict[str, object]] = {}
+
+    def collect(timelines: tuple[StoredTimeline, ...], result: ProjectSearchResult) -> None:
+        matches: dict[str, set[str]] = {}
+        for item in result.candidates:
+            ids = matches.setdefault(item.run_id, set())
+            if item.clip.event_id is not None:
+                ids.add(item.clip.event_id)
+        for timeline in timelines:
+            run_id = timeline.run.run_id
+            if run_id in matches:
+                views[run_id] = _ranked_view(timeline, matches[run_id], project_reference)
+
     document = await execute_project_search(
-        project, run_ids, query, repository, mode=mode, top_k=top_k, detail_profile=detail_profile
+        project,
+        run_ids,
+        query,
+        repository,
+        mode=mode,
+        top_k=top_k,
+        detail_profile=detail_profile,
+        on_ranked=collect if include_candidate_views else None,
     )
     payload: dict[str, object] = {
         **document,
         "project": project_reference,
         "searchSha256": search_snapshot_sha256(document),
     }
+    if include_candidate_views:
+        payload["candidateViews"] = views
     if include_screen_text:
         payload = {
             **payload,

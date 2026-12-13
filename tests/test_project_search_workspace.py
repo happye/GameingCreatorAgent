@@ -52,6 +52,71 @@ def guard(monkeypatch):
     monkeypatch.setattr(SqliteTimelineStore, "recover", forbidden)
 
 
+@pytest.mark.parametrize("changed", ["source", "evidence"])
+def test_inline_preview_excludes_files_changed_while_ranking(tmp_path, monkeypatch, changed):
+    from gamingcreator.infrastructure import retrieval_runtime
+
+    project, _ = pool(tmp_path)
+    guard(monkeypatch)
+    original = retrieval_runtime.search_timelines
+
+    async def change_after_ranking(timelines, *args, **kwargs):
+        result = await original(timelines, *args, **kwargs)
+        timeline = next(t for t in timelines if t.run.run_id == "run-1")
+        path = (
+            timeline.run.asset.source_path
+            if changed == "source"
+            else timeline.evidence[0].artifact_path
+        )
+        path.write_bytes(b"changed during ranking")
+        return result
+
+    monkeypatch.setattr(retrieval_runtime, "search_timelines", change_after_ranking)
+    with workspace(tmp_path) as base:
+        status, _, raw = post(base, body(project, includeCandidateViews=True))
+        assert status == 200
+        response = json.loads(raw)
+        assert {hit["runId"] for hit in response["candidates"]} == {"run-0", "run-1", "run-2"}
+        assert set(response["candidateViews"]) == {"run-0", "run-2"}
+        assert [hit["rank"] for hit in response["candidates"]] == [1, 2, 3]
+
+
+def test_ranked_views_use_verified_events_without_changing_the_receipt(tmp_path, monkeypatch):
+    project, _ = pool(tmp_path)
+    guard(monkeypatch)
+    with workspace(tmp_path) as base:
+        status, _, raw = post(base, body(project, includeCandidateViews=True, top=2))
+        assert status == 200
+        response = json.loads(raw)
+        views = response.pop("candidateViews")
+        saved = read_project_search(project, response["searchId"])
+        assert response.pop("searchSha256") == search_snapshot_sha256(saved)
+        assert response.pop("project") == str(project)
+        assert response == saved
+        assert set(views) == {c["runId"] for c in saved["candidates"]}
+        for run_id, view in views.items():
+            status, _, raw = get(
+                base, "/api/inspect?" + urlencode({"project": str(project), "run": run_id})
+            )
+            assert status == 200
+            full = json.loads(raw)
+            assert view["runId"] == run_id
+            assert view["media"] == {key: full["media"][key] for key in view["media"]}
+            events = {row["eventId"]: row for row in full["timeline"]}
+            wanted = {
+                c["eventId"] for c in saved["candidates"] if c["runId"] == run_id and c["eventId"]
+            }
+            assert {e["eventId"] for e in view["timeline"]} == wanted
+            for event in view["timeline"]:
+                assert event == {key: events[event["eventId"]][key] for key in event}
+            images = {e["id"]: e for e in full["evidence"] if e["kind"] == "image"}
+            thumbs = {events[key]["evidenceIds"][0] for key in wanted} & images.keys()
+            assert {e["id"] for e in view["evidence"]} == thumbs
+            for thumb in view["evidence"]:
+                assert thumb["url"] == images[thumb["id"]]["url"]
+        assert post(base, body(project, includeCandidateViews="true"))[0] == 400
+
+
 def test_http_joint_ranking_records_all_origins_without_mutating_saved_analysis(
     tmp_path, monkeypatch
 ):

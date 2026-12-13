@@ -230,6 +230,7 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
                     "project": reference,
                     "runs": [run_id],
                     "query": "想看白发角色",
+                    "includeCandidateViews": True,
                     "mode": "hybrid",
                     "top": 10,
                 }
@@ -444,6 +445,11 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
                 "mode": "hybrid",
                 "topK": 10,
                 "sources": [sources[run_id] for run_id in request["runs"]],
+                **(
+                    {"candidateViews": {"run-other": {"runId": "run-alt"}}}
+                    if len(submitted) == 2
+                    else {}
+                ),
                 "candidates": [
                     {
                         **sources["run-other"],
@@ -490,5 +496,9 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
             assert len(submitted) == 2
             assert set(submitted[1]) != set(original_runs)
             assert set(submitted[1]) & set(original_runs) == {"run-other"}
+            # No silent fallback to an unrelated inspection for a mismatched inline preview.
+            failed = search.locator('.hit[data-rank="1"]')
+            playwright.expect(failed).to_contain_text("无法核对这段画面的时间线")
+            playwright.expect(failed.get_by_role("button")).to_have_count(0)
         finally:
             browser.close()

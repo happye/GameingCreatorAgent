@@ -195,7 +195,11 @@ async function sentenceHits(project, runs, query, signal) {
     if (signal.aborted) return null;
     const needed = new Map(ranked.map(({run}) => [run.id, run]));
     const timelines = new Map(await Promise.all([...needed.values()].map(async (run) => {
-        const view = await client.inspect(project, run.id, signal).catch(() => null);
+        // New servers return only the matched events from the verified search snapshot.
+        // Older responses still need inspection. Never replace a supplied, mismatched view.
+        const view = result.candidateViews === undefined
+            ? await client.inspect(project, run.id, signal).catch(() => null)
+            : result.candidateViews?.[run.id];
         return [run.id, client.matchesInspection(view, project, run) ? new Map(viewRows(run, view).map((row) => [row.event.eventId, row])) : null];
     })));
     const hits = ranked.map(({candidate, run}) => {

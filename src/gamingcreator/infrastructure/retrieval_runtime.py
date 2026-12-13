@@ -2,7 +2,7 @@
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from math import isfinite
@@ -323,6 +323,7 @@ async def execute_project_search(
     mode: RetrievalMode = "hybrid",
     min_similarity: float = 0.80,
     detail_profile: str | None = None,
+    on_ranked: Callable[[tuple[StoredTimeline, ...], ProjectSearchResult], None] | None = None,
 ) -> dict[str, object]:
     _validate_project_search(run_ids, query, top_k, mode, min_similarity)
     project = project.resolve()
@@ -333,9 +334,14 @@ async def execute_project_search(
     began = perf_counter()
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
-        timelines = tuple(
-            [await load_searchable_timeline(store, identifier) for identifier in sorted(run_ids)]
-        )
+        loaded = []
+        verified = {}
+        for identifier in sorted(run_ids):
+            timeline = await load_searchable_timeline(store, identifier)
+            loaded.append(timeline)
+            if on_ranked is not None:
+                verified[identifier] = _file_identities(timeline)
+        timelines = tuple(loaded)
         if len({timeline.run.asset.sha256 for timeline in timelines}) != len(timelines) or len(
             {timeline.run.asset.media_id for timeline in timelines}
         ) != len(timelines):
@@ -370,6 +376,20 @@ async def execute_project_search(
                 row["lexicalDetailFacetId"] = lexical_facets.get(cast(str, row["candidateId"]))
         assert_project_search_document_contract(document)
         write_project_search(project, document)
+        if on_ranked is not None:
+            # Keep the original ranking, but never enable a stale preview or basket entry.
+            matched = {item.run_id for item in result.candidates}
+            current = []
+            for timeline in timelines:
+                identifier = timeline.run.run_id
+                if (
+                    identifier in matched
+                    and verified[identifier] is not None
+                    and await store.load_run(identifier) == timeline.run
+                    and _file_identities(timeline) == verified[identifier]
+                ):
+                    current.append(timeline)
+            on_ranked(tuple(current), result)
         return document
     finally:
         await store.close()

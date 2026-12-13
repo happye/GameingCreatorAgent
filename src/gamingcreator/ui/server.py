@@ -1417,6 +1417,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "top",
                     "detailProfile",
                     "includeScreenText",
+                    "includeCandidateViews",
                 }
                 required = {"project", "runs", "query", "mode", "top"}
                 if (
@@ -1432,6 +1433,10 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     or (
                         "includeScreenText" in value
                         and type(value["includeScreenText"]) is not bool
+                    )
+                    or (
+                        "includeCandidateViews" in value
+                        and type(value["includeCandidateViews"]) is not bool
                     )
                     or any(type(value[key]) is not str for key in ("project", "query", "mode"))
                     or type(value["runs"]) is not list
@@ -1456,6 +1461,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             project_reference=value["project"],
                             detail_profile=value.get("detailProfile"),
                             include_screen_text=bool(value.get("includeScreenText", False)),
+                            include_candidate_views=value.get("includeCandidateViews", False),
                         )
                     ),
                 )

@@ -442,12 +442,13 @@ window.PROGRESS_DATA = {
    "evidence": [
     "docs/exec-plans/sprint-studio-workbench.md",
     "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations.",
+    "2026-12-14 · test02 交替 40 次端到端计时，候选原序不变。复用同次核验的候选视图，搜索期间原片或证据变动时保留不可用槽。",
     "2026-12-13 · 跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。",
+   "done": "跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。实拍首屏复用已核验命中，减少重复读取。",
    "todo": "独立时间标注和规模测试待做。固定十槽人评见 P015。",
-   "updated": "2026-12-13",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-studio-workbench"
    ]

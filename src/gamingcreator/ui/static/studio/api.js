@@ -207,7 +207,7 @@ export const detectShots = (project, run, signal) => api("/api/detect-shots", {}
 export const frameText = (project, run, signal) => api("/api/frame-text", {project, run}, {signal});
 export const scanFrameText = (project, run, density, signal) => api("/api/ocr-frames", {}, {body: {project, run, density}, signal});
 export const inspect = (project, run, signal, partial = false) => api("/api/inspect", {project, run, query: "", mode: "hybrid", top: 10, detailProfile: "v1", ...(partial ? {partial: 1} : {})}, {signal});
-export const searchProject = (project, runs, query, top, signal) => api("/api/search-project", {}, {signal, body: {project, runs, query, mode: "hybrid", top}});
+export const searchProject = (project, runs, query, top, signal) => api("/api/search-project", {}, {signal, body: {project, runs, query, mode: "hybrid", top, includeCandidateViews: true}});
 export function matchesInspection(view, project, run) {
     if (view?.runId !== run.id || view.media?.id !== run.mediaId || view.media?.sha256 !== run.sourceSha256
         || view.media?.durationUs !== run.durationUs) return false;
