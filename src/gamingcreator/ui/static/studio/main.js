@@ -134,6 +134,7 @@ function App() {
     const [layout, setLayout] = useState({bin: prefs.bin !== false, insp: prefs.insp !== false});
     const [projects, setProjects] = useState([]);
     const [project, setProject] = useState("");
+    const [assetLibrary, setAssetLibrary] = useState(null);
     const visits = useRef({project, areas: new Set()});
     if (visits.current.project !== project) visits.current = {project, areas: new Set()};
     visits.current.areas.add(workspace);
@@ -491,7 +492,7 @@ function App() {
         preparedPreviewIntent.current = null;
         dirtyRef.current = {edit: false, deliver: false};
         clearTranscript(); setPendingEvent(null);
-        setSearchSeed(null); setGapPick(null);
+        setSearchSeed(null); setGapPick(null); setAssetLibrary(null);
         if (initialLink?.assetsOnly) history.replaceState(null, "", location.pathname);
         setRunId(""); setProject(target);
     };
@@ -832,7 +833,9 @@ function App() {
                         <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
                         ${project && html`<${Crosscut} key=${project} project=${project} game=${game}
                             runs=${activeRuns} onShow=${showEvent} onRange=${showTranscript} onOpen=${openManualPlan} />`}
-                        <${KnowledgePanel} key=${project} standalone=${true} project=${project} game=${game} />
+                        <${KnowledgePanel} key=${project} standalone=${true} project=${project} game=${game}
+                            onLibrary=${name => setAssetLibrary({project, name})}
+                            onBrief=${() => goTo({ws:"edit", focus:".library-choice"})} />
                         <${FrameText} project=${project} view=${analysisView} frameText=${frameText} onActivate=${activateFrameText}
                             seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
@@ -861,7 +864,7 @@ function App() {
             </div><//>`}
         ${visits.current.areas.has("edit") && html`<${WorkspacePage} key="edit" id="edit" active=${workspace === "edit"}>
             ${!project ? html`<${NoProject} area="剪辑" onNew=${newProject} onOpen=${() => setProjectDialog({kind: "open"})} />`
-            : html`<${WorksWorkspace} key=${project} active=${workspace === "edit"} onCatalogChanged=${refreshCatalog} onScriptVersion=${openManualPlan} leave=${leaveEdit} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open.edit?.project === project ? open.edit : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onEditDirty} onEditorLocation=${onEditorLocation} renderSecondsPerSecond=${secondsPerSecond} />`}<//>`}
+            : html`<${WorksWorkspace} key=${project} libraryGame=${assetLibrary?.project === project ? assetLibrary.name : ""} active=${workspace === "edit"} onCatalogChanged=${refreshCatalog} onScriptVersion=${openManualPlan} leave=${leaveEdit} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open.edit?.project === project ? open.edit : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onEditDirty} onEditorLocation=${onEditorLocation} renderSecondsPerSecond=${secondsPerSecond} />`}<//>`}
         ${visits.current.areas.has("deliver") && html`<${WorkspacePage} key="deliver" id="deliver" active=${workspace === "deliver"}>
             <${PublishWorkspace} key=${scope} active=${workspace === "deliver"} project=${project} workId=${workId} works=${visibleJobs} open=${open.deliver?.project === project ? open.deliver : null} leave=${leaveDeliver} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDeliverDirty} filterControls=${filterControls}
                 onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} /><//>`}

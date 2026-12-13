@@ -11,6 +11,7 @@ import {editTimeline, shots, timeline, usePlanPlayer} from "./preview.js";
 import {BeatSnap, ClipInspector, CommandDock, captionProblem, transitionProblem, useClipEditor} from "./clipedit.js";
 import {AudioPanel, narrationProblem, useAudioPreview, useMusicCatalog} from "./audio.js";
 import {BRIEF_PLATFORMS, BriefSentence, briefPlatforms} from "./brief_sentence.js";
+import {BriefKnowledge} from "./knowledge.js";
 import {KnowledgeUses, PlanReasoningPanel, TopicCoverage} from "./planning.js";
 import {PLAN_STYLES, ProposalCard, ProposalComparison, SourcePreview} from "./proposal.js";
 import {ProgramTrack} from "./multitrack.js";
@@ -209,7 +210,7 @@ function RevisionReview({comparison, project, backup, blocked, onSave, onClose})
     </dialog>`;
 }
 
-export function EditWorkspace({project, onScriptVersion, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, libraryGame, onScriptVersion, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -833,7 +834,7 @@ export function EditWorkspace({project, onScriptVersion, active = true, workId =
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${availableRuns} onApply=${focusBrief} />
-                <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
+                <${Brief} key=${scope} project=${project} active=${active} libraryGame=${libraryGame} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
                 ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}
                     sourceFor=${sourceFor} disabled=${!!busy || overlayBusy || audioBusy || commandPreview}
                     onPreview=${openProposalSource} canAddPreview=${canAddProposalSource}
@@ -1039,7 +1040,7 @@ export function confirmLeave(message = "当前方案有未保存的修改，切�
 
 const distinctSeconds = (basket) => Math.max(1, Math.round(basket.uniqueUs / 1e6));
 
-function Brief({project, onAddMedia, runs, draft, update, busy, onGenerate, basket, filledFields}) {
+function Brief({project, active, libraryGame, onAddMedia, runs, draft, update, busy, onGenerate, basket, filledFields}) {
     const usable = recordingRuns(runs, draft.runIds), basketSeconds = distinctSeconds(basket);
     const [previewId, setPreviewId] = useState(null);
     const previewRun = usable.find(run => run.id === previewId);
@@ -1059,6 +1060,13 @@ function Brief({project, onAddMedia, runs, draft, update, busy, onGenerate, bask
             ${project && onAddMedia && html`<button class="btn ghost" type="button" onClick=${onAddMedia}>添加素材</button>`}
         </fieldset>
         ${field("game", "游戏", {placeholder: "例如：漫画群星：大集结", maxLength: 500})}
+        ${libraryGame && html`<div class="library-choice">
+            ${draft.game.trim() === libraryGame ? html`<p class="hint">与素材页知识库同名 · ${libraryGame}</p>`
+                : html`<button type="button" class="btn ghost" disabled=${!!busy}
+                    onClick=${() => update({game: libraryGame})}>使用素材页游戏「${libraryGame}」</button>`}
+        </div>`}
+        <${BriefKnowledge} game=${draft.game.trim()} active=${active}
+            query=${[...list(draft.mandatoryTopics), draft.objective].join(" ").trim()} />
         <div class="pair">
             <label class="form-row">类型<select class="select" name="contentType" aria-label="类型" value=${draft.contentType} onChange=${(e) => update({contentType: e.currentTarget.value, template: "recommended"})}>${TYPES.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
             ${field("targetDuration", "秒数", {type: "number", min: 1, max: 86400})}

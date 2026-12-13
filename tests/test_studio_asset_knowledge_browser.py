@@ -8,6 +8,38 @@ playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
 
 
+def _check_brief_knowledge(page, panel, game):
+    expect = playwright.expect
+    edit = page.get_by_role("tab", name="剪辑", exact=True)
+    edit.click()
+    name = page.locator('#studio-brief-fields input[name="game"]')
+    name.fill("已有草稿")
+    page.get_by_role("tab", name="素材", exact=True).click()
+    game.fill("尚未确认的其他游戏")
+    panel.get_by_role("button", name="去剪辑核对「解谜测试」的资料").click()
+    expect(name).to_have_value("已有草稿")
+    adopt = page.get_by_role("button", name="使用素材页游戏「解谜测试」")
+    expect(adopt).to_be_focused()
+    adopt.click()
+    expect(name).to_have_value("解谜测试")
+    page.locator(".brief-details > summary").click()
+    topics = page.locator('#studio-brief-fields input[name="mandatoryTopics"]')
+    topics.fill("三个机关")
+    lookup = page.locator(".brief-knowledge")
+    lookup.locator("> summary").click()
+    preview = lookup.get_by_role("button", name="查看匹配资料")
+    preview.click()
+    expect(lookup).to_contain_text("可参考 1 条")
+    lookup.get_by_text("补丁 1.1", exact=True).click()
+    expect(lookup).to_contain_text("解开三个机关")
+    expect(lookup).to_contain_text("开发者日志第九期")
+    topics.fill("不存在的地名")
+    expect(lookup).not_to_contain_text("开发者日志第九期")
+    preview.click()
+    expect(lookup).to_contain_text("没有匹配资料")
+    page.get_by_role("tab", name="素材", exact=True).click()
+
+
 def test_asset_knowledge_without_plan_keeps_game_and_citation(tmp_path):
     seed_playable_project(tmp_path)
     with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
@@ -40,6 +72,7 @@ def test_asset_knowledge_without_plan_keeps_game_and_citation(tmp_path):
             text = page.evaluate("window.cited")
             for part in ("解开三个机关", "解谜测试", "补丁 1.1", "开发者日志第九期", "版本 "):
                 assert part in text
+            _check_brief_knowledge(page, panel, game)
             game.fill("另一个游戏")
             page.once("dialog", lambda dialog: dialog.accept())
             panel.get_by_role("button", name="切换知识库").click()

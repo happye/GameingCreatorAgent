@@ -734,6 +734,7 @@
                 "docs/exec-plans/sprint-studio-narration-revision.md",
                 "2026-11-08: Studio manages local knowledge and imports real PNG/PDF with OCR source warnings. Matched current knowledge is frozen into v2 planning requests/quotes and adopted citations; empty context retains v1. Fake transport and baseline-v1 disk compatibility verified; real AI and human quality remain unassessed.",
                 "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup.",
+                "2026-12-14 · 已实测素材知识库带入剪辑草稿、按当前主题预览同版登记资料、刷新保留及跨项目过期结果隔离。见 docs/exec-plans/studio-feature-connection.md#b-review。",
                 "2026-12-13 · 素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。已核对漫画群星两版实存资料。",
                 "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
             ],

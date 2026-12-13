@@ -19,8 +19,8 @@ textarea{width:100%;display:block;resize:vertical}label{display:block}footer{pos
 <h1>视频理解与检索 · 人工验收单</h1>
 <p>先用现有录像试操作，再单独评检索质量。每项可以标记通过、失败或缺少条件。此页只保存试用笔记，不能改写项目、费用或正式评分。</p>
 <nav><a data-path="/studio?project=artifacts%2Ftest02">打开 test02</a><a data-path="/studio?project=artifacts%2Ftest03">打开缺口样本</a><a data-path="/studio?project=artifacts%2Fdemo-phase0">打开 Atom</a><a data-path="/acceptance">正式验收流程</a></nav><input aria-label="本机项目地址" id="address" style="width:100%" hidden readonly>
-<div class="row"><label id="endpoint">本机工作台端口 <input id="port" type="number" min="1" max="65535" value="8810" style="width:100px"></label><span id="saved" role="status"></span></div>
-<p><small>在 Studio 的“更多 → 视频检索验收单”直接打开各项目。离线打开本页时，请复制项目地址到浏览器地址栏。若服务未启动，在项目根目录运行 <code>./scripts/start-workspace.ps1 -Port 8810</code>。用 Ctrl+K 输入编号可定位功能。全程无需重新分析、发送图片或调用云端模型。</small></p>
+<div class="row"><label id="endpoint">本机工作台端口 <input id="port" type="number" min="1" max="65535" value="8811" style="width:100px"></label><span id="saved" role="status"></span></div>
+<p><small>在 Studio 的“更多 → 视频检索验收单”直接打开各项目。离线打开本页时，请复制项目地址到浏览器地址栏。若服务未启动，在项目根目录运行 <code>./scripts/start-workspace.ps1 -Port 8811</code>。用 Ctrl+K 输入编号可定位功能。全程无需重新分析、发送图片或调用云端模型。</small></p>
 <section><h2>先确认项目与分析版本</h2>
 <p>在 test02 素材页选《异人之下 - TapTap.mp4》。以下时间对应分析编号 <code>0bd8ba7f</code> 开头的记录。同名多版本时展开“分析记录”。换录像时请按自己的原片核对。缺样本选“缺少条件”。</p>
 <p>建议先试 P014 和 P016，再回看 P012、P013。原片时间以播放器与可播放画面为准，核对边界时允许显示取整和帧步进。跳错录像、把缺口说成确证、覆盖旧版本或未经确认发起付费，均判失败。</p></section>
@@ -48,8 +48,8 @@ textarea{width:100%;display:block;resize:vertical}label{display:block}footer{pos
 <p>打开 Atom，选“实机 代号：Atom”分析记录 <code>f601fb9b</code>。不选片段，展开检查器“核对这段 · 静态画面”，查已有观察（全片）。在 <code>static-frame-pilot-v2-20261024</code> 展开“用画面特征找相似帧”，勾衣物颜色“灰”，查本录像全部集合。</p>
 <p><b>通过条件</b>　至少找到旧集合 28.500 秒的记录，能回看和看证据图。多条件必须由同帧同一主体满足，切分析版本后不能沿用旧结果。可在有登记帧的选段点“本机报价”，未确认时不能发送。不要点“发送一次”。真实新发送及失败接续未在本轮实发。</p></article>
 <article id="P018"><h2>P018　无方案时管理游戏资料</h2>
-<p>按 Ctrl+K 输入 P018，填写一个测试游戏名，点“打开知识库”。用有权保存的补丁说明填标题、正文和来源，保存后修改一个数值并保存新版本。刷新后用同名游戏查找，查看历史，对比新旧，复制带出处的正文。换一个游戏再查。</p>
-<p><b>通过条件</b>　能看到差异和原版本。复制内容有来源与版本号，换游戏不串资料。同名游戏在本机跨项目共享。公开 HTTPS 正文可摘录，需登录或脚本加载的页面用有权使用的文本、截图或 PDF。外部模型是否正确引用另验。</p></article>
+<p>按 Ctrl+K 输入 P018，填写一个测试游戏名，点“打开知识库”。用有权保存的补丁说明填标题、正文和来源，保存后修改一个数值并保存新版本。刷新后用同名游戏查找，查看历史，对比新旧，复制带出处的正文。换一个游戏再查。回到刚才的知识库，点“去剪辑核对”。确认原草稿未变后点“使用素材页游戏”，将资料里的一个词填到“必讲内容”。展开“检查策划可参考的游戏资料”，点“查看匹配资料”。</p>
+<p><b>通过条件</b>　能看到差异和原版本。复制内容有来源与版本号，换游戏不串资料。剪辑需求只在点击后修改游戏名。预览应能读到新版原文和出处，修改主题后旧预览消失。同名游戏在本机跨项目共享。公开 HTTPS 正文可摘录，需登录或脚本加载的页面用有权使用的文本、截图或 PDF。外部模型是否正确引用另验。</p></article>
 <section><h2>正式验收 J2　每条主查询至少 7/10</h2>
 <p>上述开发样本已看过结果，不能用于独立盲评。用“更多 → 验收流程”或 Ctrl+K → P015。依次登记来源与事前查询、标原片、核对标注、冻结、关联分析、检索、评审、计分。先按原始录制分组，同源切片不可跨集。保存评审人、日期、标注版本和可用区间。分析未授权时停在关联前。</p>
 <p>主查询须事前有至少 10 个独立可用事件。逐位给 0 无关、1 相关但不可用、2 可用、3 高度相关。只计 2 或 3，每个事件最多计一次，缺位及已计事件的重复记零。第 11 名不能补位。即使平均达标，只要一条主查询低于 7/10 就未通过。</p>

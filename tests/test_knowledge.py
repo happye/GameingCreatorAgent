@@ -204,6 +204,10 @@ def test_http_add_from_text_and_file_then_search_and_history(tmp_path):
         assert filed["text"] == "齿轮平台会旋转" and filed["source"]["kind"] == "wiki"
         found = get("game=%E4%BB%A3%E5%8F%B7Atom&q=%E9%BD%BF%E8%BD%AE")
         assert [e["entryId"] for e in found["entries"]] == [filed["entryId"]]
+        preview = get("game=%E4%BB%A3%E5%8F%B7Atom&planning=%E9%BD%BF%E8%BD%AE")
+        assert preview["game"] == "代号Atom" and preview["query"] == "齿轮"
+        assert [e["entryId"] for e in preview["entries"]] == [filed["entryId"]]
+        assert get("game=other&planning=%E9%BD%BF%E8%BD%AE")["entries"] == []
         assert get(f"entryId={typed['entryId']}")["history"][0]["entryId"] == typed["entryId"]
         files = {p: p.read_bytes() for p in KnowledgeStore(tmp_path).root.glob("*.json")}
         compared = get(f"before={typed['entryId']}&after={filed['entryId']}")

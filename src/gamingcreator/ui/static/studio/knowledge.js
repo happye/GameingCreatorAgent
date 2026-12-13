@@ -115,7 +115,48 @@ function KnowledgeComparison({value, onOpen}) {
     </section>`;
 }
 
-export function KnowledgePanel({project, game, standalone = false}) {
+export function BriefKnowledge({game, query, active}) {
+    const [state, setState] = useState({});
+    const pending = useRef(null);
+    useLayoutEffect(() => {
+        setState({});
+        return () => { pending.current?.abort(); pending.current = null; };
+    }, [game, query, active]);
+    const preview = async () => {
+        if (pending.current || !game || !query) return;
+        const controller = new AbortController();
+        pending.current = controller;
+        setState({busy: true});
+        try {
+            const data = await api("/api/knowledge", {game, planning: query}, {signal: controller.signal});
+            if (pending.current !== controller) return;
+            if (data.game !== game || data.query !== query || !Array.isArray(data.entries))
+                throw Error("无法核对本次资料，请重试。");
+            setState({entries: data.entries});
+        } catch (error) {
+            if (!controller.signal.aborted) setState({error: error.message});
+        } finally { if (pending.current === controller) pending.current = null; }
+    };
+    if (!game) return null;
+    return html`<details class="group brief-knowledge">
+        <summary>检查策划可参考的游戏资料</summary>
+        <p class="hint">在本机按游戏、必讲内容和创作目标查找最多三条当前版本。不会启动策划或发送资料。真实引用以采用方案中的原句和出处为准。</p>
+        <p class="hint">${game} · ${query || "请先填写必讲内容或创作目标。"}</p>
+        <button type="button" class="btn ghost" disabled=${!query || state.busy} onClick=${preview}>
+            ${state.busy ? "正在查找…" : "查看匹配资料"}</button>
+        ${state.error && html`<p role="alert">${state.error}</p>`}
+        ${state.entries && html`<p role="status">${state.entries.length ? "可参考 " + state.entries.length + " 条" :
+            "没有匹配资料。请核对游戏名，或在“必讲内容”填资料原文中的关键词。"}</p>`}
+        ${state.entries?.map(entry => html`<details key=${entry.entryId} class="group" style=${{overflowWrap:"anywhere"}}>
+            <summary>${entry.title}</summary>
+            <p class="hint">${sourceLine(entry)} · ${entry.createdAt}</p>
+            <p style=${{whiteSpace:"pre-wrap"}}>${entry.text}</p>
+            <p class="hint">版本 ${entry.entryId}</p>
+        </details>`)}
+    </details>`;
+}
+
+export function KnowledgePanel({project, game, standalone = false, onLibrary, onBrief}) {
     const panelRoot = useRef(null);
     const [library, setLibrary] = useState("");
     const [draftGame, setDraftGame] = useState(game || "");
@@ -568,16 +609,19 @@ export function KnowledgePanel({project, game, standalone = false}) {
             && !globalThis.confirm("切换游戏会清空未保存的知识输入，已保存的版本不受影响。继续吗？")) return;
         setSourceLabel(""); setImportDir(""); setImportLabel(""); setSaving(false);
         setLibrary(next);
+        onLibrary?.(next);
     };
     return html`<details ref=${panelRoot} class=${standalone ? "group asset-knowledge" : "group knowledge-panel"}>
         <summary>游戏知识（本机）</summary>
         ${standalone && html`<form onSubmit=${chooseGame}>
-            <p class="hint">先确认游戏名。剪辑时填写同名游戏，即可在策划和旁白中查到这些资料。不同项目共用本机知识库。</p>
+            <p class="hint">确认游戏名后可带到剪辑需求。游戏资料在本机跨项目共享，已有方案不变。</p>
             <label class="form-row">游戏名<input class="input" aria-label="知识库游戏名" value=${draftGame} maxlength="100"
                 onInput=${event => setDraftGame(event.currentTarget.value)} /></label>
             <button class="btn ghost" disabled=${!draftGame.trim() || draftGame.trim() === library || saving || importing || web.busy}>
                 ${library ? "切换知识库" : "打开知识库"}</button>
         </form>`}
+        ${standalone && library && onBrief && html`<button type="button" class="btn ghost" onClick=${onBrief}>
+            去剪辑核对「${library}」的资料</button>`}
         ${standalone && !library ? null : html`<div>
         <p class="note">当前游戏：${gameName || "（未设置，请先生成/选中带游戏名的方案）"}。知识只存本机；保存后可复制带出处的正文。策划和旁白按同名游戏与主题查找资料。展开本身不请求知识。</p>
         <form class="knowledge-search" onSubmit=${onSearchSubmit}>

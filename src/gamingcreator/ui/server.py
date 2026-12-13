@@ -1884,10 +1884,26 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 self._json(200, profiles())
                 return
             if path == "/api/knowledge":
-                from gamingcreator.application.knowledge import compare_entries, history, search
+                from gamingcreator.application.knowledge import (
+                    compare_entries,
+                    history,
+                    planning_knowledge,
+                    search,
+                )
                 from gamingcreator.infrastructure.knowledge_store import KnowledgeStore
 
                 entries = KnowledgeStore(self.repository).entries()
+                if set(query) == {"game", "planning"}:
+                    game, terms = query["game"], query["planning"]
+                    self._json(
+                        200,
+                        {
+                            "game": game,
+                            "query": terms,
+                            "entries": planning_knowledge(entries, game, (), terms),
+                        },
+                    )
+                    return
                 if set(query) == {"before", "after"}:
                     self._json(200, compare_entries(entries, query["before"], query["after"]))
                     return

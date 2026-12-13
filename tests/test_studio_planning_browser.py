@@ -663,3 +663,30 @@ def test_candidate_coverage_opens_the_original_recording_and_returns_without_sen
     page.get_by_role("button", name="去素材继续查找").click()
     expect(page.get_by_label("搜索片段", exact=True)).to_be_focused()
     assert not studio.ctx.transport.calls
+
+
+def test_asset_library_suggestion_is_local_to_project_and_preview_discards_late_reply(studio):
+    page, expect = studio.page, studio.expect
+    page.get_by_role("tab", name="素材", exact=True).click()
+    panel = page.locator(".asset-knowledge")
+    panel.locator("> summary").click()
+    panel.get_by_label("知识库游戏名").fill("项目甲的游戏")
+    panel.get_by_role("button", name="打开知识库").click()
+    panel.get_by_role("button", name="去剪辑核对「项目甲的游戏」的资料").click()
+    page.get_by_role("button", name="使用素材页游戏「项目甲的游戏」").click()
+    brief = page.locator(".brief-knowledge")
+    brief.locator("> summary").click()
+    held = []
+    page.route("**/api/knowledge?*", lambda route: held.append(route))
+    with page.expect_request("**/api/knowledge?*"):
+        brief.get_by_role("button", name="查看匹配资料").click()
+    project = page.get_by_label("项目", exact=True)
+    project.select_option("artifacts/other")
+    expect(page.locator(".library-choice")).to_have_count(0)
+    project.select_option("artifacts/project")
+    expect(page.locator(".timeline .clip")).to_have_count(2)
+    expect(page.locator(".library-choice")).to_have_count(0)
+    held[0].fulfill(json={"game": "项目甲的游戏", "query": "", "entries": []})
+    expect(brief.get_by_role("alert")).to_have_count(0)
+    expect(brief.get_by_role("status")).to_have_count(0)
+    assert not studio.ctx.transport.calls
