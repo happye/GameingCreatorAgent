@@ -140,6 +140,10 @@ def test_web_preview_requires_explicit_read_and_saves_source(studio_knowledge, m
     excerpt = panel.get_by_label("知识正文")
     expect(excerpt).to_have_value("前言\n武道会单人对局\n说明结束")
     excerpt.fill("武道会单人对局")
+    panel.get_by_role("radio", name="文本", exact=True).check()
+    expect(excerpt).to_have_value("")
+    panel.get_by_role("radio", name="公开网页", exact=True).check()
+    expect(excerpt).to_have_value("武道会单人对局")
     panel.get_by_role("button", name="保存知识", exact=True).click()
     expect(panel.get_by_label("知识保存状态")).to_contain_text("已保存")
     assert [item.rsplit("/", 1)[-1] for item in studio_knowledge.posts[before:]] == [
@@ -152,6 +156,65 @@ def test_web_preview_requires_explicit_read_and_saves_source(studio_knowledge, m
     expect(panel.get_by_label("知识全文详情").get_by_role("link", name=url)).to_have_attribute(
         "href", url
     )
+
+
+def test_manual_excerpt_keeps_draft_without_storing_a_private_url(studio_knowledge):
+    page, expect = studio_knowledge.page, studio_knowledge.expect
+    panel = page.locator(".knowledge-panel")
+    label = panel.get_by_label("知识来源说明")
+    body = panel.get_by_label("知识正文")
+    manual = panel.get_by_role("button", name="改为手动摘录", exact=True)
+    panel.get_by_label("知识标题").fill("手动补丁")
+    body.fill("暂存正文")
+    panel.get_by_role("radio", name="本地文件", exact=True).check()
+    upload = panel.get_by_label("知识本地文件")
+    upload.set_input_files({"name": "map.txt", "mimeType": "text/plain", "buffer": b"file"})
+    panel.get_by_role("radio", name="公开网页", exact=True).check()
+    url = panel.get_by_label("公开网页 URL")
+    url.fill("https://user:pw@example.com")
+    expect(manual).to_have_count(0)
+    url.fill("https://example.com/private/path?token=private#private")
+    before = len(studio_knowledge.posts)
+    manual.click()
+    expect(body).to_have_value("暂存正文")
+    expect(label).to_have_value("手动摘录 · https://example.com")
+    expect(panel.get_by_label("知识标题")).to_have_value("手动补丁")
+    panel.get_by_role("radio", name="本地文件", exact=True).check()
+    assert upload.evaluate("input => input.files[0].name") == "map.txt"
+    panel.get_by_role("radio", name="文本", exact=True).check()
+    expect(body).to_have_value("暂存正文")
+    assert len(studio_knowledge.posts) == before
+    body.fill("武道会新增地图")
+    with page.expect_request("**/api/knowledge") as sent:
+        panel.get_by_role("button", name="保存知识", exact=True).click()
+    expect(panel.get_by_label("知识保存状态")).to_contain_text("已保存")
+    request = sent.value.post_data_json
+    assert "private" not in sent.value.post_data and "webPreviewId" not in request
+    assert request["sourceLabel"] == "手动摘录 · https://example.com"
+    assert "dataBase64" not in request and request["text"] == "武道会新增地图"
+    expect(label).to_have_value("")
+    expect(panel.get_by_label("知识全文详情")).to_contain_text("手动摘录")
+    expect(panel.get_by_label("知识全文详情").get_by_role("link")).to_have_count(0)
+
+
+def test_web_read_failure_allows_manual_retry_without_resending(studio_knowledge):
+    page, expect = studio_knowledge.page, studio_knowledge.expect
+    panel = page.locator(".knowledge-panel")
+    calls = []
+
+    def fail(route):
+        calls.append(route.request.url)
+        route.fulfill(status=400, json={"error": "需要脚本"})
+
+    page.route("**/api/knowledge-web-preview", fail)
+    panel.get_by_role("radio", name="公开网页", exact=True).check()
+    panel.get_by_label("公开网页 URL").fill("https://example.com/login")
+    panel.get_by_role("button", name="读取公开网页", exact=True).click()
+    expect(panel.get_by_role("alert")).to_be_visible()
+    panel.get_by_role("button", name="改为手动摘录", exact=True).click()
+    expect(panel.get_by_label("知识正文")).to_be_editable()
+    expect(panel.get_by_label("知识来源说明")).to_have_value("手动摘录 · https://example.com")
+    assert len(calls) == 1
 
 
 def test_add_search_detail_history_replace_copy_file(studio_knowledge):
@@ -373,8 +436,14 @@ def test_r01_begin_edit_blocked_while_saving(studio_knowledge):
     )
     assert buttons.count() >= 2
     assert buttons.nth(1).is_disabled()
+    page.get_by_label("知识关键词").fill("保存期间的新查询")
+    page.get_by_role("button", name="查找", exact=True).click()
+    expect(page.get_by_label("知识查找状态")).to_contain_text("没有匹配")
     page.evaluate("() => __releaseSave(0, true)")
     expect(page.get_by_label("知识保存状态")).to_contain_text("已保存")
+    expect(page.get_by_label("知识关键词")).to_have_value("保存期间的新查询")
+    expect(page.get_by_label("知识查找状态")).to_contain_text("没有匹配")
+    expect(panel.get_by_label("知识全文详情")).to_have_count(0)
     # Only one POST for that save attempt window.
     knowledge_posts = [
         u for u in studio_knowledge.posts[posts_before:] if u.endswith("/api/knowledge")

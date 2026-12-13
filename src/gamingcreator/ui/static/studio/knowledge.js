@@ -243,6 +243,11 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         setCompareNote("");
         setTitle("");
         setText("");
+        setSourceLabel("");
+        setImportDir("");
+        setImportLabel("");
+        setSaving(false);
+        setMode("text");
         setFile(null);
         setFileInputKey((k) => k + 1);
         setReplaces("");
@@ -278,7 +283,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         setCopyNote("");
     };
 
-    const runSearch = async (rawQuery) => {
+    const runSearch = async (rawQuery, detail = null) => {
         if (!gameName) {
             setSearchNote("请先在已加载方案中填写游戏名（当前方案无游戏名，无法查询）。");
             setEntries(null);
@@ -291,7 +296,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         setSearching(true);
         setSearchNote("正在查找…");
         setEntries(null);
-        setSelected(null);
+        setSelected(detail);
         try {
             const data = await api("/api/knowledge", {game: gameName, q});
             if (searchEpoch.current !== token || panelEpoch.current !== panel || !mounted.current) return;
@@ -349,11 +354,25 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
     };
 
     const changeMode = (next) => {
-        web.reset();
+        if (mode === "web" && web.busy) web.reset(web.url);
         setMode(next);
-        if (next === "file") setText("");
-        else clearNativeFile();
         setFormError("");
+    };
+
+    const manualExcerpt = () => {
+        const href = httpsUrl(web.preview?.url || web.url);
+        if (!href || web.busy || saving) return;
+        if (!text && web.text) setText(web.text);
+        if (!title && effectiveTitle) setTitle(effectiveTitle);
+        const origin = new URL(href).origin;
+        const label = `手动摘录 · ${origin}`;
+        const keep = !!sourceLabel.trim() && sourceLabel !== label;
+        if (!keep && codepoints(label) <= LIMITS.sourceLabel) setSourceLabel(label);
+        changeMode("text");
+        setSaveNote(keep
+            ? "已保留原有正文与来源。请核对出处后保存，手动摘录未经网页核验。"
+            : "请核对正文与来源，只保存有权使用的内容。自动填写仅限站点，手动摘录未经网页核验。");
+        requestAnimationFrame(() => excerptRef.current?.focus());
     };
 
     const keepExcerpt = () => {
@@ -376,6 +395,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         }
         setFormError("");
         const token = ++saveEpoch.current;
+        const previousSearch = searchEpoch.current;
         const panel = panelEpoch.current;
         const gameAtStart = gameName;
         const keptFile = file;
@@ -408,15 +428,16 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
             setSaveNote(`已保存「${saved.title}」（${saved.entryId}）`);
             setTitle("");
             setText("");
+            setSourceLabel("");
             web.reset();
             // R02: clear file state and native input so the same file can be re-selected.
             clearNativeFile();
             setReplaces("");
             setEditingCurrent(false);
-            setSelected(saved);
-            setHistory(null);
-            setHistoryOwner("");
-            if (!searching) void runSearch(saved.title);
+            if (!searching && previousSearch === searchEpoch.current) {
+                setQuery(saved.title);
+                void runSearch(saved.title, saved);
+            }
         } catch (error) {
             if (saveEpoch.current !== token || panelEpoch.current !== panel || !mounted.current) return;
             // R05: keep form fields (including file selection) after real reject.
@@ -481,6 +502,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         setReplaces("");
         setTitle("");
         setText("");
+        setSourceLabel("");
         web.reset();
         clearNativeFile();
         setFormError("");
@@ -605,9 +627,8 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         event.preventDefault();
         const next = draftGame.trim();
         if (!next || next === library || saving || importing || web.busy) return;
-        if ((editingCurrent || title || text || file || web.text || sourceLabel || importDir)
+        if ((editingCurrent || title || text || file || web.url || web.text || sourceLabel || importDir)
             && !globalThis.confirm("切换游戏会清空未保存的知识输入，已保存的版本不受影响。继续吗？")) return;
-        setSourceLabel(""); setImportDir(""); setImportLabel(""); setSaving(false);
         setLibrary(next);
         onLibrary?.(next);
     };
@@ -690,11 +711,13 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
                     onChange=${() => changeMode("web")} /> 公开网页</label>
             </div>
             ${mode === "web" && html`<div class="field">
-                <p class="hint">只读取公开正文。若页面需登录或脚本加载，请用文本粘贴有权使用的摘录并填写出处，或导入截图、PDF。请勿粘贴账号或登录凭证。</p>
+                <p class="hint">只读公开正文。页面需登录或脚本加载时，可直接改为手动摘录，或导入截图、PDF。请勿粘贴账号或登录凭证。</p>
                 <label class="form-row">公开网页 URL<input class="input" value=${web.url} disabled=${saving} placeholder="https://"
                     onInput=${e => { web.reset(e.currentTarget.value); setFormError(""); }} /></label>
                 <button type="button" class="btn ghost" disabled=${saving || web.busy || !web.url.trim()}
                     onClick=${() => { setFormError(""); void web.read(); }}>读取公开网页</button>
+                ${httpsUrl(web.url) && html`<button type="button" class="btn ghost" disabled=${saving || web.busy}
+                    onClick=${manualExcerpt}>改为手动摘录</button>`}
                 ${web.busy && html`<p class="note" role="status">正在读取网页…</p>`}
                 ${web.error && html`<p class="note warn" role="alert">${web.error}</p>`}
                 <${WebSourceDetails} source=${web.preview} />
@@ -702,16 +725,17 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
             </div>`}
             <label class="form-row">标题<input class="input" value=${title || (mode === "web" ? effectiveTitle : "")} disabled=${saving} aria-label="知识标题"
                 onInput=${(e) => setTitle(e.currentTarget.value)} /></label>
-            ${mode !== "file"
-                ? html`<label class="form-row">正文<textarea class="input" rows="5" ref=${mode === "web" ? excerptRef : null}
+            ${mode !== "file" && html`<label class="form-row">正文<textarea class="input" rows="5" ref=${excerptRef}
                     value=${mode === "web" ? web.text : text} disabled=${saving || (mode === "web" && !web.preview)} aria-label="知识正文"
                     onInput=${(e) => { (mode === "web" ? web.setText : setText)(e.currentTarget.value); setFormError(""); }}></textarea></label>
                     ${mode === "web" && web.preview && html`<p class="hint">可删去首尾或选中一段连续原文。自己的说明可写在单独条目中。</p>
-                    <button type="button" class="btn ghost" disabled=${saving} onClick=${keepExcerpt}>只保留所选原文</button>`}`
-                : html`<label class="form-row">本地文件<input key=${fileInputKey} ref=${fileInputRef} type="file" disabled=${saving} aria-label="知识本地文件"
+                    <button type="button" class="btn ghost" disabled=${saving} onClick=${keepExcerpt}>只保留所选原文</button>`}`}
+            <div hidden=${mode !== "file"}>
+                <label class="form-row">本地文件<input key=${fileInputKey} ref=${fileInputRef} type="file" disabled=${saving || mode !== "file"} aria-label="知识本地文件"
                     accept=".txt,.md,.html,.htm,.png,.jpg,.jpeg,.bmp,.pdf"
                     onChange=${(e) => { setFile(e.currentTarget.files?.[0] || null); setFormError(""); }} /></label>
-                    ${file && html`<p class="note">将上传：${file.name}（${file.size} 字节）</p>`}`}
+                    ${file && html`<p class="note">将上传：${file.name}（${file.size} 字节）</p>`}
+            </div>
             <label class="form-row">来源类型<select class="select" value=${sourceKind} disabled=${saving} aria-label="知识来源类型"
                 onChange=${(e) => setSourceKind(e.currentTarget.value)}>
                 ${SOURCE_KINDS.map((row) => html`<option value=${row.value}>${row.label}</option>`)}
