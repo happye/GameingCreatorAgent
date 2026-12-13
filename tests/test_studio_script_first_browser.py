@@ -22,8 +22,20 @@ SAVE_ERROR = "测试模拟首版保存失败"
 
 
 @pytest.fixture
-def script_first(crosscut_media):
+def script_first(crosscut_media, request):
     root, runs, views, image = crosscut_media
+    prepared = getattr(request, "param", "") == "prepared"
+    if prepared:
+        runs = tuple(
+            dict(
+                run,
+                status="pending",
+                completedEligible=False,
+                preparedPreview=True,
+                videoUrl=views[run["id"]]["media"]["videoUrl"],
+            )
+            for run in runs
+        )
     posts, reads = [], []
     timing = {
         "assetJobId": ASSET_JOB,
@@ -79,6 +91,10 @@ def script_first(crosscut_media):
         elif url.path == "/api/runs":
             route.fulfill(json={"runs": runs})
         elif url.path == "/api/inspect":
+            reads.append(url.path)
+            if prepared:
+                route.fulfill(status=403, json={"message": "此素材尚无分析"})
+                return
             view = views[params["run"][0]]
             if params["run"] == [runs[0]["id"]]:
                 # The best literal match for the second line denies the action.
@@ -200,3 +216,68 @@ def test_script_first_one_broken_source_keeps_the_other_shot(script_first):
     playwright.expect(shots.nth(1)).to_contain_text("待补画面")
     playwright.expect(dialog.get_by_role("button", name="生成带旁白首版")).to_be_disabled()
     assert [path for path, _ in posts] == [NARRATIONS]
+
+
+@pytest.mark.parametrize("script_first", ["prepared"], indirect=True)
+def test_script_first_manually_fills_unanalyzed_footage_at_measured_lengths(script_first):
+    page, runs, posts, reads = script_first
+    expect = playwright.expect
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面", exact=True)
+    dialog.get_by_label("定稿正文", exact=True).fill(SCRIPT_TEXT)
+    dialog.get_by_role("button", name="锁定稿件并找画面", exact=True).click()
+
+    shots = dialog.locator("[data-script-shot]")
+    expect(shots.filter(has_text="待补画面")).to_have_count(2)
+    generate = dialog.get_by_role("button", name="生成带旁白首版", exact=True)
+    expect(generate).to_be_disabled()
+    adopt = page.get_by_role("button", name="采用这段原片", exact=True)
+
+    shots.first.get_by_role("button", name="手动选画面", exact=True).click()
+    page.get_by_label("第 1 段来源录像", exact=True).select_option(runs[0]["id"])
+    page.get_by_label("第 1 段入点秒", exact=True).fill("1.250")
+    expect(shots.first.get_by_text("按本句旁白取到 2.250 秒。", exact=True)).to_be_visible()
+    adopt.click()
+    expect(shots.first).not_to_contain_text("待补画面")
+    expect(shots.first).to_contain_text(runs[0]["sourceName"])
+    expect(generate).to_be_disabled()
+
+    shots.nth(1).get_by_role("button", name="手动选画面", exact=True).click()
+    source = page.get_by_label("第 2 段来源录像", exact=True)
+    start = page.get_by_label("第 2 段入点秒", exact=True)
+    source.select_option(runs[0]["id"])
+    start.fill("12.250")
+    expect(shots.nth(1)).to_contain_text("原片范围不足")
+    expect(adopt).to_be_disabled()
+    start.fill("1.500")
+    expect(shots.nth(1)).to_contain_text("原片区间重叠")
+    expect(adopt).to_be_disabled()
+    expect(generate).to_be_disabled()
+
+    source.select_option(runs[1]["id"])
+    start.fill("4.250")
+    expect(shots.nth(1).get_by_text("按本句旁白取到 5.750 秒。", exact=True)).to_be_visible()
+    adopt.click()
+    expect(shots.nth(1)).not_to_contain_text("待补画面")
+    expect(shots.nth(1)).to_contain_text(runs[1]["sourceName"])
+    expect(generate).to_be_enabled()
+    assert [path for path, _ in posts] == [NARRATIONS]
+
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        generate.click()
+    assert saved.value.status == 409
+    assert [path for path, _ in posts] == [NARRATIONS, MANUAL_PLAN]
+    assert "/api/inspect" not in reads
+    payload = saved.value.request.post_data_json
+    assert payload["projectId"] == PROJECT
+    assert payload["clips"] == [
+        {
+            "runId": run["id"],
+            "sourceSha256": run["sourceSha256"],
+            "startUs": start_us,
+            "endUs": end_us,
+        }
+        for run, (start_us, end_us) in zip(
+            runs, ((1_250_000, 2_250_000), (4_250_000, 5_750_000)), strict=True
+        )
+    ]

@@ -8,12 +8,12 @@ import {readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {SourcePreview} from "./proposal.js";
-import {recordingRuns} from "./recordings.js";
+import {groupRecordings} from "./recordings.js";
 
 const html = htm.bind(h);
 const fps = 30;
 const seconds = value => (value / 1e6).toFixed(3);
-const noSources = "请先在素材页完成至少一段录像分析。";
+const noSources = "请先添加至少一段可预览的原片。";
 
 function measuredRows(timing, asset, project) {
     const {sampleRate, sampleCount, spans} = timing;
@@ -68,13 +68,12 @@ async function measure(project, text, voiceId, signal) {
 async function inspections(project, runs, signal) {
     const sources = [];
     for (const run of runs) {
-        if (!run.sourceClock) continue;
+        if (!run.completedEligible || !run.sourceClock) continue;
         try {
             const view = await client.inspect(project, run.id, signal);
             if (client.matchesInspection(view, project, run)) sources.push({run, view});
         } catch { signal.throwIfAborted(); }
     }
-    if (!sources.length) throw Error("没有可核对时间和画面的录像，请刷新素材并检查原片。");
     return sources;
 }
 
@@ -169,25 +168,92 @@ async function createVersion(project, workId, game, rows, asset, signal) {
     return {...done, planId: "manual"};
 }
 
-function ScriptShot({row, index, update, find, busy}) {
+function ManualShot({run, rows, index, use, busy}) {
+    const video = useRef(null);
+    const [position, setPosition] = useState(String(run.sourceClock.videoStartUs / 1e6));
+    const [observed, setObserved] = useState(null);
+    const [message, setMessage] = useState("");
+    const [clock] = SourceClock.clockCandidates(run);
+    const url = run.videoUrl;
+    const startUs = position.trim() ? Math.round(Number(position) * 1e6) : NaN;
+    const endUs = startUs + Math.ceil(rows[index].frames * 1e6 / fps);
+    const valid = SourceClock.intervalReplayable(clock, startUs, endUs);
+    const overlaps = rows.some(({choice}, i) => i !== index && choice?.clip.sourceSha256 === run.sourceSha256
+        && startUs < choice.clip.endUs && endUs > choice.clip.startUs);
+    const problem = !valid ? "原片范围不足，请提前入点或换一段录像。"
+        : overlaps ? "与其他段的原片区间重叠，请换个入点。" : "";
+    useLayoutEffect(() => {
+        let current = true;
+        SourceClock.establish([clock], new URL(url, location.href).href).then(result => {
+            if (!current) return;
+            if (result.established) setObserved(result.clock);
+            else setMessage("浏览器无法核准进度条时间，可按原片秒数填写。");
+        }).catch(() => { if (current) setMessage("读取预览失败，可按原片秒数填写。"); });
+        return () => { current = false; };
+    }, []);
+    const capture = () => {
+        const el = video.current;
+        el.pause();
+        const us = !el.seeking && el.readyState >= 2 && SourceClock.captureSourceUs(observed, el.currentTime);
+        if (!Number.isSafeInteger(us)) { setMessage("请等画面加载后再设置入点。"); return; }
+        setMessage(""); setPosition(String(us / 1e6));
+    };
+    const apply = () => {
+        if (problem || busy) return;
+        const clip = {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
+        use({clip, name: run.sourceName, clock: run.sourceClock, url, manual: true,
+            eventId: JSON.stringify(clip)});
+    };
+    return html`<video ref=${video} src=${url} controls playsinline preload="metadata"
+            aria-label=${`第 ${index + 1} 段手动取景`} style=${{width:"100%",maxHeight:"220px"}} />
+        <div class="actions-row">
+            <button class="btn ghost" disabled=${busy || !observed} onClick=${capture}>用当前画面作入点</button>
+            <label>入点秒 <input class="input" type="number" min="0" step="0.001" value=${position}
+                disabled=${busy} aria-label=${`第 ${index + 1} 段入点秒`}
+                onInput=${e => setPosition(e.currentTarget.value)} /></label>
+        </div>
+        ${message && html`<p class="note">${message}</p>`}
+        <p class=${problem ? "note" : "hint"}>${problem || `按本句旁白取到 ${seconds(endUs)} 秒。`}</p>
+        <button class="btn" disabled=${busy || !!problem} onClick=${apply}>采用这段原片</button>`;
+}
+
+function ManualPicker({runs, rows, index, busy, update, onClose}) {
+    const [id, setId] = useState(rows[index].choice?.clip.runId || runs[0].id);
+    const run = runs.find(item => item.id === id);
+    return html`<div class="field">
+        <label>来源录像<select class="input" aria-label=${`第 ${index + 1} 段来源录像`} value=${id}
+            disabled=${busy} onChange=${e => setId(e.currentTarget.value)}>
+            ${runs.map(r => html`<option value=${r.id}>${r.sourceName}</option>`)}
+        </select></label>
+        ${run && html`<${ManualShot} key=${id} run=${run} rows=${rows} index=${index} busy=${busy}
+            use=${choice => { update({...rows[index], choice}); onClose(); }} />`}
+        <button class="btn ghost" onClick=${onClose}>取消手动选画面</button>
+    </div>`;
+}
+
+function ScriptShot({runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
+    const manual = picking === index;
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
     return html`<li data-script-shot=${number}>
         <strong>第 ${number} 段 · ${(row.frames / fps).toFixed(2)} 秒</strong>
         <p>${row.text}</p>
         ${hit ? html`<div class="actions-row">
-            <img width="100" src=${hit.thumb} alt="匹配采样帧" />
+            ${hit.thumb && html`<img width="100" src=${hit.thumb} alt="匹配采样帧" />`}
             <button class="btn ghost" onClick=${() => setPreview(true)}>回看第 ${number} 段</button>
-            <button class="btn ghost" disabled=${busy} onClick=${() => find(true)}>换一段画面</button></div>
-            <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · 匹配「${hit.term}」 · ${hit.fact}</p>
+            ${automatic && !manual && html`<button class="btn ghost" disabled=${busy} onClick=${() => find(true)}>换一段画面</button>`}</div>
+            <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
-        : html`<p class="note">待补画面。改用画面里的动作或物品搜索，不会改动正文。</p>`}
-        <div class="actions-row script-query">
+        : html`<p class="note">待补画面。${automatic ? "改用画面里的动作或物品搜索，也可直接手选。" : "请从原片手动选择，不需要分析。"}</p>`}
+        ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
+            onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
+            onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
+        ${automatic && !manual && html`<div class="actions-row script-query">
             <input class="input" aria-label=${`第 ${number} 段画面关键词`} placeholder="换个关键词，留空按原文匹配"
                 disabled=${busy} value=${row.keyword} onInput=${e => update({...row, keyword: e.currentTarget.value, choice: null})} />
             <button class="btn ghost" disabled=${busy} onClick=${() => find(false)}>重找第 ${number} 段</button>
-        </div>
+        </div>`}
     </li>`;
 }
 
@@ -267,7 +333,13 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
 }
 
 export function ScriptFirst({project, workId, runs, game, blocked, onOpen}) {
-    const sources = recordingRuns(runs, []);
+    const sources = groupRecordings(runs).map(group => {
+        const usable = group.runs.filter(r => (r.completedEligible || r.preparedPreview)
+            && SourceClock.clockCandidates(r).length && !r.removed);
+        const run = usable.find(r => r.completedEligible) || usable[0];
+        if (!run) return null;
+        return {...run, videoUrl: "/api/media?" + new URLSearchParams({project, run: run.id})};
+    }).filter(Boolean);
     return html`<${ScriptDialog} project=${project} workId=${workId} runs=${sources} game=${game || project.split("/").at(-1)}
         blocked=${blocked} onOpen=${onOpen} key=${JSON.stringify(sources.map(r => [r.id, r.sourceSha256]))} />`;
 }
@@ -276,14 +348,16 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen}) {
     const [open, setOpen] = useState(false);
     const state = useScriptSearch(project, workId, runs, game, job => { setOpen(false); onOpen(job); });
     const {busy, voices, voice, result, text} = state;
+    const analysed = runs.filter(run => run.completedEligible).length;
+    const [picking, pick] = useState(null);
     const gaps = result?.rows.filter(row => !row.choice).length;
     const audio = result && client.sameOrigin(result.asset.audioUrl,
         `/api/creation/jobs/${result.asset.assetJobId}/narration-files/narration.wav`);
     return html`<button id="script-first" class="btn ghost" onClick=${() => {
         setOpen(true); if (!voices.length) state.loadVoices();
     }}>按稿找画面</button>
-    ${open && html`<${ProjectDialog} title="按稿找画面" closeDisabled=${!!busy} onClose=${() => setOpen(false)}>
-        <p class="hint">按本机旁白的逐句时长分镜，每句一镜。只查当前项目的 ${runs.length} 段完整分析录像，按文字匹配。请回看原片核对含义。</p>
+    ${open && html`<${ProjectDialog} title="按稿找画面" closeDisabled=${!!busy} onClose=${() => { pick(null); setOpen(false); }}>
+        <p class="hint">按本机旁白的逐句时长分镜，每句一镜。${runs.length} 段原片可手动选画面，${analysed} 段可按描述自动查找。请回看核对。</p>
         ${!runs.length && html`<p class="note">${noSources}</p>`}
         ${!result && html`<label class="field">导入定稿 · TXT / MD / PDF / DOCX
             <input type="file" accept=".txt,.md,.pdf,.docx" disabled=${!!busy} onChange=${e => {
@@ -297,15 +371,15 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen}) {
         </select></label>
         ${!voices.length && !busy && html`<button class="btn ghost" onClick=${state.loadVoices}>重新读取本机音色</button>`}
         <button class="btn" disabled=${!!busy || !voice || !text.trim() || !runs.length} onClick=${state.lock}>锁定稿件并找画面</button>`}
-        ${result && result.sources.length < runs.length && html`<p class="note">有 ${runs.length - result.sources.length} 段录像无法核对时间或分析结果，已跳过。</p>`}
+        ${result && result.sources.length < analysed && html`<p class="note">有 ${analysed - result.sources.length} 段录像无法核对时间或分析结果，已跳过。</p>`}
         ${result && html`<p>已锁定 · 旁白 ${(result.asset.sampleCount / result.asset.sampleRate).toFixed(2)} 秒 · ${result.rows.length} 镜 · 待补 ${gaps} 镜</p>
             <div class="actions-row"><audio controls src=${audio} aria-label="试听定稿旁白"></audio>
-            <button class="btn ghost" disabled=${!!busy} onClick=${state.unlock}>解锁并修改稿件</button></div>
-            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} row=${row} index=${index} busy=${!!busy}
-                update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
+            <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${state.unlock}>解锁并修改稿件</button></div>
+            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length} row=${row} index=${index}
+                picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>
             ${blocked && html`<p class="note">请先完成当前操作，保存或撤销已有修改。</p>`}
-            <button class="btn" disabled=${!!busy || !!gaps || blocked} onClick=${state.save}>生成带旁白首版</button>`}
+            <button class="btn" disabled=${!!busy || !!gaps || blocked || picking !== null} onClick=${state.save}>生成带旁白首版</button>`}
         <div class="script-status">
             <span role="status">${busy || state.note}</span>
             ${busy && !busy.includes("正在登记") && html`<button class="btn ghost" onClick=${state.stop}>停止等待</button>`}

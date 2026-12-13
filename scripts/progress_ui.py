@@ -275,7 +275,7 @@ def build() -> dict[str, Any]:
     journeys = _json(PLANS / "journeys.json")["journeys"]
     return {
         "schemaVersion": 1,
-        "nodesUpdated": nodes.get("updated", ""),
+        "nodesUpdated": max([nodes.get("updated", ""), *(row["updated"] for row in feats)]),
         "groups": GROUPS,
         "summary": summary(feats, phase0, td, human, journeys),
         "journeys": journeys,
