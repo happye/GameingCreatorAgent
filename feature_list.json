@@ -1555,13 +1555,15 @@
             "group": "D",
             "name": "锁定内容与局部重排",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "partial",
+            "implementation_evidence": [
+                "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py."
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "在已有作品锁住文字、镜头、顺序或音轨，只改指定一段。冲突需说明，撤销、另存、重开和成片都保留未改部分。",
-            "remaining": "用改第二段的任务核对其他段的原片时间、字幕、图层和音频。单次换镜不能替代锁定。",
+            "remaining": "目前仅本标签页当前版本，允许试改，保存与导出时拦截。待接任意段锁定、跨版本继承、自动重排及实拍音画核对。",
             "batches": [
                 "3"
             ]

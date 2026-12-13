@@ -16,7 +16,7 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
     page.get_by_title("显示或隐藏素材箱").click()
     page.get_by_title("显示或隐藏检查器").click()
     page.get_by_role("tab", name="总览", exact=True).click()
-    expect(page.locator(".cap")).to_have_count(47)
+    expect(page.locator(".cap")).to_have_count(48)
     palette(page, "P053").press("Enter")
     expect(page.locator("#crosscut-open")).to_be_focused()
     page.get_by_role("tab", name="总览", exact=True).click()

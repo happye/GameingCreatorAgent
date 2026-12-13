@@ -19,6 +19,82 @@ import {matchesStructureFeedback, OUTCOME_LABELS, useStructureFeedback} from "./
 import {AdBatches, adBatchPlan} from "./ad_batches.js";
 
 const html = htm.bind(h);
+
+// A guard compares the draft with the saved parent, never with a moving preview.
+function protectionConflict(editor, draft, flags) {
+    const conflicts = [];
+    if (flags.first) {
+        const before = editor.clips[0], after = draft.clips[0];
+        const speed = clip => [clip.speed?.numerator ?? 1, clip.speed?.denominator ?? 1].join("/");
+        const join = clips => [clips[1]?.transitionIn?.type ?? "cut", clips[1]?.transitionIn?.frames ?? 0].join("/");
+        if (!after || draft.replacements?.[before.clipId]
+            || ["clipId", "startUs", "endUs"].some(key => before[key] !== after[key])
+            || speed(before) !== speed(after) || join(editor.clips) !== join(draft.clips)) {
+            conflicts.push("首镜的画面、入出点、速度或转场设置已改变");
+        }
+    }
+    if (flags.voice && ["assetJobId", "receiptSha256", "startFrame", "gainDb", "ducking"]
+        .some(key => editor.narration?.[key] !== draft.narration?.[key])) {
+        conflicts.push("旁白的录音、起点或混音已改变");
+    }
+    if (flags.order && (editor.clips.length !== draft.clips.length
+        || editor.clips.some((clip, i) => clip.clipId !== draft.clips[i]?.clipId))) {
+        conflicts.push("镜头数量或顺序已改变");
+    }
+    if (flags.captions && editor.subtitleOverrides?.some(saved =>
+        draft.replacements?.[saved.clipId] ||
+        !draft.subtitleOverrides.some(row => row.clipId === saved.clipId && row.text === saved.text))) {
+        conflicts.push("已保存的手写字幕或隐藏字幕设置已改变");
+    }
+    if (flags.layers) {
+        const layers = editor.overlays?.items || [];
+        if (layers.length !== draft.overlays.length || layers.some((row, i) =>
+            Object.keys(row).length !== Object.keys(draft.overlays[i]).length
+            || Object.keys(row).some(key => JSON.stringify(row[key]) !== JSON.stringify(draft.overlays[i][key])))) {
+            conflicts.push("叠加图层的内容、位置、时段或层序已改变");
+        }
+    }
+    return conflicts.length ? conflicts.join("，") + "。请撤销相应改动或取消对应保护后再保存。" : "";
+}
+
+function useVersionProtection(editing, project, workId) {
+    const {editor, base} = editing;
+    const key = editing.status === "ready" && editor?.clips?.length
+        ? "studio-protect-v1:" + JSON.stringify([project, workId, base.jobId, base.planId, editor.expectedParentReceiptSha256]) : "";
+    const [local, setLocal] = useState(null);
+    const stored = useMemo(() => {
+        if (!key) return {};
+        try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; }
+    }, [key]);
+    const flags = local?.key === key ? local.flags : stored;
+    const toggle = (name, value) => {
+        const next = {...flags, [name]: value};
+        let temporary = false;
+        try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { temporary = true; }
+        setLocal({key, flags: next, temporary});
+    };
+    const problem = key ? protectionConflict(editor, {...editing, narration: editing.audio.narration}, flags) : "";
+    return {key, flags, toggle, problem, temporary: local?.key === key && local.temporary};
+}
+
+function ProtectionControls({guard, editor, disabled}) {
+    if (!guard.key) return null;
+    const choices = [["first", "保护首镜"], ["order", "保护镜头顺序"]];
+    if (editor.subtitleOverrides?.length) choices.push(["captions", "保护已有字幕设置"]);
+    if (editor.overlays?.items?.length) choices.push(["layers", "保护叠加图层"]);
+    if (editor.narration) choices.push(["voice", "保护旁白"]);
+    return html`<fieldset class="field" id="version-protection" tabindex="-1" disabled=${disabled}>
+        <legend>版本保护</legend>
+        <div class="actions-row">${choices.map(([id, label]) => html`<label>
+            <input type="checkbox" checked=${!!guard.flags[id]}
+                onChange=${event => guard.toggle(id, event.currentTarget.checked)} />${label}
+        </label>`)}</div>
+        <p class="hint">以当前保存的内容为准。可试改，有冲突时不能保存或导出。保护仅在本标签页对当前版本有效。
+            旁白、手写字幕和图层保存后可保护。
+            ${guard.temporary ? "浏览器无法记录选择，刷新后需重新勾选。" : ""}</p>
+    </fieldset>`;
+}
+
 const DRAFT = "studio-brief-v1";
 const LAST = "studio-last-job-v1";
 const MAX_PROPOSAL_PREVIEWS = 4;
@@ -346,7 +422,8 @@ export function EditWorkspace({project, active = true, workId = null, workContro
     const defaultMusicPace = MUSIC_PACE_BY_TYPE.get(musicType);
     const musicDurationUs = defaultMusicPace && plan && editable && matchesAdoptedEditor && !commandPreview && fps
         ? Math.round(totalFrames * 1e6 / fps) : 0;
-    const problem = editable ? captionProblem(editing.subtitleOverrides) || transitionProblem(editing.clips, fps) || narrationProblem(editing.audio, items.length ? items.at(-1).outStartUs + items.at(-1).outDurUs : 0, fps)
+    const protection = useVersionProtection(editing, project, workId);
+    const problem = editable ? protection.problem || captionProblem(editing.subtitleOverrides) || transitionProblem(editing.clips, fps) || narrationProblem(editing.audio, items.length ? items.at(-1).outStartUs + items.at(-1).outDurUs : 0, fps)
         || overlayProblem(editing.overlays, editing.overlayAssets, totalFrames, canvasWidth, canvasHeight) : "";
     const groups = useMemo(() => shots(items), [items]);
     const musicCuts = useMemo(() => {
@@ -562,6 +639,7 @@ export function EditWorkspace({project, active = true, workId = null, workContro
     };
 
     const saveVersion = async (revisionGuard = "new") => {
+        if (protection.problem) { setMessage(protection.problem); return null; }
         const generation = adoptionGuard.current.generation;
         setBusy("save"); setMessage("正在保存版本…"); player.stop();
         try { const id = await editing.save((jobId) => follow(jobId, () => {}), revisionGuard); if (!alive.current) return null; setMessage("已保存为新版本。"); onWorksChanged(); lastJob(scope, {id, kind: "revision"}); return id; }
@@ -884,6 +962,8 @@ export function EditWorkspace({project, active = true, workId = null, workContro
                     ${editable && html`<p class="hint" role="status" aria-label="镜头快照状态">${editing.draftError || editing.drafts.message}</p>
                         ${editing.drafts.payload && html`<div class="actions-row"><button class="btn ghost" disabled=${!!busy || commandPreview || audioBusy || overlayBusy} onClick=${() => { if (busy || commandPreview || audioBusy || overlayBusy) return; void editing.restoreDraft(confirmLeave, () => draftRestoreAllowed.current); }}>恢复镜头快照</button>
                         <button class="btn ghost" disabled=${!!busy || audioBusy || overlayBusy} onClick=${() => { if (busy || audioBusy || overlayBusy) return; editing.drafts.discard(); }}>丢弃镜头快照</button></div>`}`}
+                    <${ProtectionControls} guard=${protection} editor=${editing.editor}
+                        disabled=${!!busy || commandPreview || audioBusy || overlayBusy} />
                     ${problem && html`<p class="hint warn">${problem}</p>`}
                     ${editable && html`<p class="hint" role="status" aria-label="版本保存状态">${saveReason || "修改已就绪，可以保存新版本"}</p><div class="actions-row"><button class="btn ghost" disabled=${!!saveReason} title=${saveReason || "保存新版本"} onClick=${() => saveVersion()}>保存版本</button>
                         ${editing.base?.kind === "revision" && html`<button type="button" class="btn ghost" onClick=${() => {
