@@ -30,17 +30,19 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from gamingcreator.application import retrieval  # noqa: E402
 from gamingcreator.domain.models import Embedding, EmbeddingSpace  # noqa: E402
-from gamingcreator.infrastructure.local_embeddings import LocalEmbeddingProvider  # noqa: E402
+from gamingcreator.infrastructure.local_embeddings import (  # noqa: E402
+    LocalEmbeddingProvider,
+    LocalEmbeddingSettings,
+)
 
 DIM = 384
 SPACE = EmbeddingSpace("local-onnx-e5", "Xenova/multilingual-e5-small", "spike:e4", DIM, "l2")
 
 
 def _provider(repository: Path) -> LocalEmbeddingProvider:
-    provider = object.__new__(LocalEmbeddingProvider)  # skip model loading, keep cache methods
-    provider.repository = repository.resolve()
+    settings = LocalEmbeddingSettings(repository, (), SPACE.model, "spike:e4", DIM)
+    provider = LocalEmbeddingProvider(repository, settings)
     provider.space = SPACE
-    provider.use_cache = True
     (repository / ".cache/embeddings").mkdir(parents=True, exist_ok=True)
     return provider
 
