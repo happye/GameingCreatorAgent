@@ -2,6 +2,8 @@
 
 # ruff: noqa: F811
 
+import json
+
 import pytest
 from test_studio_crosscut_browser import (  # noqa: F401
     PROJECT,
@@ -16,7 +18,9 @@ pytestmark = pytest.mark.browser
 
 
 def _search(page):
-    page.reload()
+    with page.expect_response("**/api/inspect?*"):
+        page.reload()
+    expect(page.locator(".recording > button.row").first).to_be_enabled()
     panel = page.locator(".clip-search")
     panel.get_by_label("搜索方式").select_option("time")
     panel.get_by_label("搜索范围").select_option("all")
@@ -86,3 +90,85 @@ def test_relative_time_orders_each_source_and_discloses_missing_windows(crosscut
     _find(panel, "最后一次不存在的画面")
     expect(panel).to_contain_text("找到 0 段")
     assert not state["posts"]
+
+
+def _review(page, query):
+    form = page.locator(".clip-search")
+    form.get_by_label("搜索范围").select_option("current")
+    review = form.locator(".time-review")
+    expect(form.get_by_label("搜索方式")).to_have_value("time")
+    expect(form.get_by_label("搜索范围")).to_have_value("current")
+    expect(review).to_be_visible()
+    review.locator("summary").click()
+    review.get_by_label("时间定位事前参考").fill(query)
+    review.get_by_role("button", name="批量对照").click()
+    return review
+
+
+def _report(review):
+    with review.page.expect_download() as save:
+        review.get_by_role("button", name="下载时间对照报告").click()
+    return json.loads(save.value.path().read_text(encoding="utf-8"))
+
+
+def test_time_review_measures_actual_candidates_and_separates_missing_evidence(crosscut):
+    page, _, state = crosscut
+    _search(page)
+    page.locator(".recording > button.row").filter(has_text="攻击录像").click()
+    review = _review(
+        page,
+        "攻击前后1秒 | 1-3.5,8-10.5,11-12\n首次攻击前1秒\t1-2\t2-2.5\n"
+        "最后一次攻击后1秒|9.5-10.5|2-2.5\n首次采集|无\n首次举盾|无\n"
+        "首次语音「攻击」|无\n2-4|2-5\n6-7|1-2",
+    )
+    data = _report(review)
+    assert data["runId"] == RUN_A and data["project"] == PROJECT
+    assert data["purpose"] == "development" and data["sourceSha256"]
+    m = data["summary"]
+    assert m["hit5"] == m["hit10"] == {"count": 4, "total": 5}
+    assert m["hit10Strict"] == {"count": 3, "total": 5}
+    assert m["orderCorrect"] == m["falsePositive"] == {"count": 1, "total": 2}
+    assert m["evidenceRecall10"] == {"count": 2, "total": 3}
+    assert m["unscored"] == 1 and data["rows"][5]["metrics"] is None
+    assert data["rows"][0]["metrics"]["evidenceRanks"] == [1, 2, None]
+    assert data["rows"][0]["hits"][1]["anchor"]["startUs"] == 9_000_000
+    review.get_by_role("button", name="参考 8–10.5 秒").click()
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('video')].some(v=>v.currentTime>=8)"
+    )
+    review.get_by_label("查看对照查询").select_option("2")
+    expect(review.get_by_role("region")).to_contain_text("事件顺序不符")
+    review.get_by_label("时间定位事前参考").fill("首次攻击|1-3\n首次攻击|2-1")
+    review.get_by_role("button", name="批量对照").click()
+    expect(review.get_by_role("alert")).to_contain_text("第 2 行")
+    expect(review.get_by_role("region")).to_have_count(0)
+    page.locator(".recording > button.row").filter(has_text="采集录像").click()
+    expect(page.get_by_label("时间定位事前参考")).to_have_value("")
+    assert not state["posts"]
+
+
+@pytest.mark.parametrize("crosscut", ["partial"], indirect=True)
+def test_time_review_gaps_are_not_true_negatives(crosscut):
+    page, _, state = crosscut
+    _search(page)
+    page.locator(".recording > button.row").filter(has_text="采集录像").click()
+    review = _review(page, "首次攻击 | 无\n最后一次采集后2秒 | 10.5–12.5 | 10-10.5")
+    report = _report(review)
+    assert report["runId"] == RUN_B and report["gaps"][0]["startUs"] == 11_000_000
+    assert report["summary"]["falsePositive"] == {"count": 0, "total": 0}
+    assert report["summary"]["unscored"] == 2
+    assert report["rows"][1]["hits"][0]["gap"]
+    assert not state["posts"]
+
+
+def test_time_review_uses_first_ten_distinct_matches(crosscut):
+    page, _, _ = crosscut
+    outcome = page.evaluate("""async () => {
+        const {compareTime} = await import("/assets/studio/time-review.js");
+        const ref = (startUs, endUs) => ({startUs, endUs});
+        const hits = Array(5).fill(ref(0,1)).concat([ref(4,6),ref(4,5)],
+            Array(3).fill(ref(0,1)),[ref(7,8)]);
+        return compareTime({refs:[ref(4,5),ref(5,6),ref(7,8)]}, {hits}).metrics;
+    }""")
+    assert outcome["hit5"] is False and outcome["hit10"] is True
+    assert outcome["evidenceRanks"] == [7, 6, None]

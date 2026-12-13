@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-13",
+ "nodesUpdated": "2026-12-14",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -468,12 +468,13 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14 · tests/test_studio_time_location_browser.py 覆盖批量时间参考对照、独立区间匹配、缺口排除及原片回看。开发样本未进入正式人评。",
     "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
+   "done": "正式八步和日常十槽已联通。当前录像可批量对照时间参考、逐题回看片段并下载指标和漏检记录。",
    "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。",
-   "updated": "2026-12-13",
+   "updated": "2026-12-14",
    "sprints": []
   },
   {

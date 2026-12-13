@@ -3,6 +3,7 @@ import {h} from "../vendor/preact.module.js";
 import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {TimeReview} from "./time-review.js";
 import {groupRecordings} from "./recordings.js";
 import {Coverage, coverageFor, partialRun, sourceRangeItem, SourceRangeBasketButton} from "./basket.js";
 
@@ -106,25 +107,32 @@ function locate(run, spec, anchor) {
     return {startUs, endUs, fact, anchor, origin: "时间定位", clipped: startUs !== start || endUs !== end};
 }
 
-async function searchRun(project, run, spec, signal) {
+async function searchBatch(project, run, specs, signal) {
     const partial = !run.completedEligible && partialRun(run);
     if (!(run.preparedPreview || run.completedEligible) || !run.sourceClock
         || run.sourceClock.durationUs !== run.durationUs) throw Error("原片时钟不可用，请先准备录像。");
     let coverage, view;
-    if (partial || (spec.term && run.completedEligible)) {
+    if (partial || (run.completedEligible && specs.some(spec => spec.term))) {
         view = await client.inspect(project, run.id, signal, partial);
         if (!client.matchesInspection(view, project, run)) throw Error("录像身份已变化，请刷新后重试。");
         if (partial) coverage = coverageFor(run, view);
     }
+    return specs.map(spec => findInRun(run, view, spec, coverage));
+}
+
+function findInRun(run, view, spec, coverage) {
     if (spec.term && !run.completedEligible && !coverage) throw Error("没有可核验的分析范围，可按时间直接找原片。");
-    const matches = spec.term ? anchors(view, spec) : [null];
+    const unavailable = !spec.term ? "" : spec.kind === "语音"
+        ? (!view.transcripts?.length ? "没有可核对的语音转录" : "")
+        : (!view.timeline?.length ? "没有可核对的事件记录" : "");
+    const matches = spec.term && !unavailable ? anchors(view, spec) : spec.term ? [] : [null];
     const hits = matches.map(anchor => locate(run, spec, anchor)).filter(Boolean);
     for (const hit of hits) {
         hit.gap = coverage?.gaps.some(gap => gap.startUs < hit.endUs && gap.endUs > hit.startUs);
     }
-    const note = !matches.length ? "已有记录中没有匹配。" : hits.length < matches.length
-        ? (matches.length - hits.length) + " 个区间超出可播放画面。" : "";
-    return {run, hits, note, coverage, unverified: !run.completedEligible && !coverage};
+    const note = unavailable || (!matches.length ? "已有记录中没有匹配。" : hits.length < matches.length
+        ? (matches.length - hits.length) + " 个区间超出可播放画面。" : "");
+    return {run, hits, note, coverage, unavailable: unavailable || (matches.length && !hits.length ? note : ""), unverified: !run.completedEligible && !coverage};
 }
 
 function TimeGroup({group, basket, onRange, onShow}) {
@@ -168,13 +176,14 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
             const groups = [];
             for (const run of selected) {
                 setResult({loading: true, text: "正在核对 " + (groups.length + 1) + " / " + selected.length});
-                try { groups.push(await searchRun(project, run, spec, control.signal)); }
+                try { groups.push((await searchBatch(project, run, [spec], control.signal))[0]); }
                 catch (error) { groups.push({run, hits: [], note: error.message}); }
                 if (control.signal.aborted) return;
             }
             setResult({groups, elapsed: Math.round(performance.now() - started), spec});
         } catch (error) { setResult({error: error.message}); }
     };
+    const current = scope === "current" ? runs.find(r => r.id === selectedId) : null;
     return html`<form onSubmit=${submit}>
         <input type="search" class="input" aria-label="搜索片段" value=${query} placeholder="输入时间或事件"
             onInput=${event => { active.current?.abort(); setResult(null); onQuery(event.currentTarget.value); }} />
@@ -188,5 +197,7 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
             ${result.spec.term && html`<p class="hint">按每条录像的已存匹配排序。采样可能遗漏，不能证明全片首次或最后一次。请回看原片确认。</p>`}
             ${result.groups.map(group => html`<${TimeGroup} key=${group.run.id} group=${group} basket=${basket} onRange=${onRange} onShow=${onShow} />`)}
         </div>`}
+        ${current && html`<${TimeReview} project=${project} run=${current} parse=${timeRequest} onRange=${onRange}
+            search=${(specs, signal) => searchBatch(project, current, specs, signal)} />`}
     </form>`;
 }
