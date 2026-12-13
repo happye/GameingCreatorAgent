@@ -1539,13 +1539,15 @@
             "group": "C",
             "name": "先导稿再按段找画面",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "partial",
+            "implementation_evidence": [
+                "2026-12-13: Studio P054 matched a two-line script to two recordings using one measured local voice. Verified preview, missing shots, re-selection, named work, lost revision response and a 104-frame MP4. See docs/exec-plans/studio-feature-connection.md."
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "还没有方案时导入定稿，按实测旁白时长跨录像匹配每段。缺画面时保留待补位置，可回看、换片并生成首版。",
-            "remaining": "把稿件入口前移到选方案之前，验证缺口和跨录像取材。现有按镜头导稿归 P025。",
+            "remaining": "当前按已存描述和标签逐句找画面，缺口可改词重找。待补长稿、手动补片和跨会话草稿恢复。现有按镜头导稿归 P025。",
             "batches": [
                 "3"
             ]

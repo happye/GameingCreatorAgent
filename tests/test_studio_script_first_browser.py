@@ -1,0 +1,202 @@
+"""A locked script uses local narration timing to find and confirm footage."""
+
+import re
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from test_inspection_http import workspace
+from test_studio_crosscut_browser import MANUAL_PLAN, PROJECT, playwright
+from test_studio_crosscut_browser import crosscut_media as crosscut_media
+
+pytestmark = pytest.mark.browser
+
+SCRIPT_TEXT = "攻击。\n采集。"
+NARRATIONS = "/api/creation/narrations"
+VOICES = "/api/creation/voices"
+ASSET_JOB = "c" * 32
+RECEIPT = "d" * 64
+JOB_PATH = f"/api/creation/jobs/{ASSET_JOB}"
+TIMING_PATH = f"{JOB_PATH}/narration-timing"
+VOICE = {"voiceId": "v1", "description": "本机中文", "language": "804", "paid": False}
+SAVE_ERROR = "测试模拟首版保存失败"
+
+
+@pytest.fixture
+def script_first(crosscut_media):
+    root, runs, views, image = crosscut_media
+    posts, reads = [], []
+    timing = {
+        "assetJobId": ASSET_JOB,
+        "receiptSha256": RECEIPT,
+        "projectId": PROJECT,
+        "sampleCount": 60_000,
+        "sampleRate": 24_000,
+        "spans": [
+            {"startSample": 0, "endSample": 24_000, "text": "攻击。\n"},
+            {"startSample": 24_000, "endSample": 60_000, "text": "采集。"},
+        ],
+    }
+    job = {
+        "jobId": ASSET_JOB,
+        "kind": "narration",
+        "status": "completed",
+        "projectId": PROJECT,
+        "narrationAsset": {
+            "assetJobId": ASSET_JOB,
+            "receiptSha256": RECEIPT,
+            "voice": {key: VOICE[key] for key in ("voiceId", "description", "language")},
+            "sampleCount": timing["sampleCount"],
+            "sampleRate": timing["sampleRate"],
+            "durationSeconds": 2.5,
+            "captionCueCount": len(timing["spans"]),
+            "text": SCRIPT_TEXT,
+            "audioUrl": f"{JOB_PATH}/narration-files/narration.wav",
+            "textUrl": f"{JOB_PATH}/narration-files/narration.txt",
+            "licenseStatus": "unknown",
+        },
+    }
+
+    def answer(route):
+        request = route.request
+        url = urlsplit(request.url)
+        params = parse_qs(url.query)
+        if request.method == "POST":
+            posts.append((url.path, request.post_data_json))
+            if url.path == NARRATIONS:
+                route.fulfill(status=202, json={"jobId": ASSET_JOB})
+            else:
+                route.fulfill(status=409, json={"message": SAVE_ERROR})
+        elif url.path == VOICES:
+            reads.append(url.path)
+            route.fulfill(json={"voices": [VOICE], "defaultVoiceId": VOICE["voiceId"]})
+        elif url.path == JOB_PATH:
+            reads.append(url.path)
+            route.fulfill(json=job)
+        elif url.path == TIMING_PATH:
+            assert params == {"project": [PROJECT], "receipt": [RECEIPT]}
+            reads.append(url.path)
+            route.fulfill(json=timing)
+        elif url.path == "/api/runs":
+            route.fulfill(json={"runs": runs})
+        elif url.path == "/api/inspect":
+            view = views[params["run"][0]]
+            if params["run"] == [runs[0]["id"]]:
+                # The best literal match for the second line denies the action.
+                negative = dict(
+                    view["timeline"][1],
+                    displayFacts=["画面未显示采集或其他动作。"],
+                    mechanicTags=["采集"],
+                )
+                view = dict(view, timeline=[view["timeline"][0], negative])
+            route.fulfill(json=view)
+        elif url.path == "/api/evidence":
+            assert params["project"] == [PROJECT]
+            evidence = views[params["run"][0]]["evidence"]
+            assert params["id"][0] in {row["id"] for row in evidence}
+            route.fulfill(body=image, content_type="image/png")
+        else:
+            route.continue_()
+
+    with workspace(root) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1366, "height": 860})
+            page.route("**/api/**", answer)
+            page.goto(f"{base}/studio")
+            page.get_by_role("tab", name="剪辑", exact=True).click()
+            yield page, runs, posts, reads
+        finally:
+            browser.close()
+
+
+def test_script_first_confirms_timed_footage_only_after_review(script_first):
+    page, runs, posts, reads = script_first
+    expect = playwright.expect
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面", exact=True)
+    script = dialog.get_by_role("textbox", name="定稿正文", exact=True)
+    generate = dialog.get_by_role("button", name="生成带旁白首版", exact=True)
+    script.fill(SCRIPT_TEXT)
+    dialog.get_by_role("button", name="锁定稿件并找画面", exact=True).click()
+
+    shots = dialog.locator("[data-script-shot]")
+    expect(shots).to_have_count(2)
+    expect(generate).to_be_enabled()
+    assert VOICES in reads and reads.index(VOICES) < reads.index(JOB_PATH)
+    assert reads.index(JOB_PATH) < reads.index(TIMING_PATH)
+    [(path, narration)] = posts
+    assert path == NARRATIONS
+    assert narration["projectId"] == PROJECT
+    assert narration["voiceId"] == VOICE["voiceId"]
+    assert narration["text"] == SCRIPT_TEXT
+    assert "costConfirmationYuan" not in narration
+
+    for shot, run in zip(shots.all(), runs, strict=True):
+        expect(shot).to_contain_text(run["sourceName"])
+        expect(shot).to_contain_text(re.compile(r"\d+(?:\.\d+|:\d+)\s*[秒–—~～至-]"))
+    selected = shots.all_text_contents()
+    keyword = dialog.get_by_role("textbox", name="第 2 段画面关键词", exact=True)
+    find_again = dialog.get_by_role("button", name="重找第 2 段", exact=True)
+    keyword.fill("火箭发射")
+    find_again.click()
+    expect(shots.nth(1)).to_contain_text("待补画面")
+    expect(generate).to_be_disabled()
+    expect(shots.first).to_have_text(selected[0])
+
+    keyword.fill("采集")
+    find_again.click()
+    expect(generate).to_be_enabled()
+    expect(shots).to_have_text(selected)
+    assert [path for path, _ in posts] == [NARRATIONS]
+
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        generate.click()
+    assert saved.value.status == 409
+    assert [path for path, _ in posts] == [NARRATIONS, MANUAL_PLAN]
+    payload = saved.value.request.post_data_json
+    assert payload["projectId"] == PROJECT
+    for clip, run, duration in zip(payload["clips"], runs, (1_000_000, 1_500_000), strict=True):
+        assert clip["runId"] == run["id"]
+        assert clip["sourceSha256"] == run["sourceSha256"]
+        assert clip["endUs"] - clip["startUs"] == duration
+    expect(dialog.get_by_text(SAVE_ERROR, exact=True)).to_be_visible()
+    expect(script).to_have_value(SCRIPT_TEXT)
+    expect(shots).to_have_text(selected)
+    expect(generate).to_be_enabled()
+
+
+def test_script_first_reload_retries_same_confirmation_and_reuses_voice(script_first):
+    page, _, posts, _ = script_first
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    for attempt in range(2):
+        if attempt:
+            page.reload()
+            page.get_by_role("tab", name="剪辑", exact=True).click()
+        page.get_by_role("button", name="按稿找画面", exact=True).click()
+        dialog.get_by_label("定稿正文", exact=True).fill(SCRIPT_TEXT)
+        dialog.get_by_role("button", name="锁定稿件并找画面").click()
+        dialog.get_by_role("button", name="生成带旁白首版").click()
+        playwright.expect(dialog.get_by_text(SAVE_ERROR, exact=True)).to_be_visible()
+    assert [path for path, _ in posts] == [NARRATIONS, MANUAL_PLAN, MANUAL_PLAN]
+    assert posts[1] == posts[2]
+
+
+def test_script_first_one_broken_source_keeps_the_other_shot(script_first):
+    page, runs, posts, _ = script_first
+
+    def reject_image(route):
+        if parse_qs(urlsplit(route.request.url).query)["run"] == [runs[1]["id"]]:
+            route.fulfill(body=b"broken", content_type="image/png")
+        else:
+            route.fallback()
+
+    page.route("**/api/evidence?*", reject_image)
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    dialog.get_by_label("定稿正文", exact=True).fill(SCRIPT_TEXT)
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    shots = dialog.locator("[data-script-shot]")
+    playwright.expect(shots.first).to_contain_text(runs[0]["sourceName"])
+    playwright.expect(shots.nth(1)).to_contain_text("待补画面")
+    playwright.expect(dialog.get_by_role("button", name="生成带旁白首版")).to_be_disabled()
+    assert [path for path, _ in posts] == [NARRATIONS]

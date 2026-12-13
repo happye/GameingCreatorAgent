@@ -27,15 +27,30 @@ function parseRequest(text) {
     return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
 }
 
-function* candidates(project, run, view, term, duration, previous, order) {
+// A negative observation is not evidence for the action it explicitly rules out.
+function supportedFact(event, term) {
+    const target = term.toLowerCase();
+    const facts = event.displayFacts || event.observableFacts || [];
+    for (const line of facts) {
+        for (const clause of line.toLowerCase().split(/[，。！？；,;!?]/)) {
+            const index = clause.indexOf(target);
+            if (index < 0) continue;
+            if (/(?:没有|并未|未见|未出现|未显示|未发现|未观察到|未能|无法确认|看不到|尚未|并无|未(?!来)|无(?!限|敌)|不(?!断|停|时))[^，。]{0,10}$/.test(clause.slice(0, index))
+                || /^(?:并未|未发生|未出现|不存在|不可见|没有出现)/.test(clause.slice(index + target.length))) return null;
+        }
+    }
+    return [...facts, ...(event.mechanicTags || [])].find(line => line.toLowerCase().includes(target));
+}
+
+export function* candidates(project, run, view, term, duration, previous, order) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
-    const min = run.sourceClock?.videoStartUs ?? 0;
+    if (!run.sourceClock) return;
+    const min = run.sourceClock.videoStartUs;
     const max = Math.min(run.durationUs, run.sourceClock?.videoEndUs ?? run.durationUs);
     const events = order ? [...view.timeline].sort((a, b) =>
         (order === "最晚" ? -1 : 1) * (a.startUs - b.startUs || a.endUs - b.endUs)) : view.timeline;
     for (const event of events) {
-        const fact = [...(event.displayFacts || event.observableFacts || []), ...(event.mechanicTags || [])]
-            .find(line => line.toLowerCase().includes(term.toLowerCase()));
+        const fact = supportedFact(event, term);
         if (!fact) continue;
         if (!event.eventId || !Number.isSafeInteger(event.startUs) || !Number.isSafeInteger(event.endUs)
             || event.startUs < min || event.endUs > max || event.startUs >= event.endUs || duration > max - min) {
@@ -43,8 +58,12 @@ function* candidates(project, run, view, term, duration, previous, order) {
             continue;
         }
         const center = Math.floor((event.startUs + event.endUs) / 2);
-        const startUs = Math.min(max - duration, Math.max(min, center - duration / 2));
+        const startUs = Math.min(max - duration, Math.max(min, center - Math.floor(duration / 2)));
         const endUs = startUs + duration;
+        if (!globalThis.SourceClock.intervalReplayable(run.sourceClock, startUs, endUs)) {
+            if (order) throw Error("指定时序的原片区间无法回看。");
+            continue;
+        }
         if (previous && (event.eventId === previous.eventId || startUs < previous.clip.endUs)) continue;
         const frame = event.evidenceIds?.map(id => frames.get(id)).find(row => row
             && Number.isSafeInteger(row.startUs) && row.startUs >= Math.max(startUs, event.startUs)
@@ -59,7 +78,7 @@ function* candidates(project, run, view, term, duration, previous, order) {
     }
 }
 
-async function verifyFrame(row, signal) {
+export async function verifyFrame(row, signal) {
     const response = await fetch(row.thumb, {signal});
     if (!response.ok) throw Error("采样帧不可用，请在素材页核对录像。");
     const frame = await createImageBitmap(await response.blob());

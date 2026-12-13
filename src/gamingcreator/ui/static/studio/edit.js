@@ -2,6 +2,7 @@
 import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {ScriptFirst} from "./script-first.js";
 import {usePrefill} from "./hub.js";
 import * as client from "./api.js";
 import "../preview-preference.js";
@@ -193,7 +194,7 @@ function RevisionReview({comparison, project, backup, blocked, onSave, onClose})
     </dialog>`;
 }
 
-export function EditWorkspace({project, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, onScriptVersion, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -812,6 +813,8 @@ export function EditWorkspace({project, active = true, workId = null, workContro
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
             <div class="panel-body">
                 ${workControls}
+                <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
+                    blocked=${!!busy || editing.dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${availableRuns} onApply=${focusBrief} />
                 <${Brief} key=${scope} project=${project} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
                 ${latestProposal?.plans?.[0] && html`<${ProposalCard} key=${latestProposal.jobId} job=${latestProposal} plan=${latestProposal.plans[0]}

@@ -249,6 +249,16 @@ dialog, .project-dialog, .batch-analysis-dialog {
 dialog::backdrop, .project-dialog::backdrop { background: #05060acc; backdrop-filter: blur(3px); }
 dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); }
 .project-dialog > p { margin: 0 0 var(--s-3); color: var(--ink-2); }
+.project-dialog:has(.script-shots) { width: min(680px, calc(100vw - 32px)); }
+.script-shots { padding: 0; margin: var(--s-3) 0; list-style: none; }
+.script-shots li { padding: var(--s-3) 0; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
+.script-shots strong { color: var(--accent-2); }
+.script-shots p { margin: var(--s-1) 0; }
+.script-shots .hint { color: var(--ink-2); }
+.script-shots img { border-radius: var(--r-2); max-height: 86px; object-fit: contain; }
+.script-query .input { flex: 1; min-width: 140px; }
+.script-status { position: sticky; bottom: 0; background: var(--bg-1); color: var(--ink-1); }
+.script-status:has(button), .script-status:has(span:not(:empty)) { padding: var(--s-2) 0; }
 .project-form { display: grid; gap: var(--s-3); }
 .project-form p, .project-locations p { margin: 0; }
 .project-destination { display: flex; align-items: center; gap: var(--s-2); justify-content: space-between; flex-wrap: wrap; }

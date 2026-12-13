@@ -7,6 +7,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from wave import Error as WaveError
 
 from gamingcreator.application.creation_companion_timing import CompanionTimingError
 from gamingcreator.application.narration import NarrationArtifact, NarrationRequest
@@ -194,10 +195,41 @@ def asset(
     ):
         raise ValueError("Narration must be a completed asset of this project.")
     if read_only:
+        if state.get("resultReceiptSha256") != selection.receipt_sha256:
+            raise ValueError("Narration receipt differs from the completed job.")
         jobs.verify(directory, state)
     return read_narration_artifact(
         jobs.safe(jobs.directory(selection.asset_job_id) / "result"), selection.receipt_sha256
     )
+
+
+def timing(jobs: Any, job_id: str, project_id: str, receipt_sha256: str) -> dict[str, Any]:
+    selection = NarrationSelection.from_json(
+        {
+            "assetJobId": job_id,
+            "receiptSha256": receipt_sha256,
+            "startFrame": 0,
+            "gainDb": 0,
+            "ducking": "off",
+        }
+    )
+    try:
+        artifact = asset(jobs, selection, project_id, read_only=True)
+    except (EOFError, KeyError, TypeError, WaveError) as error:
+        raise ValueError("Invalid narration asset.") from error
+    if artifact.voice.engine != "windows-sapi":
+        raise ValueError("Narration timing requires a local voice.")
+    return {
+        "assetJobId": job_id,
+        "receiptSha256": artifact.receipt_sha256,
+        "projectId": project_id,
+        "sampleCount": artifact.sample_count,
+        "sampleRate": artifact.sample_rate,
+        "spans": [
+            {"startSample": span.start_sample, "endSample": span.end_sample, "text": span.text}
+            for span in artifact.caption_spans
+        ],
+    }
 
 
 def resolve(

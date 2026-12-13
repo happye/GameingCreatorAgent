@@ -147,6 +147,7 @@ ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/planning.js": ("studio/planning.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/script-first.js": ("studio/script-first.js", "text/javascript; charset=utf-8"),
     "/assets/studio/proposal.js": ("studio/proposal.js", "text/javascript; charset=utf-8"),
     "/assets/studio/activity.js": ("studio/activity.js", "text/javascript; charset=utf-8"),
     "/assets/studio/subtitles.js": ("studio/subtitles.js", "text/javascript; charset=utf-8"),
@@ -2003,6 +2004,18 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         self.creation_jobs.narration_file(job_id, name),
                         query.get("download") == "1" or name == "narration.txt",
                         name,
+                    )
+                    return
+                if tail.endswith("/narration-timing"):
+                    if set(query) != {"project", "receipt"}:
+                        raise ValueError("Expected project and narration receipt")
+                    self._json(
+                        200,
+                        self.creation_jobs.narration_timing(
+                            tail.removesuffix("/narration-timing"),
+                            query["project"],
+                            query["receipt"],
+                        ),
                     )
                     return
                 if tail.endswith("/narration-text"):

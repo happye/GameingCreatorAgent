@@ -18,7 +18,7 @@ export const musicUrl = (track) => `/api/creation/music/${encodeURIComponent(tra
 const codepoints = (value) => [...String(value ?? "")].length;
 const NARRATION_IMPORT_BYTES = 10 * 1048576;
 
-function readBase64(file) {
+export function readBase64(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");

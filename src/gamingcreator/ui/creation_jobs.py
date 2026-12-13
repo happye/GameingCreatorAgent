@@ -200,7 +200,12 @@ class CreationJobs:
         return project
 
     def submit_manual_plan(self, value: object) -> dict[str, object]:
-        if not isinstance(value, dict) or set(value) != {"requestId", "projectId", "clips", "game"}:
+        if not isinstance(value, dict) or set(value) - {"workId"} != {
+            "requestId",
+            "projectId",
+            "clips",
+            "game",
+        }:
             raise ValueError("请提供项目名称和选段。")
         game = value["game"]
         if not isinstance(game, str) or not 1 <= len(game.strip()) <= 100:
@@ -213,6 +218,7 @@ class CreationJobs:
                 "requestId": value["requestId"],
                 "projectId": value["projectId"],
                 "manualClips": clips,
+                **({"workId": value["workId"]} if "workId" in value else {}),
                 "runIds": list(dict.fromkeys(clip["runId"] for clip in clips)),
                 "fps": MANUAL_FPS,
                 "brief": {
@@ -408,6 +414,19 @@ class CreationJobs:
                 project_id = request["projectId"]
             elif kind == "plan":
                 project = self.project(request["projectId"])
+                if manual:
+                    from gamingcreator.infrastructure.studio_materials import (
+                        removed_imports,
+                        removed_sources,
+                    )
+
+                    hidden_runs = {run for _, run in removed_imports(project)}
+                    hidden_sources = removed_sources(project)
+                    if any(
+                        clip["runId"] in hidden_runs or clip["sourceSha256"] in hidden_sources
+                        for clip in request["manualClips"]
+                    ):
+                        raise fail("creation.input", "选段含已移除素材，请恢复素材或重新选片。")
                 if "workId" in request:
                     from gamingcreator.infrastructure.creation_work_store import CreationWorkStore
 
@@ -1979,6 +1998,10 @@ class CreationJobs:
 
     def narration_file(self, job_id: str, name: str) -> MediaResource:
         return narration_jobs.resource(self, identity(job_id), name)
+
+    def narration_timing(self, job_id: str, project_id: str, receipt_sha256: str) -> dict[str, Any]:
+        self.project(project_id)
+        return narration_jobs.timing(self, identity(job_id), project_id, receipt_sha256)
 
     def narration_text(self, job_id: str) -> MediaResource:
         state = self.get(job_id)

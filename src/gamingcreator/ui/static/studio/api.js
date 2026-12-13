@@ -52,12 +52,13 @@ export function choosePreview(videoUrl, offeredProxyUrl, preferProxy = true) {
 // One request id per intent: resubmitting the same payload reuses it, so the server never
 // creates a duplicate job for a double click or a retry.
 const intents = new Map();
-const persisted = (kind, scope) => ["package", "work"].includes(kind) && !!scope;
+const persisted = (kind, scope) => (["package", "work"].includes(kind) && !!scope)
+    || (["narration", "manual-plan", "revision"].includes(kind) && /^script-first:[a-f0-9]{64}$/.test(scope));
 const intentSlot = (kind, scope) => `${kind}:${scope}`;
 const storageKey = (slot) => `studio-intent-v1:${slot}`;
 const intentStore = (kind) => kind === "work" ? localStorage : sessionStorage;
 function intentError(kind, action) {
-    const label = kind === "work" ? "作品" : "平台包";
+    const label = kind === "work" ? "作品" : kind === "package" ? "平台包" : "按稿找画面";
     const store = kind === "work" ? "本地存储" : "会话存储";
     if (action === "read") return new ApiError(`无法读取${label}请求身份，请恢复本页${store}后重试；尚未发送新请求。`, "intent.storage");
     if (action === "save") return new ApiError(`无法保存${label}请求身份，请允许本页${store}后重试。`, "intent.storage");
@@ -135,8 +136,12 @@ export async function submitRevision(payload, revisionGuard = "new") {
 }
 
 export async function submit(kind, payload, scope = "") {
-    const path = {plan: "/api/creation/plans", revision: "/api/creation/revisions", render: "/api/creation/renders", narration: "/api/creation/narrations", publication: "/api/creation/publications", package: "/api/creation/packages"}[kind];
+    const path = {plan: "/api/creation/plans", "manual-plan": "/api/creation/manual-plans", revision: "/api/creation/revisions", render: "/api/creation/renders", narration: "/api/creation/narrations", publication: "/api/creation/publications", package: "/api/creation/packages"}[kind];
     const id = requestId(kind, payload, scope);
+    if (persisted(kind, scope) && scope.startsWith("script-first:")) {
+        const known = intent(kind, scope);
+        if (known?.jobId) return {jobId: known.jobId};
+    }
     const accepted = await api(path, {}, {body: {...payload, requestId: id}});
     if (persisted(kind, scope)) {
         const current = intent(kind, scope);
