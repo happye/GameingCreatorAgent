@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -186,6 +187,42 @@ def test_locked_cache_file_does_not_discard_a_computed_vector(provider, monkeypa
     result = embed(provider)
     assert result.status == ProviderStatus.COMPLETED
     assert result.output is not None and result.output[0].vector[0] == 1.0
+
+
+@pytest.mark.parametrize("metadata_denied", [False, True])
+def test_inaccessible_old_entry_reuses_verified_local_vector_after_restart(
+    provider, monkeypatch, metadata_denied
+):
+    calls = []
+    install_fake(monkeypatch, calls)
+    embed(provider)
+    text = request().texts[1]
+    old = provider._cache_path(text)
+    original = old.read_bytes()
+    read = os.lstat if metadata_denied else Path.read_text
+
+    def denied(path, *args, **kwargs):
+        if path == old:
+            raise PermissionError("entry owned by another account")
+        return read(path, *args, **kwargs)
+
+    if metadata_denied:
+        monkeypatch.setattr(os, "lstat", denied)
+    else:
+        monkeypatch.setattr(Path, "read_text", denied)
+    assert embed(provider).status == ProviderStatus.COMPLETED
+    assert calls[1]["texts"] == [text]
+    other = LocalEmbeddingProvider(provider.repository, provider.settings)
+    warm = embed(other)
+    assert warm.status == ProviderStatus.COMPLETED
+    assert json.loads(warm.metadata.execution_details)["workerBatches"] == 0
+    assert len(calls) == 2
+    local = other._cache_path(text)
+    assert local != old
+    local.write_bytes(provider._cache_path(request().texts[0]).read_bytes())
+    assert embed(other).status == ProviderStatus.COMPLETED
+    assert len(calls) == 3 and calls[-1]["texts"] == [text]
+    assert old.read_bytes() == original
 
 
 def test_corrupted_cache_is_recomputed(provider, monkeypatch):

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -80,6 +81,7 @@ class LocalEmbeddingProvider:
         self.repository = repository.resolve()
         self.settings = settings
         self.use_cache = use_cache
+        self._unreadable: set[Path] = set()
         scope = hashlib.sha256(
             _canonical(
                 {
@@ -252,8 +254,23 @@ class LocalEmbeddingProvider:
         except OSError:
             raise ValueError("embedding.cache_path") from None
         path = directory / f"{key}.json"
-        if not directory.is_relative_to(self.repository) or is_link(path):
+        if not directory.is_relative_to(self.repository):
             raise ValueError("embedding.cache_path")
+        if path not in self._unreadable and is_link(path):
+            # is_link also rejects entries whose metadata cannot be read. Only a
+            # permission denial can redirect to a separately checked local file.
+            try:
+                os.lstat(path)
+            except PermissionError:
+                self._unreadable.add(path)
+            except OSError:
+                raise ValueError("embedding.cache_path") from None
+            else:
+                raise ValueError("embedding.cache_path")
+        if path in self._unreadable:
+            path = path.with_suffix(".local.json")
+            if is_link(path):
+                raise ValueError("embedding.cache_path")
         return path
 
     def _vector(self, vector: object) -> tuple[float, ...]:
@@ -268,12 +285,17 @@ class LocalEmbeddingProvider:
 
     def _cached(self, text: str) -> tuple[float, ...] | None:
         path = self._cache_path(text)
-        if not path.exists():
-            return None
         try:
-            if path.stat().st_size > 32 * 1024:
-                return None
-            value = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                raw = self._read_cache_entry(path)
+            except PermissionError:
+                # An old account may own only some entries. Leave those files and ACLs
+                # untouched; recomputed vectors use the same identity and integrity checks.
+                if path.name.endswith(".local.json"):
+                    return None
+                self._unreadable.add(path)
+                raw = self._read_cache_entry(self._cache_path(text))
+            value = json.loads(raw)
             if not isinstance(value, dict) or set(value) != {"payload", "sha256"}:
                 return None
             payload = value["payload"]
@@ -288,6 +310,12 @@ class LocalEmbeddingProvider:
             return self._vector(payload["vector"])
         except (OSError, ValueError, TypeError):
             return None
+
+    @staticmethod
+    def _read_cache_entry(path: Path) -> str:
+        if path.stat().st_size > 32 * 1024:
+            raise ValueError("embedding.cache_size")
+        return path.read_text(encoding="utf-8")
 
     def _cache(self, text: str, vector: tuple[float, ...]) -> None:
         path = self._cache_path(text)
