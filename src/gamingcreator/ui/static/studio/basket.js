@@ -189,6 +189,28 @@ function rankedCandidates(result, project, runs, query) {
     });
 }
 
+function searchTiming(result) {
+    const {elapsedMs, sourceValidationMs, embedding} = result;
+    const embeddingMs = embedding?.elapsed_ms;
+    if (![elapsedMs, sourceValidationMs, embeddingMs].every(value => Number.isSafeInteger(value) && value >= 0)) return null;
+    let reused = 0;
+    try {
+        const count = JSON.parse(embedding.execution_details)?.memoryPassages;
+        if (Number.isSafeInteger(count) && count > 0) reused = count;
+    } catch { /* Older servers may omit execution details. */ }
+    return {elapsedMs, sourceValidationMs, embeddingMs, reused};
+}
+
+function SearchTiming({elapsed, timing}) {
+    const summary = `本机检索与候选核对 ${elapsed} 毫秒`;
+    if (!timing) return html`<p class="hint">${summary}</p>`;
+    return html`<details class="hint">
+        <summary>${summary}</summary>
+        <p>本机服务检索 ${timing.elapsedMs} 毫秒，其中原片与证据核验 ${timing.sourceValidationMs} 毫秒，语义向量处理 ${timing.embeddingMs} 毫秒。
+        ${timing.reused > 0 && `已复用 ${timing.reused} 条片段文本向量。`}</p>
+    </details>`;
+}
+
 async function sentenceHits(project, runs, query, signal) {
     const result = await client.searchProject(project, runs.map((run) => run.id), query, SENTENCE_TOP, signal);
     const ranked = rankedCandidates(result, project, runs, query);
@@ -212,13 +234,14 @@ async function sentenceHits(project, runs, query, signal) {
         }
         return {...row, candidate};
     });
+    const timing = searchTiming(result);
     const {searchId, searchSha256, mode, topK} = result;
     const review = typeof searchId === "string" && /^[a-f0-9]{32}$/.test(searchId)
         && typeof searchSha256 === "string" && /^[a-f0-9]{64}$/.test(searchSha256)
-        ? {project, query, searchId, searchSha256, mode, topK, runs: runs.map(({id, mediaId, sourceSha256, sourceName, durationUs}) =>
+        ? {project, query, searchId, searchSha256, mode, topK, timing, runs: runs.map(({id, mediaId, sourceSha256, sourceName, durationUs}) =>
             ({runId: id, mediaId, sourceSha256, sourceName, durationUs}))}
         : null;
-    return {hits, review};
+    return {hits, review, timing};
 }
 
 function useSentenceSearch(project, runs, availableRuns, query, scope, mode) {
@@ -292,7 +315,7 @@ function SentenceHits({result, basket, onShow, onShowTranscript, onPickGap}) {
     const [details, setDetails] = useState(null);
     const hits = result.hits || [];
     return html`
-        ${result.elapsed != null && html`<p class="hint">本机检索与候选核对 ${result.elapsed} 毫秒</p>`}
+        ${result.elapsed != null && html`<${SearchTiming} elapsed=${result.elapsed} timing=${result.timing} />`}
         ${result.review && hits.length > 0 && html`<${SearchDetailCheck} search=${result.review} hits=${hits} onResult=${setDetails} />`}
         <div class="hits" aria-live="polite">
             ${result.loading ? html`<p class="note">正在本机搜索片段…</p>` : result.error ? html`<p class="note" role="alert">${result.error}</p>`

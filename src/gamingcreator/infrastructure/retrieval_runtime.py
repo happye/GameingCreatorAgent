@@ -43,6 +43,9 @@ from gamingcreator.infrastructure.project_search_files import (
     write_project_search,
 )
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.studio_passages import PassageCache, StudioEmbeddings
+
+_STUDIO_PASSAGES = PassageCache()
 
 
 def _timecode(microseconds: int) -> str:
@@ -358,7 +361,11 @@ async def execute_project_search(
             query,
             top_k=top_k,
             mode=mode,
-            embedding_provider=provider,
+            embedding_provider=(
+                StudioEmbeddings(provider, project, _STUDIO_PASSAGES)
+                if on_ranked is not None and isinstance(provider, LocalEmbeddingProvider)
+                else provider
+            ),
             min_similarity=min_similarity,
             supplement=corpus.supplement if corpus is not None else None,
         )

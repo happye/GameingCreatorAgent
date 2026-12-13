@@ -203,6 +203,12 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
                 "query": request["query"],
                 "mode": "hybrid",
                 "topK": 10,
+                "elapsedMs": 210,
+                "sourceValidationMs": 106,
+                "embedding": {
+                    "elapsed_ms": 80,
+                    "execution_details": json.dumps({"memoryPassages": 27}),
+                },
                 "sources": [{**source, "durationUs": bundle.asset.duration_us}],
                 "candidates": [first, transcript, mismatched],
             }
@@ -277,6 +283,10 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
             ]
             verified.get_by_role("button", name="加入片段篮").click()
             playwright.expect(page.locator(".basket .hit")).to_have_count(1)
+            search.locator("summary").filter(has_text="本机检索与候选核对").click()
+            playwright.expect(
+                search.get_by_text("已复用 27 条片段文本向量", exact=False)
+            ).to_be_visible()
             review = search.locator(".search-review")
             review.get_by_text("回看前 10 名", exact=True).click()
             playwright.expect(review.locator("[data-review-rank]")).to_have_count(10)
@@ -316,6 +326,12 @@ def test_studio_sentence_search_keeps_unavailable_ranked_slots(tmp_path, monkeyp
                 review.get_by_role("button", name="下载本次回看记录").click()
             exported = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
             assert exported["searchAndResolveMs"] >= 0
+            assert exported["timing"] == {
+                "elapsedMs": 210,
+                "sourceValidationMs": 106,
+                "embeddingMs": 80,
+                "reused": 27,
+            }
             assert exported["misses"] == [
                 {**source, "startUs": 500_000, "endUs": 950_000, "reason": "动作持续至下一帧"}
             ]

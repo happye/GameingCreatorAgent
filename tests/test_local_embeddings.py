@@ -20,6 +20,7 @@ from gamingcreator.infrastructure.local_embeddings import (
     LocalEmbeddingSettings,
 )
 from gamingcreator.infrastructure.media_process import ProcessOutput
+from gamingcreator.infrastructure.studio_passages import PassageCache, StudioEmbeddings
 
 
 @pytest.fixture
@@ -86,6 +87,80 @@ def test_offline_worker_preserves_full_space_and_text_identity(provider, monkeyp
     assert details["cachedTexts"] == 0 and details["hardwareCostMeasured"] is False
     assert result.metadata.usage.cost_cny == 0
     assert list((provider.repository / ".cache/embedding-requests").iterdir()) == []
+
+
+def test_studio_reuses_only_passages_and_rechecks_model(provider, monkeypatch):
+    calls = []
+    install_fake(monkeypatch, calls)
+    cache = PassageCache()
+    studio = StudioEmbeddings(provider, provider.repository / "test", cache)
+    first = embed(studio)
+    new = LocalEmbeddingProvider(provider.repository, provider.settings)
+    reads = []
+    read = new._cached
+    monkeypatch.setattr(new, "_cached", lambda text: reads.append(text) or read(text))
+    again = replace(studio, provider=new)
+    changed = request(("query: 跳跃", request().texts[1]))
+    warm = embed(again, changed)
+    assert reads == ["query: 跳跃"]
+    assert warm.output[1] is first.output[1]
+    assert warm.output[0].text_hash != first.output[0].text_hash
+    details = json.loads(warm.metadata.execution_details)
+    assert details["memoryPassages"] == details["cachedTexts"] == 1
+    assert details["totalTexts"] == 2 and details["workerBatches"] == 1
+    assert warm.output == embed(provider, changed).output
+    (provider.settings.model_directory / "tokenizer.json").write_bytes(b"modified")
+    assert embed(again, changed).error.code == "embedding.model_integrity"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("change", ["scope", "project", "space", "order", "text", "cold", "size"])
+def test_studio_invalidates_passages(provider, monkeypatch, change):
+    calls = []
+    install_fake(monkeypatch, calls)
+    studio = StudioEmbeddings(provider, provider.repository / "test", PassageCache())
+    value = request(("query: 跳跃", "passage: 落地", "passage: 起跳"))
+    first = embed(studio, value)
+    if change == "scope":
+        value = replace(value, run_id="new")
+    if change == "project":
+        studio = replace(studio, project=provider.repository / "other")
+    if change == "space":
+        other = replace(provider.settings, revision="e" * 40)
+        studio = replace(studio, provider=LocalEmbeddingProvider(provider.repository, other))
+    if change == "order":
+        value = replace(value, texts=(value.texts[0], *reversed(value.texts[1:])))
+    if change == "text":
+        value = replace(value, texts=(*value.texts[:2], "passage: 攻击"))
+    if change == "cold":
+        provider.use_cache = False
+    if change == "size":
+        monkeypatch.setattr("gamingcreator.infrastructure.studio_passages.MAX_PASSAGES", 1)
+    again = asyncio.run(studio.embed(value, CancellationContext(value.run_id, 10)))
+    assert again.status == ProviderStatus.COMPLETED
+    assert again.output[1] is not first.output[1]
+    assert "memoryPassages" not in json.loads(again.metadata.execution_details)
+    assert [e.text_hash for e in again.output] == [
+        hashlib.sha256(t.encode()).hexdigest() for t in value.texts
+    ]
+
+
+def test_studio_concurrent_replacement_keeps_inflight_snapshot(provider, monkeypatch):
+    install_fake(monkeypatch, [])
+    studio = StudioEmbeddings(provider, provider.repository / "a", PassageCache())
+    other = replace(studio, project=provider.repository / "b")
+    first = embed(studio)
+    original = provider.embed
+
+    async def switch(value, context):
+        if len(value.texts) == 1:
+            second = await other.embed(request(("query: b", "passage: b")), context)
+            assert second.output[1].text_hash != first.output[1].text_hash
+        return await original(value, context)
+
+    monkeypatch.setattr(provider, "embed", switch)
+    assert embed(studio).output == first.output
+    assert "memoryPassages" not in json.loads(embed(studio).metadata.execution_details)
 
 
 def test_warm_cache_skips_inference_but_still_verifies_assets(provider, monkeypatch):

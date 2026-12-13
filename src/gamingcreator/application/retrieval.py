@@ -2552,11 +2552,13 @@ async def _search_documents(
             raise _fail("retrieval.embedding_invalid", "模型返回的向量空间、数量或文本关联不一致。")
         metadata = embedding_result.metadata
         document_embeddings = embeddings[1 : 1 + len(documents)]
-        event_embeddings = tuple(
-            replace(embedding, subject_id=document.event_id)
-            for document, embedding in zip(documents, document_embeddings, strict=True)
-            if document.event_id is not None
-        )
+        # Only single-run searches persist event embeddings.
+        if not namespace:
+            event_embeddings = tuple(
+                replace(embedding, subject_id=document.event_id)
+                for document, embedding in zip(documents, document_embeddings, strict=True)
+                if document.event_id is not None
+            )
         similarities = {
             document.identifier: _cosine(embeddings[0], embedding)
             for document, embedding in zip(documents, document_embeddings, strict=True)
