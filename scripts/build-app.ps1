@@ -1,7 +1,8 @@
 param(
   [string]$Output = '',
   [switch]$Smoke,
-  [long]$MaxBytes = 1610612736
+  [long]$MaxBytes = 1610612736,
+  [ValidateRange(1, 600000)][int]$SmokeTimeoutMilliseconds = 120000
 )
 # Assembles a self-contained portable app folder (default dist\GamingCreator, ignored by git):
 # bundled Python, runtime packages without developer tools, the program installed as a normal
@@ -103,30 +104,14 @@ try {
   if ($bytes -gt $MaxBytes) { throw "App folder is $bytes bytes, above the $MaxBytes limit." }
   $version = (Select-String -LiteralPath (Join-Path $repositoryRoot 'pyproject.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
   $commit = (& git -C $repositoryRoot rev-parse HEAD 2>$null)
-  Write-Marker @{ schemaVersion = 'gamingcreator-app-v1'; builtAt = (Get-Date).ToUniversalTime().ToString('o'); bytes = $bytes; version = $version; commit = "$commit".Trim() }
-  Write-Host ("Built {0} ({1:N0} MB)" -f $Output, ($bytes / 1MB))
   Show-LicenseVisibility $Output
+  if ($Smoke) {
+    & (Join-Path $PSScriptRoot 'app-smoke.ps1') -AppRoot $Output -TimeoutMilliseconds $SmokeTimeoutMilliseconds
+  }
+  # Keep the incomplete marker until all requested checks have actually passed.
+  Write-Marker @{ schemaVersion = 'gamingcreator-app-v1'; builtAt = (Get-Date).ToUniversalTime().ToString('o'); bytes = $bytes; version = $version; commit = "$commit".Trim(); smokePassed = [bool]$Smoke }
+  Write-Host ("Built {0} ({1:N0} MB)" -f $Output, ($bytes / 1MB))
 } catch {
   if ($created) { Remove-Item -LiteralPath $Output -Recurse -Force -ErrorAction SilentlyContinue } else { Remove-ProgramParts }
   throw
-}
-if ($Smoke) {
-  $exe = Join-Path $Output 'desktop/bin/GamingCreator.exe'
-  $info = New-Object System.Diagnostics.ProcessStartInfo $exe, '--smoke'
-  $info.UseShellExecute = $false
-  $info.RedirectStandardOutput = $true
-  $info.RedirectStandardError = $true
-  $info.EnvironmentVariables.Remove('PYTHONPATH')
-  $process = [System.Diagnostics.Process]::Start($info)
-  # Read both pipes concurrently so a full stderr pipe or a hung app cannot block the timeout.
-  $outTask = $process.StandardOutput.ReadToEndAsync()
-  $errTask = $process.StandardError.ReadToEndAsync()
-  if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Packaged app smoke test timed out.' }
-  $stdout = $outTask.Result
-  $stderr = $errTask.Result
-  if ($process.ExitCode -ne 0 -or $stdout -notmatch 'READY http://127\.0\.0\.1:\d+/studio') {
-    throw "Packaged app smoke test failed (exit $($process.ExitCode)): $stdout $stderr"
-  }
-  Write-Host ("Smoke " + $stdout.Trim())
-  Show-LicenseVisibility $Output
 }

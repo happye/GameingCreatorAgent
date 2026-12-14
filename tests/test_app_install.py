@@ -338,3 +338,21 @@ def test_upgrade_without_flag_keeps_recorded_shortcut(tmp_path):
     assert result.returncode == 0, result.stderr
     assert link.is_file()
     assert receipt(destination)["startMenuShortcut"] == recorded
+
+
+def test_failed_smoke_restores_program_receipt_and_kept_data(tmp_path):
+    destination = tmp_path / "installed"
+    first = build(tmp_path / "first", "one")
+    second = build(tmp_path / "second", "two")
+    assert run("-Source", str(first), "-Destination", str(destination)).returncode == 0
+    original = (destination / ".gamingcreator-install.json").read_bytes()
+    note = destination / ".cache/keep.txt"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("saved", encoding="utf-8")
+    # The fixture launcher is text, not an executable. The old installation must survive.
+    failed = run("-Source", str(second), "-Destination", str(destination), "-Smoke")
+    assert failed.returncode != 0
+    assert (destination / ".gamingcreator-install.json").read_bytes() == original
+    assert (destination / "desktop/bin/GamingCreator.txt").read_text() == "one"
+    assert note.read_text() == "saved"
+    assert siblings(destination) == []

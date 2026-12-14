@@ -4,7 +4,8 @@ param(
   [switch]$Uninstall,
   [switch]$Smoke,
   [switch]$StartMenuShortcut,
-  [string]$ShortcutDirectory = ''
+  [string]$ShortcutDirectory = '',
+  [ValidateRange(1, 600000)][int]$SmokeTimeoutMilliseconds = 120000
 )
 # Installs, upgrades or uninstalls the portable app built by build-app.ps1, per user, with no
 # registry or system change. A Start Menu shortcut is created only when -StartMenuShortcut is
@@ -234,25 +235,6 @@ try {
     Move-Entry (Join-Path $staging $part) $current
     $placed.Add($part)
   }
-  $shortcutPath = $null
-  if ($StartMenuShortcut) {
-    $shortcutPath = New-StartMenuShortcut $Destination (Join-Path (Get-ShortcutDirectory) $shortcutFileName)
-  } elseif ($preservedShortcut) {
-    $shortcutPath = $preservedShortcut
-  }
-  $receipt = [ordered]@{
-    schemaVersion = 'gamingcreator-install-v1'
-    installedAt = (Get-Date).ToUniversalTime().ToString('o')
-    source = $Source
-    builtAt = $built.builtAt
-    version = $built.version
-    commit = $built.commit
-    upgradedFrom = if ($installed) { [ordered]@{ builtAt = $installed.builtAt; version = $installed.version; commit = $installed.commit } } else { $null }
-    startMenuShortcut = $shortcutPath
-  }
-  [IO.File]::WriteAllText((Join-Path $Destination $receiptName), ($receipt | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
-  Remove-Item -LiteralPath (Join-Path $Destination $dataMarker) -Force -ErrorAction SilentlyContinue
-  
   # After the swap, point the venv at this destination's bundled interpreter (not the build folder).
   $manifest = Get-Content -Raw -Encoding UTF8 (Join-Path $Destination 'toolchain.json') | ConvertFrom-Json
   $runtime = Join-Path $Destination ('.tools/python/' + $manifest.python.request)
@@ -265,6 +247,39 @@ try {
   }
   [IO.File]::WriteAllLines($config, [string[]]@($lines | Where-Object { $null -ne $_ }), (New-Object System.Text.UTF8Encoding $false))
 
+  # Do not replace the previous receipt or touch shortcuts until the copy starts.
+  Show-LicenseVisibility $Destination
+  if ($Smoke) {
+    & (Join-Path $PSScriptRoot 'app-smoke.ps1') -AppRoot $Destination -TimeoutMilliseconds $SmokeTimeoutMilliseconds
+  }
+  $shortcutPath = $preservedShortcut
+  if ($StartMenuShortcut) {
+    $shortcutPath = Join-Path (Get-ShortcutDirectory) $shortcutFileName
+  }
+  $receipt = [ordered]@{
+    schemaVersion = 'gamingcreator-install-v1'
+    installedAt = (Get-Date).ToUniversalTime().ToString('o')
+    source = $Source
+    builtAt = $built.builtAt
+    version = $built.version
+    commit = $built.commit
+    upgradedFrom = if ($installed) { [ordered]@{ builtAt = $installed.builtAt; version = $installed.version; commit = $installed.commit } } else { $null }
+    smokePassed = [bool]$Smoke
+    startMenuShortcut = $shortcutPath
+  }
+  $stagedReceipt = Join-Path $staging $receiptName
+  $currentReceipt = Join-Path $Destination $receiptName
+  [IO.File]::WriteAllText($stagedReceipt, ($receipt | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
+  if (Test-Path -LiteralPath $currentReceipt) {
+    Move-Entry $currentReceipt (Join-Path $previous $receiptName)
+    $moved.Add($receiptName)
+  }
+  Move-Entry $stagedReceipt $currentReceipt
+  $placed.Add($receiptName)
+  if ($StartMenuShortcut) {
+    $null = New-StartMenuShortcut $Destination $shortcutPath
+  }
+  Remove-Item -LiteralPath (Join-Path $Destination $dataMarker) -Force -ErrorAction SilentlyContinue
   $succeeded = $true
 } catch {
   # Put the previous program back exactly as it was; the user's data was never moved.
@@ -272,7 +287,16 @@ try {
   foreach ($part in $moved) {
     try { Move-Entry (Join-Path $previous $part) (Join-Path $Destination $part) } catch { Write-Warning "Could not restore $part; it is kept in $previous." }
   }
-  if ($created) { Remove-Item -LiteralPath $Destination -Recurse -Force -ErrorAction SilentlyContinue }
+  # The launcher may already have created a log or the user may have added data.
+  # Never recursively remove an install root, even on a failed first launch.
+  if (-not $installed -and (Test-Path -LiteralPath $Destination)) {
+    if (-not @(Get-ChildItem -LiteralPath $Destination -Force).Count) {
+      if ($created) { [IO.Directory]::Delete($Destination, $false) }
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $Destination $dataMarker))) {
+      $note = @{ schemaVersion = 'gamingcreator-data-v1'; kept = @(User-Entries $Destination) }
+      [IO.File]::WriteAllText((Join-Path $Destination $dataMarker), ($note | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+    }
+  }
   throw
 } finally {
   if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
@@ -282,26 +306,6 @@ try {
 }
 $verb = if ($installed) { 'Upgraded' } else { 'Installed' }
 Write-Host ("{0} Gaming Creator in {1}. Start it with {2}" -f $verb, $Destination, (Join-Path $Destination 'desktop\bin\GamingCreator.exe'))
-Show-LicenseVisibility $Destination
 if ($StartMenuShortcut) {
   Write-Host ("Start Menu shortcut: {0}" -f (Join-Path (Get-ShortcutDirectory) $shortcutFileName))
-}
-if ($Smoke) {
-  $info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $Destination 'desktop/bin/GamingCreator.exe'), '--smoke'
-  $info.UseShellExecute = $false
-  $info.RedirectStandardOutput = $true
-  $info.RedirectStandardError = $true
-  $info.EnvironmentVariables.Remove('PYTHONPATH')
-  $process = [System.Diagnostics.Process]::Start($info)
-  # Read both pipes concurrently so a full stderr pipe or a hung app cannot block the timeout.
-  $outTask = $process.StandardOutput.ReadToEndAsync()
-  $errTask = $process.StandardError.ReadToEndAsync()
-  if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Installed app smoke test timed out.' }
-  $stdout = $outTask.Result
-  $stderr = $errTask.Result
-  if ($process.ExitCode -ne 0 -or $stdout -notmatch 'READY http://127\.0\.0\.1:\d+/studio') {
-    throw "Installed app smoke test failed (exit $($process.ExitCode)): $stdout $stderr"
-  }
-  Write-Host ("Smoke " + $stdout.Trim())
-  Show-LicenseVisibility $Destination
 }
