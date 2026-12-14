@@ -443,12 +443,13 @@ window.PROGRESS_DATA = {
    "evidence": [
     "docs/exec-plans/sprint-studio-workbench.md",
     "2026-11-22: Studio Assets sentence search preserves the local hybrid ranking. Real Comic Stars 3V3 query returned eight ranked hits; the first opened the exact source event and entered the clip basket. No analysis calls or new reservations.",
+    "docs/exec-plans/evidence/e4-retrieval-20261214.json",
     "2026-12-14 · test02 两组对照各 40 次，连续检索复用向量时完整候选和得分不变。复用同次核验的候选视图，搜索期间原片或证据变动时保留不可用槽。",
     "2026-12-13 · 跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
    "done": "跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。同源多版按所选版本定位，切换版本提示重查。首屏复用已核验命中，连续搜索可复用同版向量并查看耗时明细。",
-   "todo": "独立时间标注和规模测试待做。固定十槽人评见 P015。",
+   "todo": "模拟 2 万事件热查询中位 1.27 秒，未到 0.5 秒。待长库实测和独立时间标注。固定十槽人评见 P015。",
    "updated": "2026-12-14",
    "sprints": [
     "sprint-studio-workbench"
@@ -3006,7 +3007,7 @@ window.PROGRESS_DATA = {
  "now": [
   "按用户要求优先推进工作板 B 组 P012–P018。入口为 Studio → 更多 → 视频检索验收单，另有[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。验收与实现分开，J2 仍待独立人工打分。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
-  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。真实模型引文、独立时间标注和规模测试尚待验证。",
+  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。模拟 2 万事件与 5 千句对白按时间匹配，热检索中位 1.27 秒，未达 0.5 秒。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [

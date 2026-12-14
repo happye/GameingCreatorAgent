@@ -1,0 +1,447 @@
+{
+  "baselineCommit": "868d3b4",
+  "scope": "Synthetic loaded timelines, fixed 384D vectors. Excludes source verification, SQLite, model and UI. One baseline warm sample only.",
+  "before": [
+    {
+      "events": 1000,
+      "transcripts": 250,
+      "docsSha256": "a0096093bfffe7fea93f958703f080d04f78aa78d6c621967f213ede075f05d7",
+      "hitsSha256": "fd0b4c2a4b19dfac2aa8e769ae6b60ece031de8b08b2bc78d842c266e9ce5975",
+      "hits": 6,
+      "firstProjectionMs": 73.739,
+      "firstHybridMs": 175.556,
+      "warmHybrid": {
+        "p50Ms": 121.957,
+        "p95Ms": 121.957
+      },
+      "repeats": 1
+    },
+    {
+      "events": 20000,
+      "transcripts": 5000,
+      "docsSha256": "bfd04884a9429cae4f2300b36972416364b8e218345d1863f711154c9991da83",
+      "hitsSha256": "10cd894bd2cf5cffde8e0b41ae72950f6862b9bc87993d0a57e9c500b23d48e1",
+      "hits": 10,
+      "firstProjectionMs": 31455.518,
+      "firstHybridMs": 33025.732,
+      "warmHybrid": {
+        "p50Ms": 25189.814,
+        "p95Ms": 25189.814
+      },
+      "repeats": 1
+    }
+  ],
+  "after": [
+    {
+      "events": 1000,
+      "transcripts": 250,
+      "docsSha256": "a0096093bfffe7fea93f958703f080d04f78aa78d6c621967f213ede075f05d7",
+      "hitsSha256": "fd0b4c2a4b19dfac2aa8e769ae6b60ece031de8b08b2bc78d842c266e9ce5975",
+      "hits": 6,
+      "firstProjectionMs": 6.549,
+      "firstHybridMs": 101.888,
+      "warmHybrid": {
+        "p50Ms": 56.41,
+        "p95Ms": 57.605
+      },
+      "repeats": 5
+    },
+    {
+      "events": 20000,
+      "transcripts": 5000,
+      "docsSha256": "bfd04884a9429cae4f2300b36972416364b8e218345d1863f711154c9991da83",
+      "hitsSha256": "10cd894bd2cf5cffde8e0b41ae72950f6862b9bc87993d0a57e9c500b23d48e1",
+      "hits": 10,
+      "firstProjectionMs": 190.533,
+      "firstHybridMs": 1943.564,
+      "warmHybrid": {
+        "p50Ms": 1266.192,
+        "p95Ms": 1297.471
+      },
+      "repeats": 5
+    }
+  ],
+  "rankProbe": {
+    "schemaVersion": "e4-paired-v1",
+    "seed": 20261214,
+    "numpy": "2.5.3",
+    "repeats": 20,
+    "dimension": 384,
+    "synthetic": true,
+    "results": [
+      {
+        "rows": 1000,
+        "scalarConstructionAndCosineMs": 73.819,
+        "dtype": "float32",
+        "matrixBytes": 1536000,
+        "scoresBytes": 4000,
+        "fileBytes": 1536128,
+        "rebuildMs": 3.006,
+        "updateOneRowFlushMs": 0.654,
+        "reopenScan": {
+          "p50Ms": 1.681,
+          "p95Ms": 2.491
+        },
+        "residentScan": {
+          "p50Ms": 0.084,
+          "p95Ms": 0.124
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 0.141,
+          "p95Ms": 0.248
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.484185790407878e-08,
+          "rankMismatches": 2,
+          "firstEligible": [
+            100,
+            101,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": false
+        }
+      },
+      {
+        "rows": 1000,
+        "scalarConstructionAndCosineMs": 73.819,
+        "dtype": "float64",
+        "matrixBytes": 3072000,
+        "scoresBytes": 8000,
+        "fileBytes": 3072128,
+        "rebuildMs": 2.892,
+        "updateOneRowFlushMs": 1.116,
+        "reopenScan": {
+          "p50Ms": 2.479,
+          "p95Ms": 3.873
+        },
+        "residentScan": {
+          "p50Ms": 0.217,
+          "p95Ms": 0.417
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 0.277,
+          "p95Ms": 0.479
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.7755575615628914e-17,
+          "rankMismatches": 0,
+          "firstEligible": [
+            101,
+            100,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": true
+        }
+      },
+      {
+        "rows": 10000,
+        "scalarConstructionAndCosineMs": 748.857,
+        "dtype": "float32",
+        "matrixBytes": 15360000,
+        "scoresBytes": 40000,
+        "fileBytes": 15360128,
+        "rebuildMs": 14.803,
+        "updateOneRowFlushMs": 5.781,
+        "reopenScan": {
+          "p50Ms": 8.59,
+          "p95Ms": 9.082
+        },
+        "residentScan": {
+          "p50Ms": 1.762,
+          "p95Ms": 2.087
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 2.504,
+          "p95Ms": 2.765
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.484185790407878e-08,
+          "rankMismatches": 2,
+          "firstEligible": [
+            100,
+            101,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": false
+        }
+      },
+      {
+        "rows": 10000,
+        "scalarConstructionAndCosineMs": 748.857,
+        "dtype": "float64",
+        "matrixBytes": 30720000,
+        "scoresBytes": 80000,
+        "fileBytes": 30720128,
+        "rebuildMs": 32.195,
+        "updateOneRowFlushMs": 5.125,
+        "reopenScan": {
+          "p50Ms": 16.95,
+          "p95Ms": 20.565
+        },
+        "residentScan": {
+          "p50Ms": 3.862,
+          "p95Ms": 4.433
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 4.603,
+          "p95Ms": 5.283
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.7755575615628914e-17,
+          "rankMismatches": 0,
+          "firstEligible": [
+            101,
+            100,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": true
+        }
+      },
+      {
+        "rows": 20000,
+        "scalarConstructionAndCosineMs": 1473.034,
+        "dtype": "float32",
+        "matrixBytes": 30720000,
+        "scoresBytes": 80000,
+        "fileBytes": 30720128,
+        "rebuildMs": 37.732,
+        "updateOneRowFlushMs": 0.592,
+        "reopenScan": {
+          "p50Ms": 16.385,
+          "p95Ms": 17.142
+        },
+        "residentScan": {
+          "p50Ms": 3.853,
+          "p95Ms": 4.462
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 5.288,
+          "p95Ms": 5.843
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.484185790407878e-08,
+          "rankMismatches": 6,
+          "firstEligible": [
+            100,
+            101,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": false
+        }
+      },
+      {
+        "rows": 20000,
+        "scalarConstructionAndCosineMs": 1473.034,
+        "dtype": "float64",
+        "matrixBytes": 61440000,
+        "scoresBytes": 160000,
+        "fileBytes": 61440128,
+        "rebuildMs": 53.224,
+        "updateOneRowFlushMs": 1.253,
+        "reopenScan": {
+          "p50Ms": 31.211,
+          "p95Ms": 35.736
+        },
+        "residentScan": {
+          "p50Ms": 7.637,
+          "p95Ms": 8.716
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 9.184,
+          "p95Ms": 10.089
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.7755575615628914e-17,
+          "rankMismatches": 0,
+          "firstEligible": [
+            101,
+            100,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": true
+        }
+      },
+      {
+        "rows": 50000,
+        "scalarConstructionAndCosineMs": 3841.786,
+        "dtype": "float32",
+        "matrixBytes": 76800000,
+        "scoresBytes": 200000,
+        "fileBytes": 76800128,
+        "rebuildMs": 110.606,
+        "updateOneRowFlushMs": 0.949,
+        "reopenScan": {
+          "p50Ms": 38.852,
+          "p95Ms": 42.133
+        },
+        "residentScan": {
+          "p50Ms": 9.516,
+          "p95Ms": 10.721
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 13.718,
+          "p95Ms": 15.195
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.484185790407878e-08,
+          "rankMismatches": 26,
+          "firstEligible": [
+            100,
+            101,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": false
+        }
+      },
+      {
+        "rows": 50000,
+        "scalarConstructionAndCosineMs": 3841.786,
+        "dtype": "float64",
+        "matrixBytes": 153600000,
+        "scoresBytes": 400000,
+        "fileBytes": 153600128,
+        "rebuildMs": 140.249,
+        "updateOneRowFlushMs": 1.528,
+        "reopenScan": {
+          "p50Ms": 79.132,
+          "p95Ms": 85.889
+        },
+        "residentScan": {
+          "p50Ms": 19.949,
+          "p95Ms": 21.568
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 24.185,
+          "p95Ms": 26.844
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.7755575615628914e-17,
+          "rankMismatches": 0,
+          "firstEligible": [
+            101,
+            100,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": true
+        }
+      },
+      {
+        "rows": 100000,
+        "scalarConstructionAndCosineMs": 7712.372,
+        "dtype": "float32",
+        "matrixBytes": 153600000,
+        "scoresBytes": 400000,
+        "fileBytes": 153600128,
+        "rebuildMs": 221.513,
+        "updateOneRowFlushMs": 1.541,
+        "reopenScan": {
+          "p50Ms": 79.359,
+          "p95Ms": 84.941
+        },
+        "residentScan": {
+          "p50Ms": 20.147,
+          "p95Ms": 21.407
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 29.083,
+          "p95Ms": 32.217
+        },
+        "equivalence": {
+          "maxAbsDelta": 2.484185790407878e-08,
+          "rankMismatches": 68,
+          "firstEligible": [
+            100,
+            101,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": false
+        }
+      },
+      {
+        "rows": 100000,
+        "scalarConstructionAndCosineMs": 7712.372,
+        "dtype": "float64",
+        "matrixBytes": 307200000,
+        "scoresBytes": 800000,
+        "fileBytes": 307200128,
+        "rebuildMs": 302.868,
+        "updateOneRowFlushMs": 3.189,
+        "reopenScan": {
+          "p50Ms": 159.972,
+          "p95Ms": 168.751
+        },
+        "residentScan": {
+          "p50Ms": 40.618,
+          "p95Ms": 43.655
+        },
+        "residentScanWithOrdering": {
+          "p50Ms": 49.721,
+          "p95Ms": 53.509
+        },
+        "equivalence": {
+          "maxAbsDelta": 5.551115123125783e-17,
+          "rankMismatches": 0,
+          "firstEligible": [
+            101,
+            100,
+            102,
+            103
+          ],
+          "exactTieStable": true,
+          "passed": true
+        }
+      }
+    ],
+    "scope": "One fixed query. Reopen uses OS cache. Array bytes exclude process overhead. No full query or media IO."
+  },
+  "realStudio": [
+    {
+      "query": "攻击",
+      "ms": 1491,
+      "digest": "98f1c3958ce02d0a1a1e6eacd678a0081fd7625686d95bfca44ba4df1ccc2c8d",
+      "hits": 10
+    },
+    {
+      "query": "跳跃",
+      "ms": 1012,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "hits": 0
+    },
+    {
+      "query": "采集",
+      "ms": 824,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "hits": 0
+    },
+    {
+      "query": "换装",
+      "ms": 921,
+      "digest": "384a237b00b5216f3beee7fc5e2840a562dfeeca49855514ed2aa607730b20b5",
+      "hits": 10
+    },
+    {
+      "query": "打开背包",
+      "ms": 928,
+      "digest": "40120a0e5ebc225bf1967b81b636f6b8fdb90256b8f799b6663c308f54c197dd",
+      "hits": 10
+    }
+  ]
+}

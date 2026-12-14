@@ -6,6 +6,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
@@ -1976,6 +1977,37 @@ def _evidence_overlaps(evidence: EvidenceReference, interval: SourceRange) -> bo
     )
 
 
+def _interval_matches(
+    left: Sequence[SourceInstant | SourceRange], right: Sequence[SourceInstant | SourceRange]
+) -> dict[int, list[int]]:
+    """Report intersecting pairs, keeping the original right-side order."""
+    if not left or not right:
+        return {}
+    edges: list[tuple[int, bool, int, int]] = []
+    for side, intervals in enumerate((left, right)):
+        for index, interval in enumerate(intervals):
+            if isinstance(interval, SourceInstant):
+                start, end = interval.time_us, interval.time_us + 1
+            else:
+                start, end = interval.start_us, interval.end_us
+            edges.append((start, True, side, index))
+            edges.append((end, False, side, index))
+    # End before start at a shared boundary: source intervals are half-open.
+    active: tuple[set[int], set[int]] = (set(), set())
+    matches: dict[int, list[int]] = {}
+    for _, opening, side, index in sorted(edges):
+        if not opening:
+            active[side].remove(index)
+            continue
+        for other in active[1 - side]:
+            i, j = (other, index) if side else (index, other)
+            matches.setdefault(i, []).append(j)
+        active[side].add(index)
+    for indices in matches.values():
+        indices.sort()
+    return matches
+
+
 def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
     run, asset = timeline.run, timeline.run.asset
     refuse_unsearchable_run(run)
@@ -1995,9 +2027,12 @@ def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
             or segment.source_range.duration_us != asset.duration_us
         ):
             raise _fail("retrieval.timeline_invalid", "转录与源媒体关联不一致。")
+    speech = [segment.source_range for segment in timeline.transcripts]
+    matches = _interval_matches([event.source_range for event in timeline.events], speech)
+    covered: set[int] = set()
     documents = []
     seen = set()
-    for event in timeline.events:
+    for event_index, event in enumerate(timeline.events):
         if (
             event.run_id != run.run_id
             or event.media_id != asset.media_id
@@ -2012,11 +2047,12 @@ def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
         ):
             raise _fail("retrieval.timeline_invalid", "事件区间、标识或证据关联无效。")
         seen.add(event.event_id)
-        transcripts = tuple(
-            segment.text
-            for segment in timeline.transcripts
-            if _overlap(segment.source_range, event.source_range) > 0
-        )
+        indices = matches.pop(event_index, [])
+        transcripts = tuple(timeline.transcripts[i].text for i in indices)
+        # Suppress an independent speech hit only if one event covers at least half.
+        for i in indices:
+            if 2 * _overlap(speech[i], event.source_range) >= speech[i].end_us - speech[i].start_us:
+                covered.add(i)
         positive_parts = (*display_facts(event.observable_facts), *transcripts)
         positive_text = "\n".join(positive_parts).strip()
         text = "\n".join((*positive_parts, *event.mechanic_tags)).strip()
@@ -2036,20 +2072,24 @@ def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
                     positive_text=positive_text,
                 )
             )
-    for segment in timeline.transcripts:
-        if not segment.text.strip() or any(
-            _overlap(segment.source_range, event.source_range)
-            >= (segment.source_range.end_us - segment.source_range.start_us) / 2
-            for event in timeline.events
-        ):
-            continue
-        references = tuple(
-            sorted(
-                item.evidence_id
-                for item in timeline.evidence
-                if item.kind == "audio" and _evidence_overlaps(item, segment.source_range)
-            )
-        )
+    documents.extend(_standalone_speech(timeline, covered))
+    return tuple(sorted(documents, key=lambda item: (item.source_range.start_us, item.identifier)))
+
+
+def _standalone_speech(timeline: StoredTimeline, covered: set[int]) -> list[_Document]:
+    run, asset = timeline.run, timeline.run.asset
+    documents = []
+    standalone = [
+        segment
+        for index, segment in enumerate(timeline.transcripts)
+        if index not in covered and segment.text.strip()
+    ]
+    audio = [item for item in timeline.evidence if item.kind == "audio"] if standalone else []
+    links = _interval_matches(
+        [segment.source_range for segment in standalone], [item.source_time for item in audio]
+    )
+    for index, segment in enumerate(standalone):
+        references = tuple(sorted(audio[i].evidence_id for i in links.get(index, ())))
         if not references:
             continue
         text_hash = hashlib.sha256(segment.text.encode("utf-8")).hexdigest()
@@ -2071,7 +2111,7 @@ def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
                 positive_text=segment.text,
             )
         )
-    return tuple(sorted(documents, key=lambda item: (item.source_range.start_us, item.identifier)))
+    return documents
 
 
 def candidate_sources(timeline: StoredTimeline) -> tuple[CandidateSource, ...]:

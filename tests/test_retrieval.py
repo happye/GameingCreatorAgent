@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import random
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
@@ -17,6 +18,8 @@ from gamingcreator.application.providers import (
 )
 from gamingcreator.application.retrieval import (
     SearchResult,
+    _documents,
+    _interval_matches,
     assert_search_result_contract,
     search_timeline,
 )
@@ -320,6 +323,51 @@ def test_overlapping_distinct_mechanics_are_not_duplicates():
         event("b", 1, 3, "player chop tree", "chop"),
     )
     assert len(search(timeline(events), "build chop", mode="lexical").candidates) == 2
+
+
+def test_interval_matches_keep_input_order_and_exact_half_open_boundaries():
+    rng = random.Random(20261214)
+    for _ in range(25):
+        left = [SourceRange(i, rng.randint(i + 1, 50), 50) for i in rng.choices(range(49), k=38)]
+        right = [
+            SourceInstant(i, 50) if i % 3 == 0 else SourceRange(i, rng.randint(i + 1, 50), 50)
+            for i in rng.choices(range(49), k=41)
+        ]
+        actual = _interval_matches(left, right)
+        for index, interval in enumerate(left):
+            expected = [
+                j
+                for j, other in enumerate(right)
+                if (
+                    interval.start_us <= other.time_us < interval.end_us
+                    if isinstance(other, SourceInstant)
+                    else interval.start_us < other.end_us and interval.end_us > other.start_us
+                )
+            ]
+            assert actual.get(index, []) == expected
+    assert not _interval_matches([], right) and not _interval_matches(left, [])
+
+
+def test_dialogue_join_keeps_text_order_and_requires_half_in_one_event():
+    events = (event("b", 3, 4, "第二段", "b"), event("a", 0, 1, "第一段", "a"))
+    segments = tuple(
+        TranscriptSegment("media", SourceRange(start, end, 10_000_000), text)
+        for start, end, text in [
+            (1_000_000, 3_000_000, "仅接触边界"),
+            (500_000, 1_500_000, "正好半句"),
+            (0, 4_000_000, "两段各四分之一"),
+            (0, 2_000_001, "少半微秒"),
+        ]
+    )
+    docs = _documents(timeline(events, segments))
+    by_event = {doc.event_id: doc.positive_text for doc in docs if doc.event_id}
+    assert by_event["a"].splitlines() == ["第一段", "正好半句", "两段各四分之一", "少半微秒"]
+    assert by_event["b"].splitlines() == ["第二段", "两段各四分之一"]
+    assert {d.text for d in docs if d.event_id is None} == {
+        "仅接触边界",
+        "两段各四分之一",
+        "少半微秒",
+    }
 
 
 def test_transcript_candidate_has_audio_evidence_and_no_fabricated_event():

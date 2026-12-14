@@ -29,3 +29,15 @@ delivery status.
 选择场景后点「重新演练」，每次点击「执行下一步」推进一项。正常演练只读五个模拟镜头，跳过观察发送，沿用真实剪辑校验器核对草稿。第四步可看到第 5 段的 41–42 秒在第 2 镜以 0.5 倍速播放。取消并刷新后可查看草稿。父版本冲突与额度不足都应停在 2/4。费用未知场景仅调用一次本机假服务，模拟发送后中断，保留模拟预留 ¥0.0084。
 
 每次重新演练创建独立模拟项目。历史记录只读，切回「当前」可继续操作。关闭进程后重开可恢复，数据存于 `.cache/spikes/e2-monitor/`，清除这份演练缓存会失去演练历史。此入口独立于 Studio 的正式任务与账本。
+
+<a id="e4-retrieval"></a>
+
+## E4 retrieval checks
+
+From the repository root with the isolated environment loaded, run
+`python -B scripts/spikes/e4_timeline_scale.py --sizes 1000,20000 --repeats 5`
+and `python -B scripts/spikes/e4_rank_equivalence.py`. Both accept `--output FILE`.
+Compare document and candidate hashes using the same script and Python environment
+on each revision. The first probe uses loaded synthetic timelines and frozen vectors.
+The second isolates scoring, filtering and sorting. A rank mismatch disqualifies
+that precision even when the score delta is small. [Measurements](../../docs/exec-plans/evidence/e4-retrieval-20261214.json).
