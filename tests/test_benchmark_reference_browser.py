@@ -327,3 +327,88 @@ def test_reference_draft_preserves_each_query_without_restoring_signoff(referenc
         expect(page.locator("#status")).to_contain_text("取消载入")
         expect(page.locator("#end-seconds")).to_have_value("1.")
         browser.close()
+
+
+def test_old_signoff_is_bound_to_unchanged_registered_events_and_metadata(reference_page):
+    playwright = pytest.importorskip("playwright.sync_api")
+    path, context, template, assets = reference_page
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(path.as_uri())
+        expect = playwright.expect
+        record = deepcopy(template)
+        record["plan"]["labelVersion"] = "test-only"
+        record["plan"]["humanReferences"] = {
+            "annotators": ["synthetic-only"],
+            "confirmed": True,
+            "reviewed": True,
+        }
+        upload = {
+            "name": "synthetic.json",
+            "mimeType": "application/json",
+            "buffer": canonical_json(record),
+        }
+        page.locator("#load-record").set_input_files(upload)
+        check = page.locator("#confirmed")
+        reviewed = page.locator("#reviewed")
+        expect(check).to_be_checked()
+        expect(reviewed).to_be_checked()
+        # Navigation, semantically identical input and an invalid add are not edits.
+        page.locator("#query-select").select_option("1")
+        page.locator("#query-select").select_option("0")
+        page.locator("#annotators").fill("synthetic-only ")
+        page.locator("#add-reference").click()
+        expect(check).to_be_checked()
+        expect(reviewed).to_be_checked()
+        for key, value in (
+            ("start-seconds", "0.1"),
+            ("end-seconds", "0.5"),
+            ("event-id", "fixture"),
+            ("event-group", "group"),
+            ("reason", "test only"),
+        ):
+            page.locator("#" + key).fill(value)
+        page.locator("#add-reference").click()
+        expect(page.locator("#reference-list .slot")).to_have_count(1)
+        expect(check).not_to_be_checked()
+        expect(reviewed).not_to_be_checked()
+        page.locator("#clear-fields").click()
+        page.locator("#save-draft").click()
+        before = page.evaluate("localStorage.getItem(localStorage.key(0))")
+        # No pending interval remains: the registered event itself still needs protection.
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.locator("#load-record").set_input_files(upload)
+        expect(page.locator("#status")).to_contain_text("取消载入")
+        expect(page.locator("#reference-list .slot")).to_have_count(1)
+        expect(page.locator("#load-record")).to_have_value("")
+        assert page.evaluate("localStorage.getItem(localStorage.key(0))") == before
+        for selector, value in (
+            ("#label-version", "v2"),
+            ("#annotators", "another synthetic name"),
+            ("#reference-list button", None),
+        ):
+            check.check()
+            reviewed.check()
+            if value is None:
+                page.locator(selector).click()
+            else:
+                page.locator(selector).fill(value)
+            expect(check).not_to_be_checked()
+            expect(reviewed).not_to_be_checked()
+        with page.expect_download() as downloaded:
+            page.locator("#download-record").click()
+        result = validate_reference_record(
+            Path(downloaded.value.path()).read_bytes(), context, assets
+        )
+        assert result["plan"]["humanReferences"] == {
+            "annotators": ["another synthetic name"],
+            "confirmed": False,
+            "reviewed": False,
+        }
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#load-record").set_input_files(upload)
+        expect(check).to_be_checked()
+        expect(reviewed).to_be_checked()
+        expect(page.locator("#label-version")).to_have_value("test-only")
+        browser.close()

@@ -1110,7 +1110,8 @@ def test_legacy_reference_package_filled_record_and_new_page_keep_identity(tmp_p
             downloaded = Path(pending.value.path()).read_bytes()
             assert json.loads(downloaded) == filled
             validate_reference_record(downloaded, identity, case.reference_assets)
-            # An unfilled template stays unfilled after load and download.
+            # Explicitly replace the signed record; the new template must stay unsigned.
+            page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#load-record").set_input_files(
                 {
                     "name": "blank.json",

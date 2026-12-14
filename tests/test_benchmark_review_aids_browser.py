@@ -70,6 +70,8 @@ def test_live_tally_matches_step_eight_scoring_and_never_prefills(tmp_path, widt
                 card.locator('[data-field="grade"]').select_option(grade)
                 card.locator('[data-field="humanEventId"]').select_option(human)
                 card.locator('[data-field="reason"]').fill("Synthetic judgment, never real.")
+            playwright.expect(page.locator("#reviewed")).not_to_be_checked()
+            page.locator("#reviewed").check()
             warning = page.locator('.slot[data-slot="3"] .slot-warning')
             playwright.expect(warning).to_be_visible()
             playwright.expect(warning).to_contain_text("第1位")
@@ -100,11 +102,22 @@ def test_live_tally_matches_step_eight_scoring_and_never_prefills(tmp_path, widt
             # An explicit record import must not silently overwrite an unfinished draft.
             page.locator("#save-draft").click()
             page.locator("textarea").first.fill("导入前的本机草稿")
+            playwright.expect(page.locator("#reviewed")).not_to_be_checked()
+            # This form cannot validate yet, but cancellation must preserve the partial edit.
+            page.locator("#recordedOn").fill("")
             previous = page.evaluate("localStorage.getItem(localStorage.key(0))")
-            # Reloading the saved record restores the same counts.
-            page.locator("#load-record").set_input_files(
-                {"name": "saved.json", "mimeType": "application/json", "buffer": saved}
-            )
+            upload = {"name": "saved.json", "mimeType": "application/json", "buffer": saved}
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.locator("#load-record").set_input_files(upload)
+            playwright.expect(page.locator("#status")).to_contain_text("取消载入")
+            playwright.expect(page.locator("textarea").first).to_have_value("导入前的本机草稿")
+            playwright.expect(page.locator("#recordedOn")).to_have_value("")
+            playwright.expect(page.locator("#load-record")).to_have_value("")
+            assert page.evaluate("localStorage.getItem(localStorage.key(0))") == previous
+            # Reloading the exact same file restores only its own recorded status and counts.
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#load-record").set_input_files(upload)
+            playwright.expect(page.locator("#reviewed")).to_be_checked()
             playwright.expect(page.locator("#status")).to_contain_text("已载入")
             playwright.expect(page.locator("#draft-note")).to_contain_text("已暂停自动保存")
             assert page.evaluate("localStorage.getItem(localStorage.key(0))") == previous
@@ -114,6 +127,11 @@ def test_live_tally_matches_step_eight_scoring_and_never_prefills(tmp_path, widt
             assert (
                 page.evaluate("() => document.activeElement.closest('.slot').dataset.slot") == "1"
             )
+            playwright.expect(page.locator("#reviewed")).not_to_be_checked()
+            with page.expect_download() as changed:
+                page.locator("#download-record").click()
+            revised = validate_review(Path(changed.value.path()).read_bytes(), template, context)
+            assert not revised["reviewed"]
             assert not errors
         finally:
             browser.close()

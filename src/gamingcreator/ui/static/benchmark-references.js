@@ -49,7 +49,18 @@
         return result;
     }
     function notify(message) { byId("status").textContent = message; }
-    function edited() { revision += 1; showPending(); drafts.save(); notify("标注已修改，请下载保存。"); }
+    function edited(materialChange = false) {
+        const human = record.plan.humanReferences;
+        const revoked = materialChange && (human.confirmed || human.reviewed);
+        if (revoked) {
+            human.confirmed = human.reviewed = false;
+            byId("confirmed").checked = byId("reviewed").checked = false;
+        }
+        revision += 1;
+        showPending();
+        drafts.save();
+        notify(revoked ? "标注内容已改变，原确认和复核已撤销，请重新核对后再勾选。" : "标注已修改，请下载保存。");
+    }
     function text(value) { return typeof value === "string" && value.trim() && value.length <= 16384; }
     function selectedMedia(index = queryIndex) { return context.media.find((row) => row.id === record.plan.queries[index].sourceId); }
     function seconds(microseconds) { return (microseconds / 1000000).toFixed(6); }
@@ -293,7 +304,7 @@
             const ranges = document.createElement("p"); ranges.textContent = `${event.usableRanges.map((row) => `${seconds(row.startUs)}–${seconds(row.endUs)} 秒`).join("；")} · 动作归组：${event.independenceGroup}`;
             const reason = document.createElement("p"); reason.textContent = event.reason;
             const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "删除这个参考";
-            remove.addEventListener("click", () => { query.referenceEvents = query.referenceEvents.filter((row) => row !== event); acknowledgedOverlap = null; edited(); renderReferences(); });
+            remove.addEventListener("click", () => { query.referenceEvents = query.referenceEvents.filter((row) => row !== event); acknowledgedOverlap = null; edited(true); renderReferences(); });
             card.append(title, ranges, reason, remove); list.append(card);
         }
     }
@@ -415,7 +426,12 @@
         const option = document.createElement("option"); option.value = String(index); option.textContent = `${query.text} · ${selectedMedia(index).path.split(/[\\/]/).pop()}`; option.dataset.label = option.textContent; byId("query-select").append(option);
     }
     byId("query-select").addEventListener("change", () => { switchQuery(); drafts.save(); });
-    for (const id of ["label-version", "annotators", "confirmed", "reviewed"]) byId(id).addEventListener("input", () => { readMetadata(); edited(); });
+    for (const id of ["label-version", "annotators", "confirmed", "reviewed"]) byId(id).addEventListener("input", () => {
+        const {labelVersion, humanReferences} = record.plan;
+        readMetadata();
+        edited(labelVersion !== record.plan.labelVersion
+            || !equal(humanReferences.annotators, record.plan.humanReferences.annotators));
+    });
     for (const id of fieldIds) byId(id).addEventListener("input", fieldEdited);
     byId("clear-fields").onclick = () => {
         fields[queryIndex] = fieldIds.map(() => "");
@@ -454,7 +470,7 @@
                 if (existing.independenceGroup !== group) throw new Error("同一真实事件请保持原动作归组。");
                 existing.usableRanges.push(interval); existing.reason = reason;
             } else query.referenceEvents.push({ humanEventId: eventId, independenceGroup: group, usableRanges: [interval], reason });
-            record = validate(proposed); edited(); renderReferences();
+            record = validate(proposed); edited(true); renderReferences();
         } catch (error) { notify(error.message); }
     });
     const NON_TEXT_INPUTS = new Set(["checkbox", "radio", "file", "button", "submit", "reset", "range", "color"]);
@@ -500,12 +516,16 @@
             if (file.size > 1049600) throw new Error("标注记录过大。");
             const proposed = validate(JSON.parse((await file.text()).replace(/^\uFEFF/, "")));
             if (revision !== expectedRevision || byId("load-record").files[0] !== file) return notify("载入期间标注已变化，保留当前内容；请重新选择记录。");
-            if (fields.some((_, i) => pending(i)) && !confirm("载入会清空各题还未登记的输入，继续吗？")) {
-                byId("load-record").value = "";
+            const human = record.plan.humanReferences;
+            const filled = record.plan.labelVersion || human.annotators.length || human.confirmed || human.reviewed
+                || record.plan.queries.some(query => query.referenceEvents.length);
+            if ((fields.some((_, i) => pending(i)) || (filled && !equal(record, proposed)))
+                && !confirm("载入会替换已有标注、人员和复核状态，并清空未登记的输入，继续吗？")) {
                 return notify("已取消载入，保留当前输入。");
             }
             drafts.pause(); record = proposed; revision += 1; fields = emptyFields(); fillFields(); fillMetadata(); renderReferences(); notify("已有标注已载入；请继续核对原片并下载保存。");
         } catch (error) { notify(`${error.message} 当前标注保持。`); }
+        finally { if (byId("load-record").files[0] === file) byId("load-record").value = ""; }
     });
     fillMetadata(); switchQuery();
 })();

@@ -431,6 +431,18 @@ function validDraftRow(row, index) {
   return [grade, human].every((field, i) => Array.from(field.options).some(opt => !opt.disabled && opt.value === row[i]));
 }
 updateProgress();
+const reviewCheck = document.getElementById("reviewed");
+let signedValues = null;
+function rememberReview() {
+  signedValues = reviewCheck.checked ? currentRecord() : null;
+}
+function revokeChangedReview() {
+  if (reviewCheck.checked && !same(signedValues, currentRecord())) {
+    reviewCheck.checked = false;
+    signedValues = null;
+    status.textContent = "填写内容已改变，原复核已撤销，请重新核对后再勾选。";
+  }
+}
 const drafts = attachLocalDraft({
   draftKey: "gc-review-v1:" + source.draftId, id: source.draftId,
   dirty: () => editRevision > 0,
@@ -445,7 +457,7 @@ const drafts = attachLocalDraft({
       fail("草稿与本次评审不符或内容损坏。");
     document.getElementById("recordedOn").value = draft.date;
     document.getElementById("reviewer").value = draft.reviewer;
-    document.getElementById("reviewed").checked = false;
+    reviewCheck.checked = false; signedValues = null;
     scorable.forEach(({input}, index) => {
       [input.grade.value, input.human.value, input.reason.value] = draft.rows[index];
     });
@@ -457,15 +469,16 @@ const drafts = attachLocalDraft({
 document.addEventListener("input", event => {
   if (event.target.id === "load-record") return;
   editRevision++; refreshTallies(); updateProgress();
-  if (event.target.id !== "reviewed") drafts.save();
+  if (event.target === reviewCheck) rememberReview();
+  else { revokeChangedReview(); drafts.save(); }
 });
 document.addEventListener("change", refreshTallies);
-document.getElementById("reviewed").addEventListener("change", () => { editRevision++; });
-function collect() {
+// Snapshot incomplete fields too. A half-filled score must be protected before it validates.
+function currentRecord() {
   const record = clone(expected);
   record.recordedOn = document.getElementById("recordedOn").value || null;
   record.reviewer = document.getElementById("reviewer").value.trim() || null;
-  record.reviewed = document.getElementById("reviewed").checked;
+  record.reviewed = reviewCheck.checked;
   record.queries.forEach(query => query.slots.forEach(row => {
     const input = controls.get(`${query.queryId}:${row.slot}`);
     if (!input) return;
@@ -473,11 +486,12 @@ function collect() {
     row.humanEventId = input.human.value || null;
     row.reason = input.reason.value.trim() || null;
   }));
-  return validate(record);
+  return record;
 }
 document.getElementById("download-record").addEventListener("click", () => {
   try {
-    const record = collect(), text = JSON.stringify(record, null, 2) + "\n";
+    revokeChangedReview();
+    const record = validate(currentRecord()), text = JSON.stringify(record, null, 2) + "\n";
     if (new TextEncoder().encode(text).length > 4194304) fail("记录不能超过4MiB。");
     const url = URL.createObjectURL(new Blob([text], {type: "application/json;charset=utf-8"}));
     const link = add(document.body, "a"); link.href = url; link.download = "benchmark-review-record.json"; link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -492,13 +506,20 @@ document.getElementById("load-record").addEventListener("change", async event =>
     if (file.size > 4194304) fail("记录不能超过4MiB。");
     const record = validate(strictJson(await file.text()));
     if (token !== loadRevision || edits !== editRevision) fail("载入期间已有新编辑，保留当前填写内容。");
+    const current = currentRecord();
+    if (!same(current, expected) && !same(current, record)
+      && !confirm("载入会替换现有评分、未填完的备注、填写人和复核状态，继续吗？")) {
+      status.textContent = "已取消载入，保留当前填写内容。";
+      return;
+    }
     document.getElementById("recordedOn").value = record.recordedOn || "";
     document.getElementById("reviewer").value = record.reviewer || "";
-    document.getElementById("reviewed").checked = record.reviewed;
+    reviewCheck.checked = record.reviewed;
     record.queries.forEach(query => query.slots.forEach(row => {
       const input = controls.get(`${query.queryId}:${row.slot}`); if (!input) return;
       input.grade.value = row.grade === null ? "" : String(row.grade); input.human.value = row.humanEventId || ""; input.reason.value = row.reason || "";
     }));
+    rememberReview();
     refreshTallies();
     drafts.pause();
     currentSlot = -1; document.getElementById("current-query").textContent = "选择候选后显示查询和位置"; updateProgress();

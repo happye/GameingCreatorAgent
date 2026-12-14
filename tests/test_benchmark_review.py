@@ -556,6 +556,7 @@ def test_local_file_editor_round_trip_and_invalid_record_preserves_input(tmp_pat
             )
             playwright.expect(page.locator("#status")).to_contain_text("无法载入")
             assert page.locator('[data-field="reason"]').first.input_value() == "keep current"
+            page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#load-record").set_input_files(
                 {"name": "valid.json", "mimeType": "application/json", "buffer": data}
             )

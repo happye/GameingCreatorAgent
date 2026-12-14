@@ -472,6 +472,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14: Changes to registered intervals, authors or label version revoke reference declarations. Changes to candidate scores, linked events, reasons, date or reviewer revoke review. Protect unfinished work on import. No real assessment; formal acceptance is still 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-record-confirmation",
     "2026-12-14: On source path replacement clear that recording's declarations and query bindings; preserve questions and other sources. Confirm registration overwrites. Synthetic browser checks only; formal human acceptance remains 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-plan-path",
     "2026-12-14 · 第二步原片标注按查询保留未登记区间和备注，恢复草稿不带入确认或复核，下载仅含已登记区间。见 tests/test_benchmark_reference_browser.py。",
     "2026-12-14 · 第七步支持主动保存、恢复未填齐的本机草稿和待评项定位。下载沿用原记录校验，恢复不代签复核。见 tests/test_benchmark_review_aids_browser.py。",
@@ -479,7 +480,7 @@ window.PROGRESS_DATA = {
     "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "正式八步和日常十槽已联通。更换录像须重选声明和查询归属，覆盖登记草稿需确认。原片标注换题保留输入，第二和第七步均可选本机草稿，判分可跳到下一待评项。日常回看可恢复同版同序判断与漏检，重复事件或相同原片区间只计一次。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。",
+   "done": "正式八步和日常十槽已联通。更换录像须重选声明和查询归属，实质改动撤原确认或复核，三步覆盖异稿前需确认。原片标注换题保留输入，第二和第七步均可选本机草稿，判分可跳到下一待评项。日常回看可恢复同版同序判断与漏检，重复事件或相同原片区间只计一次。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。",
    "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。",
    "updated": "2026-12-14",
    "sprints": []
@@ -3051,7 +3052,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。P053 可续查并等时试换旧稿中镜。P033 分轨音量及原烧录 ASS。P033 附实际音量点及压低设置。P015 换片须重选声明和归属。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。P053 可续查并等时试换旧稿中镜。P033 分轨音量及原烧录 ASS。P033 附实际音量点及压低设置。P015 换片须重选声明和归属。P015 改动撤旧复核。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
