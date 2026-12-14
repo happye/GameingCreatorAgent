@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from zipfile import ZIP_STORED, ZipFile
 
+from gamingcreator.application import timeline_automation
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.timeline_export import (
     ExportGains,
@@ -298,9 +299,34 @@ def _extract_mix(
             "depth": mix.depth,
             "audioMix": chain.audio_mix.to_json(),
             "mixPolicy": receipt.get("mixPolicy"),
+            **(
+                {"narrationMixPolicy": receipt["narration"].get("mixPolicy")}
+                if chain.narration is not None
+                else {}
+            ),
             "narration": chain.narration.to_json() if chain.narration else None,
         },
         styled,
+    )
+
+
+def _automation_document(
+    chain: Chain, mix_record: dict[str, object] | None, include_music: bool
+) -> bytes:
+    if mix_record is None:
+        return b""
+    record = timeline_automation.audio_automation(
+        chain.audio_mix,
+        chain.narration,
+        mix_record,
+        fps=chain.plan.fps,
+        frames=chain.plan.frames,
+        include_music=include_music,
+    )
+    if record is None:
+        return b""
+    return (json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode(
+        "utf-8"
     )
 
 
@@ -344,8 +370,11 @@ def _archive_layers(
         if mix is not None
         else {}
     )
+    automation = _automation_document(chain, mix_record, include_music and dry_music_issue is None)
     media_bytes = sum(path.stat().st_size for path in paths)
-    document_bytes = sum(len(body) for body in (*documents.values(), *mix_documents.values()))
+    document_bytes = len(automation) + sum(
+        len(body) for body in (*documents.values(), *mix_documents.values())
+    )
     if styled is not None:
         document_bytes += len(styled.data)
     if media_bytes > MAX_LAYER_BYTES or document_bytes > _MAX_DOCUMENT_BYTES:
@@ -385,6 +414,14 @@ def _archive_layers(
             for fmt, body in mix_documents.items():
                 archive.writestr("timeline-mix" + _FILES[fmt][0], body)
             archive.write(mix_asset, mix.path)
+        if automation:
+            manifest["audioAutomation"] = {
+                "file": "mix-automation.json",
+                "sha256": hashlib.sha256(automation).hexdigest(),
+                "schemaVersion": timeline_automation.SCHEMA,
+                "importVerified": False,
+            }
+            archive.writestr("mix-automation.json", automation)
         if styled is not None:
             manifest["styledSubtitles"] = styled.record
             archive.writestr("captions.ass", styled.data)

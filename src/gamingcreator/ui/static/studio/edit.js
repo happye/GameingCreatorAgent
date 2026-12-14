@@ -1001,6 +1001,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                         <p class="hint">ZIP 包含三种时间线和每层透明 MOV。解压后如需重链，请选择 layers 文件夹。文字图层可移动和裁切，字样保存在透明素材中。</p>` : null}
                     ${referenceRender ? html`<button class="btn ghost" disabled=${!!timelineReason || timelineBusy} onClick=${() => downloadTimeline("mix")}>下载成片混音交接包</button>
                         <p class="hint">ZIP 同时提供分轨和成片混音两种时间线。配乐勾选只影响分轨；分轨格式无法导出配乐时，混音 WAV 仍保留成片中的声音。</p>
+                        <p class="hint">有音量关键帧或自动压低时另附 mix-automation.json，供对照分轨调整。它不是实测压低曲线，不会自动套用，请勿再对混音 WAV 加效果。</p>
                         <p class="hint">有烧录字幕存档时另附 captions.ass，保留原成片尺寸、样式和时间。请单独导入并核对字体，旧成片不会从 SRT 补造样式。</p>` : null}
                     <p class="hint" role="status" aria-label="时间线下载状态">${timelineReason || timelineMessage || (timelineBusy ? "正在下载…" : "下载当前已保存版本")}</p>
                 </div>

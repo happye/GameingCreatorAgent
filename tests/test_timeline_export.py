@@ -178,7 +178,10 @@ def test_premiere_xmeml_keeps_frames_and_flags_speed():
 
 
 @pytest.mark.parametrize("archived", [True, False])
-def test_mix_bundle_only_includes_receipted_burn_input(revisions, monkeypatch, archived):
+@pytest.mark.parametrize("automated", [True, False])
+def test_mix_bundle_binds_saved_automation_and_burn_input(
+    revisions, monkeypatch, archived, automated
+):
     import hashlib
     from zipfile import ZipFile
 
@@ -191,6 +194,13 @@ def test_mix_bundle_only_includes_receipted_burn_input(revisions, monkeypatch, a
     jobs, root, _ = revisions
     edit = payload(jobs, root)
     edit["subtitleOverrides"] = [{"clipId": edit["clips"][0]["clipId"], "text": "整句"}]
+    if automated:
+        edit["audioMix"] = {
+            "bgm": None,
+            "sourceGainDb": -5.25,
+            "ducking": "off",
+            "sourceEnvelope": [{"frame": 2, "gainDb": -6}, {"frame": 5, "gainDb": -0.25}],
+        }
     child = jobs.submit("revision", edit)["jobId"]
     assert finish(jobs, child)["status"] == "completed"
     saved = load_chain(jobs, child, "hook-first", read_only=True)
@@ -240,6 +250,27 @@ def test_mix_bundle_only_includes_receipted_burn_input(revisions, monkeypatch, a
         manifest = json.loads(archive.read("manifest.json"))
         assert manifest["width"] == 720 and manifest["height"] == 1280
         assert "整句" in archive.read("subtitles.srt").decode()
+        if automated:
+            body = archive.read("mix-automation.json")
+            automation = json.loads(body)
+            assert manifest["audioAutomation"] == {
+                "file": "mix-automation.json",
+                "sha256": hashlib.sha256(body).hexdigest(),
+                "schemaVersion": "gamingcreator-mix-automation-v1",
+                "importVerified": False,
+            }
+            assert automation["sourceEnvelope"]["points"] == edit["audioMix"]["sourceEnvelope"]
+            assert automation["staticGainsDb"]["source"] == -5.25
+            assert automation["referenceMix"] == {
+                "file": "mix-reference.wav",
+                "doNotReapply": True,
+                "sha256": hashlib.sha256(archive.read("mix-reference.wav")).hexdigest(),
+            }
+            assert automation["renderReceiptSha256"] == ref.receipt_sha256
+            assert automation["clock"]["frames"] == saved.plan.frames
+        else:
+            assert "mix-automation.json" not in archive.namelist()
+            assert "audioAutomation" not in manifest
         if archived:
             assert archive.read("captions.ass") == styled
             assert manifest["styledSubtitles"] == {
