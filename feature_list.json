@@ -808,7 +808,7 @@
             "group": "C",
             "name": "剪辑简案预览、按需对照与选用",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
                 "2026-12-14 · 明示成片秒数、帧数和帧率；差异可按需展开，零差异不重复展示。见 docs/exec-plans/studio-feature-connection.md#compare-preview 与 tests/test_studio_edit_browser.py。",
                 "docs/exec-plans/sprint-creation-planner.md",
@@ -823,8 +823,8 @@
             ],
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "逐模式实测来源、时长和主题覆盖，核对未选方案没有渲染或额外调用。",
+            "implementation_status": "delivered",
+            "remaining": "工程流程已核；模板创意效果与主题语义仍待人评，未验发行。",
             "scope_change": "revised",
             "acceptance": "默认一张简案，按需再生成备选。预览片源、入出点、文案和音画安排，对照只列差异。仅选用后制作。",
             "batches": [

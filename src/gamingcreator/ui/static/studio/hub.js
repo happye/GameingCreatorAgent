@@ -33,7 +33,7 @@ export const CAPABILITIES = [
     {id: "P054", stage: "创作规划", name: "按稿找画面", summary: "导入定稿，按实测本机旁白时长逐句选片，缺画面可单独补找。", status: "partial", go: {ws: "edit", focus: "#script-first"}},
     {id: "P019", stage: "创作规划", name: "一句话需求", summary: "一句话转成类型、时长、平台和受众，可再细调。", status: "partial", go: {ws: "edit", focus: "[aria-label='一句话需求']"}},
     {id: "P043", stage: "创作规划", name: "七种创作模式", summary: "玩法展示、活动投稿、攻略、解说、实况精剪、高光、广告。", status: "partial", go: {ws: "edit", focus: "[aria-label='类型']"}},
-    {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "逐套预览剪法和片源，有两套后可对照差异。", status: "partial", go: {ws: "edit", focus: ".proposal-comparison", fallback: ".preview-proposal"}, needs: "先预览两套方案，才能对照差异。"},
+    {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "逐套预览剪法和片源，有两套后可对照差异。", status: "delivered", go: {ws: "edit", focus: ".proposal-comparison", fallback: ".preview-proposal"}, needs: "先预览两套方案，才能对照差异。"},
     {id: "P-DYN", stage: "创作规划", name: "AI 动态策划", summary: "长素材先在本机筛候选，再由 AI 安排主题，预算内自动。", status: "partial", go: {ws: "edit", focus: "[aria-label='AI动态策划']", fallback: ".preview-proposal"}, needs: "先生成可用方案，再展开 AI 动态策划。"},
     {id: "P020", stage: "创作规划", name: "活动规则备忘", summary: "投稿备忘随方案保存，发布页可重开，旧条款继续可查。", status: "delivered", go: {ws: "edit", focus: ".campaign-notes"}, needs: "请先把类型选为活动投稿，再填写可选备忘"},
     {id: "M-MAN", stage: "创作规划", name: "手动选段直接剪辑", summary: "不分析也能标入出点、排序后直接出片。", status: "ready", go: {ws: "assets", focus: "#manual-selection, [aria-controls='manual-selection']"}, needs: "先选中录像"},
