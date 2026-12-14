@@ -681,7 +681,7 @@ def test_crosscut_bridge_stops_if_audio_overlays_captions_or_footage_change(cros
         const {checkProjection} = await import("/assets/studio/crosscut_bridge.js");
         const clips = ["a","b","a"].map((runId,i) => ({
             clipId: "id"+i, eventId:"event"+i, runId, sourceSha256: runId.repeat(64),
-            startUs: i*3000000, endUs: (i+1)*3000000,
+            startUs: i*3000000, endUs: (i+1)*3000000, outputStartFrame: i*90, outputFrames: 90,
             speed:{numerator:1,denominator:1}, transitionIn:{type:"cut",frames:0},
         }));
         const shots = clips.map(clip => ({clip, eventId:clip.eventId, frameUs:clip.startUs+5}));
@@ -797,3 +797,57 @@ def test_recheck_of_saved_frame_does_not_silently_change_witness(crosscut):
     playwright.expect(_confirm(dialog)).to_be_disabled()
     assert state["attempted"] == [0] and not state["posts"]
     assert _crosscut_draft(page) == original
+
+
+def test_crosscut_long_edit_binds_only_unique_window_and_checks_every_other_shot(crosscut):
+    page, _, state = crosscut
+    result = page.evaluate("""async () => {
+        const {trialWindow, requireWindow, checkProjection} = await import("/assets/studio/crosscut_bridge.js");
+        const clips = ["z","a","b","a","z"].map((runId, i) => ({
+            clipId: "id"+i, runId, sourceSha256: runId.repeat(64), eventId: "event"+i,
+            startUs: i*3000000, endUs: (i+1)*3000000, outputStartFrame: i*90, outputFrames: 90,
+            speed: {numerator:i === 0 ? 2 : 1, denominator:1},
+            transitionIn: {type:i === 4 ? "fade" : "cut", frames:i === 4 ? 4 : 0}
+        }));
+        const target = {...clips[2], startUs:500000, endUs:3500000, eventId:"new"};
+        delete target.outputStartFrame; delete target.outputFrames;
+        const next = clips.with(2, target);
+        const shots = next.slice(1,4).map(clip => ({clip, eventId:clip.eventId, frameUs:clip.startUs+5}));
+        const index = trialWindow(clips, shots);
+        const editing = {clips, editor:{versionProtection:["clip:id1"]}, subtitleOverrides:[{clipId:"id3",text:"keep"}]};
+        requireWindow(editing, {"clip:id4":true}, index);
+        const rejection = fn => { try { fn(); return ""; } catch(error) {return error.message;} };
+        const guards = [
+            rejection(() => trialWindow([...clips, ...clips], shots)),
+            rejection(() => requireWindow(editing, {"clip:id2":true}, index)),
+            rejection(() => requireWindow({...editing, subtitleOverrides:[{clipId:"id2",text:""}]}, {}, index)),
+            rejection(() => requireWindow({...editing,clips:clips.with(3, {...clips[3],transitionIn:clips[4].transitionIn})}, {}, index)),
+            rejection(() => requireWindow({...editing,clips:clips.with(1, {...clips[1],speed:clips[0].speed})}, {}, index)),
+        ];
+        const request = {clips:next.map(({clipId,startUs,endUs,speed,transitionIn}) =>
+            ({clipId,startUs,endUs,speed,transitionIn})), insertions:[],
+            replacements:[{targetClipId:"id2",candidateId:"b".repeat(64)}],
+            subtitleOverrides:editing.subtitleOverrides, candidateManifestSha256:"f".repeat(64)};
+        const proposal = {...request,clips:next};
+        checkProjection(request, proposal, shots, clips, index);
+        const mutations = [
+            p=>p.clips[0].runId="a", p=>p.clips[0].sourceSha256="e".repeat(64),
+            p=>p.clips[0].transitionIn.frames++, p=>p.clips[4].speed.denominator++,
+            p=>p.clips[4].eventId="wrong", p=>p.clips[4].endUs--,
+            p=>p.clips[4].clipId="wrong", p=>p.clips.pop(), p=>delete p.insertions,
+            p=>p.clips[4].outputStartFrame++, p=>p.clips[1].outputFrames--, p=>p.clips[2].outputFrames=10,
+            p=>p.insertions.push({newClipId:"bad"}), p=>p.clips[2].eventId="unchanged"
+        ];
+        const rejected = mutations.map(change => rejection(() => {
+            const altered = structuredClone(proposal); change(altered);
+            checkProjection(request, altered, shots, clips, index);
+        }));
+        return {index, guards, rejected};
+    }""")
+    assert result["index"] == 2
+    assert "多个" in result["guards"][0]
+    assert "第 3 镜受保护" in result["guards"][1]
+    assert "第 3 镜有手写或隐藏字幕" in result["guards"][2]
+    assert all("原速" in message for message in result["guards"][3:])
+    assert all("未应用" in message for message in result["rejected"])
+    assert not state["posts"]

@@ -1,4 +1,4 @@
-// Read-only, same-duration middle-shot proposal for a saved A/B/A edit.
+// Read-only, same-duration middle-shot proposal for a unique A/B/A window of a saved edit.
 import * as client from "./api.js";
 import {recheckTrial} from "./crosscut.js";
 import {checkTrial} from "./crosscut_drafts.js";
@@ -20,8 +20,8 @@ function requireEditable(editing, context, locks) {
     if (context.planWorkId != null && context.workId !== context.planWorkId) {
         throw Error("当前作品与已保存的方案不一致。");
     }
-    if (!context.active || editing.status !== "ready" || clips.length !== 3 || base?.planId === "manual") {
-        throw Error("请先打开已保存的三镜方案，不能使用手动方案。");
+    if (!context.active || editing.status !== "ready" || clips.length < 3 || base?.planId === "manual") {
+        throw Error("请先打开至少三镜的已保存方案，不能使用手动方案。");
     }
     if (context.disabled || editing.dirty) throw Error("请先完成当前操作并回到已保存的方案。");
     if (editor.parentJobId !== base.jobId || editor.planId !== base.planId || !digest(editor.expectedParentReceiptSha256)) {
@@ -30,28 +30,47 @@ function requireEditable(editing, context, locks) {
     if (!context.game || context.game !== context.planGame) {
         throw Error("项目与方案的游戏名不同，不能套用试剪。");
     }
-    const target = clips[1].clipId;
+    if (editing.insertions?.length || Object.keys(editing.replacements || {}).length) {
+        throw Error("请先保存已有的插入或换镜操作。");
+    }
+    if (clips.length === 3) requireWindow(editing, locks, 1);
+}
+
+export function requireWindow(editing, locks, index) {
+    const {editor, clips} = editing;
+    const target = clips[index].clipId;
     if (locks["clip:" + target] || editor.versionProtection?.includes("clip:" + target)) {
-        throw Error("第 2 镜受保护，请先明确解除并另存版本。");
+        throw Error(`第 ${index + 1} 镜受保护，请先明确解除并另存版本。`);
     }
     if (editing.subtitleOverrides.some(row => row.clipId === target)) {
-        throw Error("第 2 镜有手写或隐藏字幕，请先核对字幕后另存。");
+        throw Error(`第 ${index + 1} 镜有手写或隐藏字幕，请先核对字幕后另存。`);
     }
-    if (clips.some(row => row.speed.numerator !== row.speed.denominator
-        || row.transitionIn.type !== "cut" || row.transitionIn.frames)) {
-        throw Error("仅支持原速、直接切换的三镜方案。");
+    if (clips.slice(index - 1, index + 2).some(row => row.speed.numerator !== row.speed.denominator)
+        || [clips[index], clips[index + 1]].some(row => row.transitionIn.type !== "cut" || row.transitionIn.frames)) {
+        throw Error("试剪窗口须为原速，替换镜头前后须直接切换。");
     }
 }
 
+// Never use a lock or a preferred position to break a tie between matching windows.
+export function trialWindow(clips, shots) {
+    const middle = shots[1], indices = [];
+    let endpoints = false;
+    for (let i = 1; i + 1 < clips.length; i++) {
+        if (!sameEndpoint(clips[i - 1], shots[0]) || !sameEndpoint(clips[i + 1], shots[2])) continue;
+        endpoints = true;
+        const current = clips[i];
+        if (sameSource(current, middle.clip) && current.eventId && current.eventId !== middle.eventId
+            && current.endUs - current.startUs === middle.clip.endUs - middle.clip.startUs) indices.push(i);
+    }
+    if (!endpoints) throw Error("试剪首尾镜头和当前版本的录像、事件或区间不一致。");
+    if (!indices.length) throw Error("中间镜头须为同一录像中另一事件，且时长不变。");
+    if (indices.length !== 1) throw Error("存在多个符合条件的试剪位置，不能唯一确定要替换的镜头。");
+    return indices[0];
+}
+
 export function middleCandidate(clips, shots, manifest) {
-    const middle = shots[1], current = clips[1];
-    if (![0, 2].every(i => sameEndpoint(clips[i], shots[i]))) {
-        throw Error("试剪首尾镜头和当前版本的录像、事件或区间不一致。");
-    }
-    if (!sameSource(current, middle.clip) || current.eventId === middle.eventId
-        || current.endUs - current.startUs !== middle.clip.endUs - middle.clip.startUs) {
-        throw Error("第 2 镜须为同一录像中另一事件，且时长不变。");
-    }
+    trialWindow(clips, shots);
+    const middle = shots[1];
     if (!digest(manifest.candidateManifestSha256)
         || !clips.every(row => manifest.sourceRunIds.includes(row.runId))) {
         throw Error("试剪录像不在本方案的候选清单中。");
@@ -64,15 +83,32 @@ export function middleCandidate(clips, shots, manifest) {
     return options[0];
 }
 
-export function checkProjection(request, proposal, shots) {
+export function checkProjection(request, proposal, shots, originals = request.clips, index = 1) {
+    // Request rows intentionally omit sources. Compare the full saved rows outside the
+    // trial window so an unrelated event cannot change while retaining clock and id.
+    const matches = (row, i) => {
+        const source = originals[i], clock = request.clips[i];
+        const position = i - index + 1;
+        const same = position >= 0 && position < 3 ? sameEndpoint(row, shots[position])
+            : sameSource(row, source) && row.eventId === source.eventId
+                && row.startUs === source.startUs && row.endUs === source.endUs;
+        // A replacement candidate has no output clock: applyProposal inherits the
+        // saved clock. Do not let a returned value overwrite it on any shot.
+        const clocksMatch = ["outputStartFrame", "outputFrames"].every(key =>
+            (i === index && !Object.hasOwn(row, key)) || source[key] === row[key]);
+        return same && clocksMatch && source.clipId === row.clipId && clock.clipId === row.clipId
+            && clock.startUs === row.startUs && clock.endUs === row.endUs
+            && equal(source.speed, row.speed) && equal(source.transitionIn, row.transitionIn)
+            && equal(clock.speed, row.speed) && equal(clock.transitionIn, row.transitionIn);
+    };
     if (proposal.candidateManifestSha256 !== request.candidateManifestSha256
         || !equal(proposal.replacements, request.replacements)
+        || !equal(proposal.insertions, request.insertions)
         || !equal(proposal.subtitleOverrides, request.subtitleOverrides)
         || !equal(proposal.audioMix, request.audioMix) || !equal(proposal.narration, request.narration)
         || !equal(proposal.overlays, request.overlays)
-        || proposal.clips.length !== 3 || !proposal.clips.every((row, i) => sameEndpoint(row, shots[i])
-            && request.clips[i].clipId === row.clipId && equal(request.clips[i].speed, row.speed)
-            && equal(request.clips[i].transitionIn, row.transitionIn))) {
+        || proposal.clips.length !== originals.length || request.clips.length !== originals.length
+        || !proposal.clips.every(matches)) {
         throw Error("核对时发现镜头、字幕、旁白、混音或图层改变，未应用。");
     }
 }
@@ -89,26 +125,32 @@ export async function trialReplacement(editing, context, locks, revisionFields, 
     const {slot, shots, skipped} = await recheckTrial(editing.project, context.game, context.runs, signal);
     if (expected && expected.raw !== slot.raw) throw Error("试剪草稿已变化，请重新预览。");
     const {base, editor, clips} = editing;
+    const index = trialWindow(clips, shots);
+    requireWindow(editing, locks, index);
+    const targetClipId = clips[index].clipId;
     const path = "/api/creation/jobs/" + encodeURIComponent(base.jobId) + "/candidates";
     const manifest = await client.api(path, {planId: base.planId}, {signal});
     const candidate = middleCandidate(clips, shots, manifest);
     const hash = manifest.candidateManifestSha256;
     if ((editor.candidateManifestSha256 && editor.candidateManifestSha256 !== hash)
         || (expected && expected.manifest !== hash)) throw Error("本版候选清单已变化，请重开方案。");
+    const trial = {raw: slot.raw, manifest: hash, targetClipId, index, parent: base.jobId,
+        receipt: editor.expectedParentReceiptSha256, plan: base.planId, candidate: candidate.candidateId};
+    if (expected && !equal(expected, trial)) throw Error("试剪位置、候选或已保存版本已变化，请重新预览。");
     const shot = shots[1];
     const request = {
         projectId: editing.project,
-        ...revisionFields({...editing, clips: clips.with(1, {...clips[1], ...shot.clip}),
-            candidateManifestSha256: hash, replacements: {[clips[1].clipId]: candidate.candidateId}}),
+        ...revisionFields({...editing, clips: clips.with(index, {...clips[index], ...shot.clip}),
+            candidateManifestSha256: hash, replacements: {[targetClipId]: candidate.candidateId}}),
     };
     const proposal = await client.api("/api/creation/draft-restore-preview", {}, {body: request, signal});
     signal.throwIfAborted();
     const conflict = checkTrial(slot);
     if (conflict) throw Error(conflict);
-    checkProjection(request, proposal, shots);
+    checkProjection(request, proposal, shots, clips, index);
     const label = `${shot.name} · ${seconds(shot.clip.startUs)}–${seconds(shot.clip.endUs)} 秒 · ${shot.fact}`;
     const review = (shot.order ? "仅为已有证据中的" + shot.order + "匹配。" : "")
         + (skipped ? "原试剪跳过了未核对的采样帧。" : "");
-    return {clips: proposal.clips, proposal, trial: {raw: slot.raw, manifest: hash},
-        detail: `将会：只替换第 2 镜为 ${label}。首尾、时长、旁白与图层不动，请回看声画是否匹配。${review}`};
+    return {clips: proposal.clips, proposal, trial,
+        detail: `将会：只替换第 ${index + 1} 镜为 ${label}。其余镜头、时长、旁白与图层不动，请回看声画是否匹配。${review}`};
 }

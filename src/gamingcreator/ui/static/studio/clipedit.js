@@ -552,7 +552,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     const ready = editing.status === "ready" && !blocked;
     const [checking, setChecking] = useState(false), [confirmed, setConfirmed] = useState(false);
     const checkingRef = useRef(null);
-    const trialScope = trial && !manual && editing.clips.length === 3
+    const trialScope = trial && !manual && editing.clips.length >= 3
         ? [trial.game, trial.planGame, trial.workId, trial.planJobId, trial.planWorkId, trial.active, trial.disabled,
             trial.runs.map(r => [r.id, r.sourceSha256, r.completedEligible])] : null;
     const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
@@ -575,7 +575,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             if (controller.signal.aborted || draft.active.current !== scope) return;
             if (applyNow) {
                 editing.ops.applyProposal(data.proposal, draft.result.epoch);
-                draft.clear("仅已修改本机第 2 镜草稿，可撤销。请回看后另存版本。");
+                draft.clear(`仅已修改本机第 ${data.trial.index + 1} 镜草稿，可撤销。请回看后另存版本。`);
             } else draft.preview(data, data.detail);
         } catch (error) {
             if (!controller.signal.aborted && draft.active.current === scope) draft.clear("没有改动：" + error.message);
@@ -621,7 +621,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
-                    onClick=${() => checkMiddle()}>用试剪预览第 2 镜</button>`}`}
+                    onClick=${() => checkMiddle()}>${editing.clips.length === 3 ? "用试剪预览第 2 镜" : "用试剪查找替换镜头"}</button>`}`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
         <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
