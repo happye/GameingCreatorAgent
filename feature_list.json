@@ -671,6 +671,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15 · 单独更正同一动作的某段源时间，保留未登记输入；大记录可下载重开和交给后端，拒绝重复字段和填写人。独立人评 0/8。docs/exec-plans/studio-feature-connection.md#reference-interval-edit",
                 "2026-12-14: Changes to registered intervals, authors or label version revoke reference declarations. Changes to candidate scores, linked events, reasons, date or reviewer revoke review. Protect unfinished work on import. No real assessment; formal acceptance is still 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-record-confirmation",
                 "2026-12-14: On source path replacement clear that recording's declarations and query bindings; preserve questions and other sources. Confirm registration overwrites. Synthetic browser checks only; formal human acceptance remains 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-plan-path",
                 "2026-12-14 · 第二步原片标注按查询保留未登记区间和备注，恢复草稿不带入确认或复核，下载仅含已登记区间。见 tests/test_benchmark_reference_browser.py。",

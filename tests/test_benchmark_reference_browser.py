@@ -386,7 +386,7 @@ def test_old_signoff_is_bound_to_unchanged_registered_events_and_metadata(refere
         for selector, value in (
             ("#label-version", "v2"),
             ("#annotators", "another synthetic name"),
-            ("#reference-list button", None),
+            ('#reference-list button:text-is("删除这个参考")', None),
         ):
             check.check()
             reviewed.check()
@@ -411,4 +411,109 @@ def test_old_signoff_is_bound_to_unchanged_registered_events_and_metadata(refere
         expect(check).to_be_checked()
         expect(reviewed).to_be_checked()
         expect(page.locator("#label-version")).to_have_value("test-only")
+        browser.close()
+
+
+def test_retime_single_range_keeps_siblings_and_draft_and_revokes_review(reference_page):
+    playwright = pytest.importorskip("playwright.sync_api")
+    path, context, template, assets = reference_page
+    record = deepcopy(template)
+    record["plan"]["queries"][0]["referenceEvents"] = [
+        {
+            "humanEventId": "synthetic-event",
+            "independenceGroup": "one",
+            "usableRanges": [
+                {"startUs": 100_000, "endUs": 250_000},
+                {"startUs": 300_000, "endUs": 450_000},
+            ],
+            "reason": "synthetic only",
+        }
+    ]
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(path.as_uri())
+        expect = playwright.expect
+        page.locator("#load-record").set_input_files(
+            {"name": "test.json", "mimeType": "application/json", "buffer": canonical_json(record)}
+        )
+        expect(page.locator("#status")).to_contain_text("已有标注已载入")
+        page.locator("#label-version").fill("synthetic")
+        page.locator("#annotators").fill("fixture")
+        page.locator("#reason").fill("另一条待登记输入")
+        page.locator("#confirmed").check()
+        page.locator("#reviewed").check()
+        page.locator("#save-draft").click()
+        edit = page.get_by_role("button", name="更正第 2 段")
+        edit.click()
+        start = page.locator("#range-start")
+        end = page.locator("#range-end")
+        start.fill("0.1")
+        end.fill("0.25")
+        page.locator("#range-save").click()
+        expect(page.locator("#range-note")).to_contain_text("重复")
+        page.get_by_role("button", name="取消", exact=True).click()
+        expect(page.locator("#reviewed")).to_be_checked()
+        edit.click()
+        expect(start).to_have_value("0.300000")
+        end.fill("0.555555")
+        page.locator("#range-save").click()
+        expect(page.locator("#reviewed")).not_to_be_checked()
+        expect(page.locator("#confirmed")).not_to_be_checked()
+        page.reload()
+        page.locator("#resume-draft").click()
+        expect(page.locator("#reason")).to_have_value("另一条待登记输入")
+        with page.expect_download() as pending:
+            page.locator("#download-record").click()
+        result = validate_reference_record(Path(pending.value.path()).read_bytes(), context, assets)
+        browser.close()
+    event = result["plan"]["queries"][0]["referenceEvents"][0]
+    assert event["usableRanges"] == [
+        {"startUs": 100_000, "endUs": 250_000},
+        {"startUs": 300_000, "endUs": 555_555},
+    ]
+    assert event["reason"] == "synthetic only"
+
+
+def test_large_reference_record_can_reopen_and_conflicting_fields_never_load(reference_page):
+    playwright = pytest.importorskip("playwright.sync_api")
+    path, context, template, assets = reference_page
+    record = deepcopy(template)
+    record["plan"]["queries"][0]["referenceEvents"] = [
+        {
+            "humanEventId": str(i),
+            "independenceGroup": str(i),
+            "usableRanges": [{"startUs": i * 1000, "endUs": i * 1000 + 500}],
+            "reason": "中文:" * 700,
+        }
+        for i in range(205)
+    ]
+    data = canonical_json(record)
+    assert len(data) < 1049600 < len(json.dumps(record, ensure_ascii=False, indent=2).encode())
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(path.as_uri())
+        expect = playwright.expect
+
+        def load(raw):
+            page.locator("#load-record").set_input_files(
+                {"name": "test.json", "mimeType": "application/json", "buffer": raw}
+            )
+
+        load(data)
+        expect(page.locator("#status")).to_contain_text("已有标注已载入")
+        with page.expect_download() as pending:
+            page.locator("#download-record").click()
+        saved = Path(pending.value.path()).read_bytes()
+        assert validate_reference_record(saved, context, assets) == record
+        page.reload()
+        load(saved)
+        expect(page.locator("#reference-list article")).to_have_count(205)
+        load(saved.replace(b'"confirmed":false', b'"confirmed":true,"confirmed":false'))
+        expect(page.locator("#status")).to_contain_text("重复字段")
+        page.locator("#annotators").fill("synthetic\n synthetic ")
+        page.locator("#download-record").click()
+        expect(page.locator("#status")).to_contain_text("填写人不能重复")
+        expect(page.locator("#reference-list article")).to_have_count(205)
         browser.close()

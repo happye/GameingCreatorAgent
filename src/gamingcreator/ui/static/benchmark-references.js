@@ -71,6 +71,19 @@
         if (!Number.isSafeInteger(valueUs)) throw new Error("源时间超出允许范围。");
         return valueUs;
     }
+    function planBytes(plan) {
+        // Python canonical_json adds a space for each colon and comma, then one LF.
+        // Count separators structurally, never inside the reviewer's free text.
+        let extra = 1;
+        const compact = JSON.stringify(plan, (_, value) => {
+            if (value && typeof value === "object") {
+                const n = Object.keys(value).length;
+                extra += Math.max(0, n - 1) + (Array.isArray(value) ? 0 : n);
+            }
+            return value;
+        });
+        return new TextEncoder().encode(compact).length + extra;
+    }
     function validate(value) {
         if (!value || typeof value !== "object" || Array.isArray(value)
             || !equal(Object.keys(value).sort(), ["contextSha256", "plan", "schemaVersion"])
@@ -82,6 +95,9 @@
             || typeof human.confirmed !== "boolean" || typeof human.reviewed !== "boolean"
             || !Array.isArray(human.annotators) || human.annotators.some((name) => !text(name))
             || (human.confirmed && (!human.annotators.length || value.plan.labelVersion === null))) throw new Error("确认人工参考前请填写人和参考版本。");
+        const names = human.annotators.map(name => name.trim());
+        if (new Set(names).size !== names.length || names.some(name => /[\r\n]/.test(name)))
+            throw new Error("填写人不能重复，且每行只填一人。");
         for (const query of value.plan.queries) {
             if (!Array.isArray(query.referenceEvents) || query.referenceEvents.length > 10000
                 || (query.kind === "negative" && query.referenceEvents.length)) throw new Error("查询参考事件无效。");
@@ -106,7 +122,7 @@
                 }
             }
         }
-        if (new TextEncoder().encode(JSON.stringify(value.plan)).length > 1048576) throw new Error("参考计划超过1MiB。");
+        if (planBytes(value.plan) > 1048576) throw new Error("参考计划超过1MiB。");
         return value;
     }
     function readMetadata() {
@@ -293,19 +309,63 @@
         }
         return null;
     }
+    function editRange(eventIndex, rangeIndex) {
+        const query = record.plan.queries[queryIndex];
+        const item = query.referenceEvents[eventIndex], original = item.usableRanges[rangeIndex];
+        const dialog = byId("range-editor");
+        const start = byId("range-start"), end = byId("range-end"), note = byId("range-note");
+        byId("range-name").textContent = `${query.text} · ${item.humanEventId} · 第 ${rangeIndex + 1} 段`;
+        start.value = seconds(original.startUs);
+        end.value = seconds(original.endUs);
+        note.textContent = "只更正这一段的起止时间。保存更改后，请重新确认和复核。";
+        byId("range-save").onclick = () => {
+            try {
+                if (record.plan.queries[queryIndex] !== query || item.usableRanges[rangeIndex] !== original)
+                    throw new Error("标注已变化。请取消并重新选择区间。");
+                const interval = {startUs: timeInput(start.value), endUs: timeInput(end.value)};
+                if (equal(interval, original)) { dialog.close(); return; }
+                const proposed = structuredClone(record);
+                proposed.plan.queries[queryIndex].referenceEvents[eventIndex].usableRanges[rangeIndex] = interval;
+                validate(proposed);
+                const overlap = overlappingReference(query, item.humanEventId, interval);
+                if (overlap && !confirm(`更正后与“${overlap.event.humanEventId}”的 ${seconds(overlap.hit.startUs)}–${seconds(overlap.hit.endUs)} 秒重叠。确认是不同动作并保存？`)) return;
+                // Keep an unregistered input intact; only follow the exact old interval.
+                const [a, b, name, group, reason] = fields[queryIndex].map(value => value.trim());
+                if (name === item.humanEventId && group === item.independenceGroup && reason === item.reason
+                    && !pending(queryIndex) && timeInput(a) === original.startUs && timeInput(b) === original.endUs) {
+                    fields[queryIndex][0] = seconds(interval.startUs);
+                    fields[queryIndex][1] = seconds(interval.endUs);
+                    fillFields();
+                }
+                record = proposed;
+                acknowledgedOverlap = null;
+                edited(true);
+                renderReferences();
+                dialog.close();
+            } catch (error) { note.textContent = error.message; }
+        };
+        dialog.showModal();
+    }
     function renderReferences() {
         const query = record.plan.queries[queryIndex];
         byId("reference-summary").textContent = referenceProgress(query);
         renderCoverage();
         const list = byId("reference-list"); list.replaceChildren();
-        for (const event of query.referenceEvents) {
+        for (const [eventIndex, event] of query.referenceEvents.entries()) {
             const card = document.createElement("article"); card.className = "slot";
             const title = document.createElement("h3"); title.textContent = event.humanEventId;
             const ranges = document.createElement("p"); ranges.textContent = `${event.usableRanges.map((row) => `${seconds(row.startUs)}–${seconds(row.endUs)} 秒`).join("；")} · 动作归组：${event.independenceGroup}`;
             const reason = document.createElement("p"); reason.textContent = event.reason;
             const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "删除这个参考";
             remove.addEventListener("click", () => { query.referenceEvents = query.referenceEvents.filter((row) => row !== event); acknowledgedOverlap = null; edited(true); renderReferences(); });
-            card.append(title, ranges, reason, remove); list.append(card);
+            card.append(title, ranges, reason);
+            event.usableRanges.forEach((_, index) => {
+                const edit = document.createElement("button");
+                edit.type = "button"; edit.textContent = `更正第 ${index + 1} 段`;
+                edit.addEventListener("click", () => editRange(eventIndex, index));
+                card.append(edit);
+            });
+            card.append(remove); list.append(card);
         }
     }
     const fieldIds = ["start-seconds", "end-seconds", "event-id", "event-group", "reason"];
@@ -480,7 +540,7 @@
         return target.tagName === "INPUT" && !NON_TEXT_INPUTS.has(target.type);
     }
     document.addEventListener("keydown", (event) => {
-        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+        if (byId("range-editor").open || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
         const key = event.key.toLowerCase();
         if (key === "i" || key === "o") {
             // The buttons carry every clock guard; a disabled button means no verified clock.
@@ -504,7 +564,9 @@
     byId("download-record").addEventListener("click", () => {
         try {
             readMetadata(); validate(record);
-            const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + "\n"], { type: "application/json" }));
+            const data = new Blob([JSON.stringify(record) + "\n"], { type: "application/json" });
+            if (data.size > 1049600) throw new Error("标注记录过大，无法重新载入。");
+            const url = URL.createObjectURL(data);
             const link = document.createElement("a"); link.href = url; link.download = "原片标注记录.json"; document.body.append(link); link.click(); link.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已下载标注记录；计划仍待核对和冻结，验收尚未通过。" + showPending());
         } catch (error) { notify(error.message); }
@@ -514,8 +576,8 @@
         if (!file) return;
         try {
             if (file.size > 1049600) throw new Error("标注记录过大。");
-            const proposed = validate(JSON.parse((await file.text()).replace(/^\uFEFF/, "")));
-            if (revision !== expectedRevision || byId("load-record").files[0] !== file) return notify("载入期间标注已变化，保留当前内容；请重新选择记录。");
+            const proposed = validate(strictJson((await file.text()).replace(/^\uFEFF/, "")));
+            if (byId("range-editor").open || revision !== expectedRevision || byId("load-record").files[0] !== file) return notify("载入期间标注已变化，保留当前内容；请重新选择记录。");
             const human = record.plan.humanReferences;
             const filled = record.plan.labelVersion || human.annotators.length || human.confirmed || human.reviewed
                 || record.plan.queries.some(query => query.referenceEvents.length);

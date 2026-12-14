@@ -69,3 +69,35 @@ function attachLocalDraft({draftKey, id, snapshot, restore, dirty}) {
   }
   return {save: persistDraft, pause};
 }
+
+// Both reference and candidate records must match the strict server parser.
+function strictJson(text) {
+  const fail = message => { throw new Error(message); };
+  const result = JSON.parse(text);
+  const tokens = text.match(/"(?:\\.|[^"\\])*"|[{}\[\],:]|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g);
+  let cursor = 0;
+  function walk(depth) {
+    if (depth > 64) fail("记录嵌套过深。");
+    const token = tokens[cursor++];
+    if (token === "{") {
+      const names = new Set();
+      while (tokens[cursor] !== "}") {
+        const name = JSON.parse(tokens[cursor++]);
+        if (names.has(name)) fail("记录包含重复字段。");
+        names.add(name); cursor++; walk(depth + 1);
+        if (tokens[cursor] === ",") cursor++;
+      }
+      cursor++;
+    } else if (token === "[") {
+      while (tokens[cursor] !== "]") {
+        walk(depth + 1);
+        if (tokens[cursor] === ",") cursor++;
+      }
+      cursor++;
+    } else if (token.startsWith('"')) {
+      if (!JSON.parse(token).isWellFormed()) fail("文字不是有效Unicode。");
+    } else if (!["true", "false", "null"].includes(token) && !Number.isFinite(JSON.parse(token))) fail("记录包含无效数字。");
+  }
+  walk(0);
+  return result;
+}
