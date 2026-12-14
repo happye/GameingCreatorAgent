@@ -1,4 +1,5 @@
 // Edit workspace, step 2: brief → plans as filmstrips → instant preview → export an MP4.
+import {CampaignMemo} from "./activity.js";
 import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
@@ -374,6 +375,8 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
             const preferred = structureFeedback.read();
             const accepted = await client.submit("plan", {projectId: project, ...(workId ? {workId} : {}), runIds, brief, fps: Number(draft.fps),
                 template: draft.template || "recommended",
+                ...(draft.contentType === "campaign" && draft.campaignNotes?.trim()
+                    ? {campaignNotes: draft.campaignNotes.trim()} : {}),
                 ...(matchesStructureFeedback(preferred, draft.contentType, draft.platforms[0]) ? {creatorFeedback: preferred.source} : {}), ...(eventIds ? {eventIds,
                 clipRanges: basket.items.map(({runId, eventId, startUs, endUs}) => ({runId, eventId, startUs, endUs}))} : {})});
             if (!alive.current) return;
@@ -845,6 +848,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
                     }} />`}
                 <${ProposalComparison} entries=${compareEntries} sourceName=${id => sourceFor(id).name} />
                 ${planJob && html`<div class="section-label">当前作品方案</div>`}
+                <${CampaignMemo} notes=${planJob?.campaignNotes} />
                 ${planJob && planJob.candidateCountReason ? html`<p class="note">${planJob.candidateCountReason}</p>` : null}
                 ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${text => findGap(text, p.id)}
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
@@ -1092,7 +1096,7 @@ function Brief({project, active, libraryGame, onAddMedia, runs, draft, update, b
         ${draft.contentType === "campaign" && html`<details class="group"><summary>活动规则备忘（可选）</summary>
             <label class="form-row">投稿前要人工核对的事项<textarea class="input campaign-notes" rows="3" maxLength="1000" value=${draft.campaignNotes || ""}
                 onInput=${e => update({campaignNotes: e.currentTarget.value})} /></label>
-            <p class="hint">随需求草稿保存。投稿平台和时长请在上方填写。</p>
+            <p class="hint">随需求草稿保存。预览方案时固定一份，发布页可回看；修改后请重新生成方案。投稿平台和时长请在上方填写。</p>
         </details>`}
         <label class="form-row">剪辑结构<select class="select" aria-label="剪辑结构" value=${draft.template || "recommended"} onChange=${e => update({template: e.currentTarget.value})}>
             ${PLAN_STYLES.map(([value, label]) => html`<option value=${value}>${label}</option>`)}

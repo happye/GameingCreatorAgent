@@ -29,6 +29,7 @@ async def execute_plan_creation(
     *,
     repository: Path | None = None,
     template: str | None = None,
+    campaign_notes: str | None = None,
 ) -> dict[str, object]:
     try:
         if not runs or len(runs) != len(set(runs)):
@@ -64,6 +65,9 @@ async def execute_plan_creation(
             template=template,
         )
         report["brief"] = raw
+        if campaign_notes is not None:
+            # Local-only context, not part of the brief or a script.
+            report["campaignNotes"] = campaign_notes
         if campaign_rules is not None:
             report["campaignRules"] = campaign_rules
         documents: dict[str, object] = {"plans.json": report}

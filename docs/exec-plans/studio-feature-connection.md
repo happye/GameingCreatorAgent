@@ -399,3 +399,11 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 入口：Studio → 素材 → 游戏知识。已有公开网页、截图与 PDF 导入，以及漫画群星的两版资料实测见[联通记录](#b-review)。策划、方案和旁白按引用版本检查摘录；修订不改动历史稿。动态页面只支持手动摘录。
 - 本次核验：普通目录经 CLI 导入，链接目录与链接祖先拒绝。独立进程在本机导入资料并修订，重开服务后可读原件与后续修订，搜索仍隔离游戏。模拟库扩到 5001 份文件，检索保持 5000 份上限，引用另按完整编号读取原件并验内容散列，提示修订记录可能不完整；删除、改动原件不会以新版冒充。
 - 定向用例：test_knowledge_import.py、test_knowledge.py、test_knowledge_web.py、test_studio_planning_browser.py::test_registered_knowledge_quote_preview_adopt_reopen。浏览器使用受控模型响应验证采用与重开、摘录变化提示，未发真实模型请求；不宣称引用语义正确或人评、发行通过。
+
+<a id="campaign-memo"></a>
+
+### 2026-12-14：P020 按成片回读活动投稿备忘
+
+- Studio → 剪辑 → 类型「活动投稿」→ 活动规则备忘。允许留空，预览时保存副本。改草稿不会覆盖旧方案；从待选、当前方案及发布页可核对。发布页读取成片对应的方案，不用当前草稿。备注不纳入模型提示或默认发布文案。旧版条款仍按出处显示，人工备忘不自动判定合规。
+- 在云端用七段合成视频验证：提交方案、FFmpeg 成片、独立进程开启发布页、保存发布记录、重启再查、生成七文件 ZIP。新备注保留，平台包不含备注标记；另以基线 6388078 旧规则项目回读禁止事项。两份 30 秒 30fps 成片及两份包内视频每帧中心色均与计划一致（3600/3600）。没有真实投稿、付费请求或人评。
+- 修复前 30 秒时钟在 FFmpeg 7.1.6 下出现少帧，方案核对拒绝。分段和成片改用整数时间基；目标帧数验收不变。定向回归：test_creation_render.py、test_f02_campaign_mixed_sources.py（Linux 下以本机工具目录链接替代 Windows 测试夹具 mklink）、test_plan_reasoning_jobs.py、test_studio_activity_rules_browser.py、test_studio_publish_browser.py。

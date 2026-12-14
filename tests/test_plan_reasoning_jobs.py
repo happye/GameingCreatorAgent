@@ -114,7 +114,21 @@ def test_prepare_confirm_adopt_real_jobs_and_render_validation(planning):
     assert render.frames == 180
 
 
-def test_campaign_rule_citations_survive_adoption(planning, monkeypatch):
+@pytest.mark.parametrize("notes", ["", " ", "x" * 1001, 4, "bad\x00", "\ud800"])
+def test_campaign_memo_rejects_invalid_input(service, notes):  # noqa: F811
+    req = request()
+    req["brief"]["contentType"] = "campaign"
+    with pytest.raises(AppError, match="活动备忘"):
+        service.submit("plan", {**req, "campaignNotes": notes})
+
+
+def test_campaign_memo_cannot_leak_into_other_modes(service):  # noqa: F811
+    with pytest.raises(AppError, match="活动备忘"):
+        service.submit("plan", {**request(), "campaignNotes": "仅适用于活动"})
+
+
+@pytest.mark.parametrize("with_notes", [False, True])
+def test_campaign_rule_citations_survive_adoption(planning, monkeypatch, with_notes):
     from gamingcreator.ui import creation_jobs
 
     ctx = planning
@@ -125,19 +139,27 @@ def test_campaign_rule_citations_survive_adoption(planning, monkeypatch):
     }
     req = request()
     req.update(requestId="b" * 32, campaignRules=rule)
+    memo = "PRIVATE_CAMPAIGN_MEMO"
+    if with_notes:
+        req["campaignNotes"] = memo
     req["brief"].update(targetDuration=6, contentType="campaign")
     ctx.root = ctx.jobs.submit("plan", req)["jobId"]
-    assert finish(ctx.jobs, ctx.root)["campaignRules"] == rule
+    saved = finish(ctx.jobs, ctx.root)
+    assert saved["campaignRules"] == rule
+    assert saved.get("campaignNotes") == (memo if with_notes else None)
     snapshot, _ = original_snapshot(ctx.jobs, ctx.root)
     ctx.transport.content = output(snapshot, ((3, 1),))
     prep = prepared(ctx)
     assert execute(ctx, prep)["status"] == "completed"
     forged = adoption_request(req, prep["preparedHash"])
-    forged.pop("campaignRules")
+    assert memo not in prep["payloadPreview"]["user"]
+    forged.pop("campaignNotes" if with_notes else "campaignRules")
     with pytest.raises((ValueError, AppError)):
         ctx.jobs.submit("plan", forged)
     adopted = ctx.reasoning.adopt_plan(prep["preparedHash"])
-    assert finish(ctx.jobs, adopted["jobId"])["campaignRules"] == rule
+    reopened = finish(ctx.jobs, adopted["jobId"])
+    assert reopened["campaignRules"] == rule
+    assert reopened.get("campaignNotes") == (memo if with_notes else None)
     assert len(ctx.transport.calls) == 1
 
 

@@ -5,7 +5,7 @@ import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
-import {CampaignChecks, campaignTags} from "./activity.js";
+import {CampaignChecks, CampaignMemo, campaignTags} from "./activity.js";
 import {publicationErrorFields, publicationFieldErrors} from "./publication_form.js";
 import {PublicationFeedback} from "./publication_feedback.js";
 import {usePackageBatches} from "./package_batches.js";
@@ -926,6 +926,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                     ${draftWarning ? html`<p class="hint warn" role="status">${draftWarning}</p>`
                         : dirty || hasPlatformDraft ? html`<p class="hint">改动已暂存到此浏览器。</p>` : null}
                     <p class="hint">${pub.publicationJobId ? (dirty ? "有未保存的修改" : "已保存的版本") : "按需求自动起草的模板，请改一遍再保存。"}</p>
+                    <${CampaignMemo} notes=${pub.campaignNotes} />
                     <${AiCopy} key=${pub.renderJobId} renderJobId=${pub.renderJobId} disabled=${!!busy} onBusy=${onAiBusy}
                         onCopy=${(copy) => setForm((f) => ({...f, title: copy.title, description: copy.description, tags: campaignTags(pub.campaignRules, copy.tags).join("，")}))} />
                     <label class="form-row">标题（${form.title.length} 字）<input class="input publication-title" readOnly=${busy === "publication"} value=${form.title} maxLength="200" onInput=${(e) => { setForm({...form, title: e.currentTarget.value}); setFieldError((cur) => ({...cur, title: ""})); }} />${fieldError.title ? html`<p class="hint" data-field="title">${fieldError.title}</p>` : null}</label>

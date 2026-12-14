@@ -80,8 +80,9 @@ def verified_plan(jobs: Any, request: dict[str, Any], service: Any = None) -> di
         raise ValueError("Adopted brief or basket identity changed.")
     proposal = validate_plan_proposal(snapshot, result["proposal"]["response"])
     report = compile_plan_proposal(snapshot, proposal)
-    if "campaignRules" in request:
-        report["campaignRules"] = request["campaignRules"]
+    for key in ("campaignRules", "campaignNotes"):
+        if key in request:
+            report[key] = request[key]
     report["reasoningProvenance"] = {
         "preparedHash": prepared_hash,
         "resultHash": sha256(canonical(result).encode()).hexdigest(),

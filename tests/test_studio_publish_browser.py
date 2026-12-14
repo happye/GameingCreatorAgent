@@ -39,6 +39,11 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
         "coverFrame": 0,
         "title": "游戏 · 目标",
         "description": "目标",
+        "campaignNotes": "先核对音乐授权和话题",
+        "campaignRules": {
+            "schemaVersion": "campaign-submission-rules-v1",
+            "fields": {"orientation": {"value": "vertical", "line": 1, "text": "旧版条款须竖屏"}},
+        },
         "tags": ["游戏", "玩法展示"],
         "frames": 300,
         "fps": {"numerator": 30, "denominator": 1},
@@ -212,6 +217,8 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             page.get_by_role("tab", name="发布").click()
             title = page.locator("[aria-label=发布信息] input").first
             playwright.expect(title).to_have_value("游戏 · 目标")
+            playwright.expect(page.get_by_label("方案活动备忘")).to_contain_text("先核对音乐授权")
+            playwright.expect(page.get_by_label("活动要求核对")).to_contain_text("旧版条款须竖屏")
             # Packaging waits for saved copy.
             playwright.expect(page.get_by_role("button", name="生成平台包")).to_be_disabled()
             # Stage B: within the AI budget one click fills title/description/tags (unsaved).
@@ -262,6 +269,7 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             page.get_by_role("button", name="保存发布信息").click()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
             assert posted["publication"]["title"] == "三分钟看懂玩法"
+            assert "先核对音乐授权" not in json.dumps(posted["publication"], ensure_ascii=False)
             assert posted["publication"]["tags"] == ["游戏", "玩法展示"]
             assert posted["publication"]["expectedRenderReceiptSha256"] == DIGEST
             assert posted["publication"]["coverTitle"] == "三分钟实战"

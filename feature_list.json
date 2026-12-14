@@ -784,8 +784,9 @@
             "group": "C",
             "name": "活动投稿备忘与旧条款回读",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14 · 预览时固定人工备忘，发布页可重开；旧方案照常回读已保存条款。跨进程和平台包验证见 docs/exec-plans/studio-feature-connection.md#campaign-memo。",
                 "docs/exec-plans/sprint-activity-rules.md",
                 "tests/test_studio_activity_rules_browser.py",
                 "2026-11-08: Studio local activity-rule panel reuses the existing extraction API; citations, explicit application to the current brief, source/project/unmount stale-result isolation, and text-input topic round-trip verified by 12 real HTTP browser cases. No cloud calls, remote URL fetching or large editor dependency; existing OCR/PDF evidence reused, creative quality unreviewed.",

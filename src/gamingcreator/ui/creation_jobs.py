@@ -326,6 +326,7 @@ class CreationJobs:
                     "localCompletion",
                     "creatorFeedback",
                     "campaignRules",
+                    "campaignNotes",
                     "template",
                 }
                 if kind == "plan"
@@ -363,6 +364,18 @@ class CreationJobs:
                 PresentationOptions.from_request(request)
             except ValueError as error:
                 raise fail("creation.input", str(error)) from error
+        if kind == "plan" and "campaignNotes" in request:
+            note = request["campaignNotes"]
+            if (
+                manual
+                or not isinstance(request["brief"], dict)
+                or request["brief"].get("contentType") != "campaign"
+                or not isinstance(note, str)
+                or not note.strip()
+                or len(note) > 1000
+                or any(unicodedata.category(c) in {"Cc", "Cs"} and c not in "\n\r\t" for c in note)
+            ):
+                raise fail("creation.input", "活动备忘仅适用于活动投稿方案，请填写 1–1000 字。")
         if kind == "publication" and "coverTitle" in request:
             try:
                 validate_cover_title(request["coverTitle"])
@@ -772,6 +785,7 @@ class CreationJobs:
                 report.get("brief") != request["brief"]
                 or report.get("fps") != request["fps"]
                 or report.get("campaignRules") != request.get("campaignRules")
+                or report.get("campaignNotes") != request.get("campaignNotes")
                 or report.get("selectedTemplate") != request.get("template")
                 or ("template" in request and len(report["plans"]) != 1)
                 or any(
@@ -785,8 +799,9 @@ class CreationJobs:
             if "template" in request:
                 state["template"] = request["template"]
             state["sourceRunIds"] = request["runIds"]
-            if "campaignRules" in request:
-                state["campaignRules"] = report["campaignRules"]
+            for key in ("campaignRules", "campaignNotes"):
+                if key in request:
+                    state[key] = report[key]
             if report.get("planner") == "offline-template-v1":
                 state["feedbackReceiptSha256"] = digest
             if "creatorFeedback" in request:
@@ -996,6 +1011,7 @@ class CreationJobs:
                     for source, target in (
                         ("clipRanges", "clip_ranges"),
                         ("campaignRules", "campaign_rules"),
+                        ("campaignNotes", "campaign_notes"),
                         ("template", "template"),
                     )
                     if source in request

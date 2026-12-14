@@ -137,9 +137,9 @@
    ]
   },
   "P020": {
-   "done": "Studio 活动投稿可填写并重开备忘，旧记录保留条款和出处。",
-   "todo": "复验新旧作品在发布页的人工核对。停止扩展规则抓取与解析。",
-   "updated": "2026-12-11",
+   "done": "Studio 活动备忘随方案固定，发布页按成片版本重开，平台包不含备忘。旧记录保留条款和出处。",
+   "todo": "实际投稿前仍须人工核对，未发送到平台。",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-campaign-submission",
     "sprint-activity-rules"

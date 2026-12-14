@@ -93,7 +93,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         ad_plan=edl.get("selectedPlan", ""),
     )
     campaign = _campaign_context(report)
-    if campaign:
+    if "campaignRules" in campaign:
         tags = campaign["campaignRules"]["fields"].get("requiredTopics", [])
         copy["tags"] = list(dict.fromkeys([*(row["value"] for row in tags), *copy["tags"]]))[:20]
     return {
@@ -116,12 +116,13 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
 
 
 def _campaign_context(report: dict[str, Any]) -> dict[str, Any]:
-    if "campaignRules" not in report:
-        return {}
-    return {
-        "campaignRules": report["campaignRules"],
-        "campaignPlatform": report["brief"]["platforms"][0],
+    # Reopen notes from the rendered revision, never from the current editable draft.
+    context: dict[str, Any] = {
+        key: report[key] for key in ("campaignRules", "campaignNotes") if key in report
     }
+    if "campaignRules" in context:
+        context["campaignPlatform"] = report["brief"]["platforms"][0]
+    return context
 
 
 def _within(source: SourceInstant | SourceRange, start: int, end: int) -> bool:

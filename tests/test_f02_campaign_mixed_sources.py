@@ -76,6 +76,7 @@ def test_campaign_mixed_source_respects_extracted_rules(tmp_path):
         assert minimum == 30 and maximum == 180
         assert "投稿成功" not in json.dumps(rules, ensure_ascii=False)
 
+        memo = "PRIVATE-CAMPAIGN-MEMO-ONLY"
         plan_job = http_json(
             base,
             "/api/creation/plans",
@@ -84,6 +85,7 @@ def test_campaign_mixed_source_respects_extracted_rules(tmp_path):
                 "projectId": "artifacts/project",
                 "runIds": [item["runId"] for item in planted],
                 "fps": 30,
+                "campaignNotes": memo,
                 "brief": {
                     "game": fields["name"]["value"],
                     "contentType": "campaign",
@@ -99,6 +101,7 @@ def test_campaign_mixed_source_respects_extracted_rules(tmp_path):
         )
         plan = wait_job(base, plan_job["jobId"], timeout=120)
         assert plan["status"] == "completed", plan
+        assert plan["campaignNotes"] == memo
         campaign = next(item for item in plan["plans"] if item["id"] == "campaign-topics")
         assert campaign["modeLabel"] == "活动投稿"
         assert campaign.get("ready") is True
@@ -144,13 +147,15 @@ def test_campaign_mixed_source_respects_extracted_rules(tmp_path):
             cursor += segment["outputFrames"]
         assert seen == expected, (seen, expected, roles)
 
+        preview = jobs.publication(rendered["jobId"])
+        assert preview["campaignNotes"] == memo and "campaignRules" not in preview
         publication = http_json(
             base,
             "/api/creation/publications",
             {
                 "requestId": uuid4().hex,
                 **{
-                    key: jobs.publication(rendered["jobId"])[key]
+                    key: preview[key]
                     for key in (
                         "renderJobId",
                         "expectedRenderReceiptSha256",
@@ -164,7 +169,9 @@ def test_campaign_mixed_source_respects_extracted_rules(tmp_path):
         )
         published = wait_job(base, publication["jobId"], timeout=180)
         assert published["status"] == "completed", published
-        snap = jobs.publication(published["jobId"])
+        snap = CreationJobs(tmp_path).publication(published["jobId"])
+        assert snap["campaignNotes"] == memo
+        assert memo not in str([snap[key] for key in ("title", "description", "tags")])
         packed = http_json(
             base,
             "/api/creation/packages",
@@ -186,6 +193,7 @@ def test_campaign_mixed_source_respects_extracted_rules(tmp_path):
         zip_path = jobs.package_file(package["jobId"], "package.zip").path
         with zipfile.ZipFile(zip_path) as archive:
             assert set(archive.namelist()) == set(package_jobs.FILES)
+            assert all(memo.encode() not in archive.read(name) for name in archive.namelist())
             archive.extractall(products)
         package_video = products / "video.mp4"
         package_probe = probe_media(package_video)

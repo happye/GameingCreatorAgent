@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 16,
-   "partial": 39
+   "delivered": 17,
+   "partial": 38
   },
   "changes": {
    "retained": 35,
@@ -24,7 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 22
+   "partial": 21,
+   "delivered": 1
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -623,12 +624,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "新投稿只保存可选人工备忘，不要求网页、截图、PDF 或文本自动解析。旧作品仍可查看原条款。",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14 · 预览时固定人工备忘，发布页可重开；旧方案照常回读已保存条款。跨进程和平台包验证见 docs/exec-plans/studio-feature-connection.md#campaign-memo。",
     "docs/exec-plans/sprint-activity-rules.md",
     "tests/test_studio_activity_rules_browser.py",
     "2026-11-08: Studio local activity-rule panel reuses the existing extraction API; citations, explicit application to the current brief, source/project/unmount stale-result isolation, and text-input topic round-trip verified by 12 real HTTP browser cases. No cloud calls, remote URL fetching or large editor dependency; existing OCR/PDF evidence reused, creative quality unreviewed.",
@@ -636,9 +638,9 @@ window.PROGRESS_DATA = {
     "2026-11-20: user-applied campaign requirements and line citations carry through saved plans and into the publishing checklist. See sprint-campaign-submission.",
     "tests/test_studio_activity_rules_browser.py"
    ],
-   "done": "Studio 活动投稿可填写并重开备忘，旧记录保留条款和出处。",
-   "todo": "复验新旧作品在发布页的人工核对。停止扩展规则抓取与解析。",
-   "updated": "2026-12-11",
+   "done": "Studio 活动备忘随方案固定，发布页按成片版本重开，平台包不含备忘。旧记录保留条款和出处。",
+   "todo": "实际投稿前仍须人工核对，未发送到平台。",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-campaign-submission",
     "sprint-activity-rules"
@@ -3010,7 +3012,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 仍待独立人评。C 组 P019 已修复本机解析误加片头时长、误选排除平台。B 组入口为 Studio → 更多 → 视频检索验收单，另有[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。验收与实现分开，J2 仍待独立人工打分。",
+  "按用户要求依次推进 B 至 G。B 组 P015 仍待独立人评。C 组 P019 已修复本机解析误加片头时长、误选排除平台。P020 备忘随方案固定，发布页可重开；旧条款已核对。B 组入口为 Studio → 更多 → 视频检索验收单，另有[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。验收与实现分开，J2 仍待独立人工打分。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

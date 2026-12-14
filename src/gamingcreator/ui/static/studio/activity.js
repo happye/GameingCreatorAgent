@@ -9,6 +9,15 @@ export const campaignTags = (rules, tags) => rules ? [...new Set([
     ...(rules?.fields?.requiredTopics || []).map(item => item.value), ...tags,
 ])].slice(0, 20) : tags;
 
+export function CampaignMemo({notes}) {
+    if (!notes) return null;
+    return html`<details class="group" open aria-label="方案活动备忘">
+        <summary>活动备忘 · 投稿前人工核对</summary>
+        <p style=${{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>${notes}</p>
+        <p class="hint">随本方案保存，不作为发布文案或自动审核结论。</p>
+    </details>`;
+}
+
 export function CampaignChecks({rules, media, tags, platforms, platformNames, title}) {
     if (!rules?.fields || !media) return null;
     const {name, period, forbidden, orientation, minDurationSeconds, maxDurationSeconds, requiredTopics, platforms: requiredPlatforms} = rules.fields;
