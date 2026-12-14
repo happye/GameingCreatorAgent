@@ -893,8 +893,9 @@
             "group": "C",
             "name": "按已有镜头起草、导入和修改解说稿",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14 · 原稿签名绑定作品、方案、父版本和音轨。手改正文不被覆盖，模板重开核验，AI 只读既有结果。见 docs/exec-plans/studio-feature-connection.md#narration-origins。",
                 "2026-10-31: offline template narration draft from saved revision clip descriptions sized to the output clock (3.5 chars/s budget, evenly sampled clips, honest omitted count), GET narration-script API and workspace button feeding local narration; 11 new tests plus 113 related (.cache/narration-script.xml); real 12s plan produced a 36-character draft spanning first and last clips; quality not human-reviewed",
                 "docs/exec-plans/sprint-ai-narration.md",
                 "2026-11-15: saved-revision text-only AI narration with frozen knowledge, source quotes, manual adoption and free local synthesis; revision-v4, work budgets, response-loss read-only recovery and stale UI guards verified with fake transport. Real-model naturalness and human acceptance remain unassessed.",

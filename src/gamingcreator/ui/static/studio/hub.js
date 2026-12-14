@@ -46,7 +46,7 @@ export const CAPABILITIES = [
     {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "partial", go: {ws: "edit", focus: ".export-movie"}, needs: "打开一个方案"},
     {id: "P033", stage: "剪辑制作", name: "专业剪辑软件交接", summary: "导出 FCPXML/OTIO 时间线，给 PR/达芬奇继续剪。", status: "partial", go: {ws: "edit", tab: "export", focus: "[aria-label='时间线下载状态']"}, needs: "打开一个方案"},
     {id: "M-VER", stage: "剪辑制作", name: "版本与草稿", summary: "保存版本、切页和刷新后恢复草稿。", status: "ready", go: {ws: "edit", tab: "export", focus: "[aria-label='版本保存状态']"}, needs: "打开一个方案"},
-    {id: "P025", stage: "声音与字幕", name: "解说稿", summary: "AI 起草或导入 TXT/MD/DOCX/PDF 稿件，按段确认。", status: "partial", go: {ws: "edit", tab: "sound", focus: "[aria-label='旁白稿来源']"}, needs: "打开一个方案"},
+    {id: "P025", stage: "声音与字幕", name: "解说稿", summary: "AI 起草或导入 TXT/MD/DOCX/PDF 稿件，按段确认。", status: "delivered", go: {ws: "edit", tab: "sound", focus: "[aria-label='旁白稿来源']"}, needs: "打开一个方案"},
     {id: "P026", stage: "声音与字幕", name: "本机配音", summary: "免费本机声音合成，按镜头旁白可单独改。", status: "partial", go: {ws: "edit", tab: "sound", focus: "[aria-label='待合成声音'], .local-voice", fallback: "[aria-label='旁白稿来源']"}, needs: "打开方案并准备旁白稿后选择本机声音。"},
     {id: "P029", stage: "声音与字幕", name: "字幕", summary: "按旁白生成字幕，单条修改并预览。", status: "partial", go: {ws: "edit", tab: "export", focus: ".subtitle-choice"}, needs: "打开一个方案"},
     {id: "P030", stage: "声音与字幕", name: "配乐与节拍", summary: "选本机音乐，按节拍对齐剪辑点。", status: "partial", go: {ws: "edit", tab: "sound", focus: ".import-local-music"}, needs: "打开一个方案"},

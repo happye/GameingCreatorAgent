@@ -9,7 +9,7 @@ import * as client from "./api.js";
 import {AudioPreviewGraph} from "./audio-preview-graph.js";
 import {CitationCheck, KnowledgePanel} from "./knowledge.js";
 import {useNarrationAI} from "./narration_ai.js";
-import {clearDraft, draftKey, readDraft, writeDraft} from "./narration_drafts.js";
+import {clearDraft, draftKey, draftOrigin, readDraft, writeDraft} from "./narration_drafts.js";
 
 const html = htm.bind(h);
 const GAINS = [0, -3, -6, -12, -18, -24];
@@ -665,7 +665,7 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
     </div>`;
 }
 
-export function AudioPanel({commandPreview = false, musicSuggestion, musicSuggestionsDisabled = false, projectLibraryDisabled = false, shotNarrationDisabled = false,
+export function AudioPanel({workId = null, commandPreview = false, musicSuggestion, musicSuggestionsDisabled = false, projectLibraryDisabled = false, shotNarrationDisabled = false,
     editing, project, game = "", fps, totalUs, music, onBusy}) {
     const {audio} = editing;
     const [voices, setVoices] = useState([]);
@@ -706,11 +706,16 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const baseJobId = editing.base?.jobId || "";
     const planId = editing.base?.planId || "";
     const attachedAssetJobId = audio.narration?.assetJobId || "";
-    const importScope = JSON.stringify([project, baseJobId, planId, attachedAssetJobId]);
+    const parentReceipt = editing.editor?.expectedParentReceiptSha256;
+    const importScope = JSON.stringify([project, workId, baseJobId, planId, attachedAssetJobId, parentReceipt]);
+    const sourceScope = /^[0-9a-f]{64}$/.test(parentReceipt) ? importScope : null;
+    const origin = useRef(null);
+    const [originStatus, setOriginStatus] = useState("");
+    const [checking, setChecking] = useState(false);
     const currentImportScope = useRef(importScope);
     currentImportScope.current = importScope;
-    const currentDraftKey = draftKey(project, baseJobId, planId, revisionOpen ? attachedAssetJobId : "");
-    const attachedDraftKey = draftKey(project, baseJobId, planId, attachedAssetJobId || "");
+    const freeKey = draftKey(project, baseJobId, planId, "", workId);
+    const attachedDraftKey = draftKey(project, baseJobId, planId, attachedAssetJobId, workId);
     const projectLibraryScope = JSON.stringify([project, baseJobId, planId, editing.editor?.expectedParentReceiptSha256]);
     const segment = {parentJobId: baseJobId, planId, clipId: editing.selectedId,
         expectedParentReceiptSha256: editing.editor?.expectedParentReceiptSha256};
@@ -744,6 +749,49 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         }).catch(error => { setVoices([]); setVoicesStatus(`读取本机音色失败：${error.message}`); });
     }, []);
 
+    // Recovery never replaces the edited text or synthesizes audio. AI results
+    // are read only on request, never by replaying quote preparation or execution.
+    const rememberOrigin = value => {
+        origin.current = value;
+        setChecking(false);
+        setOriginStatus("");
+    };
+    const checkOrigin = async saved => {
+        const current = () => mounted.current && origin.current === saved && currentImportScope.current === importScope;
+        if (!saved || !sourceScope || !current()) return;
+        setChecking(true);
+        setOriginStatus("正在核对起草时的引用…");
+        try {
+            const prepared = saved.preparedHash;
+            const result = prepared
+                ? await ai.readSaved(prepared)
+                : await client.api(`/api/creation/jobs/${encodeURIComponent(baseJobId)}/narration-script`, {planId});
+            const data = prepared
+                ? result.status === "completed" && result.purpose === "narration" && result.script
+                : result;
+            const verified = await draftOrigin(sourceScope, data, prepared);
+            if (!current()) return;
+            if (verified?.fingerprint !== saved.fingerprint) {
+                setOriginStatus("起草来源已变化或不可用，未挂接引用；已保留手改正文。");
+                return;
+            }
+            setScript(data);
+            setOriginal({text: data.text, citations: data.citations || []});
+            if (!attachedAssetJobId) setDraftMode(prepared ? "ai" : "drafted");
+            setOriginStatus("已核对起草版本。引用只对应原稿，请另行核对修改后的正文。");
+        } catch (error) {
+            if (current()) setOriginStatus(`无法读取起草来源：${error.message}。未挂接引用，已保留正文。`);
+        } finally {
+            if (current()) setChecking(false);
+        }
+    };
+    const restoreOrigin = saved => {
+        rememberOrigin(saved);
+        if (!saved || !sourceScope) setOriginStatus("没有可核对的起草版本，仅恢复正文。");
+        else if (saved.preparedHash) setOriginStatus("原 AI 稿引用待核对，不会重新起草。");
+        else void checkOrigin(saved);
+    };
+
     // Scope change: bump epochs; do not write old text into the new key.
     useEffect(() => {
         draftEpoch.current += 1;
@@ -766,18 +814,20 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         setRevisionText("");
         setRevisionNote("");
         onBusy(false);
-        // Restore free-draft (no attached asset scope) if present.
-        const freeKey = draftKey(project, baseJobId, planId, "");
+        rememberOrigin(null);
+        // Attached drafts are restored only when their own editor is opened.
+        if (attachedAssetJobId) return;
         const loaded = readDraft(localStorage, freeKey);
         if (loaded.ok && loaded.draft) {
             setText(loaded.draft.text);
             if (loaded.draft.voiceId) setVoiceId(loaded.draft.voiceId);
             setDraftMode("handwritten");
-            setNote("已恢复本机未合成文字，来源需重新核对");
+            restoreOrigin(loaded.draft.origin);
+            setNote(loaded.draft.origin ? "已恢复本机未合成文字。" : "已恢复本机未合成文字，来源需重新核对");
         } else if (!loaded.ok) {
             setNote(loaded.reason || "本机草稿异常");
         }
-    }, [editing.base?.jobId, editing.base?.planId, project, attachedAssetJobId]);
+    }, [importScope]);
 
     useEffect(() => {
         scopeRef.current = {project, jobId: baseJobId, planId, assetJobId: attachedAssetJobId};
@@ -786,18 +836,16 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const busy = (value) => { setWorking(value); onBusy(!!value); return ++busyEpoch.current; };
 
     const persistFreeDraft = (nextText, nextVoice) => {
-        const key = draftKey(project, baseJobId, planId, "");
-        const result = writeDraft(localStorage, key, nextText, nextVoice);
+        const result = writeDraft(localStorage, freeKey, nextText, nextVoice, origin.current);
         if (!result.ok) setNote(result.reason);
     };
 
     const persistAttachedDraft = (nextText, nextVoice) => {
-        const key = draftKey(project, baseJobId, planId, attachedAssetJobId || "");
-        const result = writeDraft(localStorage, key, nextText, nextVoice);
+        const result = writeDraft(localStorage, attachedDraftKey, nextText, nextVoice, origin.current);
         if (!result.ok) setRevisionNote(result.reason);
     };
 
-    const fillAttachedDraft = (data) => {
+    const fillAttachedDraft = (data, reference = null) => {
         const loaded = readDraft(localStorage, attachedDraftKey);
         if (!loaded.ok) { setRevisionNote(loaded.reason); return false; }
         const previous = revisionOpen ? revisionText : loaded.draft?.text || "";
@@ -807,6 +855,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
             || voices.find(v => v.voiceId === audio.asset?.voice?.voiceId && !v.paid)
             || voices.find(v => !v.paid && (v.language === "804" || /chinese|中文/i.test(v.description)))
             || voices.find(v => !v.paid);
+        rememberOrigin(reference);
+        setScript(reference ? data : null);
         setRevisionText(data.text);
         setRevisionVoiceId(chosen?.voiceId || "");
         setRevisionOpen(true);
@@ -822,9 +872,12 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         const task = busy("script"); setNote("");
         try {
             const data = await client.api(`/api/creation/jobs/${encodeURIComponent(editing.base.jobId)}/narration-script`, {planId: editing.base.planId});
-            if (draftEpoch.current !== token || !mounted.current) return;
+            const reference = await draftOrigin(sourceScope, data);
+            if (draftEpoch.current !== token || !mounted.current || currentImportScope.current !== importScope) return;
             if (editGeneration.current.version !== editVersion) return;
-            if (audio.narration) { fillAttachedDraft(data); return; }
+            if (audio.narration) { fillAttachedDraft(data, reference); return; }
+            if (text.trim() && text !== data.text && !confirm("替换当前旁白稿？当前修改将丢失。")) return;
+            rememberOrigin(reference);
             const citations = Array.isArray(data.citations) ? data.citations : [];
             setScript(data);
             setText(data.text);
@@ -839,9 +892,21 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     };
 
     const ai = useNarrationAI({editing, commandPreview, working: !!working || sourceMode === "import" || sourceMode === "closed", project,
-        text: audio.narration ? revisionText : text, fallback: draft, adopt: (data) => {
-        draftEpoch.current += 1;
-        if (audio.narration) { fillAttachedDraft(data); return; }
+        text: audio.narration ? revisionText : text, fallback: draft, adopt: async (data, preparedHash) => {
+        const token = ++draftEpoch.current;
+        const version = editGeneration.current.version;
+        let reference = null;
+        try {
+            if (preparedHash) reference = await draftOrigin(sourceScope, data, preparedHash);
+        } catch (error) {
+            if (mounted.current && token === draftEpoch.current) setNote(`无法记录旁白来源：${error.message}`);
+            return;
+        }
+        if (!mounted.current || token !== draftEpoch.current || currentImportScope.current !== importScope
+            || version !== editGeneration.current.version) return;
+        if (audio.narration) { fillAttachedDraft(data, reference); return; }
+        if (text.trim() && text !== data.text && !confirm("替换当前旁白稿？当前修改将丢失。")) return;
+        rememberOrigin(reference);
         setScript(data); setText(data.text); setDraftMode("ai");
         setOriginal({text: data.text, citations: data.citations || []});
         persistFreeDraft(data.text, voiceId);
@@ -897,6 +962,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                     return;
                 }
             } else {
+                rememberOrigin(null);
                 setScript(null);
                 setOriginal(null);
                 setText(data.text);
@@ -975,8 +1041,10 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const openRevision = () => {
         if (!audio.narration || !audio.asset) return;
         setOriginal(null);
+        setScript(null);
+        rememberOrigin(null);
         const initial = String(audio.asset.text ?? "");
-        const key = draftKey(project, baseJobId, planId, attachedAssetJobId || "");
+        const key = attachedDraftKey;
         const loaded = readDraft(localStorage, key);
         let nextText = initial;
         let nextVoice = voiceId;
@@ -984,7 +1052,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
         if (loaded.ok && loaded.draft) {
             nextText = loaded.draft.text;
             if (loaded.draft.voiceId) nextVoice = loaded.draft.voiceId;
-            msg = "已恢复本机未合成文字，来源需重新核对";
+            msg = loaded.draft.origin ? "已恢复本机未合成文字。" : "已恢复本机未合成文字，来源需重新核对";
+            restoreOrigin(loaded.draft.origin);
         } else if (!loaded.ok) {
             msg = loaded.reason || msg;
         } else {
@@ -998,18 +1067,21 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
 
     const cancelRevision = () => {
         // Keep local unfinished text; do not remove old track.
+        rememberOrigin(null);
         setRevisionOpen(false);
         setRevisionNote("已取消文字编辑；旧音轨未移除，本机未合成文字仍保留。");
     };
 
     const clearRevisionDraft = () => {
         if (!confirm("清除本机草稿？仅删除当前条目的未合成文字，不会移除已保存音轨。")) return;
-        const key = draftKey(project, baseJobId, planId, attachedAssetJobId || "");
+        const key = attachedDraftKey;
         const result = clearDraft(localStorage, key);
         if (!result.ok) {
             setRevisionNote(result.reason);
             return;
         }
+        rememberOrigin(null);
+        setScript(null);
         setRevisionText(String(audio.asset?.text ?? ""));
         setOriginal(null);
         setRevisionNote("已清除本机草稿；已保存音轨保持原样。");
@@ -1017,12 +1089,13 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
 
     const clearFreeDraft = () => {
         if (!confirm("清除本机草稿？仅删除当前条目的未合成文字。")) return;
-        const key = draftKey(project, baseJobId, planId, "");
+        const key = freeKey;
         const result = clearDraft(localStorage, key);
         if (!result.ok) {
             setNote(result.reason);
             return;
         }
+        rememberOrigin(null);
         setNote("已清除本机草稿。");
     };
 
@@ -1145,6 +1218,22 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
     const charCount = codepoints(text);
     const citations = ["drafted", "ai"].includes(draftMode) ? (original?.citations || script?.citations || []) : [];
     const editedAway = ["drafted", "ai"].includes(draftMode) && original && text !== original.text;
+    const sourceLines = original && script?.lines?.filter(line => line.observationQuote || line.clipId);
+    const referenceView = html`<div class="draft-references">
+        ${originStatus && html`<p class="hint" role="status">${originStatus}</p>`}
+        ${origin.current && !original && sourceScope && html`<button type="button" class="btn ghost"
+            disabled=${checking || !!working} onClick=${() => void checkOrigin(origin.current)}>核对起草引用（只读）</button>`}
+        ${sourceLines?.length > 0 && html`<details class="group" aria-label="起草镜头引用">
+            <summary>${script.generator === "offline-ad-evidence-v1" ? "卖点对应画面"
+                : script.generator === "offline-commentary-evidence-v1" ? "解说对应画面" : "起草镜头引用"}（${sourceLines.length}）</summary>
+            <ul class="facts">${sourceLines.map(line => html`<li>
+                ${Number.isFinite(line.outputStartFrame) ? (line.outputStartFrame / fps).toFixed(2) + " 秒 · " : ""}
+                ${line.topic || line.text}
+                ${line.observationQuote && html`<div class="hint">${line.observationQuote}</div>`}
+                ${(line.knowledgeUses || []).map(use => html`<blockquote>知识引文：${use.quote}</blockquote>`)}
+            </li>`)}</ul>
+        </details>`}
+    </div>`;
     const showEditor = !n && !!draftMode;
     const revising = working === "revise";
     const paramsLocked = revising;
@@ -1204,6 +1293,8 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                         persistAttachedDraft(value, revisionVoiceId);
                     }}></textarea>
                 <p class="hint" aria-label="待合成稿字符数">${codepoints(revisionText)} 字</p>
+                ${original && revisionText !== original.text && script && html`<p class="note warn" role="status">起草时参考资料，正文已编辑，请核对</p>`}
+                ${referenceView}
                 ${original?.citations?.length > 0 && html`<details aria-label="待合成旁白知识引用"><summary>起草时参考资料（正文修改后请重新核对）</summary>
                     <ul>${original.citations.map(row => html`<li>${row.text}<div class="hint">${row.citation || row.title || ""}</div><${CitationCheck} entryId=${row.entryId} excerpt=${row.text} /></li>`)}</ul></details>`}
                 ${toolButtons(revisionText, "待合成")}
@@ -1238,8 +1329,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                 <p class="hint" aria-label="旁白字符数">${charCount} 字</p>
                 ${toolButtons(text, "草稿")}
                 ${["drafted", "ai"].includes(draftMode) && editedAway && html`<p class="note warn" role="status">起草时参考资料，正文已编辑，请核对</p>`}
-                ${draftMode === "drafted" && ["offline-commentary-evidence-v1", "offline-ad-evidence-v1"].includes(script?.generator) && script.lines.length > 0 && html`<details class="group"><summary>${script.generator === "offline-ad-evidence-v1" ? "卖点对应画面" : "解说对应画面"}（${script.lines.length}）</summary>
-                    <ul class="facts">${script.lines.map(line => html`<li>${(line.outputStartFrame / fps).toFixed(2)} 秒 · ${line.topic}<div class="hint">${line.observationQuote}</div></li>`)}</ul></details>`}
+                ${referenceView}
                 ${["drafted", "ai"].includes(draftMode) && citations.length > 0 && html`<details class="group" aria-label="旁白知识引用"><summary>起草时参考资料（${citations.length}）</summary>
                     <ul class="facts">${citations.map((row) => html`<li key=${row.entryId}>
                         <div>${row.text}</div>

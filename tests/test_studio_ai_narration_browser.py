@@ -49,7 +49,7 @@ def ai_setup(monkeypatch):
         "planning_knowledge",
         lambda *args: [
             {
-                "entryId": "entry",
+                "entryId": "e" * 64,
                 "text": "能量等待恢复",
                 "title": "角色手册",
                 "source": {"label": "登记出处"},
@@ -78,7 +78,7 @@ def test_ai_preview_adopt_then_local_voice(ai_studio):
     page, expect = studio.page, studio.expect
     page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
-    expect(page.get_by_label("AI旁白预览")).to_contain_text("角色手册 · 登记出处 · entry")
+    expect(page.get_by_label("AI旁白预览")).to_contain_text("角色手册 · 登记出处 · eeeeeeee")
     preview = page.get_by_label("AI旁白预览")
     preview.get_by_role("button", name="核对原文", exact=True).click()
     expect(preview).to_contain_text("本机未找到引用版本")
@@ -86,9 +86,44 @@ def test_ai_preview_adopt_then_local_voice(ai_studio):
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_count(0)
     page.get_by_role("button", name="填入旁白稿", exact=True).click()
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_value("一起出发。")
-    expect(page.get_by_label("旁白知识引用")).to_contain_text("角色手册 · 登记出处 · entry")
+    expect(page.get_by_label("旁白知识引用")).to_contain_text("角色手册 · 登记出处 · eeeeeeee")
     page.get_by_role("button", name="合成旁白", exact=True).click()
     expect(page.get_by_role("button", name="编辑旁白文字", exact=True)).to_be_visible(timeout=30000)
+    assert len(transport.calls) == 1
+
+
+def test_read_only_ai_draft_citations_survive_edits_and_reload(ai_studio):
+    studio, transport = ai_studio
+    page, expect = studio.page, studio.expect
+    page.get_by_role("button", name="AI 编写", exact=True).click()
+    page.get_by_role("button", name="填入旁白稿", exact=True).click()
+    box = page.get_by_role("textbox", name="旁白稿", exact=True)
+    box.fill("保留我的修改。")
+    saved = page.evaluate("""() => Object.entries(localStorage)
+        .find(([key]) => key.startsWith('studio-narration-draft-v1:'))[1]""")
+    assert "等待恢复" not in saved and "角色手册" not in saved
+    assert len(json.loads(saved)["origin"]["preparedHash"]) == 64
+    actions = []
+    page.on(
+        "request",
+        lambda r: (
+            actions.append(r.post_data_json["action"])
+            if r.url.endswith("/api/creation/reasoning") and r.method == "POST"
+            else None
+        ),
+    )
+    page.reload()
+    page.get_by_role("tab", name="声音", exact=True).click()
+    expect(box).to_have_value("保留我的修改。")
+    recover = page.get_by_role("button", name="核对起草引用（只读）")
+    expect(recover).to_be_visible()
+    assert not actions
+    recover.click()
+    expect(page.get_by_label("旁白知识引用")).to_contain_text("角色手册")
+    expect(page.get_by_label("起草镜头引用")).to_contain_text("fact 0")
+    expect(page.get_by_text("起草时参考资料，正文已编辑，请核对", exact=True)).to_be_visible()
+    expect(box).to_have_value("保留我的修改。")
+    assert actions == ["result"]
     assert len(transport.calls) == 1
 
 

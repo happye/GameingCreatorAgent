@@ -1011,7 +1011,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
                 <div hidden=${inspTab !== "sound"}>
-                ${editable ? html`<${AudioPanel} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
+                ${editable ? html`<${AudioPanel} workId=${workId} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
                     shotNarrationDisabled=${!!busy || overlayBusy || !matchesAdoptedEditor}
                     musicSuggestionsDisabled=${!!busy} projectLibraryDisabled=${!!busy || commandPreview || !matchesAdoptedEditor} editing=${editing} project=${project}
                     game=${planJob?.brief?.game || ""} fps=${fps} totalUs=${player.totalUs} music=${music} onBusy=${setAudioBusy} />

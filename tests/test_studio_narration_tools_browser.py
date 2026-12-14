@@ -199,6 +199,53 @@ def test_import_narration_document_edits_cancels_and_ignores_a_late_file(studio_
     assert not any(url.endswith("/api/creation/narrations") for url in studio_plan.posts)
 
 
+def test_reload_verifies_template_sources_without_changing_manual_text(studio_plan):
+    page, expect = studio_plan.page, studio_plan.expect
+    data = {
+        "schemaVersion": "creation-narration-script-v1",
+        "text": "原稿",
+        "generator": "offline-commentary-evidence-v1",
+        "lines": [{"topic": "起点", "outputStartFrame": 0, "observationQuote": "镜头原句"}],
+        "citations": [{"entryId": "c" * 64, "text": "起草知识句", "citation": "攻略"}],
+    }
+    requests = []
+
+    def replay(route):
+        requests.append(route.request.method)
+        route.fulfill(json=data)
+
+    page.route("**/narration-script?*", replay)
+    page.get_by_role("button", name="AI 编写", exact=True).click()
+    box = page.get_by_role("textbox", name="旁白稿", exact=True)
+    expect(box).to_have_value("原稿")
+    box.fill("我的改稿")
+
+    def reopen():
+        page.reload()
+        page.get_by_role("tab", name="声音", exact=True).click()
+        expect(box).to_have_value("我的改稿")
+
+    reopen()
+    expect(page.get_by_label("旁白知识引用")).to_contain_text("起草知识句")
+    expect(page.get_by_label("起草镜头引用")).to_contain_text("镜头原句")
+    expect(page.get_by_text("起草时参考资料，正文已编辑，请核对", exact=True)).to_be_visible()
+    data["citations"][0]["text"] = "其他版本的句子"
+    reopen()
+    expect(page.locator(".draft-references")).to_contain_text("未挂接引用")
+    expect(page.get_by_label("旁白知识引用")).to_have_count(0)
+    expect(page.get_by_label("起草镜头引用")).to_have_count(0)
+    expect(box).to_have_value("我的改稿")
+    page.evaluate("""() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith('studio-narration-draft-v1:'));
+        const draft = JSON.parse(localStorage[key]); delete draft.origin;
+        localStorage[key] = JSON.stringify(draft);
+    }""")
+    reopen()
+    expect(page.locator(".draft-references")).to_contain_text("没有可核对的起草版本")
+    expect(page.get_by_label("旁白知识引用")).to_have_count(0)
+    assert requests == ["GET"] * 3
+
+
 def test_draft_citations_edit_restore_and_late_isolation(studio_plan):
     page, expect = studio_plan.page, studio_plan.expect
     draft_body = {

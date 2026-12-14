@@ -74,7 +74,13 @@ export function useNarrationAI({editing, commandPreview = false, working = false
             <p>${[...state.script.text].length} 字 / 上限 ${state.script.budgetCharacters} 字 · 约 ${Number(state.script.estimatedSeconds).toFixed(1)} 秒</p>
             <ul>${(state.script.lines || []).map(line => html`<li>${line.text}<blockquote>镜头原描述：${line.observationQuote}</blockquote>
                 ${(line.knowledgeUses || []).map(use => html`<p>知识引文：${use.quote}（${state.script.citations?.find(c => c.entryId === use.entryId)?.citation || state.script.citations?.find(c => c.entryId === use.entryId)?.title || "登记资料"}）</p><${CitationCheck} entryId=${use.entryId} excerpt=${use.quote} />`)}</li>`)}</ul>
-            <button class="btn" disabled=${!ready || state.busy} onClick=${() => { if (ready && valid()) adopt(state.script); }}>填入旁白稿</button></div>`}
+            <button class="btn" disabled=${!ready || state.busy} onClick=${() => { if (ready && valid()) adopt(state.script, state.quote?.preparedHash); }}>填入旁白稿</button></div>`}
     </div>`;
-    return {start, view, busy: state.busy};
+    const readSaved = async preparedHash => {
+        const record = records()[scope];
+        if (record?.scope !== scope || record?.quote?.preparedHash !== preparedHash)
+            throw new Error("当前版本没有匹配的 AI 起草记录");
+        return post({action: "result", preparedHash});
+    };
+    return {start, view, busy: state.busy, readSaved};
 }
