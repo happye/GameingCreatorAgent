@@ -21,7 +21,7 @@ export const CAPABILITIES = [
     {id: "C-INV", stage: "素材准备", name: "素材盘点与共用画面", summary: "盘点项目录像，并回看多段录像可能共用的画面。", status: "ready", go: {ws: "assets", panel: "bin", focus: ".source-inventory summary"}},
     {id: "P003", stage: "理解与检索", name: "分析素材（视觉模型）", summary: "抽帧核对费用、明确确认后发送；进度、账本和失败接续都可查看。", status: "delivered", go: {dialog: "analysis"}, needs: "先选中录像"},
     {id: "P052", related: ["P008"], stage: "理解与检索", name: "批量分析与复用", summary: "逐条确认，单条失败后继续下一条。重启可回看批次、查看账本和接续选项。", status: "partial", go: {dialog: "batch"}},
-    {id: "P012", stage: "理解与检索", name: "本地语音识别", summary: "在导出页启用字幕和逐词高亮预览，选择已分析录像进行本机识别。", status: "delivered", go: {ws: "edit", tab: "export", focus: "[aria-label='逐词高亮预览']", fallback: ".subtitle-choice", tip: "启用逐词高亮预览后可选录像与本机识别模型。"}, needs: "先选择导出字幕，再启用逐词高亮预览。"},
+    {id: "P012", stage: "理解与检索", name: "本地语音识别", summary: "素材页选“对白原文”可逐句回听和入篮。导出页启用字幕和逐词高亮预览可进行本机识别。", status: "delivered", go: {ws: "edit", tab: "export", focus: "[aria-label='逐词高亮预览']", fallback: ".subtitle-choice", tip: "启用逐词高亮预览后可选录像与本机识别模型。"}, needs: "先选择导出字幕，再启用逐词高亮预览。"},
     {id: "P009", stage: "理解与检索", name: "画面文字（OCR）", summary: "本机识别画面里的文字，按文字定位镜头。", status: "delivered", go: {ws: "assets", focus: ".frame-text button"}},
     {id: "P013", stage: "理解与检索", name: "语义时间线", summary: "按事件浏览整段录像，J/L 跳段，B 入篮。", status: "delivered", go: {ws: "assets", focus: "[aria-label='时间轴']"}, needs: "需要已分析的录像"},
     {id: "P014", stage: "理解与检索", name: "一句话找片段", summary: "关键词或一句话，在当前或全部录像里混合检索。切换到时间定位，按原片时间、片头片尾或事件前后找片。", status: "delivered", go: {ws: "assets", search: "sentence", focus: "[aria-label='搜索片段']"}},
@@ -211,6 +211,9 @@ export function CommandPalette({project, onClose, onGo}) {
         const caps = CAPABILITIES.filter(cap => matches(cap, query))
             .sort((a, b) => Number(exact(b)) - Number(exact(a))).slice(0, 12)
             .map(cap => ({key: cap.id, title: cap.name, hint: `${cap.stage} · ${STATUS_LABEL[cap.status][0]}`, go: cap.go, cap}));
+        const dialogue = text.match(/^找对白[：: ]*(.*)$/);
+        if (dialogue) return [{key: "dialogue", title: "在素材中查找对白", hint: "只查询已存转录",
+            go: {ws: "assets", search: "dialogue", text: dialogue[1], focus: "[aria-label='搜索片段']"}}, ...caps];
         if (!route) return caps;
         const local = {key: "assist", title: "预览本机剪辑指令", hint: route.kind === "preview" ? route.label : "在当前方案中核对能否执行 · 免费",
             go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']", text, target: "assistant"}};

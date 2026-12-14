@@ -32,6 +32,48 @@ def _find(panel, query):
     panel.get_by_role("button", name="按时间定位", exact=True).click()
 
 
+def test_dialogue_search_browses_utterances_and_keeps_exact_source_time(crosscut, crosscut_media):
+    page, _, state = crosscut
+    _, _, views, _ = crosscut_media
+    panel = _search(page)
+    view = dict(
+        views[RUN_A],
+        transcripts=[
+            {"text": "别走", "startUs": 5_000_000, "endUs": 5_710_000, "uncertainty": "听不清"},
+            {"text": "来了", "startUs": 1_200_000, "endUs": 2_010_000},
+            {"text": "坏时间", "startUs": 5_000_000, "endUs": 15_000_000},
+        ],
+    )
+    page.route(
+        "**/api/inspect?*",
+        lambda route: route.fulfill(json=view if RUN_A in route.request.url else views[RUN_B]),
+    )
+    page.keyboard.press("Control+k")
+    command = page.get_by_label("命令输入")
+    command.fill("找对白 别走")
+    command.press("Enter")
+    expect(panel.get_by_label("搜索方式")).to_have_value("dialogue")
+    panel.get_by_role("button", name="查找对白").click()
+    group = panel.locator(f'[data-time-run="{RUN_A}"]')
+    expect(group).to_contain_text("听不清")
+    expect(group.locator(".hit")).to_have_count(1)
+    expect(panel.locator(f'[data-time-run="{RUN_B}"]')).to_contain_text("没有可核对的语音转录")
+    group.get_by_role("button", name="加入片段篮").click()
+    panel.get_by_label("搜索片段", exact=True).fill("")
+    panel.get_by_role("button", name="浏览全部对白").click()
+    expect(group.locator(".hit")).to_have_count(2)
+    expect(group.locator(".hit").first).to_contain_text("来了")
+    panel.get_by_label("搜索方式").select_option("time")
+    expect(panel.locator(".hit")).to_have_count(0)
+    page.reload()
+    expect(page.get_by_role("button", name="用片段篮直接剪辑")).to_be_enabled()
+    saved = page.evaluate("() => JSON.parse(localStorage.getItem('studio-basket-v1'))")[PROJECT]
+    assert [(r["origin"], r["startUs"], r["endUs"]) for r in saved] == [
+        ("语音转录", 5_000_000, 5_710_000)
+    ]
+    assert not state["posts"]
+
+
 def test_exact_head_tail_unmatched_and_persisted_time_range(crosscut):
     page, _, state = crosscut
     panel = _search(page)

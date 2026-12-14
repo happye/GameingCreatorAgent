@@ -75,10 +75,10 @@ function anchors(view, spec) {
     const rows = speech ? view.transcripts || [] : view.timeline;
     const found = [];
     for (const row of rows) {
-        const fact = speech ? row.text?.toLowerCase().includes(spec.term) && row.text : supportedFact(row, spec.term);
+        const fact = speech ? typeof row.text === "string" && row.text.toLowerCase().includes(spec.term) && row.text.trim() : supportedFact(row, spec.term);
         if (!fact || !Number.isSafeInteger(row.startUs) || !Number.isSafeInteger(row.endUs)
             || row.startUs < 0 || row.startUs > row.endUs || row.endUs > view.media.durationUs) continue;
-        found.push({fact, eventId: speech ? null : row.eventId, startUs: row.startUs, endUs: row.endUs});
+        found.push({fact, uncertainty: speech ? row.uncertainty : undefined, eventId: speech ? null : row.eventId, startUs: row.startUs, endUs: row.endUs});
     }
     found.sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
     return spec.order ? (spec.order < 0 ? found.slice(-1) : found.slice(0, 1)) : found;
@@ -92,7 +92,10 @@ function locate(run, spec, anchor) {
     if (anchor) {
         const {startUs, endUs} = anchor;
         fact = spec.kind + " " + seconds(startUs) + "–" + seconds(endUs) + " 秒 · " + anchor.fact;
-        if (side === "前") { start = startUs - length; end = startUs; }
+        if (spec.dialogue) {
+            start = startUs; end = endUs;
+            fact = anchor.fact + (anchor.uncertainty ? "（" + anchor.uncertainty + "）" : "");
+        } else if (side === "前") { start = startUs - length; end = startUs; }
         else if (side === "后") { start = endUs; end = endUs + length; }
         else {
             const pad = length ?? Math.max(0, Math.ceil((3 * second - endUs + startUs) / 2));
@@ -104,7 +107,7 @@ function locate(run, spec, anchor) {
     }
     const startUs = Math.max(lo, start), endUs = Math.min(hi, end);
     if (!globalThis.SourceClock.intervalReplayable(clock, startUs, endUs)) return null;
-    return {startUs, endUs, fact, anchor, origin: "时间定位", clipped: startUs !== start || endUs !== end};
+    return {startUs, endUs, fact, anchor, origin: spec.dialogue && run.completedEligible ? "语音转录" : "时间定位", clipped: startUs !== start || endUs !== end};
 }
 
 async function searchBatch(project, run, specs, signal) {
@@ -112,7 +115,7 @@ async function searchBatch(project, run, specs, signal) {
     if (!(run.preparedPreview || run.completedEligible) || !run.sourceClock
         || run.sourceClock.durationUs !== run.durationUs) throw Error("原片时钟不可用，请先准备录像。");
     let coverage, view;
-    if (partial || (run.completedEligible && specs.some(spec => spec.term))) {
+    if (partial || (run.completedEligible && specs.some(spec => spec.term || spec.dialogue))) {
         view = await client.inspect(project, run.id, signal, partial);
         if (!client.matchesInspection(view, project, run)) throw Error("录像身份已变化，请刷新后重试。");
         if (partial) coverage = coverageFor(run, view);
@@ -121,14 +124,15 @@ async function searchBatch(project, run, specs, signal) {
 }
 
 function findInRun(run, view, spec, coverage) {
-    if (spec.term && !run.completedEligible && !coverage) {
+    const anchored = spec.term || spec.dialogue;
+    if (anchored && !run.completedEligible && !coverage) {
         const note = "没有可核验的分析范围，可按时间直接找原片。";
         return {run, hits: [], note, unavailable: note, unverified: true};
     }
-    const unavailable = !spec.term ? "" : spec.kind === "语音"
+    const unavailable = !anchored ? "" : spec.kind === "语音"
         ? (!view.transcripts?.length ? "没有可核对的语音转录" : "")
         : (!view.timeline?.length ? "没有可核对的事件记录" : "");
-    const matches = spec.term && !unavailable ? anchors(view, spec) : spec.term ? [] : [null];
+    const matches = anchored && !unavailable ? anchors(view, spec) : anchored ? [] : [null];
     const hits = matches.map(anchor => locate(run, spec, anchor)).filter(Boolean);
     for (const hit of hits) {
         hit.gap = coverage?.gaps.some(gap => gap.startUs < hit.endUs && gap.endUs > hit.startUs);
@@ -168,7 +172,7 @@ function chooseTimeRuns(runs, selectedId) {
         || group.find(r => r.preparedPreview) || group[0]);
 }
 
-export function TimeSearch({project, runs, scope, query, basket, onRange, onQuery, onShow, selectedId}) {
+export function TimeSearch({dialogue, project, runs, scope, query, basket, onRange, onQuery, onShow, selectedId}) {
     const [result, setResult] = useState(null);
     const active = useRef(null);
     useLayoutEffect(() => () => active.current?.abort(), []);
@@ -179,7 +183,7 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
         active.current = control;
         const started = performance.now();
         try {
-            const spec = timeRequest(query);
+            const spec = dialogue ? {dialogue: true, kind: "语音", term: query.trim().toLowerCase()} : timeRequest(query);
             const selected = scope === "all" ? chooseTimeRuns(runs, selectedId) : runs;
             if (!selected.length) throw Error("请先选择录像。");
             const groups = [];
@@ -197,20 +201,22 @@ export function TimeSearch({project, runs, scope, query, basket, onRange, onQuer
         run.sourceSha256 && run.sourceSha256 === selected.sourceSha256 && run.id !== selectedId);
     const current = scope === "current" ? runs.find(r => r.id === selectedId) : null;
     return html`<form onSubmit=${submit}>
-        <input type="search" class="input" aria-label="搜索片段" value=${query} placeholder="输入时间或事件"
+        <input type="search" class="input" aria-label="搜索片段" value=${query} placeholder=${dialogue ? "输入台词，留空浏览全部对白" : "输入时间或事件"}
             onInput=${event => { active.current?.abort(); setResult(null); onQuery(event.currentTarget.value); }} />
-        <p class="hint">${hint}。单个时间点向后取 3 秒。画面按已有描述和标签匹配，语音按转录原文匹配。</p>
-        <button class="btn" disabled=${!query.trim() || !!result?.loading}>按时间定位</button>
+        <p class="hint">${dialogue ? "只查已有转录。按原片顺序逐句回听，片段长度以转录时间为准。"
+            : hint + "。单个时间点向后取 3 秒。画面按已有描述和标签匹配，语音按转录原文匹配。"}</p>
+        <button class="btn" disabled=${(!dialogue && !query.trim()) || !!result?.loading}>${dialogue
+            ? (query.trim() ? "查找对白" : "浏览全部对白") : "按时间定位"}</button>
         ${result?.loading && html`<button class="btn ghost" type="button" onClick=${() => { active.current?.abort(); setResult(null); }}>取消</button>`}
         ${result?.error && html`<p role="alert">${result.error}</p>`}
         ${result?.loading && html`<p role="status">${result.text}</p>`}
         ${result?.groups && html`<div class="hits">
             <p class="hint" role="status">找到 ${result.groups.reduce((n, group) => n + group.hits.length, 0)} 段 · 读取与定位 ${result.elapsed} 毫秒</p>
-            ${result.spec.term && html`<p class="hint">按每条录像的已存匹配排序。采样可能遗漏，不能证明全片首次或最后一次。请回看原片确认。</p>`}
+            ${!dialogue && result.spec.term && html`<p class="hint">按每条录像的已存匹配排序。采样可能遗漏，不能证明全片首次或最后一次。请回看原片确认。</p>`}
             ${changed && html`<p class="note warn" role="status">已切换分析版本。下方保留上次结果，重新定位可使用当前版本。</p>`}
             ${result.groups.map(group => html`<${TimeGroup} key=${group.run.id} group=${group} basket=${basket} onRange=${onRange} onShow=${onShow} />`)}
         </div>`}
-        ${current && html`<${TimeReview} project=${project} run=${current} parse=${timeRequest} onRange=${onRange}
+        ${!dialogue && current && html`<${TimeReview} project=${project} run=${current} parse=${timeRequest} onRange=${onRange}
             search=${(specs, signal) => searchBatch(project, current, specs, signal)} />`}
     </form>`;
 }

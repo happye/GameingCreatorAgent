@@ -354,7 +354,7 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const [scope, setScope] = useState("current");
     const [mode, setMode] = useState("literal");
     usePrefill("search", ({text, search}) => {
-        if (text) setQuery(text);
+        if (text || search === "dialogue") setQuery(text || "");
         setMode(search);
     });
     const planRuns = seed?.target?.sourceRunIds;
@@ -372,9 +372,9 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
     const searchText = query.trim();
     const sentenceMode = mode === "sentence";
     const detailMode = mode === "detail";
-    const timed = mode === "time";
+    const timed = mode === "time" || mode === "dialogue";
     const timeRuns = scope === "all" ? runs : scopedRuns;
-    const timeKey = JSON.stringify([project, scope, timeRuns.map(r => [r.id, r.mediaId, r.sourceSha256, r.durationUs, r.completedEligible, r.preparedPreview, r.errorCode])]);
+    const timeKey = JSON.stringify([project, scope, mode, timeRuns.map(r => [r.id, r.mediaId, r.sourceSha256, r.durationUs, r.completedEligible, r.preparedPreview, r.errorCode])]);
     const usable = scopedRuns.filter((run) => run.completedEligible);
     const partial = scope === "current" && scopedRuns.some(run => !run.completedEligible && partialRun(run));
     const literalAvailable = usable.length > 0 || partial;
@@ -397,9 +397,9 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
             <option value="current">当前录像</option><option value="all">全部录像（可跨游戏）</option>
         </select></label>
         <label class="form-row">搜索方式<select class="select" aria-label="搜索方式" value=${mode} onChange=${(e) => setMode(e.currentTarget.value)}>
-            <option value="literal">关键词匹配</option><option value="sentence">一句话搜索</option><option value="detail">细节条件核对</option><option value="time">时间定位</option>
+            <option value="literal">关键词匹配</option><option value="sentence">一句话搜索</option><option value="detail">细节条件核对</option><option value="time">时间定位</option><option value="dialogue">对白原文</option>
         </select></label>
-        ${timed && html`<${TimeSearch} key=${timeKey} project=${project} runs=${timeRuns} scope=${scope} selectedId=${runId} onShow=${onShow}
+        ${timed && html`<${TimeSearch} key=${timeKey} dialogue=${mode === "dialogue"} project=${project} runs=${timeRuns} scope=${scope} selectedId=${runId} onShow=${onShow}
             query=${query} onQuery=${setQuery} basket=${basket} onRange=${onShowTranscript} />`}
         ${!timed && !detailMode && looksTimed(searchText) && html`<button type="button" class="btn ghost" onClick=${() => setMode("time")}>用时间定位查找</button>`}
         ${!timed && !detailMode && html`<input class="input" type="search" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
