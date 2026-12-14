@@ -127,6 +127,21 @@ def make_package(jobs, render, monkeypatch, title, index=0):
     return job
 
 
+def _assert_publish_read_only(base, trace, expected):
+    for method in ("GET", "HEAD", "GET"):
+        req = urllib.request.Request(base + trace, method=method)
+        with urllib.request.urlopen(req) as response:
+            assert response.status == 200
+            if method == "GET":
+                assert json.loads(response.read()) == expected
+            else:
+                assert response.read() == b""
+    with urllib.request.urlopen(
+        f"{base}/api/creation/publish?packageJobId={expected['packageJobId']}"
+    ) as response:
+        assert json.loads(response.read())["records"] == [expected]
+
+
 def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
     jobs, render = rendered
     good = make_package(jobs, render, monkeypatch, "代号Atom 新版本")
@@ -167,6 +182,8 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
         first = post("/api/creation/publish", submit)
         assert first["state"] == "submitted"
         assert post("/api/creation/publish", submit) == first
+        trace = "/api/creation/publish/" + first["publishId"]
+        _assert_publish_read_only(base, trace, first)
         with urllib.request.urlopen(f"{base}/api/creation/publish?packageJobId={good}") as response:
             assert json.loads(response.read())["records"] == [first]
         with urllib.request.urlopen(
@@ -192,6 +209,19 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
             assert audit["schemaVersion"] == "enterprise-audit-v1"
             assert any(row.get("kind") == "review" for row in audit["rows"])
             assert all(row.get("actorSelfReported") for row in audit["rows"] if row.get("actor"))
+        advance = trace + "/advance"
+        step = {"packageJobId": good, "expectedState": "submitted"}
+        processing = post(advance, step)
+        assert processing["state"] == "processing"
+        assert post(advance, step) == processing
+        _assert_publish_read_only(base, trace, processing)
+        step["expectedState"] = "processing"
+        post("/api/entitlement", {"plan": "free"})
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            post(advance, step)
+        assert json.loads(denied.value.read())["code"] == "entitlement.denied"
+        _assert_publish_read_only(base, trace, processing)
+        post("/api/entitlement", {"plan": "founder"})
         # A glossary change after approval makes the old approval insufficient.
         stricter = {**TEAM, "brandTerms": {"required": ["代号Atom"], "forbidden": ["新版本"]}}
         post("/api/enterprise/team", {"projectId": PROJECT, "team": stricter, "actor": "老板"})
@@ -205,6 +235,18 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
         with pytest.raises(urllib.error.HTTPError) as stale:
             post("/api/creation/publish", {"packageJobId": good, "target": "sandbox"})
         assert "品牌词" in json.loads(stale.value.read())["message"]
+        with pytest.raises(urllib.error.HTTPError) as blocked:
+            post(advance, step)
+        assert json.loads(blocked.value.read())["code"] == "publish.review_required"
+        _assert_publish_read_only(base, trace, processing)
+        post("/api/enterprise/team", {"projectId": PROJECT, "team": TEAM, "actor": "老板"})
+        archive = jobs.directory(good) / "result/package.zip"
+        raw = archive.read_bytes()
+        archive.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        with pytest.raises(urllib.error.HTTPError) as tampered:
+            post(advance, step)
+        assert json.loads(tampered.value.read())["code"] == "creation.artifact_invalid"
+        _assert_publish_read_only(base, trace, processing)
     finally:
         server.shutdown()
         server.server_close()

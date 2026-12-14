@@ -1208,14 +1208,26 @@
             if (file === "package.zip") {
                 const publish = node("button", "沙箱发布（本机模拟，不上传）"), trace = node("p", ""); publish.type = "button"; publish.id = "sandbox-publish"; trace.id = "sandbox-trace"; trace.setAttribute("role", "status");
                 const names = {submitted: "已提交", processing: "处理中", published: "已发布（模拟）"};
-                const render = (record) => { trace.textContent = `${record.note} 远端编号 ${record.remoteId}：${record.events.map((e) => `${names[e.state]} ${e.at.slice(11, 19)}`).join(" → ")}`; };
+                let saved = null;
                 publish.addEventListener("click", async () => {
                     publish.disabled = true;
                     try {
-                        let record = await api("/api/creation/publish", {packageJobId: id, target: "sandbox"}); render(record);
-                        while (record.state !== "published") { await new Promise((r) => setTimeout(r, 400)); record = await api(`/api/creation/publish/${record.publishId}`); render(record); }
-                    } catch (error) { trace.textContent = `未发布：${error.message}`; }
-                    finally { publish.disabled = false; }
+                        const record = saved
+                            ? await api(`/api/creation/publish/${encodeURIComponent(saved.publishId)}/advance`,
+                                {packageJobId: id, expectedState: saved.state})
+                            : await api("/api/creation/publish", {packageJobId: id, target: "sandbox"});
+                        if (record.packageJobId !== id || record.target !== "sandbox" || record.simulation !== true)
+                            throw Error("模拟记录与当前平台包不一致。");
+                        saved = record;
+                        trace.textContent = `${record.note} 模拟编号 ${record.remoteId}：${record.events.map((e) => `${names[e.state]} ${e.at.slice(11, 19)}`).join(" → ")}`;
+                        publish.textContent = record.state === "published" ? "本机模拟已完成"
+                            : record.schemaVersion !== "sandbox-publish-v2" || !record.archiveSha256
+                                ? "旧模拟记录，仅可查看" : "推进一步（本机模拟）";
+                    } catch (error) { trace.textContent = `未确认模拟结果：${error.message}`; }
+                    finally {
+                        publish.disabled = !!saved && (saved.state === "published"
+                            || saved.schemaVersion !== "sandbox-publish-v2" || !saved.archiveSha256);
+                    }
                 });
                 $("package-downloads").append(reviewControls(id), publish, trace);
             }

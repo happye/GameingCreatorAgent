@@ -186,9 +186,12 @@ function ReviewEditor({project, pkg}) {
     const [actor, setActor] = useState("");
     const [comment, setComment] = useState("");
     const load = async signal => {
-        const data = await api("/api/enterprise/review", {projectId: project, packageJobId}, {signal});
+        setSnapshot(null);
+        // Keep the local trace visible even if the package or approval can no longer be verified.
         const {records} = await api("/api/creation/publish", {packageJobId}, {signal});
-        if (!signal.aborted) { setSnapshot(data); setSandbox(records.at(-1) || null); }
+        if (!signal.aborted) setSandbox(records.at(-1) || null);
+        const data = await api("/api/enterprise/review", {projectId: project, packageJobId}, {signal});
+        if (!signal.aborted) setSnapshot(data);
     };
     useEffect(() => { void run(load); }, []);
     const review = action => run(async signal => {
@@ -213,15 +216,32 @@ function ReviewEditor({project, pkg}) {
             if (!signal.aborted) setSandbox(saved);
         }
     });
-    const check = () => run(async signal => {
-        const record = await api(`/api/creation/publish/${encodeURIComponent(sandbox.publishId)}`, {}, {signal});
-        if (!signal.aborted) setSandbox(record);
+    const advance = () => run(async signal => {
+        const path = `/api/creation/publish/${encodeURIComponent(sandbox.publishId)}`;
+        const body = {packageJobId, expectedState: sandbox.state};
+        let next;
+        try {
+            next = await api(path + "/advance", {}, {signal, body});
+        } catch (failure) {
+            if (signal.aborted || failure.status) throw failure;
+            // Read only: a lost response must never cause a second transition.
+            next = await api(path, {}, {signal});
+            if (next.state === sandbox.state) throw Error("未确认推进结果，请刷新审核状态后核对。");
+        }
+        if (next.publishId !== sandbox.publishId || next.packageJobId !== packageJobId
+            || next.archiveSha256 !== sandbox.archiveSha256 || next.simulation !== true
+            || next.target !== "sandbox") throw Error("模拟记录与当前平台包不一致，请刷新核对。");
+        if (!signal.aborted) setSandbox(next);
     });
+    const readOnly = sandbox && (sandbox.schemaVersion !== "sandbox-publish-v2" || !sandbox.archiveSha256);
+    const cannotPublish = busy || !snapshot || !!snapshot.blockers.length
+        || pkg.localChecks !== "pass" || pkg.publicationEligibility === "blocked";
     const team = snapshot?.team, record = snapshot?.review;
     const role = team?.members.find(member => member.name === actor)?.role;
     const pending = record?.state === "pending";
     const canApprove = pending && actor !== record.submittedBy && ["owner", "reviewer"].includes(role);
     return html`<div class="enterprise-form">
+        <p class="hint">未连接真实平台账号。仅在本机模拟，不上传文件；每次推进一步，刷新只查看记录。</p>
         ${team && html`<p class="hint">审核人自报姓名 · ${team.reviewRequired ? "模拟发布前需通过审核" : "审核可选"}</p>
             <p role="status">审核状态 · ${REVIEW[record?.state] || "尚未提交"}</p>
             ${snapshot.brandIssues.length ? html`<ul class="facts">${snapshot.brandIssues.map(issue => html`<li>${issue}</li>`)}</ul>` : html`<p>品牌词检查通过</p>`}
@@ -240,8 +260,9 @@ function ReviewEditor({project, pkg}) {
         ${snapshot?.blockers.map(blocker => html`<p class="hint">${blocker}</p>`)}
         <div class="actions-row">
             ${sandbox ? html`<span role="status">本机模拟 · ${SANDBOX[sandbox.state]}</span>
-                ${sandbox.state !== "published" && html`<button class="btn ghost" disabled=${busy} onClick=${check}>刷新模拟状态</button>`}` :
-                html`<button class="btn ghost" disabled=${busy || !snapshot || !!snapshot.blockers.length || pkg.localChecks !== "pass" || pkg.publicationEligibility === "blocked"} onClick=${simulate}>模拟发布（本机）</button>`}
+                ${readOnly ? html`<span class="hint">旧记录没有可核对的归档摘要，仅可查看。</span>`
+                    : sandbox.state !== "published" && html`<button class="btn ghost" disabled=${cannotPublish} onClick=${advance}>推进一步（本机模拟）</button>`}` :
+                html`<button class="btn ghost" disabled=${cannotPublish} onClick=${simulate}>模拟发布（本机）</button>`}
             <button class="btn ghost" disabled=${busy} onClick=${() => run(load)}>刷新审核状态</button>
         </div>
         ${error && html`<p role="alert">${error}</p>`}

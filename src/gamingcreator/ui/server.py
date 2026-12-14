@@ -5,6 +5,7 @@ import html
 import json
 import mimetypes
 import os
+import re
 import shutil
 import socket
 import sys
@@ -448,6 +449,45 @@ class InspectionHandler(BaseHTTPRequestHandler):
         except EntitlementError as error:
             raise AppError("entitlement.denied", str(error), ExitCode.INPUT) from error
 
+    def _sandbox_write(self, value: object, publish_id: str | None) -> dict[str, object]:
+        from gamingcreator.infrastructure.sandbox_publisher import SandboxPublisher
+
+        keys = {"packageJobId", "expectedState" if publish_id else "target"}
+        if (
+            type(value) is not dict
+            or set(value) != keys
+            or any(type(field) is not str for field in value.values())
+            or not re.fullmatch("[0-9a-f]{32}", value["packageJobId"])
+        ):
+            raise AppError("publish.input", "请核对平台包和模拟操作。", ExitCode.INPUT)
+        package_id = value["packageJobId"]
+        publisher = SandboxPublisher(self.repository)
+        # Entitlement, reviewers and brand rules can change after submission.
+        # Recheck them and the actual files under the same lock used by their writers.
+        with self.creation_jobs.root_writer():
+            self._require("sandboxPublish")
+            try:
+                blockers = self.creation_jobs.publish_blockers(package_id)
+                if blockers:
+                    raise AppError("publish.review_required", " ".join(blockers), ExitCode.INPUT)
+                package = self.creation_jobs.package(package_id)
+            except (OSError, ValueError) as error:
+                raise AppError(
+                    "publish.package", "当前平台包或审核资料不可用，未推进。", ExitCode.INPUT
+                ) from error
+            try:
+                if publish_id:
+                    return publisher.advance(
+                        publish_id, package_id, value["expectedState"], package
+                    )
+                return publisher.submit(package_id, package, value["target"])
+            except (PermissionError, ValueError) as error:
+                raise AppError("publish.refused", str(error), ExitCode.INPUT) from error
+            except OSError as error:
+                raise AppError(
+                    "publish.status", "无法读取或保存本机模拟记录。", ExitCode.STORAGE
+                ) from error
+
     def _beat_snap(self, value: object) -> dict[str, object]:
         """Preview shortening shots so cuts land on the selected BGM's beats (local, free)."""
         import asyncio
@@ -776,6 +816,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 return
             path = urlparse(self.path).path
             batch_route = _batch_route(path)
+            advance = re.fullmatch(r"/api/creation/publish/([a-f0-9]{32})/advance", path)
             if (
                 path
                 not in {
@@ -845,6 +886,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/analyze-batch-cancel",
                 }
                 and batch_route is None
+                and advance is None
             ):
                 self._json(404, {"code": "input.route", "message": "没有这个操作。"})
                 return
@@ -993,27 +1035,10 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     raise ValueError("Expected plan")
                 self._json(200, self.creation_jobs.select_plan(value["plan"]))
                 return
-            if path == "/api/creation/publish":
-                from gamingcreator.infrastructure.sandbox_publisher import SandboxPublisher
-
-                if not isinstance(value, dict) or set(value) != {"packageJobId", "target"}:
-                    raise ValueError("Expected package job and publish target")
-                self._require("sandboxPublish")
-                with self.creation_jobs.root_writer():
-                    blockers = self.creation_jobs.publish_blockers(str(value["packageJobId"]))
-                    if blockers:
-                        raise AppError(
-                            "publish.review_required", " ".join(blockers), ExitCode.INPUT
-                        )
-                    # Team and review changes share this lock with sandbox acceptance.
-                    package = self.creation_jobs.package(str(value["packageJobId"]))
-                    try:
-                        record = SandboxPublisher(self.repository).submit(
-                            str(value["packageJobId"]), package, str(value["target"])
-                        )
-                    except (PermissionError, ValueError) as error:
-                        raise AppError("publish.refused", str(error), ExitCode.INPUT) from error
-                self._json(200, record)
+            if path == "/api/creation/publish" or advance:
+                if urlparse(self.path).query:
+                    raise ValueError("Unexpected publish parameters")
+                self._json(200, self._sandbox_write(value, advance.group(1) if advance else None))
                 return
             if path in {"/api/knowledge", "/api/knowledge-web-preview"}:
                 try:
@@ -1954,11 +1979,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             raise ValueError("Expected package job ID")
                         self._json(200, {"records": publisher.history(query["packageJobId"])})
                     else:
-                        if query:
+                        if query or not re.fullmatch(r"/api/creation/publish/[0-9a-f]{32}", path):
                             raise ValueError("Unexpected publish status query")
-                        with self.creation_jobs.root_writer():
-                            record = publisher.status(path.rsplit("/", 1)[1])
-                        self._json(200, record)
+                        self._json(200, publisher.status(path.rsplit("/", 1)[1]))
                 except (OSError, ValueError) as error:
                     raise AppError(
                         "publish.status", "找不到这条发布记录。", ExitCode.INPUT

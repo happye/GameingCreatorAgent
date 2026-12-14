@@ -29,7 +29,6 @@ class SandboxPublisher:
         self.root = repository.resolve() / ".cache/workspace/publishing"
 
     def _directory(self) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
         if any(is_link(p) for p in (self.root, *self.root.parents)):
             raise ValueError("发布记录目录不能使用链接。")
         return self.root
@@ -50,6 +49,7 @@ class SandboxPublisher:
 
     @staticmethod
     def _save(path: Path, record: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(f".{uuid4().hex}.partial")
         try:
             with temporary.open("x", encoding="utf-8", newline="\n") as stream:
@@ -90,7 +90,8 @@ class SandboxPublisher:
             raise ValueError("发布记录与编号不符。")
         return record
 
-    def submit(self, package_job_id: str, package: dict[str, Any], target: str) -> dict[str, Any]:
+    @staticmethod
+    def _package_identity(package: dict[str, Any], target: str) -> tuple[str, str]:
         if target in REAL_TARGETS:
             raise PermissionError(
                 "真实平台发布尚未接入：需要官方开放接口、账号授权和你的明确同意。现在只能用沙箱模拟。"
@@ -104,8 +105,14 @@ class SandboxPublisher:
         platform = package.get("profile", {}).get("Platform")
         if platform not in REAL_TARGETS:
             raise ValueError("无效的平台包来源。")
-        publish_id = self._identifier(package_job_id)
         digest = package.get("artifacts", {}).get("package.zip", {}).get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError("缺少有效的平台包归档摘要。")
+        return platform, digest
+
+    def submit(self, package_job_id: str, package: dict[str, Any], target: str) -> dict[str, Any]:
+        platform, digest = self._package_identity(package, target)
+        publish_id = self._identifier(package_job_id)
         previous: dict[str, Any] | None
         with _WRITE:
             path = self._path(publish_id)
@@ -129,7 +136,7 @@ class SandboxPublisher:
             return self._create(package_job_id, publish_id, platform, digest)
 
     def _create(
-        self, package_job_id: str, publish_id: str, platform: str, digest: str | None
+        self, package_job_id: str, publish_id: str, platform: str, digest: str
     ) -> dict[str, Any]:
         now = datetime.now(UTC).isoformat()
         record = {
@@ -150,15 +157,37 @@ class SandboxPublisher:
         return record
 
     def status(self, publish_id: str) -> dict[str, Any]:
-        """Each status check advances the simulation by one step until published."""
+        """A status read must never mutate state, even on refresh or HEAD."""
+        with _WRITE:
+            return self._read(publish_id)
+
+    def advance(
+        self,
+        publish_id: str,
+        package_job_id: str,
+        expected_state: str,
+        package: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Perform one compare-and-set step. A replay cannot consume another step."""
+        if expected_state not in STATES:
+            raise ValueError("模拟发布起始状态无效。")
+        platform, digest = self._package_identity(package, "sandbox")
         with _WRITE:
             record = self._read(publish_id)
-            if record["state"] != "published":
-                record["state"] = STATES[STATES.index(record["state"]) + 1]
-                record["events"].append(
-                    {"state": record["state"], "at": datetime.now(UTC).isoformat()}
-                )
-                self._save(self._path(publish_id), record)
+            if record["packageJobId"] != package_job_id:
+                raise ValueError("模拟记录不属于这个平台包。")
+            if record["schemaVersion"] != "sandbox-publish-v2" or not record.get("archiveSha256"):
+                raise ValueError("旧模拟记录没有可核对的归档摘要，仅可查看。")
+            if record["platform"] != platform or record["archiveSha256"] != digest:
+                raise ValueError("平台或归档摘要与原模拟记录不符，未推进。")
+            current = STATES.index(record["state"])
+            if current < STATES.index(expected_state):
+                raise ValueError("本机模拟状态与预期不符，请刷新核对。")
+            if record["state"] != expected_state or record["state"] == "published":
+                return record
+            record["state"] = STATES[current + 1]
+            record["events"].append({"state": record["state"], "at": datetime.now(UTC).isoformat()})
+            self._save(self._path(publish_id), record)
             return record
 
     def history(self, package_job_id: str) -> list[dict[str, Any]]:

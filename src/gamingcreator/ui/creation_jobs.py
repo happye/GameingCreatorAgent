@@ -1636,7 +1636,8 @@ class CreationJobs:
             "selectedAt": datetime.now(UTC).isoformat(),
             "billing": "none-local-evaluation",
         }
-        self.save(self.root / "entitlement.json", selection)
+        with self.root_writer():
+            self.save(self.root / "entitlement.json", selection)
         return self.entitlement_summary()
 
     def _statuses(self) -> list[dict[str, Any]]:
