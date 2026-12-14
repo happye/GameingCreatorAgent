@@ -1,6 +1,8 @@
 """Pinned native crossfade pixels, signal, exact layout and subtitle overlap."""
 
 import asyncio
+import json
+import subprocess
 from dataclasses import replace
 from fractions import Fraction
 
@@ -116,6 +118,53 @@ def test_native_red_blue_transition(tmp_path, silent, music):
         assert len(parse_srt((output / "subtitles.srt").read_text())) == 2
 
     asyncio.run(scenario())
+
+
+def test_different_source_clocks_and_half_speed_transition_keep_every_output_pts(tmp_path):
+    paths = []
+    for color, rate in (("red", 25), ("blue", 60)):
+        path = tmp_path / f"{color}.mkv"
+        tool("-f", "lavfi", "-i", f"color=c={color}:s=64x48:r={rate}:d=3", "-c:v", "libx264", path)
+        paths.append(path)
+
+    async def scenario():
+        context = CancellationContext("transition-clocks", 90)
+        a, b = [await FfmpegMediaProcessor(TOOLS).probe(p, context) for p in paths]
+        clips = (
+            RenderClip(a, SourceRange(0, 2_000_000, a.duration_us), 60),
+            RenderClip(b, SourceRange(0, 2_000_000, b.duration_us), 120, Fraction(1, 2)),
+        )
+        plan = RenderPlan(clips, 30, (0, 30))
+        result = await FfmpegCreationRenderer(TOOLS).render(
+            plan, tmp_path / "render", tuple(paths), context, 64, 48
+        )
+        assert result["frames"] == 150 and result["videoDuration"] == "5"
+
+    asyncio.run(scenario())
+    output = tmp_path / "render/video.mp4"
+    probe = subprocess.run(
+        [
+            str(TOOLS / ".tools/ffmpeg/bin/ffprobe.exe"),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=time_base,avg_frame_rate:frame=pts",
+            "-of",
+            "json",
+            str(output),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    data = json.loads(probe.stdout)
+    stream = data["streams"][0]
+    assert Fraction(stream["avg_frame_rate"]) == 30
+    assert [row["pts"] * Fraction(stream["time_base"]) for row in data["frames"]] == [
+        Fraction(index, 30) for index in range(150)
+    ]
 
 
 @pytest.mark.parametrize("transitions", [(0, 6, 0), (0, 0, 6), (0, 6, 6)])

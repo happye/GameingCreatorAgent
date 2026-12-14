@@ -27,9 +27,11 @@ async def compose_transitions(
             samples = round(Fraction(frames * 48000, plan.fps))
             inputs = []
             for number, count in ((0, previous_frames), (1, plan.clips[index].output_frames)):
+                # setpts can clear the advertised frame rate (1/0 in FFmpeg 7).
+                # Restore CFR *after* assigning the lossless parts' integer PTS.
                 inputs.extend(
                     [
-                        f"[{number}:v]fps={plan.fps},settb=1/{plan.fps},setpts=N,format=yuv444p[v{number}]",
+                        f"[{number}:v]settb=1/{plan.fps},setpts=N,fps={plan.fps},format=yuv444p[v{number}]",
                         f"[{number}:a]aresample=48000,aformat=channel_layouts=stereo,"
                         f"apad,atrim=end_sample={round(Fraction(count * 48000, plan.fps))},asetpts=N/SR/TB[a{number}]",
                     ]
