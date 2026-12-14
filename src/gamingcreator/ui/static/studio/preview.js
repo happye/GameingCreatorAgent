@@ -22,7 +22,8 @@ export function clipFrames(clip, fps) {
 }
 
 // Template positions are not evidence. Recompute them without mutating saved clips.
-export function positionRole(planId, index, count) {
+export function positionRole(planId, index, count, role) {
+    if (planId === "commentary-evidence" && role?.startsWith("解说 · ")) return role;
     if (planId === "commentary-segments" || planId === "commentary-evidence") {
         if (!index) return "开场";
         if (index === count - 1) return "结尾";
@@ -40,7 +41,7 @@ export function editTimeline(clips, fps, planId = "") {
         const duration = frames * 1e6 / fps;
         out -= clip.transitionIn?.frames || 0;
         const item = {...clip, rate: clip.speed.numerator / clip.speed.denominator, outStartFrame: out, outFrames: frames, transitionFrames: clip.transitionIn?.frames || 0, fps, outStartUs: out * 1e6 / fps, outDurUs: duration};
-        const position = positionRole(planId, index, clips.length);
+        const position = positionRole(planId, index, clips.length, clip.role);
         if (position) item.role = position;
         else if (clip.guideStep) item.role = `第${++step}步 · ${clip.guideStep}`;
         out += frames;

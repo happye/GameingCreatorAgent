@@ -540,6 +540,12 @@ def test_commentary_template_roles_are_not_bound_to_old_source_positions(playbac
         }));
         const roles = (plan, rows = clips) => editTimeline(rows, 30, plan).map(item => item.role);
         return [roles("commentary-segments"), roles("commentary-segments", clips.slice(0, 1)),
-            roles("commentary-evidence")];
+            roles("commentary-evidence"), roles("commentary-evidence",
+                [{...clips[0], role: "解说 · 环形技能、6880"}, clips[1], clips[2]])];
     }""")
-    assert result == [["开场", "解说段1", "结尾"], ["开场"], ["开场", "解说画面", "结尾"]]
+    assert result == [
+        ["开场", "解说段1", "结尾"],
+        ["开场"],
+        ["开场", "解说画面", "结尾"],
+        ["解说 · 环形技能、6880", "解说画面", "结尾"],
+    ]
