@@ -477,8 +477,10 @@ def test_edits_during_adoption_are_preserved(studio, activity):
     assert len(studio.ctx.transport.calls) == 1
 
 
-def test_registered_knowledge_quote_preview_adopt_reopen(studio):
+def test_registered_knowledge_quote_preview_adopt_reopen(studio, monkeypatch):
     from test_plan_reasoning_jobs import knowledge_context, knowledge_output, prepared
+
+    from gamingcreator.infrastructure import knowledge_store
 
     ctx, page, expect = studio.ctx, studio.page, studio.expect
     from concurrent.futures import ThreadPoolExecutor
@@ -512,6 +514,7 @@ def test_registered_knowledge_quote_preview_adopt_reopen(studio):
     expect(page.locator(".dynamic-plan-preview")).to_have_count(0)
     expect(page.locator(".knowledge-uses > summary")).to_have_count(1)
     store.add({**value, "replaces": entry["entryId"], "text": "仅在新版出现的内容"})
+    monkeypatch.setattr(knowledge_store, "MAX_ENTRIES", 1)
     page.reload()
     expect(page.locator(".knowledge-uses > summary")).to_have_count(1)
     page.locator(".knowledge-uses > summary").click()
@@ -519,6 +522,8 @@ def test_registered_knowledge_quote_preview_adopt_reopen(studio):
     check = page.locator(".knowledge-uses .citation-check")
     check.get_by_role("button", name="核对原文", exact=True).click()
     expect(check).to_contain_text("已有后续修订，原稿未改动")
+    expect(check).to_contain_text("修订记录可能不完整")
+    expect(check).to_contain_text("修订版不再包含这段原文")
     check.get_by_text("查看后续修订", exact=False).click()
     expect(check.get_by_text("仅在新版出现的内容")).to_be_visible()
     check.get_by_text("引用时的全文", exact=False).click()

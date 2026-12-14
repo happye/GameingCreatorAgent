@@ -1900,7 +1900,13 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 )
                 from gamingcreator.infrastructure.knowledge_store import KnowledgeStore
 
-                entries = KnowledgeStore(self.repository).entries()
+                store = KnowledgeStore(self.repository)
+                if set(query) == {"citation"}:
+                    entries, incomplete = store.citation_entries(query["citation"])
+                    result = citation_versions(entries, query["citation"])
+                    self._json(200, {**result, "incomplete": incomplete})
+                    return
+                entries = store.entries()
                 if set(query) == {"game", "planning"}:
                     game, terms = query["game"], query["planning"]
                     self._json(
@@ -1914,9 +1920,6 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     return
                 if set(query) == {"before", "after"}:
                     self._json(200, compare_entries(entries, query["before"], query["after"]))
-                    return
-                if set(query) == {"citation"}:
-                    self._json(200, citation_versions(entries, query["citation"]))
                     return
                 if set(query) == {"entryId"}:
                     self._json(200, {"history": history(entries, query["entryId"])})

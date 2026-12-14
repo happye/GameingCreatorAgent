@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 15,
-   "partial": 40
+   "delivered": 16,
+   "partial": 39
   },
   "changes": {
    "retained": 35,
@@ -546,14 +546,15 @@ window.PROGRESS_DATA = {
     "3",
     "4"
    ],
-   "criteria": "",
+   "criteria": "本机知识条目可按游戏录入、查找、修订、对比并在策划和旁白核对版本。真实模型引用质量另验。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14 · 知识库工程交付见 docs/exec-plans/studio-feature-connection.md#knowledge-reopen。跨进程原件核对、5001 条窗口、目录导入及 Studio 方案重开已验；真实模型、人评、发行不计入。",
     "2026-11-01: local game knowledge entries with source kind/label, content-addressed immutable files and replaces-based version history; text or local file input via the activity-rule readers; game-scoped keyword search with citations and insert-into-narration; HTTP and unit tests; no automatic planner citation or web crawling",
     "2026-11-01: local directory batch import for txt/md (optional screenshots/PDF via existing read_rule_source OCR); CLI import-knowledge, POST /api/knowledge-import, creation-page folder path; source labels include 目录导入 + filename; no network scraping; duplicate game+text skipped; auto planner citation and web crawl still open",
     "docs/exec-plans/sprint-game-knowledge.md",
@@ -565,7 +566,7 @@ window.PROGRESS_DATA = {
     "2026-12-13 · 素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。已核对漫画群星两版实存资料。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。网页失败可转手动摘录，保存后可见原文与来源。可带入剪辑需求，策划前、方案重开及旁白引用可查当时全文、高亮摘录并查看后续修订。漫画群星的两版资料已核对，重开保留游戏名和主题。",
+   "done": "素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。网页失败可转手动摘录，保存后可见原文与来源。可带入剪辑需求，策划前、方案重开及旁白引用可查当时全文、高亮摘录并查看后续修订。旧稿可按编号回查超出检索范围的原件，修订资料不全时提示。已核对漫画群星两版资料。",
    "todo": "真实模型引用和人评待验。动态或登录网页须手动导入有权使用的摘录。",
    "updated": "2026-12-14",
    "sprints": [
@@ -3010,7 +3011,7 @@ window.PROGRESS_DATA = {
  "now": [
   "按用户要求优先推进工作板 B 组 P012–P018。入口为 Studio → 更多 → 视频检索验收单，另有[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。验收与实现分开，J2 仍待独立人工打分。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
-  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。真实长库、模型引文和独立时间标注待验。",
+  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
@@ -3153,7 +3154,7 @@ window.PROGRESS_DATA = {
     "R3"
    ],
    "date": "2026-11-18",
-   "bytes": 4031
+   "bytes": 3996
   },
   {
    "file": "sprint-ai-multiple-insertions",
@@ -3224,7 +3225,7 @@ window.PROGRESS_DATA = {
    "title": "严重缓存事故：58.29 GiB测试中间文件（2026-10-31）",
    "ids": [],
    "date": "2026-10-31",
-   "bytes": 7637
+   "bytes": 7590
   },
   {
    "file": "sprint-campaign-submission",
@@ -3246,7 +3247,7 @@ window.PROGRESS_DATA = {
     "R2"
    ],
    "date": "2026-12-07",
-   "bytes": 3789
+   "bytes": 3760
   },
   {
    "file": "sprint-clip-replacements",
@@ -3265,7 +3266,7 @@ window.PROGRESS_DATA = {
     "R2-F"
    ],
    "date": "2026-10-31",
-   "bytes": 4213
+   "bytes": 4192
   },
   {
    "file": "sprint-clip-transitions",
@@ -3331,7 +3332,7 @@ window.PROGRESS_DATA = {
     "P042"
    ],
    "date": "2026-11-19",
-   "bytes": 3074
+   "bytes": 3049
   },
   {
    "file": "sprint-creation-planner",
@@ -3418,7 +3419,7 @@ window.PROGRESS_DATA = {
     "P051"
    ],
    "date": "2026-11-21",
-   "bytes": 7021
+   "bytes": 6976
   },
   {
    "file": "sprint-full-edit-draft",
@@ -3438,7 +3439,7 @@ window.PROGRESS_DATA = {
     "P018"
    ],
    "date": "2026-11-21",
-   "bytes": 8078
+   "bytes": 8036
   },
   {
    "file": "sprint-grok-repair-integration",
@@ -3510,7 +3511,7 @@ window.PROGRESS_DATA = {
     "P018"
    ],
    "date": "2026-11-09",
-   "bytes": 4211
+   "bytes": 4202
   },
   {
    "file": "sprint-live-creation-loop",
@@ -3641,7 +3642,7 @@ window.PROGRESS_DATA = {
     "TD026"
    ],
    "date": "2026-11-09",
-   "bytes": 2850
+   "bytes": 2849
   },
   {
    "file": "sprint-phase0-publication-sync",
@@ -3740,7 +3741,7 @@ window.PROGRESS_DATA = {
     "P033"
    ],
    "date": "2026-11-21",
-   "bytes": 16025
+   "bytes": 15942
   },
   {
    "file": "sprint-publication-assets",
@@ -3749,7 +3750,7 @@ window.PROGRESS_DATA = {
     "R2-D"
    ],
    "date": "2026-11-22",
-   "bytes": 4987
+   "bytes": 4962
   },
   {
    "file": "sprint-publication-outcome-feedback",
@@ -3842,7 +3843,7 @@ window.PROGRESS_DATA = {
     "P018"
    ],
    "date": "2026-11-08",
-   "bytes": 7513
+   "bytes": 7479
   },
   {
    "file": "sprint-studio-work-names",
@@ -3860,7 +3861,7 @@ window.PROGRESS_DATA = {
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
    "date": "2026-11-29",
-   "bytes": 22421
+   "bytes": 22246
   },
   {
    "file": "sprint-timed-overlays",
@@ -3899,7 +3900,7 @@ window.PROGRESS_DATA = {
     "TD029"
    ],
    "date": "2026-11-14",
-   "bytes": 4756
+   "bytes": 4724
   },
   {
    "file": "sprint-workspace-runtime-identity",

@@ -731,8 +731,10 @@
             "group": "B",
             "name": "游戏知识层（Wiki／补丁说明／用户资料）",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
+            "acceptance": "本机知识条目可按游戏录入、查找、修订、对比并在策划和旁白核对版本。真实模型引用质量另验。",
             "implementation_evidence": [
+                "2026-12-14 · 知识库工程交付见 docs/exec-plans/studio-feature-connection.md#knowledge-reopen。跨进程原件核对、5001 条窗口、目录导入及 Studio 方案重开已验；真实模型、人评、发行不计入。",
                 "2026-11-01: local game knowledge entries with source kind/label, content-addressed immutable files and replaces-based version history; text or local file input via the activity-rule readers; game-scoped keyword search with citations and insert-into-narration; HTTP and unit tests; no automatic planner citation or web crawling",
                 "2026-11-01: local directory batch import for txt/md (optional screenshots/PDF via existing read_rule_source OCR); CLI import-knowledge, POST /api/knowledge-import, creation-page folder path; source labels include 目录导入 + filename; no network scraping; duplicate game+text skipped; auto planner citation and web crawl still open",
                 "docs/exec-plans/sprint-game-knowledge.md",

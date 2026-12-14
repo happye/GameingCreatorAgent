@@ -1,6 +1,7 @@
 """Local game-knowledge files: one immutable JSON file per entry, never overwritten."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -25,25 +26,49 @@ class KnowledgeStore:
         return self.root
 
     def entries(self) -> list[dict[str, Any]]:
+        return self._window()[0]
+
+    def citation_entries(self, entry_id: str) -> tuple[list[dict[str, Any]], bool]:
+        """Pin the immutable cited file even when it predates the bounded search window."""
+        if not re.fullmatch(r"[0-9a-f]{64}", entry_id):
+            raise ValueError("引用版本编号无效。")
+        entries, incomplete = self._window()
+        if not any(entry["entryId"] == entry_id for entry in entries):
+            original = self._read_entry(self.root / f"{entry_id}.json")
+            if original is not None:
+                entries.append(original)
+        return entries, incomplete
+
+    @staticmethod
+    def _read_entry(path: Path) -> dict[str, Any] | None:
+        if is_link(path) or not path.is_file():
+            return None
+        try:
+            entry = json.loads(read_bounded(path, MAX_ENTRY_BYTES).decode("utf-8"))
+        except (OSError, ValueError, UnicodeError):
+            return None
+        if isinstance(entry, dict) and is_valid(entry) and entry["entryId"] == path.stem:
+            return entry
+        return None
+
+    def _window(self) -> tuple[list[dict[str, Any]], bool]:
         directory = self._directory()
+        incomplete = False
         # Newest files first, so a cap never drops the latest versions of an entry.
         ranked: list[tuple[float, Path]] = []
         for path in directory.glob("*.json"):
             try:
-                ranked.append((path.stat().st_mtime, path))
+                ranked.append((path.lstat().st_mtime, path))
             except OSError:
-                # A file may disappear between glob and stat; skip it instead of failing.
+                # A file may disappear between glob and stat.
+                incomplete = True
                 continue
         ranked.sort(key=lambda item: item[0], reverse=True)
         loaded = []
         for _, path in ranked[:MAX_ENTRIES]:
-            try:
-                entry = json.loads(read_bounded(path, MAX_ENTRY_BYTES).decode("utf-8"))
-            except (OSError, ValueError, UnicodeError):
-                continue  # A damaged or oversized file is skipped rather than guessed.
-            if is_valid(entry) and entry["entryId"] == path.stem:
+            if (entry := self._read_entry(path)) is not None:
                 loaded.append(entry)
-        return loaded
+        return loaded, incomplete or len(loaded) < len(ranked)
 
     def add(self, value: object, *, web: dict[str, str] | None = None) -> dict[str, Any]:
         entry = new_entry(value, datetime.now(UTC).isoformat(), web=web)

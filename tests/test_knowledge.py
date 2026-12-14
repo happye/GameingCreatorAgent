@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -48,6 +49,38 @@ def test_citation_versions_keep_original_and_skip_unrelated_or_ambiguous_edits()
         result = citation_versions([*rows, extra], key)
         assert result == {"entry": old, "newer": None, "ambiguous": True}
     assert citation_versions([old, entry("跨游戏", "内容", key, game="其他")], key)["ambiguous"]
+
+
+def test_cited_version_survives_search_limit_but_not_damage(tmp_path, monkeypatch):
+    from test_inspection_http import workspace
+
+    from gamingcreator.infrastructure import knowledge_store
+
+    store = KnowledgeStore(tmp_path)
+    value = dict(game="Game", title="补丁", text="数值10", sourceKind="wiki", sourceLabel="攻略")
+    old = store.add(value)
+    key = old["entryId"]
+    old_file = store.root / f"{key}.json"
+    new = store.add({**value, "replaces": key, "text": "数值20"})
+    os.utime(old_file, (1, 1))
+    monkeypatch.setattr(knowledge_store, "MAX_ENTRIES", 1)
+    assert store.entries() == [new]
+    with workspace(tmp_path) as base:
+        url = base + "/api/knowledge?citation="
+        with urllib.request.urlopen(url + key) as response:
+            data = json.loads(response.read())
+        assert data == {"entry": old, "newer": new, "ambiguous": False, "incomplete": True}
+        assert store.entries() == [new]
+        with pytest.raises(urllib.error.HTTPError) as invalid:
+            urllib.request.urlopen(url + "invalid")
+        assert invalid.value.code == 400
+        invalid.value.close()
+        old_file.write_text(json.dumps({**old, "text": "篡改"}), encoding="utf-8")
+        with urllib.request.urlopen(url + key) as response:
+            assert json.loads(response.read())["entry"] is None
+        old_file.unlink()
+        with urllib.request.urlopen(url + key) as response:
+            assert json.loads(response.read())["entry"] is None
 
 
 def test_compare_patch_notes_preserves_text_sources_and_direction():

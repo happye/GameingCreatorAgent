@@ -118,14 +118,16 @@ function CitationLookup({entryId, excerpt}) {
             pending.current = null;
         }
     };
-    const {entry, newer, offset, busy, note, ambiguous} = state || {};
+    const {entry, newer, offset, busy, note, ambiguous, incomplete} = state || {};
     const style = {whiteSpace: "pre-wrap", overflowWrap: "anywhere"};
     return html`<div class="citation-check" style=${{overflowWrap: "anywhere"}}>
         <button type="button" class="btn ghost" disabled=${!!busy} onClick=${check}>${busy ? "正在核对…" : state ? "重新核对原文" : "核对原文"}</button>
         ${note && html`<p role="status">${note}</p>`}
         ${entry && html`<div>
             <p role="status">${offset < 0 ? "未在引用版本找到相同摘录，请人工核对。" : "摘录与引用版本逐字一致，含义和真实性仍需核对。"}
-            ${ambiguous ? "版本关系异常，无法判断后续修订。" : newer ? "已有后续修订，原稿未改动。" : "本机未查到后续修订。"}</p>
+            ${ambiguous ? "版本关系异常，无法判断后续修订。" : newer ? "已有后续修订，原稿未改动。" : incomplete ? "" : "本机未查到后续修订。"}
+            ${incomplete && "部分资料超出检索范围或无法读取，修订记录可能不完整。"}
+            ${newer && offset >= 0 && (newer.text.includes(excerpt) ? "修订版仍含这段原文，请核对上下文。" : "修订版不再包含这段原文，请重新核对稿件。")}</p>
             <details><summary>引用时的全文 · ${entry.title}</summary>
                 <p class="hint">${entry.game} · ${entry.createdAt} · ${sourceLine(entry)}</p>
                 <${WebSourceDetails} source=${entry.web} link=${true} />
