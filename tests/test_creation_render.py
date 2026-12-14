@@ -388,3 +388,42 @@ def test_real_render_burns_the_plan_watermark_and_records_it(tmp_path):
     top_right = max(frame[y * 320 + x] for y in range(30) for x in range(160, 320))
     bottom_left = max(frame[y * 320 + x] for y in range(100, 180) for x in range(160))
     assert top_right > 60 and bottom_left < 30
+
+
+@pytest.mark.parametrize("fps", [25, 30, 60])
+def test_thirty_second_campaign_keeps_every_frame(tmp_path, fps):
+    # Floating N / FRAME_RATE / TB timestamps can round two frames to one tick.
+    source = tmp_path / "campaign.mp4"
+    run_tool(["-f", "lavfi", "-i", f"testsrc2=size=64x48:rate={fps}:duration=30", str(source)])
+    frames = fps * 30
+    output = tmp_path / "campaign-render"
+
+    async def scenario():
+        context = CancellationContext("campaign-clock", 60)
+        asset = await FfmpegMediaProcessor(ROOT).probe(source, context)
+        clip = RenderClip(asset, SourceRange(0, 30_000_000, asset.duration_us), frames)
+        return await FfmpegCreationRenderer(ROOT).render(
+            RenderPlan((clip,), fps), output, (source,), context, 64, 48
+        )
+
+    assert asyncio.run(scenario())["frames"] == frames
+    metadata = subprocess.check_output(
+        [
+            str(FFMPEG.with_name("ffprobe.exe")),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-of",
+            "json",
+            "-show_entries",
+            "stream=duration,avg_frame_rate",
+            str(output / "video.mp4"),
+        ]
+    )
+    stream = json.loads(metadata)["streams"][0]
+    assert stream["avg_frame_rate"] == f"{fps}/1"
+    assert float(stream["duration"]) == pytest.approx(30.0)
+    decoded = run_tool(["-i", str(output / "video.mp4"), "-map", "0:v", "-f", "framemd5", "-"])
+    rows = [line for line in decoded.splitlines() if not line.startswith(b"#")]
+    assert [int(row.split(b",")[2]) for row in rows] == list(range(frames))

@@ -52,7 +52,7 @@ def clip_filter(clip: RenderClip, fps: int, width: int, height: int) -> str:
         f"{speed_filter}fps={fps}:start_time=0,scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
         f"tpad=stop_mode=clone:stop=-1,trim=end_frame={clip.output_frames},"
-        "setpts=N/FRAME_RATE/TB[v]"
+        f"settb=expr=1/{fps},setpts=N[v]"
     )
     audio = next((stream for stream in clip.asset.streams if stream.kind == "audio"), None)
     if (
@@ -385,9 +385,8 @@ class FfmpegCreationRenderer:
         badge_path = target / "badge.ass"
         # The final fps filter needs an EOF frame beyond the last presentation
         # instant; cap by frames after padding, rather than stopping the muxer early.
-        frame_clock = (
-            f"settb=expr=1/{plan.fps},setpts=N" if overlays.items else "setpts=N/FRAME_RATE/TB"
-        )
+        # One tick per frame: N/FRAME_RATE/TB can round down to the preceding PTS.
+        frame_clock = f"settb=expr=1/{plan.fps},setpts=N"
         video_filter = (
             f"tpad=stop_mode=clone:stop_duration=1,fps={plan.fps},"
             f"trim=end_frame={plan.frames},{frame_clock}"
@@ -559,6 +558,10 @@ class FfmpegCreationRenderer:
                         "-map",
                         "[mixed]" if has_mix else "0:a:0",
                         *([] if overlays.items else ["-vf", video_filter]),
+                        "-r",
+                        str(plan.fps),
+                        "-fps_mode",
+                        "cfr",
                         "-c:v",
                         "libx264",
                         "-preset",
