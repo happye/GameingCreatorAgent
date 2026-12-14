@@ -30,7 +30,7 @@ export const CAPABILITIES = [
     {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "delivered", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
     {id: "P018", stage: "理解与检索", name: "游戏知识库", summary: "导入 Wiki、补丁说明、截图或 PDF，按版本核对策划和旁白引用。", status: "delivered", go: {ws: "assets", focus: ".asset-knowledge [aria-label=知识库游戏名]"}, needs: "在素材页确认游戏名称即可管理资料"},
     {id: "C-STAT", stage: "理解与检索", name: "静态画面观察", summary: "导入本机观察包、核对选段证据，勾选特征在当前分析的一个或全部集合里找相似帧。可给单帧报价、授权发送或在本机恢复。", status: "delivered", go: {ws: "assets", panel: "insp", focus: ".saved-observations summary"}, also: {cli: "gamingcreator prepare-static-observation-generation"}, plan: "UI-C2"},
-    {id: "P054", stage: "创作规划", name: "按稿找画面", summary: "导入定稿，按实测本机旁白时长逐句选片，缺画面可单独补找。", status: "partial", go: {ws: "edit", focus: "#script-first"}},
+    {id: "P054", stage: "创作规划", name: "按稿找画面", summary: "导入定稿，按实测本机旁白时长逐句选片，缺画面可单独补找。", status: "delivered", go: {ws: "edit", focus: "#script-first"}},
     {id: "P019", stage: "创作规划", name: "一句话需求", summary: "一句话转成类型、时长、平台和受众，可再细调。", status: "partial", go: {ws: "edit", focus: "[aria-label='一句话需求']"}},
     {id: "P043", stage: "创作规划", name: "七种创作模式", summary: "玩法展示、活动投稿、攻略、解说、实况精剪、高光、广告。", status: "partial", go: {ws: "edit", focus: "[aria-label='类型']"}},
     {id: "P021", stage: "创作规划", name: "多套方案对比", summary: "逐套预览剪法和片源，有两套后可对照差异。", status: "delivered", go: {ws: "edit", focus: ".proposal-comparison", fallback: ".preview-proposal"}, needs: "先预览两套方案，才能对照差异。"},

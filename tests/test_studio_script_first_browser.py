@@ -281,3 +281,110 @@ def test_script_first_manually_fills_unanalyzed_footage_at_measured_lengths(scri
             runs, ((1_250_000, 2_250_000), (4_250_000, 5_750_000)), strict=True
         )
     ]
+
+
+def _lock_script(page):
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    dialog.get_by_label("定稿正文", exact=True).fill(SCRIPT_TEXT)
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    playwright.expect(dialog.locator("[data-script-shot]")).to_have_count(2)
+    return dialog
+
+
+def _reopen_script(page):
+    page.reload()
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    playwright.expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value(SCRIPT_TEXT)
+    return dialog
+
+
+def test_restore_rechecks_picks_and_keeps_gaps_without_new_recording(script_first):
+    page, runs, posts, reads = script_first
+    dialog = _lock_script(page)
+    keyword = dialog.get_by_label("第 2 段画面关键词")
+    keyword.fill("采集")
+    dialog.get_by_role("button", name="重找第 2 段").click()
+    generate = dialog.get_by_role("button", name="生成带旁白首版")
+    playwright.expect(generate).to_be_enabled()
+    previous = dialog.locator("[data-script-shot]").all_text_contents()
+    reads.clear()
+    _reopen_script(page)
+    assert TIMING_PATH not in reads
+    restore = dialog.get_by_role("button", name="恢复并核对已选画面")
+    restore.click()
+    playwright.expect(generate).to_be_enabled()
+    playwright.expect(keyword).to_have_value("采集")
+    playwright.expect(dialog.locator("[data-script-shot]")).to_have_text(previous)
+    assert JOB_PATH in reads and TIMING_PATH in reads
+
+    def reject_second_frame(route):
+        if parse_qs(urlsplit(route.request.url).query)["run"] == [runs[1]["id"]]:
+            route.fulfill(body=b"broken", content_type="image/png")
+        else:
+            route.fallback()
+
+    page.route("**/api/evidence?*", reject_second_frame)
+    _reopen_script(page)
+    restore.click()
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("1 段原画面无法核对")
+    playwright.expect(dialog.locator("[data-script-shot]").first).to_have_text(previous[0])
+    playwright.expect(dialog.locator("[data-script-shot]").last).to_contain_text("待补画面")
+    playwright.expect(generate).to_be_disabled()
+    assert [path for path, _ in posts] == [NARRATIONS]
+
+
+def test_restore_keeps_text_but_rejects_changed_recording(script_first):
+    page, _, posts, reads = script_first
+    dialog = _lock_script(page)
+    reads.clear()
+    page.route(
+        f"**{JOB_PATH}", lambda route: route.fulfill(json={"status": "completed", "jobId": "other"})
+    )
+    _reopen_script(page)
+    dialog.get_by_role("button", name="恢复并核对已选画面").click()
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("仅保留正文")
+    playwright.expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value(SCRIPT_TEXT)
+    playwright.expect(dialog.locator("[data-script-shot]")).to_have_count(0)
+    assert TIMING_PATH not in reads
+    assert [path for path, _ in posts] == [NARRATIONS]
+
+
+@pytest.mark.parametrize("script_first", ["prepared"], indirect=True)
+def test_manual_pick_and_unfilled_slot_survive_without_inspection(script_first):
+    page, runs, posts, reads = script_first
+    dialog = _lock_script(page)
+    first = dialog.locator("[data-script-shot]").first
+    first.get_by_role("button", name="手动选画面").click()
+    page.get_by_label("第 1 段来源录像").select_option(runs[0]["id"])
+    page.get_by_label("第 1 段入点秒").fill("1.250")
+    page.get_by_role("button", name="采用这段原片").click()
+    _reopen_script(page)
+    dialog.get_by_role("button", name="恢复并核对已选画面").click()
+    playwright.expect(first).to_contain_text("1.250–2.250 秒 · 手动选段")
+    playwright.expect(dialog.locator("[data-script-shot]").last).to_contain_text("待补画面")
+    playwright.expect(dialog.get_by_role("button", name="生成带旁白首版")).to_be_disabled()
+    assert "/api/inspect" not in reads
+    assert [path for path, _ in posts] == [NARRATIONS]
+
+
+def test_unlocked_draft_does_not_overwrite_newer_browser_text(script_first):
+    page, _, posts, _ = script_first
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    editor = dialog.get_by_label("定稿正文", exact=True)
+    editor.fill(SCRIPT_TEXT)
+    _reopen_script(page)
+    page.evaluate("""() => {
+        const key = Object.keys(localStorage).find(key => key.startsWith("studio-script-first-v1:"));
+        localStorage.setItem(key, JSON.stringify({key, text:"另一窗口的定稿"}));
+    }""")
+    editor.fill("较旧窗口的修改")
+    playwright.expect(dialog).to_contain_text("其他窗口已更新草稿，未覆盖")
+    page.reload()
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    playwright.expect(editor).to_have_value("另一窗口的定稿")
+    assert not posts

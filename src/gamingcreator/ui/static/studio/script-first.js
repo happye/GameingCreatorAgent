@@ -3,6 +3,7 @@ import {h} from "../vendor/preact.module.js";
 import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {openDraft, storeDraft, checkedRecording, checkedClip} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
 import {readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
@@ -63,6 +64,52 @@ async function measure(project, text, voiceId, signal) {
     const timing = await client.api(`/api/creation/jobs/${asset.assetJobId}/narration-timing`,
         {project, receipt: asset.receiptSha256}, {signal});
     return {asset, rows: measuredRows(timing, asset, project)};
+}
+
+// Rebind the selection against current evidence rather than trusting cached facts or media paths.
+async function recoverChoice(project, pick, row, runs, sources, occupied, signal) {
+    const checked = checkedClip(pick, row, runs, occupied, fps);
+    if (!checked) return null;
+    const {run, clip} = checked;
+    if (pick.manual === true) {
+        return {clip, name: run.sourceName, clock: run.sourceClock, url: run.videoUrl,
+            manual: true, eventId: JSON.stringify(clip)};
+    }
+    const view = sources.find(source => source.run.id === run.id)?.view;
+    if (!view || !matchingTerms(row.text, row.keyword, [{view}]).includes(pick.term)) return null;
+    for (const hit of candidates(project, run, view, pick.term, clip.endUs - clip.startUs, null, "")) {
+        if (hit.eventId !== pick.eventId || hit.frameUs !== pick.frameUs || hit.clip.startUs !== clip.startUs) continue;
+        try { await verifyFrame(hit, signal); }
+        catch { signal.throwIfAborted(); return null; }
+        return {...hit, url: view.media.videoUrl, clock: run.sourceClock};
+    }
+    return null;
+}
+
+async function recoverScript(project, text, saved, runs, signal) {
+    if (typeof saved.id !== "string" || !/^[a-f0-9]{32}$/.test(saved.id)
+        || typeof saved.receipt !== "string" || !/^[a-f0-9]{64}$/.test(saved.receipt)
+        || !Array.isArray(saved.rows) || saved.rows.length > 100) throw Error("原录音记录无效，仅保留正文。");
+    const asset = checkedRecording(saved, await client.job(saved.id, signal), project, text);
+    const timing = await client.api(`/api/creation/jobs/${saved.id}/narration-timing`,
+        {project, receipt: saved.receipt}, {signal});
+    const rows = measuredRows(timing, asset, project);
+    if (rows.length !== saved.rows.length || rows.some((row, i) =>
+        row.startFrame !== saved.rows[i]?.startFrame || row.frames !== saved.rows[i]?.frames
+        || typeof saved.rows[i]?.keyword !== "string")) throw Error("逐句时长已变化，仅保留正文。");
+    const sources = await inspections(project, runs, signal);
+    const occupied = [];
+    let missing = 0;
+    for (const [i, row] of rows.entries()) {
+        signal.throwIfAborted();
+        const {keyword, pick} = saved.rows[i];
+        row.keyword = keyword;
+        if (!pick) continue;
+        row.choice = await recoverChoice(project, pick, row, runs, sources, occupied, signal);
+        if (row.choice) occupied.push(row.choice.clip);
+        else missing++;
+    }
+    return {asset, sources, rows, missing};
 }
 
 async function inspections(project, runs, signal) {
@@ -270,11 +317,20 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
     const active = useRef(null);
     const [busy, setBusy] = useState("");
     const [note, setNote] = useState("");
-    const [text, setText] = useState("");
+    const [slot] = useState(() => openDraft(project, workId));
+    const [text, changeText] = useState(slot.draft?.text || "");
+    const [pending, setPending] = useState(slot.draft?.locked);
+    const [warning, setWarning] = useState(slot.warning);
     const [result, setResult] = useState(null);
     const [voices, setVoices] = useState([]);
     const [voice, setVoice] = useState("");
     useLayoutEffect(() => () => active.current?.abort(), []);
+    const remember = (value, selected = null) => {
+        setPending(null);
+        setWarning(storeDraft(slot, value, selected));
+        changeText(value);
+        setResult(selected);
+    };
     const perform = async (message, task) => {
         if (active.current) return;
         const controller = new AbortController();
@@ -293,7 +349,7 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
     const loadVoices = () => perform("正在读取本机音色…", async signal => {
         const data = await client.api("/api/creation/voices", {}, {signal});
         signal.throwIfAborted();
-        const local = data.voices.filter(v => v.paid === false && v.voiceId && !v.voiceId.startsWith("cosyvoice:"));
+        const local = data.voices.filter(v => v.paid === false && v.available !== false && v.voiceId && !v.voiceId.startsWith("cosyvoice:"));
         if (!local.length) throw Error("未找到本机音色，请安装本机语音后重试。");
         setVoices(local);
         setVoice((local.find(v => v.voiceId === data.defaultVoiceId) || local[0]).voiceId);
@@ -301,7 +357,14 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
     const loadFile = file => perform("正在导入稿件…", async signal => {
         const value = await readFile(file, signal);
         signal.throwIfAborted();
-        setText(value);
+        remember(value);
+    });
+    const restore = () => perform("正在核对原录音和已选画面…", async signal => {
+        const recovered = await recoverScript(project, text, pending, runs, signal);
+        signal.throwIfAborted();
+        setResult(recovered);
+        setNote(recovered.missing ? `有 ${recovered.missing} 段原画面无法核对，已保留为待补，未替换。`
+            : "已恢复本机草稿，未重新合成。请回看核对。");
     });
     const lock = () => perform("正在合成本机旁白并核对画面…", async signal => {
         if (!runs.length) throw Error(noSources);
@@ -312,9 +375,9 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
         const recorded = await measure(project, text.trim(), voice, signal);
         const rows = await findAll(project, sources, recorded.rows, signal);
         signal.throwIfAborted();
-        setResult({...recorded, sources, rows});
+        remember(text, {...recorded, sources, rows});
     });
-    const update = (index, row) => setResult(s => ({...s, rows: s.rows.with(index, row)}));
+    const update = (index, row) => remember(text, {...result, rows: result.rows.with(index, row)});
     const find = (index, alternate) => perform("正在核对本段采样帧…", async signal => {
         const row = result.rows[index];
         const occupied = result.rows.map((r, i) => i === index && !alternate ? null : r.choice);
@@ -326,10 +389,12 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
     const save = () => perform("正在登记镜头并附加本机录音…", async signal => {
         const done = await createVersion(project, workId, game, result.rows, result.asset, signal);
         signal.throwIfAborted();
+        storeDraft(slot, "");
         onOpen(done);
     });
-    return {busy, stop, note, text, setText, result, voices, voice, setVoice, loadVoices, loadFile, lock, update, find, save,
-        unlock: () => { setResult(null); setNote(""); }};
+    return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,
+        loadVoices, loadFile, lock, update, find, save, warning, pending, restore,
+        unlock: () => { remember(text); setNote(""); }};
 }
 
 export function ScriptFirst({project, workId, runs, game, blocked, onOpen}) {
@@ -341,7 +406,7 @@ export function ScriptFirst({project, workId, runs, game, blocked, onOpen}) {
         return {...run, videoUrl: "/api/media?" + new URLSearchParams({project, run: run.id})};
     }).filter(Boolean);
     return html`<${ScriptDialog} project=${project} workId=${workId} runs=${sources} game=${game || project.split("/").at(-1)}
-        blocked=${blocked} onOpen=${onOpen} key=${JSON.stringify(sources.map(r => [r.id, r.sourceSha256]))} />`;
+        blocked=${blocked} onOpen=${onOpen} key=${JSON.stringify([project, workId, sources.map(r => [r.id, r.sourceSha256, r.completedEligible, r.durationUs])])} />`;
 }
 
 function ScriptDialog({project, workId, runs, game, blocked, onOpen}) {
@@ -358,6 +423,9 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen}) {
     }}>按稿找画面</button>
     ${open && html`<${ProjectDialog} title="按稿找画面" closeDisabled=${!!busy} onClose=${() => { pick(null); setOpen(false); }}>
         <p class="hint">按本机旁白的逐句时长分镜，每句一镜。${runs.length} 段原片可手动选画面，${analysed} 段可按描述自动查找。请回看核对。</p>
+        <p class=${state.warning ? "note" : "hint"}>${state.warning || "正文和已选画面位置暂存于本浏览器，清空正文或生成成功后清除。"}</p>
+        ${!result && state.pending && html`<button class="btn ghost" disabled=${!!busy || !runs.length}
+            onClick=${state.restore}>恢复并核对已选画面</button>`}
         ${!runs.length && html`<p class="note">${noSources}</p>`}
         ${!result && html`<label class="field">导入定稿 · TXT / MD / PDF / DOCX
             <input type="file" accept=".txt,.md,.pdf,.docx" disabled=${!!busy} onChange=${e => {

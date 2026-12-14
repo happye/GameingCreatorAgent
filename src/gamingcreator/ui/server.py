@@ -156,6 +156,10 @@ ASSETS = {
     ),
     "/assets/studio/planning.js": ("studio/planning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/script-first.js": ("studio/script-first.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/script_drafts.js": (
+        "studio/script_drafts.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/proposal.js": ("studio/proposal.js", "text/javascript; charset=utf-8"),
     "/assets/studio/activity.js": ("studio/activity.js", "text/javascript; charset=utf-8"),
     "/assets/studio/subtitles.js": ("studio/subtitles.js", "text/javascript; charset=utf-8"),
