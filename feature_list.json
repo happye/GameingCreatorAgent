@@ -1401,6 +1401,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
                 "2026-11-01: campaign mode (opening, mandatory-topic clips in topic order, highlights, closing; missing topic stays a gap) real instance with topic 贝多芬 -> MP4 390 frames -> Bilibili package passing configured checks; activity rule parsing (P020) not done",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
                 "2026-11-20: sample campaign rules and original Comic Stars footage reached a checked 720x1280 Douyin package with its required hashtag. See sprint-campaign-submission."

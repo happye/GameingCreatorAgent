@@ -44,7 +44,11 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
         "campaignNotes": "先核对音乐授权和话题",
         "campaignRules": {
             "schemaVersion": "campaign-submission-rules-v1",
-            "fields": {"orientation": {"value": "vertical", "line": 1, "text": "旧版条款须竖屏"}},
+            "fields": {
+                "orientation": {"value": "vertical", "line": 1, "text": "旧版条款须竖屏"},
+                "minDurationSeconds": {"value": 8, "line": 2, "text": "至少8秒"},
+                "requiredTopics": [{"value": "游戏", "line": 3, "text": "带标签游戏"}],
+            },
         },
         "tags": ["游戏", "玩法展示"],
         "frames": 300,
@@ -200,7 +204,15 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                 "generationStatus": "completed",
                 "localChecks": "pass",
                 "profile": {"Platform": "bilibili"},
-                "validation": {"checks": {"width": "pass"}},
+                "validation": {
+                    "checks": {"width": "pass"},
+                    "facts": {
+                        "width": 160,
+                        "height": 90,
+                        "frames": 150,
+                        "fps": draft["fps"],
+                    },
+                },
                 "artifacts": {
                     "package.zip": {
                         "sizeBytes": len(package_bytes),
@@ -294,12 +306,17 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             width = page.get_by_label("B站 视频宽度", exact=True)
             count = page.get_by_label("B站 最多标签数", exact=True)
             playwright.expect(count).to_have_value("")
+            preview = page.get_by_label("B站活动要求核对", exact=True)
             width.fill("641")
+            playwright.expect(preview).to_contain_text("暂无法核对")
             playwright.expect(create_package).to_be_disabled()
             playwright.expect(
                 page.get_by_text("B站 视频宽度请填 16 到 3840 的偶数。", exact=True)
             ).to_be_visible()
             width.fill("640")
+            playwright.expect(preview).to_contain_text("按导出设置预估")
+            playwright.expect(preview).to_contain_text("画幅 · 符合")
+            playwright.expect(preview).to_contain_text("最短时长 · 符合")
             page.get_by_label("B站 视频适配", exact=True).select_option("crop")
             count.fill("0")
             page.get_by_label("B站 必需标签（每行一个）").fill("游戏\n实测")
@@ -333,6 +350,17 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             playwright.expect(save_copy).to_be_disabled()
             package_section = page.get_by_label("平台包", exact=True)
             package_section.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
+            duration = package_section.get_by_label("B站 时长（秒）", exact=True)
+            duration.fill("5")
+            playwright.expect(preview).to_contain_text("5.000 秒（150 帧）")
+            playwright.expect(preview).to_contain_text("最短时长 · 待调整")
+            duration.fill("")
+            own = package_section.get_by_label("B站 单独编辑发布文案", exact=True)
+            own.check()
+            package_section.get_by_label("B站 标签（每行一个）", exact=True).fill("其他")
+            playwright.expect(preview).to_contain_text("标签 #游戏 · 待调整")
+            own.uncheck()
+            playwright.expect(preview).to_contain_text("标签 #游戏 · 符合")
             opening = package_section.get_by_role("textbox", name="B站 开场文案")
             opening.fill("保留这段开场")
             platform_toggle = package_section.get_by_role(
@@ -386,6 +414,11 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             playwright.expect(page.get_by_role("link", name="下载平台包（zip）")).to_have_attribute(
                 "href", f"/api/creation/jobs/{PKG}/package-files/package.zip?download=1"
             )
+            measured = page.get_by_label("平台包活动要求", exact=True)
+            playwright.expect(measured).to_contain_text("平台包实测")
+            playwright.expect(measured).to_contain_text("160×90")
+            playwright.expect(measured).to_contain_text("画幅 · 待调整")
+            playwright.expect(measured).to_contain_text("最短时长 · 待调整")
             # Click the link and read bytes from the real media HTTP handler.
             link = page.get_by_role("link", name="下载平台包（zip）")
             playwright.expect(link).to_have_attribute("download", "package.zip")

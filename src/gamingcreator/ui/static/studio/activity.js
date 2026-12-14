@@ -18,8 +18,15 @@ export function CampaignMemo({notes}) {
     </details>`;
 }
 
-export function CampaignChecks({rules, media, tags, platforms, platformNames, title}) {
-    if (!rules?.fields || !media) return null;
+export function CampaignChecks({rules, media, tags, platforms, platformNames, title, basis, invalid = false}) {
+    if (!rules?.fields) return null;
+    if (invalid || ![media?.width, media?.height, media?.frames, media?.fps?.numerator, media?.fps?.denominator]
+        .every(value => Number.isSafeInteger(value) && value > 0)) {
+        return html`<details class="group campaign-checks" aria-label=${title} open>
+            <summary>${title} · 暂无法核对</summary>
+            <p class="hint">${invalid ? "请先修正本平台的规格、选段或文案。" : "未能核对画幅或时长，请检查对应的成片信息。"}</p>
+        </details>`;
+    }
     const {name, period, forbidden, orientation, minDurationSeconds, maxDurationSeconds, requiredTopics, platforms: requiredPlatforms} = rules.fields;
     const seconds = media.frames * media.fps.denominator / media.fps.numerator;
     const normalize = text => text.normalize("NFKC").replace(/^#+|#+$/g, "").trim().toLowerCase();
@@ -43,6 +50,7 @@ export function CampaignChecks({rules, media, tags, platforms, platformNames, ti
         : manual.length ? " · 待人工核对" : rows.length ? " · 已匹配" : "";
     const citation = item => html`<div class="hint">第${item.line}行 ${item.text}</div>`;
     return html`<details class="group campaign-checks" aria-label=${title} open><summary>${title}${status}</summary>
+        <p class="hint">${basis} · ${media.width}×${media.height} · ${seconds.toFixed(3)} 秒（${media.frames} 帧）。仅核对已记录条件，不代表具备活动资格。</p>
         <ul class="facts">
             ${name && html`<li>活动 ${name.value}${citation(name)}</li>`}
             ${rows.map(([label, item, ok]) => html`<li>${label} · ${ok ? "符合" : "待调整"}${citation(item)}</li>`)}

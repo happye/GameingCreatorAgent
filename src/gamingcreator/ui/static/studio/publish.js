@@ -79,10 +79,10 @@ function durationFrames(text, rate, cap) {
 
 function configuredProfiles(profiles, selected, drafts, pub) {
     const totalFrames = pub?.frames || 0, shots = pub?.contentShots || [];
-    let error = "";
-    let copyError = "";
-    const matches = {};
+    let firstError = "", firstCopyError = "";
+    const matches = {}, invalid = new Set();
     const chosen = selected.map(key => profiles.find(p => p.Platform === key)).filter(Boolean).map(preset => {
+        let error = "", copyError = "";
         const {profile, error: specError} = configureSpec(preset, drafts[preset.Platform]?.spec);
         if (specError) error ||= PLATFORMS[preset.Platform] + " " + specError;
         const {duration = "", content = "", opening = "", closing = "", themeCut, publicationCopy} = drafts[profile.Platform] || {};
@@ -149,9 +149,12 @@ function configuredProfiles(profiles, selected, drafts, pub) {
             if (problem) copyError ||= `${PLATFORMS[profile.Platform]} ${problem}`;
             fields.publicationCopy = copy;
         }
+        if (error || copyError) invalid.add(profile.Platform);
+        firstError ||= error;
+        firstCopyError ||= copyError;
         return {...profile, Fields: fields};
     });
-    return {chosen, error, copyError, matches};
+    return {chosen, error: firstError, copyError: firstCopyError, matches, invalid};
 }
 
 function PlatformPublicationCopy({platform, draft, fallback, disabled, onChange}) {
@@ -815,7 +818,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             return {key: draftKey, values: next};
         });
     };
-    const {chosen, error: variantError, copyError, matches} = configuredProfiles(profiles, selected, drafts, pub);
+    const {chosen, error: variantError, copyError, matches, invalid} = configuredProfiles(profiles, selected, drafts, pub);
     const packageError = variantError || copyError;
     const updatePreview = (player, time) => {
         const range = shortEnd.current;
@@ -1012,7 +1015,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${pkg.profile?.Fields?.publicationCopy && html`<p class="hint">发布标题：${pkg.profile.Fields.publicationCopy.title}</p>`}
                         <p class="hint">${Object.entries(pkg.validation?.checks || {}).map(([k, s]) => `${CHECKS[k] || k}：${STATUS[s] || "未知"}`).join("　")}</p>
                         <${CampaignChecks} rules=${pub.campaignRules} media=${pkg.validation?.facts} tags=${pkg.profile?.Fields?.publicationCopy?.tags ?? pub.tags}
-                            platforms=${[pkg.profile?.Platform]} platformNames=${PLATFORMS} title="平台包活动要求" />
+                            platforms=${[pkg.profile?.Platform]} platformNames=${PLATFORMS} title="平台包活动要求" basis="平台包实测" />
                         <${LocalPackageFiles} key=${pkg.jobId} project=${project} pkg=${pkg} />
                         <div class="actions-row"><a class="btn ghost" href=${`${jobPath(pkg.jobId)}/package-files/video.mp4?download=1`} download="video.mp4">只下载视频</a>
                             <button type="button" class="btn ghost" onClick=${() => {
@@ -1047,10 +1050,13 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                     <label class="form-row">标题（${form.title.length} 字）<input class="input publication-title" readOnly=${busy === "publication"} value=${form.title} maxLength="200" onInput=${(e) => { setForm({...form, title: e.currentTarget.value}); setFieldError((cur) => ({...cur, title: ""})); }} />${fieldError.title ? html`<p class="hint" data-field="title">${fieldError.title}</p>` : null}</label>
                     <label class="form-row">简介（${form.description.length} 字）<textarea class="input" rows="6" readOnly=${busy === "publication"} value=${form.description} onInput=${(e) => { setForm({...form, description: e.currentTarget.value}); setFieldError((cur) => ({...cur, description: ""})); }}></textarea>${fieldError.description ? html`<p class="hint" data-field="description">${fieldError.description}</p>` : null}</label>
                     <label class="form-row">标签（逗号分隔，${formTags.length} 个）<input class="input" readOnly=${busy === "publication"} value=${form.tags} onInput=${(e) => { setForm({...form, tags: e.currentTarget.value}); setFieldError((cur) => ({...cur, tags: ""})); }} />${fieldError.tags ? html`<p class="hint" data-field="tags">${fieldError.tags}</p>` : null}</label>
-                    ${saved && chosen.some(profile => profile.Fields.publicationCopy)
-                        ? chosen.map(({Platform: id, Fields: fields}) => html`<${CampaignChecks} key=${id} rules=${pub.campaignRules} media=${pub}
+                    ${saved && chosen.length
+                        ? chosen.map(({Platform: id, Fields: fields}) => html`<${CampaignChecks} key=${id} rules=${pub.campaignRules}
+                            media=${{...fields.video, fps: pub.fps, frames: fields.variant?.durationFrames ?? pub.frames}}
+                            invalid=${invalid.has(id)} basis="按导出设置预估"
                             tags=${fields.publicationCopy?.tags ?? pub.tags} platforms=${[id]} platformNames=${PLATFORMS} title=${`${PLATFORMS[id]}活动要求核对`} />`)
-                        : html`<${CampaignChecks} rules=${pub.campaignRules} media=${pub} tags=${formTags} platforms=${selected} platformNames=${PLATFORMS} title="活动要求核对" />`}
+                        : html`<${CampaignChecks} rules=${pub.campaignRules} media=${pub} tags=${formTags} platforms=${selected} platformNames=${PLATFORMS}
+                            title="活动要求核对" basis="原成片与当前文案，尚未核对各平台包" />`}
                     <p class="hint">简介里可以补一句作者的话和相关链接（官网、下载、活动页）。</p>
                     <${CoverField} savedSrc=${coverSrc} preview=${localCover} thumbs=${thumbs} coverFrame=${form.coverFrame} fps=${fps}
                         coverTitle=${form.coverTitle} titleError=${coverTitleError || fieldError.coverTitle} disabled=${busy === "publication"}
