@@ -16,6 +16,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.timeline_export import (
+    ExportGains,
     ExportLayer,
     ExportMusic,
     ExportNarration,
@@ -112,6 +113,11 @@ def _documents(
             asset.sample_count,
         )
     music = _saved_music(jobs, chain, include_music and reference_mix is None)
+    gains = ExportGains(
+        source_db=chain.audio_mix.source_gain_db,
+        narration_db=chain.narration.gain_db if chain.narration else 0,
+        music_db=chain.audio_mix.bgm.gain_db if chain.audio_mix.bgm else 0,
+    )
     if "fcpxml" in formats:
         documents["fcpxml"] = to_fcpxml(
             chain.edl,
@@ -123,6 +129,7 @@ def _documents(
             music=music,
             layers=layers,
             reference_mix=reference_mix,
+            gains=gains,
         ).encode("utf-8")
     if "otio" in formats:
         documents["otio"] = to_otio(
@@ -134,6 +141,7 @@ def _documents(
             music=music,
             layers=layers,
             reference_mix=reference_mix,
+            gains=gains,
         ).encode("utf-8")
     if "xmeml" in formats:
         documents["xmeml"] = to_xmeml(

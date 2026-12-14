@@ -17,12 +17,37 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
+from gamingcreator.domain.creation_audio import checked_gain_db
 from gamingcreator.domain.creation_subtitles import SubtitleCue
+
+
+@dataclass(frozen=True, slots=True)
+class ExportGains:
+    """Static per-source gain only. Never reapply it to a rendered reference mix."""
+
+    source_db: float = 0
+    narration_db: float = 0
+    music_db: float = 0
+
+    def __post_init__(self) -> None:
+        for field in ("source_db", "narration_db", "music_db"):
+            object.__setattr__(self, field, checked_gain_db(getattr(self, field)))
+
+
+_UNITY = ExportGains()
+
+
+def _fcpxml_volume(db: float | None) -> str:
+    if not db:
+        return ""
+    amount = format(Decimal(str(db)).normalize(), "f")
+    return f'<adjust-volume amount="{amount}dB"/>'
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,10 +282,12 @@ def _fcpxml_dry_audio(
         )
         for start, length in track.cuts:
             position, offset = _fcpxml_anchor(placed, positions, start, frame)
+            volume = _fcpxml_volume(track.gain_db)
+            closing = f">{volume}</asset-clip>" if volume else "/>"
             anchors.setdefault(position, []).append(
                 f'              <asset-clip ref="{media}" name={title} lane="{lane}" '
                 f'offset="{_seconds(offset)}" start="0s" duration="{_seconds(length)}" '
-                f'srcEnable="audio" audioRole="{"music" if track.role == "music" else "dialogue"}"/>'
+                f'srcEnable="audio" audioRole="{"music" if track.role == "music" else "dialogue"}"{closing}'
             )
     return assets, anchors
 
@@ -272,6 +299,7 @@ def _fcpxml_video_clip(
     audio: bool,
     anchors: list[str],
     video_only: bool = False,
+    gain_db: float = 0,
 ) -> str:
     row = item["row"]
     duration = item["frames"] * frame
@@ -295,6 +323,9 @@ def _fcpxml_video_clip(
             f'                <timept time="{_seconds(start + duration)}" value="{_seconds(end)}" interp="linear"/>\n'
             "              </timeMap>"
         )
+    # An intrinsic volume adjustment follows timing and precedes anchored clips.
+    if audio and gain_db:
+        inner.append("              " + _fcpxml_volume(gain_db))
     if not wrapped:
         inner.extend(anchors)
     if audio:
@@ -326,6 +357,7 @@ def to_fcpxml(
     music: ExportMusic | None = None,
     layers: Sequence[ExportLayer] = (),
     reference_mix: ExportReferenceMix | None = None,
+    gains: ExportGains = _UNITY,
 ) -> str:
     placed = layout(edl)
     fps = int(edl["fpsNumerator"])
@@ -345,7 +377,7 @@ def to_fcpxml(
         )
     total_frames = sum(item["frames"] for item in placed)
     dry_assets, anchors = _fcpxml_dry_audio(
-        _dry_tracks(narration, music, fps, total_frames, reference_mix), placed, fps
+        _dry_tracks(narration, music, fps, total_frames, reference_mix, gains), placed, fps
     )
     assets.extend(dry_assets)
     _fcpxml_layers(layers, placed, frame, assets, anchors)
@@ -370,6 +402,7 @@ def to_fcpxml(
                 include_audio_track and reference_mix is None,
                 anchors.get(item["offset"], []),
                 video_only=reference_mix is not None,
+                gain_db=gains.source_db,
             )
         )
     total = total_frames * frame
@@ -736,6 +769,7 @@ class _DryTrack:
     # Each cut starts at media time zero. Offsets belong to the sequence clock.
     cuts: tuple[tuple[int, Fraction], ...]
     relative: bool = False
+    gain_db: float | None = None
 
     @property
     def url(self) -> str:
@@ -748,6 +782,7 @@ def _dry_tracks(
     fps: int,
     total: int,
     reference_mix: ExportReferenceMix | None = None,
+    gains: ExportGains = _UNITY,
 ) -> list[_DryTrack]:
     if reference_mix is not None:
         mix = reference_mix
@@ -776,6 +811,7 @@ def _dry_tracks(
                 narration.sample_rate,
                 narration.channels,
                 ((narration.start_frame, length),),
+                gain_db=gains.narration_db,
             )
         )
     if music is not None:
@@ -792,6 +828,7 @@ def _dry_tracks(
                     (start, Fraction(min(loop, total - start), fps))
                     for start in range(0, total, loop)
                 ),
+                gain_db=gains.music_db,
             )
         )
     return tracks
@@ -852,6 +889,7 @@ def _otio_dry_track(track: _DryTrack, fps: int) -> dict[str, Any]:
                 "role": track.role,
                 "channels": track.channels,
                 "sampleRate": track.sample_rate,
+                **({"gainDb": track.gain_db} if track.gain_db is not None else {}),
                 "importVerified": False,
             }
         },
@@ -983,6 +1021,7 @@ def to_otio(
     music: ExportMusic | None = None,
     layers: Sequence[ExportLayer] = (),
     reference_mix: ExportReferenceMix | None = None,
+    gains: ExportGains = _UNITY,
 ) -> str:
     placed = layout(edl)
     include_audio_track = include_audio_track and reference_mix is None
@@ -1025,13 +1064,19 @@ def to_otio(
                 "source_range": None,
                 "effects": [],
                 "markers": [],
-                "metadata": {"gamingcreator": {"channels": 2, "importVerified": False}},
+                "metadata": {
+                    "gamingcreator": {
+                        "channels": 2,
+                        "importVerified": False,
+                        "gainDb": gains.source_db,
+                    }
+                },
             }
         )
     total = sum(item["frames"] for item in placed)
     tracks.extend(
         _otio_dry_track(track, fps)
-        for track in _dry_tracks(narration, music, fps, total, reference_mix)
+        for track in _dry_tracks(narration, music, fps, total, reference_mix, gains)
     )
     tracks.extend(_otio_layer(layer, fps) for layer in layers)
     caption_lanes = _caption_lanes(_normalize_captions(captions, total))

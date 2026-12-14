@@ -6,7 +6,7 @@ from math import isfinite
 from typing import Any, cast
 
 
-def _gain(value: object) -> float:
+def checked_gain_db(value: object) -> float:
     if type(value) not in (int, float):
         raise ValueError("Audio gain must be a number.")
     number = cast(int | float, value)
@@ -30,7 +30,7 @@ class BgmSelection:
     def __post_init__(self) -> None:
         _hex(self.track_id, 32)
         _hex(self.track_receipt_sha256, 64)
-        object.__setattr__(self, "gain_db", _gain(self.gain_db))
+        object.__setattr__(self, "gain_db", checked_gain_db(self.gain_db))
 
 
 ENVELOPE_POINTS = 64
@@ -46,7 +46,7 @@ class GainPoint:
     def __post_init__(self) -> None:
         if type(self.frame) is not int or self.frame < 0:
             raise ValueError("Keyframe frame must be a non-negative integer.")
-        object.__setattr__(self, "gain_db", _gain(self.gain_db))
+        object.__setattr__(self, "gain_db", checked_gain_db(self.gain_db))
 
 
 def _envelope(value: object) -> tuple[GainPoint, ...]:
@@ -98,7 +98,7 @@ class AudioMix:
     def __post_init__(self) -> None:
         if self.bgm is not None and not isinstance(self.bgm, BgmSelection):
             raise ValueError("Invalid BGM selection.")
-        object.__setattr__(self, "source_gain_db", _gain(self.source_gain_db))
+        object.__setattr__(self, "source_gain_db", checked_gain_db(self.source_gain_db))
         if self.ducking not in ("off", "source-v1"):
             raise ValueError("Unsupported audio ducking policy.")
         if not isinstance(self.source_envelope, tuple) or not all(
@@ -117,10 +117,10 @@ class AudioMix:
             if not isinstance(bgm, dict) or set(bgm) != {"trackId", "trackReceiptSha256", "gainDb"}:
                 raise ValueError("Invalid BGM fields.")
             selection = BgmSelection(
-                bgm["trackId"], bgm["trackReceiptSha256"], _gain(bgm["gainDb"])
+                bgm["trackId"], bgm["trackReceiptSha256"], checked_gain_db(bgm["gainDb"])
             )
         envelope = _envelope(value["sourceEnvelope"]) if "sourceEnvelope" in value else ()
-        return cls(selection, _gain(value["sourceGainDb"]), value["ducking"], envelope)
+        return cls(selection, checked_gain_db(value["sourceGainDb"]), value["ducking"], envelope)
 
     def to_json(self) -> dict[str, Any]:
         return {

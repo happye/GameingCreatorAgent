@@ -1134,8 +1134,9 @@ window.PROGRESS_DATA = {
    "impl": "partial",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "Editable mix settings and caption styling, plus Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+   "remaining": "Editable gain envelopes, ducking, Premiere volume and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
    "evidence": [
+    "2026-12-14: Saved static gain carried into FCPXML 1.9 per-clip adjust-volume and OTIO per-track handoff metadata. No extra gain on the reference mix. docs/exec-plans/studio-feature-connection.md#timeline-static-gains",
     "2026-12-14: OTIO A1 original sound now retains source trims and speed with V1; verified standalone download, 57-frame two-source cut and nine-file handoff. See docs/exec-plans/studio-feature-connection.md#source-retime",
     "2026-11-01: FCPXML 1.9 and OTIO JSON export of saved revisions with source file URIs, frame-aligned rational times, speed time maps and crossfades as centred transitions with whole-frame trims so exported length equals the render; real 34-clip revision exported (299/30s); not import-verified in Final Cut/DaVinci/Premiere; no Premiere XML or audio/subtitle tracks",
     "docs/archive/sprints/sprint-t25-timeline-export-av-tracks.md",
@@ -1150,8 +1151,8 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "OTIO 画面与原声同步保留速度及源入点，独立旁白、音乐和参考混音不跟随镜头变速。双源导出及 ZIP 已核",
-   "todo": "补齐可编辑增益与闪避、字幕样式，验证商业剪辑软件实导、重链及往返",
+   "done": "FCPXML 1.9 逐镜保留源音、旁白和循环配乐的静态音量；OTIO 原声同步变速，分轨音量只作元数据。参考混音不重复施加。",
+   "todo": "动态音量、自动压低、Premiere 音量和字幕样式交接；商业剪辑软件实导、重链及往返待验。",
    "updated": "2026-12-14",
    "sprints": [
     "sprint-timeline-export",
@@ -3047,7 +3048,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。P053 可跨会话续查。P053 旧稿等时试换中镜。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。P053 可跨会话续查。P053 旧稿等时试换中镜。P033 分轨静态音量。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

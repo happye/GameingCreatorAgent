@@ -12,6 +12,7 @@ from test_timeline_export import EDL, segment
 
 from gamingcreator.application.timeline_export import (
     ExportCaption,
+    ExportGains,
     ExportLayer,
     ExportMusic,
     ExportNarration,
@@ -379,3 +380,60 @@ def test_otio_dry_tracks_preserve_narration_samples_and_music_frames(tmp_path: P
     assert {
         clip["media_references"]["DEFAULT_MEDIA"]["target_url"] for clip in bgm["children"]
     } == {music.as_uri()}
+
+
+def test_static_gains_are_per_clip_in_fcpxml_and_track_metadata_only_in_otio() -> None:
+    narration = ExportNarration("voice.wav", 75, 22_050, 1, 2, 22_051)
+    music = ExportMusic("music.wav", "Tune", Fraction(2), 48_000, 2)
+    gains = ExportGains(source_db=-4.25, narration_db=-6, music_db=-12.5)
+    root = ElementTree.fromstring(
+        to_fcpxml(
+            EDL, "静态分轨", include_audio_track=True, narration=narration, music=music, gains=gains
+        )
+    )
+    seen = []
+    for clip in root.findall(".//asset-clip"):
+        (volume,) = clip.findall("./adjust-volume")
+        expected = {"dry-dialogue": "-6dB", "dry-music": "-12.5dB"}.get(clip.get("ref"), "-4.25dB")
+        assert volume.get("amount") == expected
+        # Intrinsic changes come after timing but before connected clips and audio routing.
+        assert list(clip).index(volume) == (1 if clip.find("./timeMap") is not None else 0)
+        seen.append(expected)
+    assert seen.count("-4.25dB") == 3
+    assert seen.count("-6dB") == 1
+    assert seen.count("-12.5dB") == 3
+
+    timeline = json.loads(
+        to_otio(
+            EDL, "静态分轨", include_audio_track=True, narration=narration, music=music, gains=gains
+        )
+    )
+    audio = [t for t in timeline["tracks"]["children"] if t["kind"] == "Audio"]
+    assert [t["metadata"]["gamingcreator"]["gainDb"] for t in audio] == [-4.25, -6, -12.5]
+    assert all(
+        not t["effects"] and not t["metadata"]["gamingcreator"]["importVerified"] for t in audio
+    )
+    assert "gainDb" not in json.dumps(timeline["tracks"]["children"][0])
+    assert all("gainDb" not in json.dumps(t["children"]) for t in audio)
+
+
+def test_reference_mix_and_unity_do_not_get_extra_volume() -> None:
+    original = ElementTree.fromstring(to_fcpxml(EDL, "原声", include_audio_track=True))
+    assert not original.findall(".//adjust-volume")
+    plain = json.loads(to_otio(EDL, "原声", include_audio_track=True))
+    assert plain["tracks"]["children"][1]["metadata"]["gamingcreator"]["gainDb"] == 0
+    gains = ExportGains(-60, -20, -12)
+    mix = ExportReferenceMix(137 * 1600)
+    merged = to_fcpxml(EDL, "参考混音", include_audio_track=True, reference_mix=mix, gains=gains)
+    assert not ElementTree.fromstring(merged).findall(".//adjust-volume")
+    assert "gainDb" not in to_otio(
+        EDL, "参考混音", include_audio_track=True, reference_mix=mix, gains=gains
+    )
+    assert "adjust-volume" not in to_fcpxml(EDL, "静音轨未交接", gains=gains)
+
+
+@pytest.mark.parametrize("value", [1, -61, float("nan"), float("-inf"), True, "-3dB"])
+def test_track_gain_reuses_original_mixer_limits(value) -> None:
+    for field in ("source_db", "narration_db", "music_db"):
+        with pytest.raises(ValueError):
+            ExportGains(**{field: value})

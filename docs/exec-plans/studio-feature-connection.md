@@ -690,3 +690,11 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 在素材完成 A/B/A 试剪后保留草稿，不要选用新方案。剪辑页打开相同项目及游戏、已保存非手动三镜方案，本机创作助手点击「用试剪预览第 2 镜」。复核素材后只预览，另勾选再应用到本机可撤销草稿，仍需手动另存。
 - 预览和应用时均核对作品归属、父回执、首尾录像/事件/精确区间、分析完整性、原选证据、候选清单与只读草稿投影。仅限同一 B 录像的另一等长事件、原速直切。中镜锁定、手写/隐藏字幕、原旁白或混音/图层改变均拒绝，不替用户重排。保留时钟不代表语义一致，仍需回看。
 - 独立 Studio 真实命名作品：首尾及旁白锁定，试换 4.5–7.5 秒、取消、重新勾选、应用、撤销、重做和另存。原版红蓝红与新版红绿红实导均 9 秒 270 帧，逐帧无错，旁白测试替身起点 21 帧、-6 dB 和压低配置不变，四个频谱点与两条 SRT 通过。中镜锁、游戏名不同、时长变化、预览后采样失效均未应用。未覆盖任意复杂需求和自动补采。
+
+<a id="timeline-static-gains"></a>
+
+### 2026-12-14：P033 二轮：分轨静态音量
+
+- Studio 从已保存版本读原声、旁白、配乐增益，复用混音器的 −60 至 0 dB 校验。FCPXML 1.9 在对应 asset-clip 的 timeMap 后和挂接片段前写 adjust-volume，零分贝沿用默认值。OTIO 只在每条分轨 Track.metadata.gamingcreator.gainDb 交接，不承诺适配器应用。参考混音不叠加音量。
+- 格式依据：[Apple adjust-volume](https://developer.apple.com/documentation/professional-video-applications/adjust-volume)、[Apple FCPXML DTD](https://developer.apple.com/documentation/professional-video-applications/document-type-definition)。只验证生成结构及数值，不声称通过 1.9 DTD 或外部剪辑软件实导。
+- 时间线、音频和 Premiere 旁白 51 项通过。独立 HTTP 下载和包内回读：FCPXML 和 OpenTimelineIO 0.18.1 各 10 份，原声 −4.25、旁白 −6（第 21 帧起）、配乐 −12.5 dB（120+120+30 帧），零值及越界拒绝另测。三份交接包中参考 WAV 均与按画面时长截齐的解码音频一致，48 kHz 双声道 24 位 432000 帧。旁白以测试音验证。动态曲线、自动压低、限幅及样式仍需复核。
