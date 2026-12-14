@@ -96,6 +96,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
             plan.get("id") == "showcase" and plan.get("topicCoverageBasis") == "source-matched"
             for plan in report["plans"]
         ),
+        sequential_plan=edl.get("selectedPlan", ""),
         evidenced_guide=edl.get("selectedPlan") == "guide-evidence",
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
         evidenced_highlight=brief.get("contentType") == "highlight",
@@ -260,6 +261,7 @@ def draft_copy(
     segments: list[Any],
     fps: float | None = None,
     *,
+    sequential_plan: str = "",
     evidenced_showcase: bool = False,
     evidenced_guide: bool = False,
     evidenced_commentary: bool = False,
@@ -310,20 +312,21 @@ def draft_copy(
         intro += f"\n{AD_ACTIONS.get(ad_plan, '现在就来体验')}。"
     chapters: list[str] = []
     elapsed = 0.0
-    for segment in segments:
+    for index, segment in enumerate(segments):
         row = segment if isinstance(segment, dict) else {}
         role = _clean(row.get("role"), 40).strip()
         fact = _clean(row.get("scriptDraft"), 400).split("；")[0].strip().rstrip("。")[:40]
         name = role if role and role != "镜头" else fact
         stamp = _timestamp(elapsed) + " " if fps else ""
+        if sequential_plan == "guide-steps":
+            name = f"第{index + 1}步"
         if evidenced_guide:
             topic = _clean(row.get("guideStep"), 100).strip()
             name = f"第{len(chapters) + 1}步 {topic}" if topic else ""
         if evidenced_scenes:
             name = _clean("、".join(scene_topics(row)), 60).strip()
-        if evidenced_showcase or evidenced_guide or evidenced_scenes:
-            if fps and type(row.get("outputStartFrame")) is int:
-                stamp = _timestamp(row["outputStartFrame"] / fps) + " "
+        if fps and type(row.get("outputStartFrame")) is int:
+            stamp = _timestamp(row["outputStartFrame"] / fps) + " "
         chapter = stamp + name
         duplicate = (
             chapter in chapters

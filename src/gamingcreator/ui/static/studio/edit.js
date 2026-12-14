@@ -445,7 +445,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
     }, [commandRows, command?.projection, editable, editing.clips]);
     const items = useMemo(() => {
         if (!plan) return [];
-        return (shownClips ? editTimeline(shownClips, fps) : timeline(plan.segments || [], fps)).map(item => ({...item, sourceClock: runs.find(run => run.id === item.runId)?.sourceClock}));
+        return (shownClips ? editTimeline(shownClips, fps, plan.id) : timeline(plan.segments || [], fps)).map(item => ({...item, sourceClock: runs.find(run => run.id === item.runId)?.sourceClock}));
     }, [shownClips, plan, fps, runs]);
     const changed = useMemo(() => {
         if (!commandRows || !shownClips) return new Set();

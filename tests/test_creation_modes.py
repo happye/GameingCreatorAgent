@@ -283,6 +283,16 @@ def test_spoken_steps_stay_contiguous_after_edits():
     text = build_narration_script(brief("guide", duration=30), edited, 900, 30)["text"]
     assert "第1步，打开第3扇门" in text and "第2步，打开第0扇门" in text
     assert "第3步，打开第2扇门" in text and "第4步" not in text
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    metadata = {"game": "示例", "contentType": "guide"}
+    current = [
+        dict(row, outputStartFrame=frame) for row, frame in zip(edited, [0, 105, 210], strict=True)
+    ]
+    current[1].pop("role")  # A replacement no longer has its original role.
+    copy = draft_copy(metadata, current, 30, sequential_plan="guide-steps")
+    assert copy["description"].splitlines()[-3:] == ["00:00 第1步", "00:03 第2步", "00:07 第3步"]
+    assert rows[3]["role"] == "第4步"
 
 
 def test_remaining_modes_are_recommended_with_their_own_structures():

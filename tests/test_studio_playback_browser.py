@@ -514,3 +514,19 @@ def test_editor_short_middle_clip_blocks_three_layer_preview(playback_page):
         == before
     )
     assert not errors
+
+
+def test_reordered_guide_preview_uses_current_positions_not_stale_roles(playback_page):
+    result = playback_page.evaluate(r"""async () => {
+        const {editTimeline} = await import('/studio/preview.js');
+        const clips = ['第3步', undefined, '第1步'].map((role, index) => ({
+            role, startUs: 0, endUs: 4000000, speed: {numerator: 1, denominator: 1},
+            transitionIn: {frames: index ? 15 : 0},
+        }));
+        const revised = editTimeline(clips, 30, 'guide-steps');
+        return {roles: revised.map(item => item.role), starts: revised.map(i => i.outStartFrame),
+            original: clips.map(item => item.role)};
+    }""")
+    assert result["roles"] == ["第1步", "第2步", "第3步"]
+    assert result["starts"] == [0, 105, 210]
+    assert result["original"] == ["第3步", None, "第1步"]
