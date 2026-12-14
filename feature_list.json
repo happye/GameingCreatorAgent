@@ -1584,6 +1584,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14: 新试剪仅在同事件和同镜头区间内自动复核另一已存采样帧；不同事件仍由人选择，明确首末时序不换事件。独立三次 210 帧实导。docs/exec-plans/studio-feature-connection.md#crosscut-witness",
                 "2026-12-14: 已保存的非手动三镜版可显式预览并应用等时中镜替换，保留原声轨、旁白、首尾锁和图层时钟。docs/exec-plans/studio-feature-connection.md#crosscut-bridge",
                 "2026-12-14: 二轮添加本浏览器按项目及游戏保存候选和失败次数，显式重核后恢复，不自动提交。docs/exec-plans/studio-feature-connection.md#crosscut-resume",
                 "2026-12-14: A failed preview frame now pauses with explicit next-candidate review (up to three attempts for that shot), strict ordered requests stop, and consent is required before plan creation. See docs/exec-plans/studio-feature-connection.md#crosscut-recovery",
@@ -1594,7 +1595,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "现支持双源三镜、按原证据重启恢复及已保存同源同区间三镜版等时换中镜。任意旧时间线、多步自动局部修正与新证据补采待做。",
+            "remaining": "双源三镜、按原证据重启恢复、匹配旧版等时换中镜和同事件备用帧已验。任意旧时间线、开放式多步自动局部修正与新证据补采待做。",
             "batches": [
                 "1.3",
                 "2",

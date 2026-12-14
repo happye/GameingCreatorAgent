@@ -29,7 +29,7 @@ function parseRequest(text) {
     return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
 }
 
-export function* candidates(project, run, view, term, duration, previous, order) {
+export function* candidates(project, run, view, term, duration, previous, order, allWitnesses = false) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
     if (!run.sourceClock) return;
     const min = run.sourceClock.videoStartUs;
@@ -52,16 +52,22 @@ export function* candidates(project, run, view, term, duration, previous, order)
             continue;
         }
         if (previous && (event.eventId === previous.eventId || startUs < previous.clip.endUs)) continue;
-        const frame = event.evidenceIds?.map(id => frames.get(id)).find(row => row
-            && Number.isSafeInteger(row.startUs) && row.startUs >= Math.max(startUs, event.startUs)
-            && row.startUs <= event.endUs && row.startUs < endUs);
-        if (!frame) {
-            if (order) throw Error("找到的" + order + "匹配缺少可核对采样帧，请回原片检查。");
-            continue;
-        }
+        // A single clip object belongs to exactly one event. Only crosscut may try
+        // more than one of its own distinct image timestamps; script-first stays one per hit.
         const clip = {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
-        yield {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
-            thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs, frameId: frame.id};
+        const seen = new Set();
+        for (const id of event.evidenceIds || []) {
+            const frame = frames.get(id);
+            if (!frame || !Number.isSafeInteger(frame.startUs) || seen.has(frame.startUs)
+                || frame.startUs < Math.max(startUs, event.startUs)
+                || frame.startUs >= Math.min(event.endUs, endUs)) continue;
+            seen.add(frame.startUs);
+            yield {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
+                thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs, frameId: frame.id};
+            if (!allWitnesses) break;
+        }
+        if (order && !seen.size) throw Error("找到的" + order + "匹配缺少可核对采样帧，请回原片检查。");
+        if (order && allWitnesses) return; // Never fall through to another event for first/last.
     }
 }
 
@@ -78,12 +84,12 @@ function failedLabel(index, shot) {
 }
 
 function retryMessage(label, shot, attempt) {
-    if (shot.order) throw Error(`${label}。指定了${shot.order}匹配，已停止，不会另换时序。`);
     if (attempt >= maxFrameChecks) throw Error(`${label}。本镜已达 ${maxFrameChecks} 次核对上限，已停止。`);
+    if (shot.order) throw Error(`${label}。指定了${shot.order}匹配，已停止，不会另换时序。`);
     return `${label}。已停止，可手动改查下一候选（${attempt}/${maxFrameChecks}）。`;
 }
 
-// Pause on a failed frame: only the user's next click can resume this candidate iterator.
+// A new trial may repair a failed image within the exact event, never switch events on its own.
 async function* findShots(project, pair, trial, signal, update, report, failed, persist) {
     const {terms, trim, order} = parseRequest(trial.text);
     persist();
@@ -102,18 +108,19 @@ async function* findShots(project, pair, trial, signal, update, report, failed, 
             if (coverage) report(coverage);
         }
         const duration = (i ? 3 - trim : 3) * 1e6;
-        const matches = candidates(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "");
+        const matches = candidates(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "", true);
         if (i && !order) options = matches;
         const step = trial.steps[shots.length];
-        let retry;
-        for (const [n, pick] of step.failed.entries()) {
-            const rejected = restorePick(matches, pick, i && order);
-            const label = failedLabel(shots.length, rejected);
-            failed(label);
-            retry = retryMessage(label, rejected, n + 1);
+        const saved = step.pick;
+        let rejected;
+        for (const pick of step.failed) {
+            rejected = restorePick(matches, pick, i && order);
+            failed(failedLabel(shots.length, rejected));
         }
-        let shot = restorePick(matches, step.pick, i && order);
-        if (retry && !step.pick && shot) {
+        const retry = rejected && !saved && retryMessage(
+            failedLabel(shots.length, rejected), rejected, step.failed.length);
+        let shot = restorePick(matches, saved, i && order);
+        if (retry && shot) {
             yield retry;
             signal.throwIfAborted();
         }
@@ -126,13 +133,19 @@ async function* findShots(project, pair, trial, signal, update, report, failed, 
                 break;
             } catch (error) {
                 signal.throwIfAborted();
+                const label = failedLabel(shots.length, shot);
+                if (saved) throw Error(`${label}。原试剪已保留，未改用其他采样帧，请核对后重试。`);
                 step.failed.push(step.pick);
                 step.pick = null;
                 persist();
-                const label = failedLabel(shots.length, shot);
                 failed(label);
+                const next = step.failed.length < maxFrameChecks ? matches.next().value : null;
+                if (next && next.clip === shot.clip) {
+                    shot = next;
+                    update(shots, `正在核对第 ${shots.length + 1} 镜同一事件内的备用采样帧，未更换镜头…`);
+                    continue;
+                }
                 const message = retryMessage(label, shot, step.failed.length);
-                const next = matches.next().value;
                 if (!next) throw Error(`${label}。没有其他可核对的候选，已停止。`);
                 yield message;
                 signal.throwIfAborted();
@@ -325,6 +338,9 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
     const locked = busy || plan.busy;
     const ordered = shots.some(row => row.order);
     const needsConsent = restored || ordered || reports.length > 0 || failedFrames.length > 0;
+    const sameShots = trial.current?.steps.every(({pick, failed}) =>
+        failed.every(row => pick && row.eventId === pick.eventId
+            && row.startUs === pick.startUs && row.endUs === pick.endUs));
     const review = row => {
         close();
         const run = sources.find(item => item.id === row.clip.runId);
@@ -333,7 +349,7 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
     };
     return html`<button class="btn ghost" id="crosscut-open" onClick=${() => setOpen(true)}>跨录像试剪</button>
         ${open && html`<${ProjectDialog} title="跨录像试剪" onClose=${close} closeDisabled=${plan.busy}>
-            <p class="hint">本机按已有描述查找，免费。按 A、B、A 各取 3 秒，选用后新建独立方案，保留原声，旁白、字幕和配乐留空。</p>
+            <p class="hint">本机按已有描述查找，免费。新试剪遇坏帧只自动复查同一镜头内的其他采样帧，每镜最多核对 3 次。按 A、B、A 各取 3 秒，选用后新建独立方案，保留原声，旁白、字幕和配乐留空。</p>
             ${warning && html`<p role="alert">${warning}</p>`}
             ${pending ? html`<div class="actions-row">
                 <p>本浏览器有未完成的试剪。恢复时重新核对原录像和采样帧，不沿用确认，不自动提交。</p>
@@ -363,7 +379,7 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
                 <input type="checkbox" checked=${accepted} disabled=${locked}
                     onChange=${e => setAccepted(e.currentTarget.checked)} />
                 仅采用已有证据中的候选${ordered ? "，无法证明是全片首次或最后一次" : reports.length ? "，未核验窗口可能另有匹配" : ""}
-                ${failedFrames.length > 0 && "，已核对跳过坏帧后的替代镜头"}
+                ${failedFrames.length > 0 && (sameShots ? "，已核对同一镜头的备用采样帧，区间未改" : "，已核对跳过坏帧后的替代镜头")}
                 ${restored && "，已重新核对恢复的镜头"}
             </label>`}
             <button class="btn" disabled=${locked || shots.length !== 3 || (needsConsent && !accepted)} onClick=${() => !changed() && plan.submit()}>选用并打开剪辑</button>

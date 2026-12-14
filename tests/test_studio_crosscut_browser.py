@@ -1,6 +1,8 @@
 """A cross-recording rough cut uses saved evidence and waits for user confirmation."""
 
+import json
 import subprocess
+from copy import deepcopy
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
@@ -128,6 +130,7 @@ def crosscut_media(tmp_path_factory):
 @pytest.fixture
 def crosscut(crosscut_media, request):
     root, runs, views, image = crosscut_media
+    views = deepcopy(views)
     partial = getattr(request, "param", "") == "partial"
     if partial:
         runs = (
@@ -141,7 +144,14 @@ def crosscut(crosscut_media, request):
                 videoUrl=views[RUN_B]["media"]["videoUrl"],
             ),
         )
-    state = {"delay_b": False, "hide_evidence_b": False, "posts": [], "inspects": [], "delayed": []}
+    state = {
+        "delay_b": False,
+        "hide_evidence_b": False,
+        "posts": [],
+        "inspects": [],
+        "delayed": [],
+        "second": views[RUN_B],
+    }
 
     def answer(route):
         request = route.request
@@ -697,3 +707,93 @@ def test_crosscut_bridge_stops_if_audio_overlays_captions_or_footage_change(cros
     }""")
     assert results == [True] + [False] * 13
     assert not state["posts"]
+
+
+def _add_same_event_witnesses(state, index, offsets):
+    view = state["second"]
+    event, original = view["timeline"][index], view["evidence"][index]
+    ids = []
+    for offset in offsets:
+        number = len(view["evidence"])
+        frame_id = original["id"].rsplit(":", 1)[0] + f":{number:06d}"
+        time = original["startUs"] + offset
+        view["evidence"].append(
+            {
+                **original,
+                "id": frame_id,
+                "startUs": time,
+                "endUs": time,
+                "url": original["url"].replace(f"{index:06d}", f"{number:06d}"),
+            }
+        )
+        event["evidenceIds"].append(frame_id)
+        ids.append(number)
+    return ids
+
+
+@pytest.mark.parametrize(
+    ("ordinal", "index", "start"),
+    [
+        ("", 0, 4_750_000),
+        ("首次", 4, 750_000),
+        ("最后一次", 3, 9_750_000),
+    ],
+)
+def test_broken_frame_repair_keeps_exact_event_order_and_ends(crosscut, ordinal, index, start):
+    page, dialog, state = crosscut
+    # Ignore duplicate instants and either side of the half-open event, even inside the clip.
+    duplicate, outside, at_end, alternative = _add_same_event_witnesses(
+        state, index, [0, -350_000, 250_000, 100_000]
+    )
+    state["broken"] = {index, duplicate, outside, at_end}
+    _request_crosscut(dialog, REQUEST.replace("采集", ordinal + "采集"))
+    consent = dialog.get_by_role("checkbox", name="已核对同一镜头的备用采样帧")
+    playwright.expect(consent).to_be_visible()
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert not state["posts"] and state["attempted"] == [index]
+    _, raw = _crosscut_draft(page)
+    step = json.loads(raw)["steps"][1]
+    picked, rejected = step["pick"], step["failed"][0]
+    assert picked["frameId"].endswith(f":{alternative:06d}")
+    assert picked["frameUs"] == rejected["frameUs"] + 100_000
+    for field in ("eventId", "runId", "sourceSha256", "startUs", "endUs"):
+        assert picked[field] == rejected[field]
+    assert picked["startUs"] == start and picked["endUs"] == start + 1_000_000
+    consent.check()
+    dialog = _restore_crosscut(page)
+    revived = dialog.get_by_role("checkbox", name="已核对同一镜头的备用采样帧")
+    playwright.expect(revived).not_to_be_checked()
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert _crosscut_draft(page)[1] == raw and not state["posts"]
+    revived.check()
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        _confirm(dialog).click()
+    clip = saved.value.request.post_data_json["clips"][1]
+    assert (clip["startUs"], clip["endUs"]) == (start, start + 1_000_000)
+    assert state["posts"] == [MANUAL_PLAN]
+
+
+def test_same_event_witnesses_share_three_attempt_limit_on_restart(crosscut):
+    page, dialog, state = crosscut
+    first, second, unused = _add_same_event_witnesses(state, 0, [50_000, 100_000, 125_000])
+    state["broken"] = {0, first, second, unused}
+    _request_crosscut(dialog)
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("已达 3 次核对上限")
+    dialog = _restore_crosscut(page)
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("已达 3 次核对上限")
+    playwright.expect(dialog.get_by_role("button", name="换下一候选再核对")).to_have_count(0)
+    assert state["attempted"] == [0, first, second] and not state["posts"]
+
+
+def test_recheck_of_saved_frame_does_not_silently_change_witness(crosscut):
+    page, dialog, state = crosscut
+    _add_same_event_witnesses(state, 0, [100_000])
+    _request_crosscut(dialog)
+    playwright.expect(_confirm(dialog)).to_be_enabled()
+    original = _crosscut_draft(page)
+    state["broken"] = {0}
+    dialog = _restore_crosscut(page)
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("未改用其他采样帧")
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert state["attempted"] == [0] and not state["posts"]
+    assert _crosscut_draft(page) == original
