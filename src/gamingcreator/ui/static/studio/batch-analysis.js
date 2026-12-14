@@ -2,6 +2,7 @@ import {h} from "../vendor/preact.module.js";
 import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {analysisQuoteTotal} from "./analysis_flow.js";
 import {AnalysisCost, AnalysisHandoff, selectedQuote} from "./analysis.js";
 
 const html = htm.bind(h);
@@ -95,7 +96,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
     const candidates = runs.filter(row => row.preparedPreview && !row.completedEligible);
     const inspected = runs.find(row => row.id === inspectId);
     const names = new Map(runs.map(row => [row.id, row.sourceName]));
-    const total = quote ? quote.reduce((sum, row) => sum + Math.ceil(Number(row.cap) * 100), 0) / 100 : 0;
+    const total = quote ? analysisQuoteTotal(quote.map(row => row.cap)) : "";
     const toggle = id => {
         setError(""); setQuote(null); setExcluded([]); setConsent(false);
         select(old => old.includes(id) ? old.filter(item => item !== id) : old.length < MAX ? [...old, id] : old);
@@ -170,10 +171,10 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
                 <button class="btn ghost" type="button" disabled=${busy} onClick=${() => refresh(batch.batchId)}>刷新批次记录</button>
                 ${!batch.externalActive && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setBatch(null); select([]); setError(""); }}>选择下一批</button>`}
             </div>`}`
-            : quote ? html`<p>按下列顺序逐条分析。每条按时间窗口上传抽帧，合计最高 ¥${total.toLocaleString("zh-CN")}，按实际使用记账。单条失败不重发，其他已确认的录像继续。</p>
+            : quote ? html`<p>按下列顺序逐条分析。每条按时间窗口上传抽帧，合计最高 ¥${total}，按实际使用记账。单条失败不重发，其他已确认的录像继续。</p>
                 <ol class="analysis-batch-list">${quote.map(row => html`<li key=${row.runId}><strong>${names.get(row.runId)}</strong>
                     <span class="hint">${row.frames} 张抽帧 · 本条已保存上限 ¥${row.cap}</span></li>`)}</ol>
-                <label class="check"><input type="checkbox" checked=${consent} disabled=${busy} onChange=${event => setConsent(event.currentTarget.checked)} />同意分析以上素材，确认合计最高 ¥${total.toLocaleString("zh-CN")}</label>
+                <label class="check"><input type="checkbox" checked=${consent} disabled=${busy} onChange=${event => setConsent(event.currentTarget.checked)} />同意分析以上素材，确认合计最高 ¥${total}</label>
                 <div class="actions-row"><button class="btn" type="button" disabled=${busy || !consent} onClick=${start}>开始批量分析</button>
                     <button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setQuote(null); setExcluded([]); setConsent(false); }}>返回选择</button></div>`
                 : html`<p>勾选待分析的录像，每批最多 ${MAX} 段。</p>

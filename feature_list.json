@@ -1574,6 +1574,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 批量确认摘要和勾选框按十进制精确合计，排除无效上限，保留逐条原文。未实际调用。docs/exec-plans/studio-feature-connection.md#analysis-batch-caps",
                 "tests/test_analysis_batch_jobs.py",
                 "tests/test_analysis_batch_restart.py",
                 "tests/test_studio_batch_recovery_browser.py",

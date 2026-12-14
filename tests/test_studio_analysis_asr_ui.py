@@ -119,3 +119,29 @@ def test_analysis_reuse_quote_requires_same_source_and_all_windows():
         """
     )
     assert payload == {"valid": "3" * 64, "unavailable": False, "rejected": [True] * 7}
+
+
+def test_batch_caps_sum_decimal_strings_without_float_or_rounding_each_item():
+    result = _node(
+        f"""
+        import {{analysisQuoteTotal, analysisCap}} from {json.dumps((STUDIO / "analysis_flow.js").as_uri())};
+        const invalid = ["", "0", "-1", " 1", "1 ", "0x10", "1_000", "NaN", "Infinity",
+            "1e99999", "9e308", "1e-999", "1".repeat(65), true, 1, null];
+        console.log(JSON.stringify({{
+            totals: [["0.07", "1.10"], ["0.001","0.002"], ["1E-8","1.10"],
+                ["0.99999999","1E-8"], ["+.70","1E+3"], ["9007199254740993.01","0.06"],
+                Array(20).fill("0.07")].map(analysisQuoteTotal),
+            bad: invalid.map(analysisCap),
+        }}));
+        """
+    )
+    assert result["totals"] == [
+        "1.17",
+        "0.003",
+        "1.10000001",
+        "1.00",
+        "1,000.70",
+        "9,007,199,254,740,993.07",
+        "1.40",
+    ]
+    assert result["bad"] == [None] * 16

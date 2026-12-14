@@ -2,7 +2,7 @@ import {h} from "../vendor/preact.module.js";
 import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
-import {analysisJumpRun, analysisStartBody} from "./analysis_flow.js";
+import {analysisCap, analysisJumpRun, analysisStartBody} from "./analysis_flow.js";
 import {SourcePreview} from "./proposal.js";
 
 const html = htm.bind(h);
@@ -43,8 +43,7 @@ export function checkedHandoff(document, project, row) {
         || !digest(result.sourceSha256) || result.sourceSha256 !== row.sourceSha256 || result.sourceSha256 !== task.sourceSha256
         || !digest(result.configHash) || result.configHash !== task.configHash || row.sourceName !== task.sourceName
         || !positive(result.durationUs) || result.durationUs !== task.durationUs || !positive(result.imageCount) || result.imageCount !== task.imageCount
-        || typeof cap !== "string" || !/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(cap)
-        || !Number.isFinite(Number(cap)) || Number(cap) <= 0 || cap !== task.configuration?.maxCostCny
+        || !analysisCap(cap) || cap !== task.configuration?.maxCostCny
         || !positive(result.plannedWindows) || result.plannedWindows !== progress.plannedWindows
         || !positive(result.plannedUploadFrames) || result.plannedUploadFrames !== progress.plannedUploadFrames) {
         throw new Error("冻结的素材、分析配置或费用上限与当前任务不一致，请重新读取批次。");
@@ -82,8 +81,7 @@ export function selectedQuote(document, project, row) {
         || task.nextAction !== "analyze" || task.requiresRetryConfirmation !== false
         || !Array.isArray(task.continuationBlockers) || task.continuationBlockers.length
         || progress?.coverageFits !== true || !positive(progress.plannedWindows)
-        || !positive(progress.plannedUploadFrames) || typeof cap !== "string"
-        || !Number.isFinite(Number(cap)) || Number(cap) <= 0) {
+        || !positive(progress.plannedUploadFrames) || !analysisCap(cap)) {
         throw new Error("这段视频暂时无法开始分析。请查看导入记录中的任务状态。");
     }
     return {cap, windows: progress.plannedWindows, frames: progress.plannedUploadFrames,

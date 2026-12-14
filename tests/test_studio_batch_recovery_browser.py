@@ -151,3 +151,84 @@ def test_restored_batch_requires_explicit_inspection(tmp_path):
             assert writes == []
         finally:
             browser.close()
+
+
+def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tmp_path):
+    caps = {"a" * 32: "0.07", "b" * 32: "1.10", "c" * 32: "0x10"}
+    project = "artifacts/demo"
+    writes = []
+
+    def respond(route):
+        request = route.request
+        url = urlsplit(request.url)
+        if request.method != "GET":
+            writes.append((url.path, request.post_data_json))
+            return route.fulfill(status=403, json={"message": "模拟确认已收到"})
+        if url.path != "/api/tasks":
+            return route.fulfill(status=404)
+        run = parse_qs(url.query)["run"][0]
+        task = {
+            "runId": run,
+            "sourceName": run + ".mp4",
+            "sourceSha256": "a" * 64,
+            "phase": "media_prepared",
+            "nextAction": "analyze",
+            "requiresRetryConfirmation": False,
+            "continuationBlockers": [],
+            "configuration": {"maxCostCny": caps[run]},
+            "progress": {"coverageFits": True, "plannedWindows": 1, "plannedUploadFrames": 2},
+        }
+        return route.fulfill(
+            json={
+                "schemaVersion": "material-tasks-v2",
+                "project": project,
+                "snapshotOnly": True,
+                "tasks": [task],
+            }
+        )
+
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.route("**/api/**", respond)
+            page.route(
+                "**/batch-test",
+                lambda route: route.fulfill(body="<main></main>", content_type="text/html"),
+            )
+            page.goto(base + "/batch-test")
+            page.evaluate(
+                """async ([project, ids])=>{
+                const {h, render}=await import('/assets/vendor/preact.module.js');
+                const {BatchAnalysis}=await import('/assets/studio/batch-analysis.js');
+                const runs=ids.map(id=>({id,sourceName:id+'.mp4',preparedPreview:true,sourceSha256:'a'.repeat(64)}));
+                render(h(BatchAnalysis,{project,runs}),document.querySelector('main'));
+            }""",
+                [project, list(caps)],
+            )
+            dialog = page.get_by_role("dialog", name="批量分析")
+            dialog.get_by_role("button", name="全选待分析").click()
+            dialog.get_by_role("button", name="核对所选素材（3）").click()
+            pw.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("c" * 32)
+            pw.expect(dialog.get_by_text("合计最高 ¥1.17", exact=False)).to_have_count(2)
+            start = dialog.get_by_role("button", name="开始批量分析")
+            pw.expect(start).to_be_disabled()
+            assert writes == []
+            dialog.get_by_role("checkbox", name="同意分析以上素材，确认合计最高 ¥1.17").check()
+            start.click()
+            pw.expect(dialog.get_by_role("alert")).to_have_text("模拟确认已收到")
+            assert writes == [
+                (
+                    "/api/analyze-batch",
+                    {
+                        "project": project,
+                        "consent": True,
+                        "items": [
+                            {"runId": run, "confirmedMaxCny": caps[run]} for run in list(caps)[:2]
+                        ],
+                    },
+                )
+            ]
+            pw.expect(start).to_be_disabled()
+        finally:
+            browser.close()
