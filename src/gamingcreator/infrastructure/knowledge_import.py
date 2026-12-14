@@ -45,14 +45,15 @@ def _source_label(base: str, relative: str, extra: str = "") -> str:
 
 def list_import_candidates(directory: Path, *, include_media: bool = False) -> list[Path]:
     """Sorted direct child files matching allowed suffixes; refuses links."""
-    root = directory.expanduser()
+    # Check the selected path before resolving it: resolve() erases links and junctions.
+    root = directory.expanduser().absolute()
+    if any(is_link(parent) for parent in reversed(root.parents)) or is_link(root):
+        raise ValueError("知识导入目录路径不能经过符号链接。")
     if not root.exists():
         raise ValueError("目录不存在。")
-    root = root.resolve()
-    if not root.is_dir() or is_link(root):
+    if not root.is_dir():
         raise ValueError("请选择本机普通文件夹（不能是文件或符号链接）。")
-    if any(is_link(p) for p in root.parents if p.exists()):
-        raise ValueError("知识导入目录路径不能经过符号链接。")
+    root = root.resolve(strict=True)
     allowed = _suffixes(include_media=include_media)
     found: list[Path] = []
     for path in sorted(root.iterdir(), key=lambda item: item.name.casefold()):

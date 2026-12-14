@@ -48,6 +48,14 @@ def test_refuses_missing_or_linked_directory(tmp_path: Path) -> None:
         pytest.skip("symlink not reported as link")
     with pytest.raises(ValueError, match="符号链接|普通文件夹"):
         list_import_candidates(link)
+    _folder(target)
+    with pytest.raises(ValueError, match="符号链接"):
+        list_import_candidates(link / "notes")
+    with pytest.raises(ValueError, match="符号链接"):
+        list_import_candidates(link / "notes" / "..")
+    child = target / "notes" / "linked.md"
+    child.symlink_to(target / "notes" / "patch.md")
+    assert [p.name for p in list_import_candidates(target / "notes")] == ["patch.md", "skill.txt"]
 
 
 def test_batch_import_writes_entries_with_source_notes(tmp_path: Path) -> None:
