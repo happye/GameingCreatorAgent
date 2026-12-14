@@ -8,7 +8,9 @@ TARGET_ENERGY = {"calm": 25, "lively": 55, "intense": 85}
 NEAR_BEAT_US = 75_000
 
 
-def match_beats(grid: dict[str, Any], cuts: list[int]) -> dict[str, Any]:
+def match_beats(
+    grid: dict[str, Any], cuts: list[int], duration_us: int | None = None
+) -> dict[str, Any]:
     result: dict[str, Any] = {"bpm": None, "nearCuts": 0, "checkedCuts": 0, "totalCuts": len(cuts)}
     analyzed_us = round(grid.get("analyzedSeconds", 0) * 1_000_000)
     beats = [beat for beat in grid.get("beatsUs", []) if 0 <= beat < analyzed_us]
@@ -27,7 +29,13 @@ def match_beats(grid: dict[str, Any], cuts: list[int]) -> dict[str, Any]:
                 adjacent.append(beats[-1] - analyzed_us)
             adjacent.append(analyzed_us + beats[0])
         result["checkedCuts"] += 1
-        if min(abs(phase - beat) for beat in adjacent) <= NEAR_BEAT_US:
+        # Include the nearest beat across a loop boundary only if it plays
+        # before the output's exclusive end, even in later repeats.
+        if any(
+            abs(phase - beat) <= NEAR_BEAT_US
+            and (duration_us is None or 0 <= cycle * analyzed_us + beat < duration_us)
+            for beat in adjacent
+        ):
             result["nearCuts"] += 1
     return result
 

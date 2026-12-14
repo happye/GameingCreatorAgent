@@ -306,3 +306,57 @@ def test_changed_audio_is_not_published_to_its_original_hash_cache(library, tmp_
             analyze_track(tmp_path, track, CancellationContext("changed", 30), max_seconds=5)
         )
     assert not list((tmp_path / ".cache/workspace/music-beats").glob("*.json"))
+
+
+@pytest.mark.parametrize(
+    ("duration", "cut", "expected"),
+    [
+        (2_470_000, 2_450_000, 0),
+        (2_500_000, 2_450_000, 0),
+        (2_500_001, 2_450_000, 1),
+        (2_970_000, 2_950_000, 0),
+        (3_000_000, 2_950_000, 0),
+        (3_000_001, 2_950_000, 1),
+        (5_470_000, 5_450_000, 0),
+        (5_500_001, 5_450_000, 1),
+    ],
+)
+def test_ad_match_counts_only_audible_beats_at_the_tail(duration, cut, expected):
+    grid = {
+        "bpm": 120,
+        "confidence": 0.6,
+        "beatsUs": list(range(0, 3_000_000, 500_000)),
+        "analyzedSeconds": 3,
+        "complete": True,
+    }
+    result = match_beats(grid, [cut], duration)
+    assert result["checkedCuts"] == 1 and result["nearCuts"] == expected
+    if cut < 2_500_000:
+        partial = match_beats({**grid, "complete": False}, [cut], duration)
+        assert partial == result
+
+
+def test_local_picker_trims_a_real_measured_grid_at_the_output_boundary(library, tmp_path):  # noqa: F811
+    async def scenario():
+        track = await library.register(
+            write_wav(tmp_path / "measured.wav", clicks(120, 0.25, 8)),
+            "本机测试节拍",
+            "本机合成验证",
+            "user_declared",
+            None,
+            CancellationContext("register", 30),
+        )
+        grid = await analyze_track(
+            tmp_path, track, CancellationContext("measure", 30), max_seconds=45
+        )
+        beat = grid["beatsUs"][5]
+        request = {
+            "tracks": [{"trackId": track.track_id, "trackReceiptSha256": track.receipt_sha256}],
+            "cutUs": [beat - 40_000],
+            "pace": "cuts",
+        }
+        for margin, expected in ((-10_000, 0), (0, 0), (10_000, 1)):
+            result = await ad_music_matches(tmp_path, {**request, "durationUs": beat + margin})
+            assert result["suggestions"][0]["nearCuts"] == expected
+
+    asyncio.run(scenario())

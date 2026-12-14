@@ -80,7 +80,7 @@ async def ad_music_matches(repository: Path, value: object) -> dict[str, Any]:
         rows.append(
             {
                 **reference,
-                **match_beats(grid, cuts),
+                **match_beats(grid, cuts, duration),
                 "moods": tags,
                 "energy": annotation.get("energy"),
                 "dropUs": drop,

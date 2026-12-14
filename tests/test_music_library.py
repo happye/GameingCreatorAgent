@@ -16,7 +16,7 @@ from gamingcreator.infrastructure.ffmpeg_media import hash_file
 from gamingcreator.infrastructure.music_annotations import read_annotation, save_annotation
 from gamingcreator.infrastructure.music_library import MusicLibrary
 
-TOOLS = Path("G:/Tools/ChatGPTRepo/GameingCreatorAgent/.tools/ffmpeg/bin")
+TOOLS = Path(__file__).resolve().parents[1] / ".tools/ffmpeg/bin"
 
 
 @pytest.fixture
@@ -25,7 +25,7 @@ def library(tmp_path):
     target = tmp_path / ".tools/ffmpeg/bin"
     target.mkdir(parents=True)
     for name in ("ffmpeg.exe", "ffprobe.exe"):
-        shutil.copyfile(TOOLS / name, target / name)
+        shutil.copy(TOOLS / name, target / name)
     return MusicLibrary(tmp_path)
 
 

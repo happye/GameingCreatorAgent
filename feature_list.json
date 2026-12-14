@@ -1064,8 +1064,9 @@
             "group": "D",
             "name": "BGM 选择与节奏匹配",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Local music matching respects the exclusive MP4 end across loops. Verified 12 measured HTTP boundaries and six seconds of looped audio. See docs/exec-plans/studio-feature-connection.md#audible-beats",
                 "docs/exec-plans/sprint-creation-audio-mix.md",
                 "docs/exec-plans/sprint-ad-rhythm-matching.md",
                 "docs/exec-plans/sprint-mode-music-recommendations.md",
