@@ -149,7 +149,9 @@ def test_open_intent_is_consumed_when_switching_work_and_tabs(studio):  # noqa: 
     page, expect = studio.page, studio.expect
     page.get_by_role("tab", name="素材", exact=True).click()
     bin_panel = page.locator('[data-workspace="assets"]').get_by_label("素材箱", exact=True)
-    plans = bin_panel.locator("details.group").filter(has_text="方案")
+    plans = bin_panel.locator("details.group").filter(
+        has=page.locator("summary", has_text="方案（")
+    )
     plans.locator("summary").click()
     plans.locator("button.row").first.click()
     expect(page.get_by_label("当前作品")).to_have_value("")
@@ -172,7 +174,9 @@ def test_consumed_navigation_does_not_discard_dirty_editor_on_layout_change(stud
     page, expect = studio.page, studio.expect
     page.get_by_role("tab", name="素材", exact=True).click()
     bin_panel = page.get_by_label("素材箱", exact=True)
-    bin_panel.locator("details.group").filter(has_text="方案").locator("summary").click()
+    bin_panel.locator("details.group").filter(
+        has=page.locator("summary", has_text="方案（")
+    ).locator("summary").click()
     with page.expect_response(lambda response: response.url.split("?")[0].endswith("/edit")):
         bin_panel.locator("button.row").first.click()
     expect(page.get_by_text("方案原样", exact=True)).to_be_visible()

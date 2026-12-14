@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from functools import cache
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 from gamingcreator.domain.errors import AppError
@@ -86,3 +87,40 @@ def _belongs_to_parent(
         and (expected_field is None or request.get(expected_field) == digest)
         and belongs(parent_id)
     )
+
+
+def recovery_targets(
+    jobs: "CreationJobs", states: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Resolve the hub's six newest problems, even when a parent is past the 100-row cap.
+
+    Call after project or verified work filtering. The actual editor still checks
+    artifacts when opened. Only expose a pointer, never a failed task's payload.
+    """
+    by_id = {row["jobId"]: row for row in states}
+    problems = (
+        row for row in states[:100] if row["status"] in {"failed", "interrupted", "cancelled"}
+    )
+    targets: dict[str, dict[str, Any]] = {}
+    for state in islice(problems, 6):
+        if state["kind"] not in {"revision", "render", "publication", "package"}:
+            continue
+        try:
+            stored = jobs._projection_identity(jobs.directory(state["jobId"]), state)
+            if not _belongs_to_parent(state, stored, by_id, by_id.__contains__):
+                continue
+            parent = by_id[state["parentJobId"]]
+            if parent["projectId"] != state["projectId"]:
+                continue
+            jobs._projection_identity(jobs.directory(parent["jobId"]), parent)
+            target = {key: parent[key] for key in ("projectId", "jobId", "kind", "status")}
+            if parent["kind"] == "plan":
+                plan_id = stored["request"]["planId"]
+                if not isinstance(plan_id, str) or not plan_id:
+                    continue
+                target["planId"] = plan_id
+            targets[state["jobId"]] = {"resumeFrom": target}
+        except (AppError, OSError, KeyError, TypeError, ValueError):
+            # Preserve the original error in the inbox without guessing another version.
+            continue
+    return targets

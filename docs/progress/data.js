@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 34,
-   "partial": 21
+   "delivered": 35,
+   "partial": 20
   },
   "changes": {
    "retained": 35,
@@ -1356,12 +1356,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
     "docs/exec-plans/sprint-creation-workspace.md",
     "tests/test_creation_jobs.py",
     "tests/test_creation_workspace_browser.py",
@@ -1369,9 +1370,9 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed.",
     "docs/exec-plans/studio-feature-connection.md"
    ],
-   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。46 张卡已点查，16 项遇到前提。",
+   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。失败任务回原版，刷新保留目标且不重发。46 张卡已点查，16 项遇到前提。",
    "todo": "补齐前提后复验，补素材盘点及共用画面入口。两段实拍时间轴已验。",
-   "updated": "2026-12-12",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -3035,7 +3036,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

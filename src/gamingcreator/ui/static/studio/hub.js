@@ -107,7 +107,14 @@ export function attentionItems({project, runs, works, jobStatus}) {
     const unanalyzed = runs.filter(r => r.preparedPreview && !r.completedEligible && r.status !== "failed");
     if (unanalyzed.length) items.push({tone: "info", title: `${unanalyzed.length} 段录像还没分析`, detail: "可以直接手动选段剪辑；需要按内容搜索时，批量确认费用后分析。", go: {dialog: "batch"}, action: "批量分析"});
     for (const job of works.filter(j => ["failed", "interrupted", "cancelled"].includes(j.status)).slice(0, 6)) {
-        items.push({tone: job.status === "failed" ? "bad" : "warn", title: `${job.name || "作品任务"}：${jobStatus(job.status)}`, detail: job.error?.message || "原记录保留，可重新打开后继续。", go: {ws: ["publication", "package"].includes(job.kind) ? "deliver" : "edit"}, action: "去处理"});
+        const source = job.resumeFrom;
+        const original = {publication: "发布信息", render: "成片", revision: "剪辑版本", plan: "方案"}[source?.kind];
+        const detail = source && original ? `打开原${original} ${source.jobId.slice(0, 8)} 核对，不会自动重试。`
+            : "没有可核对的原版本，请在作品任务中手动选择；不会自动重试。";
+        items.push({tone: job.status === "failed" ? "bad" : "warn",
+            title: `${job.name || "作品任务"} ${job.jobId.slice(0, 8)}：${jobStatus(job.status)}`,
+            detail: [job.error?.message, detail].filter(Boolean).join(" "),
+            go: source && original ? {recover: job.jobId} : null, action: "去处理"});
     }
     return items;
 }
@@ -163,7 +170,7 @@ export function HubWorkspace({project, projectName, runs, works, jobStatus, onGo
                 ${items.length ? html`<div class="inbox">${items.map((item, i) => html`<div key=${i} class=${`inbox-item ${item.tone}`}>
                     <span class=${`dot ${item.tone === "bad" ? "bad" : item.tone === "info" ? "" : "warn"}`}></span>
                     <div><strong>${item.title}</strong><p>${item.detail}</p></div>
-                    <button class="btn ghost" type="button" onClick=${() => onGo(item.go)}>${item.action}</button>
+                    ${item.go && html`<button class="btn ghost" type="button" onClick=${() => onGo(item.go)}>${item.action}</button>`}
                 </div>`)}</div>` : html`<p class="inbox-empty">没有需要你处理的事项。</p>`}
             </section>
             ${project ? html`<${CreationFunnel} key=${project} project=${project} />` : null}

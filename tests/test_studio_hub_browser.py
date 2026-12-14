@@ -133,3 +133,48 @@ def test_unbound_command_needs_consent_after_work_switch(studio):  # noqa: F811
     notice.get_by_text("取消预填").click()
     expect(notice).to_have_count(0)
     assert not studio.ctx.transport.calls
+
+
+def test_failed_render_opens_original_plan_without_retry(studio, monkeypatch):  # noqa: F811
+    from test_creation_jobs import finish
+
+    from gamingcreator.ui import creation_jobs
+
+    async def offline(*args, **kwargs):
+        raise ValueError("offline renderer")
+
+    monkeypatch.setattr(creation_jobs, "execute_render_creation", offline)
+    page, expect, ctx = studio.page, studio.expect, studio.ctx
+    plan_id = ctx.jobs.get(ctx.root)["plans"][0]["id"]
+    failed = ctx.jobs.submit(
+        "render",
+        {
+            "requestId": "d" * 32,
+            "planJobId": ctx.root,
+            "planId": plan_id,
+            "width": 64,
+            "height": 48,
+        },
+    )["jobId"]
+    assert finish(ctx.jobs, failed)["status"] == "failed"
+    posts = []
+    page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+    page.goto(f"{page.url}?project=artifacts%2Fproject&job={failed}")
+    page.get_by_title("查看需要你处理的事项").click()
+    item = page.locator(".inbox-item").filter(has_text=failed[:8])
+    expect(item).to_contain_text(ctx.root[:8])
+    with page.expect_response(lambda response: response.url.endswith("/jobs/" + ctx.root)):
+        item.get_by_role("button", name="去处理").click()
+    expect(page.locator(".timeline .clip")).to_have_count(2)
+    assert not posts and not ctx.transport.calls
+    assert f"job={ctx.root}" in page.url
+    page.reload()
+    expect(page.locator(".timeline .clip")).to_have_count(2)
+    path = ctx.jobs.directory(failed) / "request.json"
+    original = ctx.jobs.read(path)
+    ctx.jobs.save(path, {**original, "parentReceiptSha256": "0" * 64})
+    page.reload()
+    page.get_by_title("查看需要你处理的事项").click()
+    expect(item).to_contain_text("没有可核对的原版本")
+    expect(item.get_by_role("button")).to_have_count(0)
+    assert not posts

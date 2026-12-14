@@ -347,7 +347,12 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
             }
             if (job.status !== "completed") return setMessage(job.status === "failed" ? `任务失败：${job.error?.message || ""}` : "处理中…");
             setMessage(""); if (job.kind === "render") setBusy("");
-            if (job.kind === "plan") showPlan(job, target.planId, target.gapReturn === true);
+            if (job.kind === "plan") {
+                if (target.planId && !job.plans?.some(plan => plan.id === target.planId)) {
+                    return setMessage("原方案已不可用，请在作品任务中手动选择。");
+                }
+                showPlan(job, target.planId, target.gapReturn === true);
+            }
             if (job.kind === "revision") void reopenVersion(job);
             if (job.kind === "render") {
                 setRenderJob(job); setMode("result"); lastJob(scope, {id: job.jobId, kind: "render"});

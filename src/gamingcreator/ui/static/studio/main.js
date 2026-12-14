@@ -230,8 +230,7 @@ function App() {
     const [open, setOpen] = useState({});
     const editPublication = useRef(null);
     const onEditPublication = useCallback((target) => { editPublication.current = target; }, []);
-    const applyOpen = useCallback((job, projectId) => {
-        const area = jobArea(job.kind);
+    const applyOpen = useCallback((job, projectId, area = jobArea(job.kind)) => {
         setOpen(old => ({...old, [area]: {id: job.jobId, kind: job.kind, planId: job.planId || job.editor?.planId, project: projectId, at: Date.now()}}));
         setWorkspace(area);
     }, []);
@@ -389,9 +388,15 @@ function App() {
                 const job = await client.job(link.id, controller.signal);
                 if (pendingLink.current !== link || !current()) return;
                 if (job.jobId !== link.id || job.projectId !== link.project || !canOpenWork(job)) return fail("指定作品在这个项目中不可用。");
+                const saved = history.state?.studioRecovery;
+                const resume = saved?.project === link.project && saved.id === job.jobId ? saved : null;
+                if (resume?.planId && !job.plans?.some(plan => plan.id === resume.planId && plan.ready)) {
+                    return fail("原方案已不可用，请在作品任务中手动选择。");
+                }
                 pendingLink.current = null;
                 setLinkStatus("");
-                applyOpen(job, link.project);
+                applyOpen(resume?.planId ? {...job, planId: resume.planId} : job, link.project,
+                    job.kind === "render" && resume?.area === "deliver" ? "deliver" : jobArea(job.kind));
             } catch {
                 if (pendingLink.current === link && current()) fail("无法读取链接中的指定作品。");
             }
@@ -796,6 +801,28 @@ function App() {
     };
     const {navigate, notice, hint} = useHubNavigation(project, workspace, editorLocation);
     const goTo = (target = {}, cap = null) => {
+        if (target.recover) {
+            const failed = visibleJobs.find(job => job.jobId === target.recover && job.projectId === project);
+            const source = failed?.resumeFrom;
+            if (!source || source.projectId !== project || !canOpenWork(source)
+                || !["failed", "cancelled", "interrupted"].includes(failed.status)) {
+                setStatus("无法核对原版本，请在当前项目的作品任务中手动选择。"); return;
+            }
+            const area = failed.kind === "publication" ? "deliver" : jobArea(source.kind);
+            leave(() => {
+                // An explicit job link otherwise wins over the recovered version on reload.
+                // Preserve a plain /studio session's normal last-opened behavior.
+                const url = new URL(location.href);
+                if (url.searchParams.has("job") || url.searchParams.has("project")) {
+                    url.searchParams.set("project", project);
+                    url.searchParams.set("job", source.jobId);
+                    const studioRecovery = {project, id: source.jobId, area, planId: source.planId};
+                    history.replaceState({...history.state, studioRecovery}, "", url);
+                }
+                applyOpen(source, project, area);
+            }, area);
+            return;
+        }
         if (target.href) { if (leave(() => {})) location.href = target.href; return; }
         if (target.panel === "usage") { setUsageOpen(true); return; }
         if (target.dialog) {

@@ -162,3 +162,41 @@ def test_named_work_catalog_resolves_outputs_before_project_cap(
     assert service.catalog(PROJECT, "b" * 32) == {"jobs": [], "truncated": False}
     with pytest.raises(ValueError):
         service.catalog(PROJECT, "f" * 32)
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "interrupted"])
+def test_only_verified_parent_can_resume_past_catalog_limit(
+    service: CreationJobs, status: str
+) -> None:
+    CreationWorkStore(service.root / "works").create(PROJECT, WORK)
+    root = _save_task(service, 1, "plan", {"projectId": PROJECT, "workId": WORK})
+    for number in range(2, 102):
+        _save_task(service, number, "plan", {"projectId": PROJECT, "workId": WORK})
+    render = _save_task(
+        service,
+        102,
+        "render",
+        {"planJobId": root, "planId": "reverse", "private": "not for the catalog"},
+        root,
+    )
+    directory = service.directory(render)
+    state = service.read(directory / "status.json")
+    state.update(status=status)
+    service.save(directory / "status.json", state)
+    for work_id in (None, WORK):
+        row, *others = service.catalog(PROJECT, work_id)["jobs"]
+        assert all(other["jobId"] != root for other in others)
+        assert row["resumeFrom"] == {
+            "kind": "plan",
+            "jobId": root,
+            "projectId": PROJECT,
+            "planId": "reverse",
+            "status": "completed",
+        }
+        assert "private" not in str(row)
+    service.save(directory / "status.json", {**state, "parentJobId": f"{2:032x}"})
+    assert "resumeFrom" not in service.catalog(PROJECT)["jobs"][0]
+    service.save(directory / "status.json", state)
+    parent = service.directory(root) / "result/receipt.json"
+    parent.write_text("{}")
+    assert "resumeFrom" not in service.catalog(PROJECT)["jobs"][0]

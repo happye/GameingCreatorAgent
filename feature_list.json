@@ -1300,8 +1300,9 @@
             "group": "F",
             "name": "Studio 总览、命令面板和跨页续作",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
                 "docs/exec-plans/sprint-creation-workspace.md",
                 "tests/test_creation_jobs.py",
                 "tests/test_creation_workspace_browser.py",

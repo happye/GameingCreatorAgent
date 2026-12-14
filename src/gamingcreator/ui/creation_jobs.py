@@ -51,7 +51,7 @@ from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui import narration_jobs, package_jobs, publication_jobs
-from gamingcreator.ui.creation_work_catalog import jobs_in_work
+from gamingcreator.ui.creation_work_catalog import jobs_in_work, recovery_targets
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
 from gamingcreator.ui.revision_jobs import (
     MAX_REVISION_ANCESTORS,
@@ -1938,8 +1938,10 @@ class CreationJobs:
         )
         if work_id is not None:
             summary += ("parentJobId", "platform")
+        targets = recovery_targets(self, states)
         jobs = [
             {key: state[key] for key in summary if key in state}
+            | targets.get(state["jobId"], {})
             | self._video_facts(state)
             | self._name(state["jobId"])
             for state in states[:100]
