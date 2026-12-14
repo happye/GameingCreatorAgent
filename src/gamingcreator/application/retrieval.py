@@ -9,6 +9,8 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from itertools import repeat
+from operator import mul, truediv
 from typing import Literal
 
 from gamingcreator.application.observation_text import display_facts
@@ -2008,9 +2010,10 @@ def _interval_matches(
     return matches
 
 
-def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
+def _documents(timeline: StoredTimeline, *, namespace: bool = False) -> tuple[_Document, ...]:
     run, asset = timeline.run, timeline.run.asset
     refuse_unsearchable_run(run)
+    prefix = f"{run.run_id}:" if namespace else ""
     evidence = {item.evidence_id: item for item in timeline.evidence}
     if len(evidence) != len(timeline.evidence):
         raise _fail("retrieval.timeline_invalid", "时间轴证据标识重复。")
@@ -2059,7 +2062,7 @@ def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
         if text:
             documents.append(
                 _Document(
-                    f"event:{event.event_id}",
+                    f"{prefix}event:{event.event_id}",
                     event.event_id,
                     asset.media_id,
                     event.source_range,
@@ -2072,11 +2075,11 @@ def _documents(timeline: StoredTimeline) -> tuple[_Document, ...]:
                     positive_text=positive_text,
                 )
             )
-    documents.extend(_standalone_speech(timeline, covered))
+    documents.extend(_standalone_speech(timeline, covered, prefix))
     return tuple(sorted(documents, key=lambda item: (item.source_range.start_us, item.identifier)))
 
 
-def _standalone_speech(timeline: StoredTimeline, covered: set[int]) -> list[_Document]:
+def _standalone_speech(timeline: StoredTimeline, covered: set[int], prefix: str) -> list[_Document]:
     run, asset = timeline.run, timeline.run.asset
     documents = []
     standalone = [
@@ -2098,7 +2101,7 @@ def _standalone_speech(timeline: StoredTimeline, covered: set[int]) -> list[_Doc
         )
         documents.append(
             _Document(
-                identity,
+                prefix + identity,
                 None,
                 asset.media_id,
                 segment.source_range,
@@ -2198,14 +2201,22 @@ def _denied_action_documents(documents: tuple[_Document, ...], query: str) -> fr
 
 def _lexical_scores(documents: tuple[_Document, ...], query: str) -> dict[str, float]:
     terms = frozenset(_tokens(_lexical_query(query)))
-    counters = [Counter(_tokens(_neutralize_title_brands(item.text))) for item in documents]
-    average = sum(map(lambda counter: sum(counter.values()), counters)) / len(documents)
-    if not terms or average == 0:
+    if not terms or not documents:
         return {}
-    document_frequency = Counter(term for counter in counters for term in counter)
+    total_length = 0
+    matches = []
+    document_frequency: Counter[str] = Counter()
+    for document in documents:
+        tokens = _tokens(_neutralize_title_brands(document.text))
+        total_length += len(tokens)
+        if terms.isdisjoint(tokens):
+            continue
+        counter = Counter(token for token in tokens if token in terms)
+        document_frequency.update(counter.keys())
+        matches.append((document.identifier, len(tokens), counter))
+    average = total_length / len(documents)
     scores = {}
-    for document, counter in zip(documents, counters, strict=True):
-        length = sum(counter.values())
+    for identifier, length, counter in matches:
         score = 0.0
         for term in terms:
             frequency = counter[term]
@@ -2219,7 +2230,7 @@ def _lexical_scores(documents: tuple[_Document, ...], query: str) -> dict[str, f
                     idf * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * length / average))
                 )
         if score > 0:
-            scores[document.identifier] = score
+            scores[identifier] = score
     return scores
 
 
@@ -2243,6 +2254,23 @@ def _cosine(left: Embedding, right: Embedding) -> float:
             ),
         ),
     )
+
+
+def _cosine_scores(query: Embedding, passages: Sequence[Embedding]) -> list[float]:
+    """Reuse the query norm while preserving scalar divide, multiply and fsum order."""
+    norm = math.hypot(*query.vector)
+    if not norm or not math.isfinite(norm):
+        raise _fail("retrieval.embedding_invalid", "检索向量不能为空。")
+    unit = tuple(value / norm for value in query.vector)
+    scores = []
+    for passage in passages:
+        length = math.hypot(*passage.vector)
+        if not length or not math.isfinite(length) or len(passage.vector) != len(unit):
+            raise _fail("retrieval.embedding_invalid", "检索向量为空或维度不一致。")
+        normalized = map(truediv, passage.vector, repeat(length))
+        score = math.fsum(map(mul, unit, normalized))
+        scores.append(max(-1.0, min(1.0, score)))
+    return scores
 
 
 def _duplicate(left: _Document, right: _Document) -> bool:
@@ -2422,11 +2450,7 @@ async def _search_documents(
     if not isinstance(query, str) or len(query) > 4096:
         raise _fail("retrieval.query", "查询须为不超过4096字符的文本。")
     documents = tuple(
-        replace(document, identifier=f"{document.run_id}:{document.identifier}")
-        if namespace
-        else document
-        for timeline in timelines
-        for document in _documents(timeline)
+        document for timeline in timelines for document in _documents(timeline, namespace=namespace)
     )
     facets: tuple[SemanticFacet, ...] = supplement.semantic_facets if supplement else ()
     grouped = supplement is not None and supplement.projection_version == "saved-detail-text-v3"
@@ -2599,14 +2623,14 @@ async def _search_documents(
                 for document, embedding in zip(documents, document_embeddings, strict=True)
                 if document.event_id is not None
             )
+        cosine_scores = _cosine_scores(embeddings[0], embeddings[1:])
         similarities = {
-            document.identifier: _cosine(embeddings[0], embedding)
-            for document, embedding in zip(documents, document_embeddings, strict=True)
+            document.identifier: score
+            for document, score in zip(documents, cosine_scores[: len(documents)], strict=True)
         }
-        identifiers = {row.candidate_id: row.identifier for row in documents}
-        for facet, embedding in zip(facets, embeddings[1 + len(documents) :], strict=True):
+        identifiers = {row.candidate_id: row.identifier for row in documents} if facets else {}
+        for facet, similarity in zip(facets, cosine_scores[len(documents) :], strict=True):
             identifier = identifiers[facet.candidate_id]
-            similarity = _cosine(embeddings[0], embedding)
             if similarity > similarities[identifier]:
                 similarities[identifier] = similarity
                 facet_winners[identifier] = facet.facet_id

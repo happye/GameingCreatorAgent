@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import math
 import random
 from dataclasses import replace
 from decimal import Decimal
@@ -18,8 +19,11 @@ from gamingcreator.application.providers import (
 )
 from gamingcreator.application.retrieval import (
     SearchResult,
+    _cosine,
+    _cosine_scores,
     _documents,
     _interval_matches,
+    _lexical_scores,
     assert_search_result_contract,
     search_timeline,
 )
@@ -526,3 +530,33 @@ def test_assert_search_result_contract_rejects_embedding_metadata_mode_drift() -
         abstention_reason="empty_query",
     )
     assert_search_result_contract(empty)
+
+
+def test_batched_cosines_match_scalar_exactly_and_reject_invalid_vectors():
+    rng = random.Random(513)
+    space = replace(SPACE, dimension=384)
+    vectors = [
+        Embedding(str(i), space, tuple(rng.uniform(-1, 1) * scale for _ in range(384)), "p")
+        for i, scale in enumerate([1e-250, 1e250, 1.0] * 12)
+    ]
+    for query in vectors[:3]:
+        assert _cosine_scores(query, vectors) == [_cosine(query, row) for row in vectors]
+    zero = replace(query, vector=(0.0,) * 384)
+    for left, right in [(zero, query), (query, zero), (query, Embedding("x", SPACE, (1, 0), "x"))]:
+        with pytest.raises(AppError, match="检索向量"):
+            _cosine_scores(left, [right])
+
+
+def test_sparse_bm25_counts_all_tokens_and_documents_but_only_matching_rows_score():
+    base = _documents(timeline())[0]
+    docs = tuple(
+        replace(base, identifier=str(i), text=text)
+        for i, text in enumerate(("gem gem stone", "stone wood dirt mud rock", "gem", "!!!"))
+    )
+    idf = math.log(1 + (4 - 2 + 0.5) / (2 + 0.5))
+    expected = {
+        key: idf * freq * 2.2 / (freq + 1.2 * (0.25 + 0.75 * length / (9 / 4)))
+        for key, freq, length in [("0", 2, 3), ("2", 1, 1)]
+    }
+    assert _lexical_scores(docs, "gem") == expected
+    assert _lexical_scores(docs, "ruby") == {}

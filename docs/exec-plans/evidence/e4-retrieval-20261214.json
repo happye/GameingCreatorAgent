@@ -443,5 +443,70 @@
       "digest": "40120a0e5ebc225bf1967b81b636f6b8fdb90256b8f799b6663c308f54c197dd",
       "hits": 10
     }
-  ]
+  ],
+  "scoring": {
+    "baselineCommit": "3938897",
+    "loadedTimeline": [
+      {
+        "events": 1000,
+        "transcripts": 250,
+        "docsSha256": "a0096093bfffe7fea93f958703f080d04f78aa78d6c621967f213ede075f05d7",
+        "hitsSha256": "fd0b4c2a4b19dfac2aa8e769ae6b60ece031de8b08b2bc78d842c266e9ce5975",
+        "hits": 6,
+        "firstProjectionMs": 6.743,
+        "firstHybridMs": 85.739,
+        "warmHybrid": {
+          "p50Ms": 38.738,
+          "p95Ms": 40.982
+        },
+        "repeats": 5
+      },
+      {
+        "events": 20000,
+        "transcripts": 5000,
+        "docsSha256": "bfd04884a9429cae4f2300b36972416364b8e218345d1863f711154c9991da83",
+        "hitsSha256": "10cd894bd2cf5cffde8e0b41ae72950f6862b9bc87993d0a57e9c500b23d48e1",
+        "hits": 10,
+        "firstProjectionMs": 196.187,
+        "firstHybridMs": 1497.841,
+        "warmHybrid": {
+          "p50Ms": 794.217,
+          "p95Ms": 810.517
+        },
+        "repeats": 5
+      }
+    ],
+    "realStudio": [
+      {
+        "query": "攻击",
+        "ms": 1352,
+        "digest": "98f1c3958ce02d0a1a1e6eacd678a0081fd7625686d95bfca44ba4df1ccc2c8d",
+        "hits": 10
+      },
+      {
+        "query": "跳跃",
+        "ms": 916,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "hits": 0
+      },
+      {
+        "query": "采集",
+        "ms": 832,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "hits": 0
+      },
+      {
+        "query": "换装",
+        "ms": 915,
+        "digest": "384a237b00b5216f3beee7fc5e2840a562dfeeca49855514ed2aa607730b20b5",
+        "hits": 10
+      },
+      {
+        "query": "打开背包",
+        "ms": 921,
+        "digest": "40120a0e5ebc225bf1967b81b636f6b8fdb90256b8f799b6663c308f54c197dd",
+        "hits": 10
+      }
+    ]
+  }
 }
