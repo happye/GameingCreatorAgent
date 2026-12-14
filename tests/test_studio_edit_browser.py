@@ -60,6 +60,48 @@ def test_local_brief_distinguishes_shot_time_and_rejected_platform(service, monk
             browser.close()
 
 
+def test_proposal_comparison_only_lists_real_changes(service):  # noqa: F811
+    from test_inspection_http import workspace
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(service.repository) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.goto(base + "/studio")
+            page.evaluate("""async () => {
+                const {h, render} = await import('/assets/vendor/preact.module.js');
+                const {ProposalComparison} = await import('/assets/studio/proposal.js');
+                const host = document.createElement("div");
+                host.id = 'comparison-test';
+                document.body.prepend(host);
+                const row = {runId:'run', startUs:0, endUs:1000000, scriptDraft:'镜头'};
+                const entry = (id, fps, frames) => ({
+                    jobId:id, fps, plan:{id:'same', title:id, segments:[{...row, outputFrames:frames}]}
+                });
+                window.compare = (fps, frames) => render(h(ProposalComparison, {
+                    entries:[entry('A', 30), entry('B', fps, frames)],
+                    sourceName:() => '同一片源'
+                }), host);
+                window.compare(30, 30);
+            }""")
+            compare = page.locator("#comparison-test")
+            compare.locator("summary").click()
+            expect = playwright.expect
+            expect(compare).to_contain_text("文案相同")
+            expect(compare.locator(".hint")).to_have_count(0)
+            expect(compare.locator("button")).to_have_count(0)
+            page.evaluate("compare(30, 60)")
+            expect(compare.locator(".hint")).to_have_count(2)
+            expect(compare).to_contain_text("成片 2.00 秒（60 帧 · 30 fps）")
+            page.evaluate("compare(60, 60)")
+            expect(compare).to_contain_text("成片 1.00 秒（60 帧 · 60 fps）")
+            expect(compare).to_contain_text("成片 1.00 秒（30 帧 · 30 fps）")
+            expect(compare).to_contain_text("共 1 个位置不同")
+        finally:
+            browser.close()
+
+
 def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
     playwright = pytest.importorskip("playwright.sync_api")
     import gamingcreator.ui.creation_jobs as implementation
@@ -250,7 +292,23 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             playwright.expect(compare).to_contain_text("高分镜头 1")
             playwright.expect(compare).to_contain_text("测试录像 0.00–2.00 秒")
             playwright.expect(compare).not_to_contain_text("高分镜头 3")
+            playwright.expect(compare).to_contain_text("成片 2.00 秒（60 帧 · 30 fps）")
+            comparison_posts = []
+            page.on(
+                "request",
+                lambda r: comparison_posts.append(r.url) if r.method == "POST" else None,
+            )
+            expand = compare.get_by_role("button", name="展开全部 4 个差异")
+            expand.click()
+            playwright.expect(compare.locator(".pair .hint")).to_have_count(8)
+            playwright.expect(compare).to_contain_text("高分镜头 4")
+            playwright.expect(compare).to_contain_text("第 4 段 无")
+            compare.get_by_role("button", name="收起差异").click()
+            playwright.expect(compare.locator(".pair .hint")).to_have_count(4)
+            expand.click()
             compare.get_by_role("button", name="查看这套方案").click()
+            playwright.expect(compare.locator(".pair .hint")).to_have_count(4)
+            assert not comparison_posts
             playwright.expect(proposal).to_have_attribute("data-plan-id", "showcase")
             playwright.expect(page.locator(".plan")).to_have_count(0)
             playwright.expect(page.locator(".timeline .clip")).to_have_count(0)

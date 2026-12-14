@@ -810,6 +810,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14 · 明示成片秒数、帧数和帧率；差异可按需展开，零差异不重复展示。见 docs/exec-plans/studio-feature-connection.md#compare-preview 与 tests/test_studio_edit_browser.py。",
                 "docs/exec-plans/sprint-creation-planner.md",
                 "tests/test_creation_planner.py",
                 "scripts/plan-creation.ps1",

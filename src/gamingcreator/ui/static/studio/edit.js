@@ -812,12 +812,12 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
         rows.splice(to, 0, rows.splice(from, 1)[0]);
         return {...current, rows};
     });
-    const compareEntries = proposals.length >= 2 ? proposals.map(job => ({plan: job.plans[0], fps: job.fps, show: () => {
+    const compareEntries = proposals.length >= 2 ? proposals.map(job => ({jobId: job.jobId, plan: job.plans[0], fps: job.fps, show: () => {
         setProposalView(null);
         setProposals(rows => [job, ...rows.filter(row => row.jobId !== job.jobId)]);
         lastJob(`${scope}:proposal`, {id: job.jobId});
     }}))
-        : (planJob?.plans || []).filter(p => p.ready).slice(0, 2).map(p => ({plan: p, fps}));
+        : (planJob?.plans || []).filter(p => p.ready).slice(0, 2).map(p => ({jobId: planJob.jobId, plan: p, fps}));
     const focusBrief = fields => {
         setFilledFields(fields);
         const form = document.getElementById("studio-brief-fields");

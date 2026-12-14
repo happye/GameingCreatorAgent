@@ -6,7 +6,14 @@ import htm from "../vendor/htm.module.js";
 const html = htm.bind(h);
 const seconds = us => (us / 1e6).toFixed(2);
 const title = plan => plan.title || plan.structure;
-const segmentKey = row => row ? JSON.stringify([row.runId, row.startUs, row.endUs, row.outputFrames, row.scriptDraft]) : "";
+const frameCount = (row, fps) => row.outputFrames ?? Math.round((row.endUs - row.startUs) * fps / 1e6);
+const outputLength = (row, fps) => {
+    const frames = frameCount(row, fps);
+    return `成片 ${(frames / fps).toFixed(2)} 秒（${frames} 帧 · ${fps} fps）`;
+};
+const segmentKey = (row, fps) => row ? JSON.stringify([
+    row.runId, row.startUs, row.endUs, frameCount(row, fps), fps, row.scriptDraft || "",
+]) : "";
 export const PLAN_STYLES = [["recommended", "按作品类型推荐"], ["chronological", "按原片顺序"], ["hook-first", "高分片段先开场"]];
 
 export function SourcePreview({source, onClose, central = false, onPlay, dragKit}) {
@@ -54,7 +61,7 @@ export function SourcePreview({source, onClose, central = false, onPlay, dragKit
 
 function previewStats(plan, fps) {
     const rows = plan.segments || [];
-    return {rows, total: (rows.reduce((sum, row) => sum + (row.outputFrames ?? Math.round((row.endUs - row.startUs) * fps / 1e6)), 0) / fps).toFixed(1),
+    return {rows, total: (rows.reduce((sum, row) => sum + frameCount(row, fps), 0) / fps).toFixed(1),
         sources: new Set(rows.map(row => row.runId)).size};
 }
 
@@ -68,6 +75,7 @@ export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, on
         <p>画面按下列顺序裁接。保留原声，配乐、旁白和叠加视频待添加。文案是每段的描述草稿。</p>
         <ol>${rows.slice(0, limit).map(row => html`<li>
             <strong>${row.role || "镜头"}</strong> · ${sourceFor(row.runId).name} · ${seconds(row.startUs)}–${seconds(row.endUs)} 秒
+            · ${outputLength(row, job.fps)}
             <button type="button" class="btn ghost" onClick=${() => onPreview(row, false)}>看片段</button>
             ${canAddPreview(row) && html`<button type="button" class="btn ghost" onClick=${() => onPreview(row, true)}>加入预览</button>`}
             ${row.scriptDraft && html`<p class="hint">文案草稿 ${row.scriptDraft}</p>`}
@@ -80,19 +88,30 @@ export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, on
 
 export function ProposalComparison({entries, sourceName}) {
     if (entries.length < 2) return null;
-    const columns = entries.slice(0, 2).map(({plan, fps, show}) => ({plan, show, ...previewStats(plan, fps)}));
+    const pair = entries.slice(0, 2);
+    const key = JSON.stringify(pair.map(({jobId, plan}) => [jobId, plan.id]));
+    return html`<${ComparisonPair} key=${key} pair=${pair} sourceName=${sourceName} />`;
+}
+
+function ComparisonPair({pair, sourceName}) {
+    const [expanded, setExpanded] = useState(false);
+    const columns = pair.map(({plan, fps, show}) => ({plan, fps, show, ...previewStats(plan, fps)}));
     const [a, b] = columns;
     const differences = Array.from({length: Math.max(a.rows.length, b.rows.length)}, (_, i) => i)
-        .filter(i => segmentKey(a.rows[i]) !== segmentKey(b.rows[i]));
-    const positions = differences.length ? differences.slice(0, 2) : a.rows.slice(0, 2).map((_, i) => i);
+        .filter(i => segmentKey(a.rows[i], a.fps) !== segmentKey(b.rows[i], b.fps));
+    const positions = expanded ? differences : differences.slice(0, 2);
     return html`<details class="group proposal-comparison"><summary>对照两个方案</summary>
-        <div class="pair">${columns.map(({plan, rows, total, sources, show}, index) => html`<div class="field">
+        <p class="note">${!differences.length ? "两个方案的素材区间、顺序、成片时长、帧率和文案相同。"
+            : differences.length === positions.length ? `共 ${positions.length} 个位置不同，已全部显示。`
+            : `${differences.length} 个位置不同，显示最早的 ${positions.length} 个差异。`}</p>
+        ${differences.length > 2 && html`<button type="button" class="btn ghost" aria-expanded=${expanded}
+            onClick=${() => setExpanded(!expanded)}>${expanded ? "收起差异" : `展开全部 ${differences.length} 个差异`}</button>`}
+        <div class="pair">${columns.map(({plan, fps, rows, total, sources, show}, index) => html`<div class="field">
             <strong>${title(plan)}</strong><p>${total} 秒 · ${rows.length} 段 · ${sources} 个录像</p>
             ${positions.map(i => { const row = rows[i]; return html`<div class="hint">第 ${i + 1} 段 ${row
-                ? `${sourceName(row.runId)} ${seconds(row.startUs)}–${seconds(row.endUs)} 秒` : "无"}
+                ? `${sourceName(row.runId)} ${seconds(row.startUs)}–${seconds(row.endUs)} 秒 · ${outputLength(row, fps)}` : "无"}
                 ${row?.scriptDraft && html`<p>${row.scriptDraft}</p>`}</div>`; })}
             ${show && index > 0 && html`<button type="button" class="btn ghost" onClick=${show}>查看这套方案</button>`}
         </div>`)}</div>
-        <p class="note">${differences.length ? `${differences.length} 个位置不同，显示最早的 ${positions.length} 个差异。` : "这两个方案的素材、顺序和文案相同。"}</p>
     </details>`;
 }
