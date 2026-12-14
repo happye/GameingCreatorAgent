@@ -760,6 +760,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14 · 本机解析区分整片时长、片头片尾及平台否定。真实 Studio 表单预览、确认填入与刷新见 tests/test_studio_edit_browser.py::test_local_brief_distinguishes_shot_time_and_rejected_platform。",
                 "docs/exec-plans/sprint-creation-planner.md",
                 "tests/test_creation_planner.py",
                 "scripts/plan-creation.ps1",

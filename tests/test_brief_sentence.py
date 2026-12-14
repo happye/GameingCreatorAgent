@@ -32,6 +32,13 @@ def test_full_sentence():
         ("一分半的攻略", 90),
         ("半分钟抖音视频", 30),
         ("2分30秒解说", 150),
+        ("做1分30秒的集锦，结尾加5秒字幕", 90),
+        ("开头插入3秒片头，做1分半的集锦", 90),
+        ("1 分钟 05 秒解说", 65),
+        ("给新手做一个1分钟的攻略，开头5秒要有Boss战", 60),
+        ("一分钟的高光，最后十秒不要加载画面", 60),
+        ("片头 5 秒，剪成 2 分 30 秒", 150),
+        ("5秒片头，总时长1分钟", 60),
         ("十五分钟实况精剪", 900),
         ("90s 集锦", 90),
     ],
@@ -103,3 +110,29 @@ def test_retest_sentence_from_2026_11_11():
 def test_topic_list_stops_at_another_instruction():
     result = fields("要有Boss战，发B站，30秒高光")
     assert result["mandatoryTopics"] == ["Boss战"] and result["platform"] == "bilibili"
+
+
+@pytest.mark.parametrize("text", ["开头5秒要有Boss战", "第10秒加字幕", "30秒或60秒的高光"])
+def test_local_or_uncertain_length_does_not_overwrite_duration(text):
+    result = fields(text)
+    assert result["objective"] == text
+    assert "targetDuration" not in result
+
+
+@pytest.mark.parametrize(
+    "text,target",
+    [
+        ("只发 B 站，快手不发", "bilibili"),
+        ("不要发布到抖音，只要 B站", "bilibili"),
+        ("发B站和抖音，后来想想不要发抖音", "bilibili"),
+        ("发B站不发抖音", "bilibili"),
+        ("B站和抖音都不要发，只发快手", "kuaishou"),
+        ("原来打算发小红书，改为只发抖音", "douyin"),
+    ],
+)
+def test_platform_corrections_and_negated_lists(text, target):
+    assert fields(text) == {"objective": text, "platform": target}
+
+
+def test_negative_only_platform_does_not_select_an_alternative():
+    assert fields("别发B站") == {"objective": "别发B站", "excludedPlatforms": ["bilibili"]}

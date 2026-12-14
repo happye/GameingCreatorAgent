@@ -20,6 +20,46 @@ from test_studio_narration_tools_browser import import_txt_draft
 from gamingcreator.ui.server import create_server
 
 
+def test_local_brief_distinguishes_shot_time_and_rejected_platform(service, monkeypatch):  # noqa: F811
+    from test_inspection_http import workspace
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    with workspace(service.repository) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.goto(base + "/studio")
+            page.get_by_role("tab", name="剪辑", exact=True).click()
+            sentence = page.get_by_label("一句话需求", exact=True)
+            duration = page.get_by_label("秒数", exact=True)
+            platform = page.locator('#studio-brief-fields select[name="platforms"]')
+            parse = page.get_by_role("button", name="解析", exact=True)
+            fill = page.get_by_role("button", name="填入需求", exact=True)
+            expect = playwright.expect
+            duration.fill("45")
+            sentence.fill("开头5秒要有Boss战，不发B站")
+            parse.click()
+            expect(page.get_by_role("alert")).to_contain_text("明确不发")
+            expect(fill).to_be_disabled()
+            platform.select_option("kuaishou")
+            fill.click()
+            expect(duration).to_have_value("45")
+            sentence.fill("剪一分钟的高光，最后十秒不要加载画面，抖音和快手都不发，只发 B 站")
+            parse.click()
+            expect(page.get_by_role("status", name="一句话需求状态")).to_contain_text("时长：60 秒")
+            expect(duration).to_have_value("45")
+            fill.click()
+            expect(duration).to_have_value("60")
+            expect(platform).to_have_value("bilibili")
+            page.reload()
+            page.get_by_role("tab", name="剪辑", exact=True).click()
+            expect(duration).to_have_value("60")
+            expect(platform).to_have_value("bilibili")
+        finally:
+            browser.close()
+
+
 def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
     playwright = pytest.importorskip("playwright.sync_api")
     import gamingcreator.ui.creation_jobs as implementation

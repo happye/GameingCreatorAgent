@@ -125,6 +125,8 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
         update(patch);
         onApply?.(Object.keys(patch).filter(key => key !== "template"));
     };
+    const excluded = result?.fields?.excludedPlatforms || [];
+    const conflict = draft.platforms?.some(id => excluded.includes(id));
     const stale = !!result && parsedText !== text.trim();
     return html`<div class="field brief-sentence"><div class="k">一句话需求（${available && !localOnly ? "AI 理解，预算内自动调用" : "本机规则，不调用模型"}）</div>
         <textarea class="input" rows="2" maxlength="500" disabled=${busy || (!!pending && !localOnly)} aria-label="一句话需求" placeholder="例如：给新玩家做个《游戏名》1分钟玩法展示，发B站，讲角色、技能和玩法思路"
@@ -132,8 +134,9 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
         <div class="actions-row"><button type="button" class="btn ghost" disabled=${!text.trim() || busy || (!!pending && !localOnly)} onClick=${parse}>${busy ? "解析中…" : "解析"}</button>
             ${pending ? html`<button type="button" class="btn ghost" disabled=${busy} onClick=${recover}>读取本次 AI 结果（不重新调用）</button>` : null}
             ${pending && !localOnly ? html`<button type="button" class="btn ghost" disabled=${busy} onClick=${useLocal}>继续本机规则（保留 AI 记录）</button>` : null}
-            ${result ? html`<button type="button" class="btn" disabled=${stale} onClick=${apply}>填入需求</button>` : null}</div>
+            ${result ? html`<button type="button" class="btn" disabled=${stale || conflict} onClick=${apply}>填入需求</button>` : null}</div>
         <p class="hint" role="status" aria-label="一句话需求状态">${message}</p>
+        ${!stale && conflict && html`<p class="hint warn" role="alert">当前平台包含明确不发的目标，请先调整下方平台或在需求中写明要发的平台。</p>`}
         ${stale && html`<p class="hint">以上是上次解析结果。点「解析」更新。</p>`}
     </div>`;
 }

@@ -27,9 +27,12 @@ PLATFORMS = (
 )
 PLATFORM_ALIASES = {alias: (name, aliases[0]) for name, aliases in PLATFORMS for alias in aliases}
 _PLATFORM_NAME = "|".join(PLATFORM_ALIASES)
+_PLATFORM_LIST = rf"(?:{_PLATFORM_NAME})(?:\s*(?:、|和|与|及|或|以及|/)\s*(?:{_PLATFORM_NAME}))*"
+_NO_POST = r"(?:不要|别|不|不用|禁止)(?:再)?(?:发布|发|投放|投)(?:到|至)?"
 PLATFORM_MENTION = re.compile(
-    rf"(?:不发|不要发|别发)(?:到)?\s*(?:{_PLATFORM_NAME})"
-    rf"(?:\s*(?:、|和|与|及|或)\s*(?:{_PLATFORM_NAME}))*|(?P<platform>{_PLATFORM_NAME})"
+    rf"(?:(?P<negative>{_NO_POST})|(?P<only>只(?:发布|发|投)(?:到|至)?))?"
+    rf"\s*(?P<names>{_PLATFORM_LIST})"
+    rf"(?P<after>\s*(?:都|也|就)?{_NO_POST}(?!到|至|布|\s*(?:{_PLATFORM_NAME})))?"
 )
 DIGITS = {
     "零": 0,
@@ -76,18 +79,56 @@ def _number(token: str) -> Fraction | None:
     return Fraction(total + current)
 
 
-def _duration(text: str) -> int | None:
-    minutes = re.search(
-        r"(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+|半)\s*(?:分钟|分|min)(半)?", text
-    )
-    seconds = re.search(r"(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)\s*(?:秒|s\b)", text)
-    total = Fraction(0)
-    if minutes and (value := _number(minutes.group(1))) is not None:
-        total += value * 60 + (30 if minutes.group(2) else 0)
-    if seconds and (value := _number(seconds.group(1))) is not None:
-        total += value
-    seconds_total = int(total)
-    return seconds_total if 1 <= seconds_total <= 86400 else None
+_AMOUNT = r"(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)"
+_LENGTH = re.compile(
+    rf"(?P<minutes>{_AMOUNT}|半)\s*(?:分钟|分(?!数|辨率|割|析)|min)"
+    rf"(?:\s*(?:(?P<half>半)|(?P<extra>{_AMOUNT})\s*(?:秒|s\b)))?"
+    rf"|(?P<seconds>{_AMOUNT})\s*(?:秒|s\b)",
+    re.I,
+)
+_LOCAL = re.compile(
+    r"(?:开头|开场|片头|片尾|结尾|最后|镜头|片段|每段|每个镜头|转场|前|后|第)"
+    r"\s*(?:只|各|约|用|要|留|给|保留|加入|加上|加|放|插入|时长|持续|控制在|最多|至少|为|：|:|\s)*$"
+)
+_TOTAL = re.compile(r"(?:全片|总长|总时长|成片|全长|时长)\s*(?:控制在|为|约|：|:|\s)*$")
+
+
+def _duration(text: str, notes: list[str]) -> int | None:
+    # Only adjacent units form one duration. A shot constraint is not an output length.
+    explicit: set[int] = set()
+    possible: set[int] = set()
+    for match in _LENGTH.finditer(text):
+        prefix = text[: match.start()]
+        if _LOCAL.search(prefix):
+            continue
+        total = (_number(match["minutes"] or "0") or 0) * 60
+        total += 30 if match["half"] else (_number(match["seconds"] or match["extra"] or "0") or 0)
+        (explicit if _TOTAL.search(prefix) else possible).add(int(total))
+    lengths = explicit or possible
+    if len(lengths) > 1:
+        notes.append("有多个可能的时长，保留原秒数，请核对")
+    if len(lengths) != 1:
+        return None
+    seconds = lengths.pop()
+    return seconds if 1 <= seconds <= 86400 else None
+
+
+def _platforms(sentence: str) -> tuple[dict[str, str], set[str]]:
+    selected: dict[str, str] = {}
+    excluded: set[str] = set()
+    text = re.sub(r"b\s+站", "b站", sentence.casefold())
+    for group in PLATFORM_MENTION.finditer(text):
+        if group["only"]:
+            selected.clear()
+        for alias in re.findall(_PLATFORM_NAME, group["names"]):
+            name, label = PLATFORM_ALIASES[alias]
+            if group["negative"] or group["after"]:
+                selected.pop(name, None)
+                excluded.add(name)
+            else:
+                excluded.discard(name)
+                selected[name] = label
+    return selected, excluded
 
 
 # A list item that is really another instruction ("要有Boss战，发B站") ends the list.
@@ -144,7 +185,7 @@ def parse_brief_sentence(text: object, games: object = None) -> dict[str, object
     for item in topics + exclude:
         typed = typed.replace(item, "")
     typed = typed.casefold()
-    if (seconds := _duration(sentence)) is not None:
+    if (seconds := _duration(sentence, notes)) is not None:
         fields["targetDuration"] = seconds
         notes.append(f"时长：{seconds} 秒")
     for value, words in TYPES:
@@ -152,16 +193,15 @@ def parse_brief_sentence(text: object, games: object = None) -> dict[str, object
             fields["contentType"] = value
             notes.append(f"类型：{words[0]}")
             break
-    platforms = {}
-    for match in PLATFORM_MENTION.finditer(sentence.casefold()):
-        if alias := match["platform"]:
-            name, label = PLATFORM_ALIASES[alias]
-            platforms[name] = label
+    platforms, excluded = _platforms(sentence)
     if platforms:
         fields["platform"] = next(iter(platforms))
         if len(platforms) > 1:
             fields["platforms"] = list(platforms)
         notes.append(f"平台：{'、'.join(platforms.values())}")
+    elif excluded:
+        fields["excludedPlatforms"] = sorted(excluded)
+        notes.append("只指定了不发的平台，请核对目标平台")
     if topics:
         fields["mandatoryTopics"] = topics
         notes.append(f"必须主题：{'、'.join(topics)}")
