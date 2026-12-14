@@ -60,6 +60,7 @@ function companionFields(state, proposal) {
         overlays: proposal.overlays?.items ?? state.overlays,
     };
 }
+const pendingManualSwap = state => state.base?.planId === "manual" && Object.keys(state.replacements).length > 0;
 const isPendingInsertion = (editing, id) => editing.insertions?.some((op) => op.newClipId === id);
 const forcedCut = (clips, index, replacements) => replacements[clips[index].clipId] || replacements[clips[index - 1]?.clipId];
 function composedInsertions(state, clips) {
@@ -123,7 +124,7 @@ export function useClipEditor(project, workId = null) {
     const clearHistory = () => { history.current = {past: [], future: [], key: null}; };
     // Apply an edit and remember the state before it; repeated edits with the same key merge.
     const edit = useCallback((updater, key = null) => { restoreEpoch.current++; return setState((s) => {
-        if (saving.current) return s;
+        if (saving.current || pendingManualSwap(s)) return s;
         const next = updater(s);
         if (next === s || s.status !== "ready") return next;
         editEpoch.current += 1;
@@ -169,7 +170,7 @@ export function useClipEditor(project, workId = null) {
 
     const change = useCallback((mutate, key = null, expectedEpoch = null, companions = {}) => edit((s) => {
         if (expectedEpoch !== null && editEpoch.current !== expectedEpoch) return s;
-        if (s.status !== "ready") return s;
+        if (s.status !== "ready" || pendingManualSwap(s)) return s;
         const clips = mutate(s.clips.map((c) => ({...c})));
         if (clips[0]) clips[0].transitionIn = {type: "cut", frames: 0};
         if (Object.keys(s.replacements).length) clips.forEach((clip, index) => {
@@ -202,7 +203,7 @@ export function useClipEditor(project, workId = null) {
         }),
         remove: (id) => {
             const clips = current.current.clips;
-            if (clips.length <= 1) return;
+            if (clips.length <= 1 || pendingManualSwap(current.current)) return;
             const index = clips.findIndex((c) => c.clipId === id);
             const remaining = clips.filter((c) => c.clipId !== id);
             change((rows) => (rows.length > 1 ? rows.filter((c) => c.clipId !== id) : rows));
@@ -220,6 +221,7 @@ export function useClipEditor(project, workId = null) {
                 const next = {...byId.get(row.clipId), ...row};
                 if ((proposal.replacements || []).some((r) => r.targetClipId === row.clipId)) {
                     if (!row.rangeProvenance) delete next.rangeProvenance;
+                    if (!row.sourceMode) delete next.sourceMode;
                     delete next.guideStep;
                     delete next.role;
                     delete next.topicUses;
@@ -349,7 +351,7 @@ export function useClipEditor(project, workId = null) {
         } finally { saving.current = false; }
     }, [state, load]);
 
-    return {...state, drafts: {...drafts, discard: discardDraft}, restoreDraft, project, overlayEpoch: overlayEpoch.current, editEpoch: editEpoch.current, selectedId, setSelectedId, load, ops, save, candidates, loadCandidates, rows: () => rows(state.clips),
+    return {...state, pendingManualSwap: pendingManualSwap(state), drafts: {...drafts, discard: discardDraft}, restoreDraft, project, overlayEpoch: overlayEpoch.current, editEpoch: editEpoch.current, selectedId, setSelectedId, load, ops, save, candidates, loadCandidates, rows: () => rows(state.clips),
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
@@ -552,7 +554,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     const ready = editing.status === "ready" && !blocked;
     const [checking, setChecking] = useState(false), [confirmed, setConfirmed] = useState(false);
     const checkingRef = useRef(null);
-    const trialScope = trial && !manual && editing.clips.length >= 3
+    const trialScope = trial && editing.clips.length >= 3
         ? [trial.game, trial.planGame, trial.workId, trial.planJobId, trial.planWorkId, trial.active, trial.disabled,
             trial.runs.map(r => [r.id, r.sourceSha256, r.completedEligible])] : null;
     const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
@@ -624,7 +626,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                     onClick=${() => checkMiddle()}>${editing.clips.length === 3 ? "用试剪预览第 2 镜" : "用试剪查找替换镜头"}</button>`}`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
     </form>`;
 }
 

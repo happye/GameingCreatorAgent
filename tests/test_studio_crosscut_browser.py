@@ -851,3 +851,43 @@ def test_crosscut_long_edit_binds_only_unique_window_and_checks_every_other_shot
     assert all("原速" in message for message in result["guards"][3:])
     assert all("未应用" in message for message in result["rejected"])
     assert not state["posts"]
+
+
+def test_manual_trial_requires_exact_source_windows_and_preserves_manual_truth(crosscut):
+    page, _, state = crosscut
+    results = page.evaluate("""async () => {
+        const {middleCandidate, checkProjection} = await import("/assets/studio/crosscut_bridge.js");
+        const clips = ["a", "b", "a"].map((runId, i) => ({
+            clipId: "id"+i, runId, sourceSha256: runId.repeat(64), sourceMode: "manual",
+            evidenceIds: [], scriptDraft: "", startUs: i*3000000, endUs: (i+1)*3000000,
+            outputStartFrame: i*90, outputFrames: 90, speed:{numerator:1,denominator:1},
+            transitionIn:{type:"cut",frames:0}
+        }));
+        const swap = {clipId: "id1",runId:"b",sourceSha256:clips[1].sourceSha256,
+            eventId:"new",candidateId:"e".repeat(64),startUs:6000000,endUs:9000000,
+            speed:clips[1].speed,transitionIn:clips[1].transitionIn,evidenceIds:["frame1"]};
+        const next = clips.with(1,swap);
+        const shots = next.map((clip,i) => ({clip,eventId:clip.eventId || "e"+i,
+            frameId:"frame"+i,frameUs:clip.startUs+5}));
+        const prior = {...swap, eventId:"old",startUs:3000000,endUs:6000000};
+        const manifest = {candidateManifestSha256:"f".repeat(64), sourceRunIds:["a","b"],
+            candidates:[prior, swap]};
+        const result = (rows = clips, options = manifest.candidates, manual = true) => {
+            try { return middleCandidate(rows,shots,{...manifest,candidates:options},manual).eventId; }
+            catch(error) { return "blocked"; }
+        };
+        const request = {planId:"manual",clips:next};
+        checkProjection(request,request,shots,clips);
+        const rejected = [p=>p.clips[0].eventId = "e0", p=>p.clips[1].evidenceIds = ["other"],
+            p=>p.clips[2].scriptDraft = "fake"].map(mutate => {
+                const altered = structuredClone(request); mutate(altered);
+                try { checkProjection(request,altered,shots,clips); return "accepted"; }
+                catch(error) { return "blocked"; }
+            });
+        return [result(), result(clips,manifest.candidates,false), result(clips,[swap]),
+            result(clips,[prior,prior,swap]), result(clips,[prior,{...swap,evidenceIds:[]}]),
+            result(clips.with(1,{...clips[1],startUs:4000000,endUs:7000000})),
+            result(clips.with(2,{...clips[2],startUs:6000001})), ...rejected];
+    }""")
+    assert results == ["new", *(["blocked"] * 9)]
+    assert not state["posts"]

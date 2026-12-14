@@ -37,6 +37,8 @@ def build_revision_v5(
     manifest: dict[str, Any],
 ) -> dict[str, Any]:
     """Add proven candidate rows, or edit a verified v5 parent without adding rows."""
+    if parent.get("sourceMode") == "manual":
+        raise ValueError("手动试剪不能插入候选镜头。")
     if not isinstance(insertions, list) or len(insertions) > MAX_INSERTIONS:
         raise ValueError("Invalid insertion count.")
     if len(insertions) > 1 and any(

@@ -80,6 +80,44 @@ class Chain:
     version_protection: tuple[str, ...] | None = None
 
 
+def _manual_target(
+    edl: dict[str, Any],
+    request: dict[str, Any],
+    protection: tuple[str, ...] | None,
+    overrides: list[dict[str, str]],
+    audio_mix: AudioMix,
+    narration: NarrationSelection | None,
+    overlays: CreationOverlays,
+) -> None:
+    """Do not combine removal of a saved clip lock or manual caption with a swap."""
+    if edl.get("sourceMode") != MANUAL_SOURCE or not request.get("replacements"):
+        return
+    operations = request["replacements"]
+    if not isinstance(operations, list) or any(not isinstance(op, dict) for op in operations):
+        raise ValueError("Invalid replacement operations.")
+    for operation in operations:
+        target = operation.get("targetClipId")
+        if f"clip:{target}" in (protection or ()):
+            raise ValueError("试剪目标镜头受保护，请先解除保护并另存版本。")
+        if any(item["clipId"] == target for item in overrides):
+            raise ValueError("试剪目标镜头有手写或隐藏字幕，请先核对后另存版本。")
+    voice = narration
+    if "narration" in request:
+        voice = (
+            None
+            if request["narration"] is None
+            else NarrationSelection.from_json(request["narration"])
+        )
+    if (
+        voice != narration
+        or ("audioMix" in request and AudioMix.from_json(request["audioMix"]) != audio_mix)
+        or ("overlays" in request and CreationOverlays.from_json(request["overlays"]) != overlays)
+        or request.get("subtitleOverrides", overrides) != overrides
+        or (selected_protection(request, protection) or ()) != (protection or ())
+    ):
+        raise ValueError("手动试剪只替换中间镜头，请先单独保存声音、字幕、叠加或保护设置。")
+
+
 def selected_protection(
     request: dict[str, Any], inherited: tuple[str, ...] | None
 ) -> tuple[str, ...] | None:
@@ -364,6 +402,7 @@ def load_chain(
             expected_metadata["insertions"] = request["insertions"]
         if "sourceExtensionRunId" in request:
             expected_metadata["sourceExtensionRunId"] = request["sourceExtensionRunId"]
+        _manual_target(edl, request, protection, overrides, audio_mix, narration, overlays)
         protection = selected_protection(request, protection)
         if "versionProtection" in request:
             expected_metadata["versionProtection"] = request["versionProtection"]
@@ -690,6 +729,15 @@ def prepare_revision(
 
     if "replacements" not in request:
         raise ValueError("Replacement operations are required for v4")
+    _manual_target(
+        chain.edl,
+        request,
+        chain.version_protection,
+        chain.subtitle_overrides,
+        chain.audio_mix,
+        chain.narration,
+        chain.overlays,
+    )
     manifest, timelines = manifest_for_chain(jobs, chain)
     parent_edl = chain.edl
     if "sourceExtensionRunId" in request:

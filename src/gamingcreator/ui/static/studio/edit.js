@@ -960,13 +960,13 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             <${ProgramTrack} items=${items} totalUs=${player.totalUs} outUs=${player.outUs} thumb=${thumb} selectedId=${editing.selectedId} changed=${changed} preview=${!!commandRows} lanes=${editable ? audioLanes(previewAudio, music.tracks, fps, player.totalUs) : []}
                 onLane=${() => setInspTab("sound")}
                 onPick=${(item) => { setProposalView(null); editing.setSelectedId(item.clipId || ""); setInspTab("shot"); setMode("plan"); void player.seek(item.outStartUs, false); }}
-                onTrim=${editable && !commandPreview && !busy ? (id, field, seconds) => editing.ops.trim(id, field, seconds) : null}
+                onTrim=${editable && !editing.pendingManualSwap && !commandPreview && !busy ? (id, field, seconds) => editing.ops.trim(id, field, seconds) : null}
                 project=${project} sourceGainDb=${editable ? editing.audio?.mix?.sourceGainDb ?? 0 : 0}
-                envelope=${editable && !commandPreview && !busy ? {points: editing.audio.mix.sourceEnvelope || [], fps, totalFrames: Math.round(player.totalUs * fps / 1e6), onChange: editing.ops.envelope} : null}
+                envelope=${editable && !editing.pendingManualSwap && !commandPreview && !busy ? {points: editing.audio.mix.sourceEnvelope || [], fps, totalFrames: Math.round(player.totalUs * fps / 1e6), onChange: editing.ops.envelope} : null}
                 fps=${fps} cues=${captionPreview.cues} captionStatus=${captionPreview.status}
                 onSeek=${(us) => { setMode("plan"); void player.seek(us, false); }}
                 onOpenCaption=${(clipId, source) => { setInspTab(source === "narration" ? "sound" : "shot"); setMode("plan"); if (clipId) editing.setSelectedId(clipId); }}
-                narrationMove=${editable && !commandPreview && !busy && editing.status === "ready" && editing.audio?.narration && editing.audio?.asset ? {startFrame: editing.audio.narration.startFrame, durationSeconds: editing.audio.asset.durationSeconds, sampleCount: editing.audio.asset.sampleCount, sampleRate: editing.audio.asset.sampleRate, problem: narrationProblem(editing.audio, player.totalUs, fps), onMove: (frame) => editing.ops.narrationStart(frame), onStopPlayer: () => player.stop(), onCommitPreview: (frame) => void player.seek((frame / fps) * 1e6, true), editEpoch: editing.editEpoch, assetJobId: editing.audio.asset.assetJobId, receiptSha256: editing.audio.asset.receiptSha256, status: editing.status} : null}
+                narrationMove=${editable && !editing.pendingManualSwap && !commandPreview && !busy && editing.status === "ready" && editing.audio?.narration && editing.audio?.asset ? {startFrame: editing.audio.narration.startFrame, durationSeconds: editing.audio.asset.durationSeconds, sampleCount: editing.audio.asset.sampleCount, sampleRate: editing.audio.asset.sampleRate, problem: narrationProblem(editing.audio, player.totalUs, fps), onMove: (frame) => editing.ops.narrationStart(frame), onStopPlayer: () => player.stop(), onCommitPreview: (frame) => void player.seek((frame / fps) * 1e6, true), editEpoch: editing.editEpoch, assetJobId: editing.audio.asset.assetJobId, receiptSha256: editing.audio.asset.receiptSha256, status: editing.status} : null}
                 scope=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} />
 
         </div>
@@ -1023,10 +1023,11 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 ${plan && html`<div class="field"><div class="k">编辑状态</div>
                     <div class="v">${editing.status === "loading" ? "正在读取镜头…" : !editable ? `只能预览和导出${editing.reason ? `（${editing.reason}）` : ""}` : dirty ? "有未保存的修改" : editing.base?.kind === "revision" ? "已保存的版本" : "方案原样"}</div>
                     ${editable && html`<p class="hint" role="status" aria-label="镜头快照状态">${editing.draftError || editing.drafts.message}</p>
-                        ${editing.drafts.payload && html`<div class="actions-row"><button class="btn ghost" disabled=${!!busy || commandPreview || audioBusy || overlayBusy} onClick=${() => { if (busy || commandPreview || audioBusy || overlayBusy) return; void editing.restoreDraft(confirmLeave, () => draftRestoreAllowed.current); }}>恢复镜头快照</button>
+                        ${editing.drafts.payload && html`<div class="actions-row"><button class="btn ghost" disabled=${!!busy || editing.pendingManualSwap || commandPreview || audioBusy || overlayBusy} onClick=${() => { if (busy || commandPreview || audioBusy || overlayBusy) return; void editing.restoreDraft(confirmLeave, () => draftRestoreAllowed.current); }}>恢复镜头快照</button>
                         <button class="btn ghost" disabled=${!!busy || audioBusy || overlayBusy} onClick=${() => { if (busy || audioBusy || overlayBusy) return; editing.drafts.discard(); }}>丢弃镜头快照</button></div>`}`}
+                    ${editing.pendingManualSwap && html`<p class="hint" role="status">请先保存版本或撤销本次手动试剪，再继续调整镜头、声音、字幕或图层。</p>`}
                     <${ProtectionControls} guard=${protection} editor=${editing.editor}
-                        disabled=${!!busy || commandPreview || audioBusy || overlayBusy} />
+                        disabled=${!!busy || editing.pendingManualSwap || commandPreview || audioBusy || overlayBusy} />
                     ${problem && html`<p class="hint warn">${problem}</p>`}
                     ${editable && html`<p class="hint" role="status" aria-label="版本保存状态">${saveReason || "修改已就绪，可以保存新版本"}</p><div class="actions-row"><button class="btn ghost" disabled=${!!saveReason} title=${saveReason || "保存新版本"} onClick=${() => saveVersion()}>保存版本</button>
                         ${editing.base?.kind === "revision" && html`<button type="button" class="btn ghost" onClick=${() => {
@@ -1040,21 +1041,21 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 <${TopicCoverage} plan=${plan} clips=${matchesAdoptedEditor ? shownClips : null}
                     preview=${!!commandRows} onFind=${text => findGap(text, plan?.id)} onSeek=${seekClip} />
                 ${activeGap && selectedIndex < 0 && html`<p class="hint" role="status">已带回「${activeGap.topic}」的片段。请在时间轴选择需要替换的镜头。</p>`}
-                ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render" || busy === "extend-source"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
+                ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${editing.pendingManualSwap || busy === "save" || busy === "render" || busy === "extend-source"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
                     <${CandidateScore} score=${selectedScore} legend=${planJob?.scoring} />
                     <${ClipInspector} project=${project} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap}
                         onExtendGapSource=${extendGapSource} extensionBlocked=${extensionBlocked || !!busy} /></fieldset>`
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
-                <div hidden=${inspTab !== "sound"}>
+                <div hidden=${inspTab !== "sound"} inert=${editing.pendingManualSwap || undefined}>
                 ${editable ? html`<${AudioPanel} workId=${workId} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
                     shotNarrationDisabled=${!!busy || overlayBusy || !matchesAdoptedEditor}
                     musicSuggestionsDisabled=${!!busy} projectLibraryDisabled=${!!busy || commandPreview || !matchesAdoptedEditor} editing=${editing} project=${project}
                     game=${planJob?.brief?.game || ""} fps=${fps} totalUs=${player.totalUs} music=${music} onBusy=${setAudioBusy} />
-                    <${BeatSnap} editing=${editing} blocked=${!!busy || command?.owner === "assistant" || !!commandOverlays} onPreview=${setBeatRows} />`
+                    <${BeatSnap} editing=${editing} blocked=${!!busy || editing.pendingManualSwap || command?.owner === "assistant" || !!commandOverlays} onPreview=${setBeatRows} />`
                     : html`<p class="note">${plan ? "这个方案还不能编辑声音（正在读取或只能导出）。" : "先在左侧选一个方案，再在这里加旁白和配乐。"}</p>`}
                 </div>
-                <div hidden=${inspTab !== "overlay"}>
+                <div hidden=${inspTab !== "overlay"} inert=${editing.pendingManualSwap || undefined}>
                 ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} fps=${fps} totalFrames=${totalFrames} canvasWidth=${canvasWidth} canvasHeight=${canvasHeight} onBusy=${setOverlayBusy} disabled=${!!busy || commandPreview || !matchesAdoptedEditor} />`
                     : html`<p class="note">选中可编辑的方案后，可以添加定时文字或PNG图片。</p>`}
                 </div>
@@ -1063,7 +1064,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
     </div>
     <${CommandDock} editing=${editing} locks=${protection.flags}
         trial=${{game: trialGame, runs: availableRuns, active, workId, planJobId: planJob?.jobId, planWorkId: planJob?.workId || null,
-            planGame: planJob?.brief?.game, disabled: dirty || audioBusy || overlayBusy || !matchesAdoptedEditor}} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
+            planGame: planJob?.brief?.game, disabled: dirty || audioBusy || overlayBusy || !matchesAdoptedEditor}} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy || editing.pendingManualSwap} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
 }
 
 function audioLanes(audio, tracks, fps, totalUs) {

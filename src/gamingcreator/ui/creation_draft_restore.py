@@ -57,6 +57,10 @@ def preview(
     ):
         raise ValueError("Draft parent or project changed")
     revision_request = dict(request)
+    # Browser-local draft v4 serializes absent insertions as []. A manual source
+    # can restore a replacement (EDL v4), never an insertion revision (EDL v5).
+    if chain.report.get("sourceMode") == "manual" and request.get("insertions") == []:
+        revision_request.pop("insertions")
     is_v3 = extended <= request.keys()
     if is_v3 and not isinstance(request["replacements"], list):
         raise ValueError("Replacement operations must be an array")

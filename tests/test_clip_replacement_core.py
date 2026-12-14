@@ -251,3 +251,142 @@ def test_transcript_sorting_retains_duplicate_observations(material):
     assert timeline_fingerprint(a) == fingerprint
     a.transcripts = (one, two, one)
     assert timeline_fingerprint(a) != fingerprint
+
+
+@pytest.fixture
+def manual_window(material):
+    from gamingcreator.application.edit_decision import select_edit_decision
+    from gamingcreator.application.manual_selection import build_manual_report
+
+    _, timelines, _, _, _ = material
+    a, b = timelines
+    for run, timeline in zip(("a" * 32, "b" * 32), timelines, strict=True):
+        timeline.run.run_id = run
+        timeline.events = tuple(replace(e, run_id=run) for e in timeline.events)
+    picks = [
+        {
+            "runId": source.run.run_id,
+            "sourceSha256": source.run.asset.sha256,
+            "startUs": start,
+            "endUs": start + 3_000_000,
+        }
+        for source, start in ((a, 0), (b, 0), (a, 6_000_000))
+    ]
+    report = build_manual_report(picks, timelines, {"targetDuration": 9})
+    root = select_edit_decision(report, "manual")
+    edits = [
+        {
+            "clipId": r["clipId"],
+            "startUs": r["startUs"],
+            "endUs": r["endUs"],
+            "speed": {"numerator": 1, "denominator": 1},
+            "transitionIn": {"type": "cut", "frames": 0},
+        }
+        for r in editable_clips(root, SHA)
+    ]
+    edits[1].update(startUs=3_000_000, endUs=6_000_000)
+    return root, timelines, edits
+
+
+def manual_args(manual_window):
+    root, timelines, edits = manual_window
+    runs = [t.run.run_id for t in timelines]
+    manifest = build_candidate_manifest(SHA, "project", runs, timelines)
+    candidate = next(
+        c for c in manifest["candidates"] if c["runId"] == runs[1] and c["eventId"] == "1"
+    )
+    operations = [{"targetClipId": edits[1]["clipId"], "candidateId": candidate["candidateId"]}]
+    return root, timelines, manifest, edits, operations
+
+
+def test_manual_v4_swap_preserves_source_truth_and_admits_trim_descendants(manual_window):
+    args = manual_args(manual_window)
+    root, timelines, manifest, edits, _ = args
+    before = deepcopy(root)
+    revision, rendered = build(args)
+    assert root == before and rendered.frames == 270 and rendered.start_frames == (0, 90, 180)
+    first, target, last = revision["segments"]
+    assert target["eventId"] == "1" and target["evidenceIds"] and "sourceMode" not in target
+    assert target["replacesClipId"] == edits[1]["clipId"] != target["clipId"]
+    for row in (first, last):
+        assert row["sourceMode"] == "manual" and "eventId" not in row
+        assert row["evidenceIds"] == [] and row["scriptDraft"] == ""
+    child_edits = [{k: deepcopy(r[k]) for k in edits[0]} for r in revision["segments"]]
+    child_edits[0]["endUs"] -= 200_000
+    child_edits[1]["startUs"] += 200_000
+    child, plan = build((revision, timelines, manifest, child_edits, []))
+    assert plan.frames == 258
+    assert child["segments"][0]["clipId"] == first["clipId"]
+    assert child["segments"][1]["clipId"] == target["clipId"]
+    assert "eventId" not in child["segments"][0]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "wrong-run",
+        "no-swap",
+        "same-event",
+        "crossing",
+        "order",
+        "duration",
+        "trim-neighbor",
+        "clip-speed",
+        "transition",
+        "audio",
+        "outside",
+        "pending",
+        "duplicate-cover",
+        "no-evidence",
+        "fake-event",
+        "fake-quote",
+        "fake-evidence",
+        "insertion",
+    ],
+)
+def test_manual_v4_rejects_unverifiable_changes(manual_window, fault):
+    from gamingcreator.application.creation_insertions import build_revision_v5
+
+    root, (a, b), edits = manual_window
+    if fault == "pending":
+        a.run.status = "pending"
+    if fault == "audio":
+        b.events = (b.events[0], replace(b.events[1], modality="audio"), b.events[2])
+    if fault == "outside":
+        second = replace(b.evidence[1], source_time=SourceInstant(6_000_000, 30_000_000))
+        b.evidence = (b.evidence[0], second, b.evidence[2])
+    if fault == "no-evidence":
+        b.events = (b.events[0], replace(b.events[1], evidence_ids=()), b.events[2])
+    if fault == "duplicate-cover":
+        b.events += (replace(b.events[0], event_id="duplicate"),)
+    if fault == "crossing":
+        root["segments"][1].update(startUs=1_500_000, endUs=4_500_000)
+    if fault == "fake-event":
+        root["segments"][0]["eventId"] = "0"
+    if fault == "fake-quote":
+        root["segments"][0]["scriptDraft"] = "编造画面"
+    if fault == "fake-evidence":
+        root["segments"][0]["evidenceIds"] = ["forged"]
+    with pytest.raises(ValueError):
+        args = manual_args(manual_window)
+        _, _, manifest, _, operations = args
+        if fault == "insertion":
+            build_revision_v5(root, SHA, PARENT, edits, operations, [], manifest)
+            return
+        if fault == "wrong-run":
+            operations[0]["candidateId"] = manifest["candidates"][1]["candidateId"]
+        if fault == "same-event":
+            operations[0]["candidateId"] = manifest["candidates"][3]["candidateId"]
+        if fault == "no-swap":
+            operations.clear()
+        if fault == "order":
+            edits.reverse()
+        if fault == "duration":
+            edits[1]["endUs"] -= 200_000
+        if fault == "trim-neighbor":
+            edits[2]["endUs"] -= 200_000
+        if fault == "clip-speed":
+            edits[0]["speed"]["numerator"] = 2
+        if fault == "transition":
+            edits[1]["transitionIn"] = {"type": "crossfade", "frames": 3}
+        build(args)

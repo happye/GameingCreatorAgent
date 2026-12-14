@@ -435,3 +435,74 @@ def test_narration_draft_and_timeline_export_work_on_a_replaced_version(replacem
     assert draft["text"] and draft["generator"] == "offline-template-v2"
     body, _, _ = jobs.timeline_export(revision, "hook-first", "fcpxml")
     assert body
+
+
+@pytest.mark.parametrize("guard", ["locked", "caption", "hidden"])
+def test_manual_swap_must_not_clear_the_saved_protection_in_one_request(guard):
+    from gamingcreator.domain.creation_audio import AudioMix
+    from gamingcreator.domain.creation_overlays import CreationOverlays
+    from gamingcreator.ui.revision_jobs import prepare_revision
+
+    target = "a" * 64
+    chain = SimpleNamespace(
+        edl={"sourceMode": "manual"},
+        audio_mix=AudioMix(),
+        narration=None,
+        overlays=CreationOverlays(()),
+        version_protection=("clip:" + target,) if guard == "locked" else None,
+        subtitle_overrides=[]
+        if guard == "locked"
+        else [{"clipId": target, "text": "" if guard == "hidden" else "手写字幕"}],
+    )
+    value = {
+        "candidateManifestSha256": "f" * 64,
+        "replacements": [{"targetClipId": target, "candidateId": "b" * 64}],
+        "versionProtection": [],
+        "subtitleOverrides": [],
+    }
+    with pytest.raises(ValueError, match="受保护" if guard == "locked" else "隐藏字幕"):
+        prepare_revision(None, value, chain)
+
+
+@pytest.mark.parametrize(
+    "changed", ["audioMix", "narration", "overlays", "subtitleOverrides", "versionProtection"]
+)
+def test_manual_trial_keeps_all_companions_as_one_invariant(changed):
+    from gamingcreator.domain.creation_audio import AudioMix
+    from gamingcreator.domain.creation_narration import NarrationSelection
+    from gamingcreator.domain.creation_overlays import CreationOverlays, OverlayItem
+    from gamingcreator.ui.revision_jobs import _manual_target
+
+    target = "a" * 64
+    guard = ("first",)
+    captions = [{"clipId": "b" * 64, "text": "字幕"}]
+    audio = AudioMix(source_gain_db=-4)
+    narration = NarrationSelection("c" * 32, "d" * 64, 0, -3, "off")
+    layers = CreationOverlays(
+        (OverlayItem("e" * 32, "image", 0, 60, 0, 0, 4000, 0, 0, "f" * 32, "1" * 64),)
+    )
+
+    def check(request):
+        _manual_target({"sourceMode": "manual"}, request, guard, captions, audio, narration, layers)
+
+    request = {"replacements": [{"targetClipId": target, "candidateId": "a" * 64}]}
+    check(request)
+    request.update(
+        audioMix=audio.to_json(),
+        narration=narration.to_json(),
+        overlays=layers.to_json(),
+        versionProtection=list(guard),
+        subtitleOverrides=captions,
+    )
+    check(request)
+    defaults = {
+        "audioMix": AudioMix().to_json(),
+        "narration": None,
+        "overlays": CreationOverlays(()).to_json(),
+        "subtitleOverrides": [],
+        "versionProtection": [],
+    }
+    request[changed] = defaults[changed]
+    with pytest.raises(ValueError, match="只替换中间镜头"):
+        check(request)
+    check(dict(request, replacements=[]))

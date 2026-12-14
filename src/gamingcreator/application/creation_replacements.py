@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from gamingcreator.application.browser_source_clock import build_source_clock
 from gamingcreator.application.creation_editing import build_revision, editable_clips
 from gamingcreator.application.rendering import RenderClip, RenderPlan, allowed_source_range
 from gamingcreator.application.storage import RunStatus, StoredTimeline
@@ -154,6 +155,70 @@ def candidate_manifest_sha(manifest: dict[str, Any]) -> str:
     return _sha(manifest)
 
 
+def _manual_swap(
+    rows: list[dict[str, Any]],
+    edits: list[dict[str, Any]],
+    operations: dict[str, str],
+    candidates: dict[str, dict[str, Any]],
+    *,
+    parent: dict[str, Any],
+) -> None:
+    """A first hand-picked replacement is one same-source, equal-length middle shot."""
+    if parent.get("sourceMode") != "manual":
+        return
+    if parent.get("schemaVersion") == REVISION_SCHEMA_V4 and not operations:
+        return  # Normal v4 trim/reorder/delete, still constrained by the verified parent.
+    if len(operations) != 1 or [r["clipId"] for r in rows] != [e["clipId"] for e in edits]:
+        raise ValueError("手动试剪每次只能按原顺序替换一个中间镜头。")
+    target, candidate_id = next(iter(operations.items()))
+    position = next(i for i, row in enumerate(rows) if row["clipId"] == target)
+    if not 0 < position < len(rows) - 1:
+        raise ValueError("手动试剪须保留前后镜头。")
+    left, middle, right = rows[position - 1 : position + 2]
+    if (
+        left["runId"] != right["runId"]
+        or left["sourceSha256"] != right["sourceSha256"]
+        or left["sourceSha256"] == middle["sourceSha256"]
+        or left["endUs"] > right["startUs"]
+    ):
+        raise ValueError("手动试剪需要同一录像的前后镜头和另一录像的中间镜头。")
+    cut = {"type": "cut", "frames": 0}
+    normal = {"numerator": 1, "denominator": 1}
+    for i, (prior, edit) in enumerate(zip(rows, edits, strict=True)):
+        if (
+            edit["speed"] != prior.get("speed", normal)
+            or edit["transitionIn"] != prior.get("transitionIn", cut)
+            or (abs(i - position) <= 1 and edit["speed"] != normal)
+            or (i in (position, position + 1) and edit["transitionIn"] != cut)
+            or (i != position and any(edit[k] != prior[k] for k in ("startUs", "endUs")))
+        ):
+            raise ValueError("手动试剪须保留其余区间，窗口内使用原速，替换镜头前后直接切换。")
+    original, new = rows[position], edits[position]
+    previous = [
+        c
+        for c in candidates.values()
+        if c["runId"] == original["runId"]
+        and c["sourceSha256"] == original["sourceSha256"]
+        and c["startUs"] <= original["startUs"] < original["endUs"] <= c["endUs"]
+        and ("eventId" not in original or c["eventId"] == original["eventId"])
+    ]
+    if len(previous) != 1:
+        raise ValueError("手动试剪原中镜须完整落在唯一的已分析区间。")
+    candidate = candidates.get(candidate_id)
+    if (
+        not candidate
+        or not candidate.get("evidenceIds")
+        or candidate["runId"] != original["runId"]
+        or candidate["sourceSha256"] != original["sourceSha256"]
+        or candidate["eventId"] == previous[0]["eventId"]
+        or type(new["startUs"]) is not int
+        or type(new["endUs"]) is not int
+        or new["endUs"] - new["startUs"] != original["endUs"] - original["startUs"]
+        or (new["startUs"] < original["endUs"] and new["endUs"] > original["startUs"])
+    ):
+        raise ValueError("手动试剪需要同一录像中有证据、等长且不重叠的另一段。")
+
+
 def build_revision_v4(
     parent_edl: dict[str, Any],
     root_receipt_sha: str,
@@ -205,6 +270,7 @@ def build_revision_v4(
         raise ValueError("Replacement targets must occur exactly once in clips.")
     candidates = {c["candidateId"]: c for c in manifest["candidates"]}
     operations = {r["targetClipId"]: r["candidateId"] for r in replacements}
+    _manual_swap(rows, clips, operations, candidates, parent=parent_edl)
     edits = deepcopy(clips)
     new_ids = {}
     for index, clip in enumerate(edits):
@@ -275,30 +341,16 @@ def validate_revision_v4(
         raise ValueError("Replacement revision differs from its saved request.")
     runs = {t.run.run_id: t for t in timelines}
     rendered = []
+    swapped = {operation["newClipId"] for operation in rebuilt["replacements"]}
     for row in rebuilt["segments"]:
         timeline = runs.get(row["runId"])
-        event = (
-            next((e for e in timeline.events if e.event_id == row["eventId"]), None)
-            if timeline
-            else None
-        )
-        if timeline is None or event is None:
+        if timeline is None:
             raise ValueError("Unknown replacement source.")
         asset = timeline.run.asset
-        expected = {
-            "mediaId": asset.media_id,
-            "sourceSha256": asset.sha256,
-            "sourcePath": str(asset.source_path),
-            "sourceDurationUs": asset.duration_us,
-            "evidenceIds": list(event.evidence_ids),
-            "scriptDraft": "；".join(event.observable_facts),
-            "uncertainty": event.uncertainty,
-        }
-        allowed = allowed_source_range(row, event, timeline)
-        if any(_canonical(row.get(k)) != _canonical(v) for k, v in expected.items()) or not (
-            allowed.start_us <= row["startUs"] < row["endUs"] <= allowed.end_us
-        ):
-            raise ValueError("Replacement source binding is invalid.")
+        manual = rebuilt.get("sourceMode") == "manual"
+        _validate_source(row, timeline, manual=manual)
+        if manual and row["clipId"] in swapped:
+            _require_visual_witness(row, timeline)
         rendered.append(
             RenderClip(
                 asset,
@@ -312,3 +364,55 @@ def validate_revision_v4(
         rebuilt["fpsNumerator"],
         tuple(r["transitionIn"]["frames"] for r in rebuilt["segments"]),
     )
+
+
+def _validate_source(row: dict[str, Any], timeline: StoredTimeline, *, manual: bool) -> None:
+    """The caller rebuilt this row from a validated parent and an exact edit request."""
+    asset = timeline.run.asset
+    expected: dict[str, Any] = {
+        "mediaId": asset.media_id,
+        "sourceSha256": asset.sha256,
+        "sourcePath": str(asset.source_path),
+        "sourceDurationUs": asset.duration_us,
+    }
+    if manual:
+        clock = build_source_clock(asset)
+        if (
+            clock is None
+            or not clock.video_start_us <= row["startUs"] < row["endUs"] <= clock.video_end_us
+        ):
+            raise ValueError("Manual source is outside its video clock.")
+    if manual and row.get("sourceMode") == "manual":
+        # build_revision only trims within the verified parent. A hand-picked
+        # interval has no event or evidence even when its source is analysed.
+        if "eventId" in row or "replacesClipId" in row or "rangeProvenance" in row:
+            raise ValueError("Manual source cannot claim event provenance.")
+        expected.update(evidenceIds=[], scriptDraft="")
+    else:
+        event = next((e for e in timeline.events if e.event_id == row.get("eventId")), None)
+        if event is None or (manual and not event.evidence_ids):
+            raise ValueError("Unknown replacement source.")
+        expected.update(
+            evidenceIds=list(event.evidence_ids),
+            scriptDraft="；".join(event.observable_facts),
+            uncertainty=event.uncertainty,
+        )
+        allowed = allowed_source_range(row, event, timeline)
+        if not allowed.start_us <= row["startUs"] < row["endUs"] <= allowed.end_us:
+            raise ValueError("Replacement source binding is invalid.")
+    if any(_canonical(row.get(k)) != _canonical(v) for k, v in expected.items()):
+        raise ValueError("Replacement source binding is invalid.")
+
+
+def _require_visual_witness(row: dict[str, Any], timeline: StoredTimeline) -> None:
+    """Only a newly proposed B needs a live witness; later trim edits may exclude it."""
+    event = next(e for e in timeline.events if e.event_id == row["eventId"])
+    if event.modality == "audio" or not any(
+        frame.kind == "image"
+        and frame.evidence_id in event.evidence_ids
+        and isinstance(frame.source_time, SourceInstant)
+        and frame.source_time.duration_us == timeline.run.asset.duration_us
+        and row["startUs"] <= frame.source_time.time_us < row["endUs"]
+        for frame in timeline.evidence
+    ):
+        raise ValueError("手动试剪新中镜内没有对应事件的画面采样帧。")

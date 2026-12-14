@@ -22,6 +22,8 @@ def extension_inputs(
     timelines: tuple[StoredTimeline, ...],
     run_id: object,
 ) -> tuple[dict[str, Any], dict[str, Any], tuple[StoredTimeline, ...]]:
+    if edl.get("sourceMode") == "manual":
+        raise ValueError("手动试剪不能扩展录像来源。")
     if (
         not isinstance(run_id, str)
         or not re.fullmatch(r"[a-f0-9]{32}", run_id)
