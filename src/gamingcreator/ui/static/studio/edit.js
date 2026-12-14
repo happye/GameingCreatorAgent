@@ -228,7 +228,7 @@ function RevisionReview({comparison, project, backup, blocked, onSave, onClose})
     </dialog>`;
 }
 
-export function EditWorkspace({project, libraryGame, onScriptVersion, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -1058,7 +1058,9 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
             </div>
         </aside>
     </div>
-    <${CommandDock} editing=${editing} locks=${protection.flags} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
+    <${CommandDock} editing=${editing} locks=${protection.flags}
+        trial=${{game: trialGame, runs: availableRuns, active, workId, planJobId: planJob?.jobId, planWorkId: planJob?.workId || null,
+            planGame: planJob?.brief?.game, disabled: dirty || audioBusy || overlayBusy || !matchesAdoptedEditor}} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
 }
 
 function audioLanes(audio, tracks, fps, totalUs) {

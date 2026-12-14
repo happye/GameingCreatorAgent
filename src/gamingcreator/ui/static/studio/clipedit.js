@@ -545,15 +545,47 @@ async function commandPreview(text, editing, follow) {
 }
 
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
-function LocalCommandDock({editing, locks = {}, onPreview, blocked, follow, manual}) {
+function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follow, manual}) {
     const [text, setText] = useState("");
     usePrefill("assistant", setText);
     useLayoutEffect(() => setText(""), [editing.project, editing.base?.jobId, editing.base?.planId]);
     const ready = editing.status === "ready" && !blocked;
-    const draft = useTimelinePreview(editing, [text, blocked, follow, locks], onPreview);
+    const [checking, setChecking] = useState(false), [confirmed, setConfirmed] = useState(false);
+    const checkingRef = useRef(null);
+    const trialScope = trial && !manual && editing.clips.length === 3
+        ? [trial.game, trial.planGame, trial.workId, trial.planJobId, trial.planWorkId, trial.active, trial.disabled,
+            trial.runs.map(r => [r.id, r.sourceSha256, r.completedEligible])] : null;
+    const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
+    const pendingTrial = draft.result?.data.trial;
+    useLayoutEffect(() => {
+        setConfirmed(false);
+        setChecking(false);
+        return () => { checkingRef.current?.abort(); checkingRef.current = null; };
+    }, [draft.result, JSON.stringify(trialScope), editing.editEpoch, blocked]);
+    const checkMiddle = async (applyNow = false) => {
+        if (!ready || checkingRef.current || !trialScope || (applyNow && (!confirmed || !pendingTrial))) return;
+        const scope = draft.active.current;
+        const controller = new AbortController();
+        checkingRef.current = controller;
+        setChecking(true);
+        try {
+            const {trialReplacement} = await import("./crosscut_bridge.js");
+            const data = await trialReplacement(editing, trial, locks, revisionFields, controller.signal,
+                applyNow ? pendingTrial : null);
+            if (controller.signal.aborted || draft.active.current !== scope) return;
+            if (applyNow) {
+                editing.ops.applyProposal(data.proposal, draft.result.epoch);
+                draft.clear("仅已修改本机第 2 镜草稿，可撤销。请回看后另存版本。");
+            } else draft.preview(data, data.detail);
+        } catch (error) {
+            if (!controller.signal.aborted && draft.active.current === scope) draft.clear("没有改动：" + error.message);
+        } finally {
+            if (checkingRef.current === controller) { checkingRef.current = null; setChecking(false); }
+        }
+    };
     const preview = async (event) => {
         event.preventDefault();
-        if (!ready || !text.trim()) return;
+        if (!ready || checking || draft.result || !text.trim()) return;
         const scope = draft.active.current;
         try {
             if (manual && /候选\s*\d/.test(text)) throw Error("按内容换镜头需要使用已分析素材生成方案。");
@@ -571,7 +603,8 @@ function LocalCommandDock({editing, locks = {}, onPreview, blocked, follow, manu
         } catch (error) { if (draft.active.current === scope) draft.clear(`没有改动：${error.message}`); }
     };
     const apply = () => {
-        if (!ready || !draft.result) return;
+        if (!ready || !draft.result || checking) return;
+        if (pendingTrial) return void checkMiddle(true);
         const {data, epoch} = draft.result;
         if (data.proposal) editing.ops.applyProposal(data.proposal, epoch);
         else editing.ops.apply(data.clips, epoch, data.companions);
@@ -581,10 +614,15 @@ function LocalCommandDock({editing, locks = {}, onPreview, blocked, follow, manu
     const cancel = () => draft.clear("已取消，时间轴没有变化。");
     return html`<form class="dock assistant" onSubmit=${preview}>
         <strong>创作助手</strong>
-        <input class="input" value=${text} disabled=${!ready} onInput=${(e) => setText(e.currentTarget.value)}
+        <input class="input" value=${text} disabled=${!ready || checking || !!pendingTrial} onInput=${(e) => setText(e.currentTarget.value)}
             placeholder=${ready ? "一句话修改，例如：删掉第3个镜头、第2个镜头慢放、前5秒太慢" : "选中方案后可以用一句话修改镜头"} aria-label="一句话修改镜头" />
-        ${draft.result ? html`<button type="button" class="btn" onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
-            : html`<button class="btn ghost" disabled=${!ready || !text.trim()}>预览改动</button>`}
+        ${pendingTrial && html`<label class="check"><input type="checkbox" disabled=${checking} checked=${confirmed}
+            onChange=${e => setConfirmed(e.currentTarget.checked)} />已核对试剪替换镜头</label>`}
+        ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
+            : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
+                ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
+                    onClick=${() => checkMiddle()}>用试剪预览第 2 镜</button>`}`}
+        ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
         <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
     </form>`;
@@ -617,7 +655,7 @@ export function BeatSnap({editing, onPreview, blocked}) {
     </div>`;
 }
 
-export function CommandDock({editing, locks, onPreview, blocked, showingPreview, manual, onOverlayPreview = () => {}}) {
+export function CommandDock({editing, locks, trial, onPreview, blocked, showingPreview, manual, onOverlayPreview = () => {}}) {
     const [mode, setMode] = useState("local");
     const [follow, setFollow] = useState({narration: false, overlays: false});
     usePrefill("mode", next => {
@@ -633,7 +671,7 @@ export function CommandDock({editing, locks, onPreview, blocked, showingPreview,
             <option value="local">本地指令（免费）</option><option value="ai">AI对话（预算内自动）</option><option value="ai-replacement">AI换镜头（预算内自动）</option><option value="ai-scoped-replacement">AI只换选中镜头（预算内自动）</option><option value="ai-insertion">AI插入镜头（预算内自动）</option>
             <option value="ai-mixed">AI组合剪辑（预算内自动）</option>
         </select></label>`}
-        ${manual || mode === "local" ? html`<${LocalCommandDock} editing=${editing} locks=${locks} blocked=${blocked} onPreview=${onPreview} follow=${follow} manual=${manual} />` : html`<${ReasoningDock} key=${mode} mode=${mode.slice(3) || "edit"} editing=${editing} onPreview=${onPreview} onOverlayPreview=${onOverlayPreview} follow=${follow} />`}
+        ${manual || mode === "local" ? html`<${LocalCommandDock} editing=${editing} trial=${trial} locks=${locks} blocked=${blocked} onPreview=${onPreview} follow=${follow} manual=${manual} />` : html`<${ReasoningDock} key=${mode} mode=${mode.slice(3) || "edit"} editing=${editing} onPreview=${onPreview} onOverlayPreview=${onOverlayPreview} follow=${follow} />`}
         ${mode !== "ai-scoped-replacement" && editing.status === "ready" && (hasNarration || hasOverlays) && html`<div class="actions-row assistant-follow">
             ${hasNarration && followOption("narration", "旁白随原镜移动")}
             ${hasOverlays && followOption("overlays", "图层随原镜移动")}

@@ -1785,15 +1785,16 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "现支持两条录像、两个关键词、三镜交叉与第二镜缩短。待接入已有版本和旁白锁定、缺口补证、自动局部修正与多步恢复。",
+   "remaining": "现支持双源三镜、按原证据重启恢复及已保存同源同区间三镜版等时换中镜。任意旧时间线、多步自动局部修正与新证据补采待做。",
    "evidence": [
+    "2026-12-14: 已保存的非手动三镜版可显式预览并应用等时中镜替换，保留原声轨、旁白、首尾锁和图层时钟。docs/exec-plans/studio-feature-connection.md#crosscut-bridge",
     "2026-12-14: 二轮添加本浏览器按项目及游戏保存候选和失败次数，显式重核后恢复，不自动提交。docs/exec-plans/studio-feature-connection.md#crosscut-resume",
     "2026-12-14: A failed preview frame now pauses with explicit next-candidate review (up to three attempts for that shot), strict ordered requests stop, and consent is required before plan creation. See docs/exec-plans/studio-feature-connection.md#crosscut-recovery",
     "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
    ],
-   "done": "跨录像 A/B/A 支持试剪、手动换镜与重启续查；恢复时重新核对文件、事件、区间、帧与覆盖范围，不沿用授权，失败上限延续。",
-   "todo": "已有版本的接入与旁白保护、自动补证及局部修正仍待做。",
+   "done": "跨录像 A/B/A 可中止、重开重核；已保存的匹配三镜版可显式试换等长中镜，保护首尾、字幕、旁白、混音与图层，预览后手动应用。",
+   "todo": "任意旧时间线、自动补采和多步局部修正仍待做。",
    "updated": "2026-12-14",
    "sprints": []
   },
@@ -3046,7 +3047,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。P053 可跨会话续查。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。P053 可跨会话续查。P053 旧稿等时试换中镜。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

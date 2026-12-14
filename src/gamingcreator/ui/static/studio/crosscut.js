@@ -369,3 +369,23 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
             <button class="btn" disabled=${locked || shots.length !== 3 || (needsConsent && !accepted)} onClick=${() => !changed() && plan.submit()}>选用并打开剪辑</button>
         <//>`}`;
 }
+
+// A saved A/B/A trial is only a proposal. Joining it to an existing edit
+// never starts a fresh search or advances past a failed frame.
+export async function recheckTrial(project, game, runs, signal) {
+    const slot = openTrial(project, game);
+    if (slot.warning || !slot.raw) throw Error("请先在素材页完成跨录像试剪，保留草稿，不要选用新方案。");
+    const sources = groupRecordings(runs).map(group => group.runs.find(run => run.completedEligible)).filter(Boolean);
+    const {pair, trial} = readTrial(slot, sources);
+    if (trial.steps.some(step => !step.pick)) throw Error("请先在素材页完成三镜核对。");
+    let shots = [], skipped = 0;
+    const checks = findShots(project, pair, trial, signal, rows => { shots = [...rows]; },
+        () => { throw Error("只支持分析完整的录像。"); }, () => { skipped++; }, () => {});
+    const result = await checks.next();
+    signal.throwIfAborted();
+    if (!result.done || shots.length !== 3) {
+        await checks.return();
+        throw Error("原试剪采样帧未通过复核，请回素材页检查，不会自动换镜。");
+    }
+    return {slot, shots, skipped};
+}

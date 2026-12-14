@@ -598,3 +598,102 @@ def test_crosscut_changed_recording_and_concurrent_edit_are_not_overwritten(cros
     dialog.get_by_role("button", name="丢弃试剪草稿").click()
     playwright.expect(dialog.get_by_label("交叉剪辑需求")).to_be_enabled()
     assert _crosscut_draft(page)[1] is None
+
+
+def test_crosscut_bridge_requires_exact_endpoints_and_one_containing_candidate(crosscut):
+    page, _, state = crosscut
+    results = page.evaluate("""async () => {
+        const {middleCandidate} = await import("/assets/studio/crosscut_bridge.js");
+        const endpoint = (eventId, startUs) => ({runId: "a", sourceSha256: "a".repeat(64),
+            eventId, startUs, endUs: startUs + 3000000});
+        const first = endpoint("one", 0), last = endpoint("three", 6000000);
+        const old = {...endpoint("old", 0), runId: "b", sourceSha256: "b".repeat(64)};
+        const next = {...old, eventId: "new", startUs: 4000000, endUs: 7000000};
+        const clips = [first, old, last];
+        const shots = [first, next, last].map(clip => ({clip, eventId: clip.eventId, frameUs: clip.startUs + 1}));
+        const candidate = {...next, candidateId: "c".repeat(64), startUs: 3000000, endUs: 8000000};
+        function result(rows, options = [candidate], sourceRunIds = ["a","b"]) {
+            try {
+                return middleCandidate(rows, shots, {candidates: options, sourceRunIds,
+                    candidateManifestSha256: "d".repeat(64)}).eventId;
+            } catch (error) { return error.message; }
+        }
+        return [result(clips), result([{...first, eventId: "changed"}, old, last]),
+            result([first, old, {...last, endUs: last.endUs - 1}]),
+            result([first, {...old, endUs: old.endUs - 1}, last]),
+            result([first, next, last]), result(clips, [candidate], ["a"]),
+            result(clips, [candidate, candidate]), result(clips, [{...candidate, endUs: 6999999}]),
+            result(clips, [{...candidate, sourceSha256: "0".repeat(64)}])];
+    }""")
+    assert results[0] == "new"
+    assert all("首尾" in message for message in results[1:3])
+    assert all("时长不变" in message for message in results[3:5])
+    assert "不在本方案" in results[5]
+    assert all("不能唯一覆盖" in message for message in results[6:])
+    assert not state["posts"]
+
+
+def test_crosscut_bridge_rejects_ineligible_versions_before_any_source_lookup(crosscut):
+    page, _, state = crosscut
+    before = list(state["inspects"])
+    messages = page.evaluate("""async () => {
+        const {trialReplacement} = await import("/assets/studio/crosscut_bridge.js");
+        const clip = clipId => ({clipId, speed:{numerator:1, denominator:1},transitionIn:{type:"cut",frames:0}});
+        const clips = [clip("first"), clip("mid"), clip("last")];
+        const editor = {parentJobId:"parent", planId:"chronological", expectedParentReceiptSha256:"a".repeat(64)};
+        const editing = {status:"ready",base:{jobId:"parent",planId:"chronological"},
+            clips, editor, subtitleOverrides:[]};
+        const context = {active:true, game:"示例", planGame:"示例", workId:"one", planWorkId:"one", runs:[]};
+        async function rejected(change = {}, ctx = {}, locks = {}) {
+            try { await trialReplacement({...editing,...change}, {...context,...ctx}, locks); }
+            catch (error) { return error.message; }
+            return "unexpected success";
+        }
+        return await Promise.all([rejected({dirty:true}), rejected({}, {planWorkId:"two"}),
+            rejected({editor:{...editor,expectedParentReceiptSha256:""}}),
+            rejected({}, {planGame:"另一款"}), rejected({}, {}, {"clip:mid":true}),
+            rejected({editor:{...editor,versionProtection:["clip:mid"]}}),
+            rejected({subtitleOverrides:[{clipId:"mid",text:""}]}),
+            rejected({clips:clips.with(2,{...clips[2],transitionIn:{type:"fade",frames:8}})}),
+            rejected({clips:clips.with(1,{...clips[1],speed:{numerator:2,denominator:1}})})]);
+    }""")
+    assert all("已保存" in note for note in messages[:3])
+    assert "游戏名" in messages[3]
+    assert all("受保护" in note for note in messages[4:6])
+    assert "手写或隐藏字幕" in messages[6]
+    assert all("原速" in note for note in messages[7:])
+    assert not state["posts"] and state["inspects"] == before
+
+
+def test_crosscut_bridge_stops_if_audio_overlays_captions_or_footage_change(crosscut):
+    page, _, state = crosscut
+    results = page.evaluate("""async () => {
+        const {checkProjection} = await import("/assets/studio/crosscut_bridge.js");
+        const clips = ["a","b","a"].map((runId,i) => ({
+            clipId: "id"+i, eventId:"event"+i, runId, sourceSha256: runId.repeat(64),
+            startUs: i*3000000, endUs: (i+1)*3000000,
+            speed:{numerator:1,denominator:1}, transitionIn:{type:"cut",frames:0},
+        }));
+        const shots = clips.map(clip => ({clip, eventId:clip.eventId, frameUs:clip.startUs+5}));
+        const request = {clips, candidateManifestSha256: "a".repeat(64),
+            replacements:[{targetClipId:"id1",candidateId:"b".repeat(64)}],
+            subtitleOverrides:[{clipId:"id2",text:"保留尾镜"}], audioMix:{sourceGainDb:-4},
+            narration:{assetJobId:"old",receiptSha256:"e".repeat(64),startFrame:21,gainDb:-6},
+            overlays:{items:[{text:"原图层",startFrame:10}]}};
+        const tests = [
+            () => {}, obj => obj.clips.reverse(), obj => obj.clips[1].endUs--,
+            obj => obj.clips[1].clipId = "new", obj => obj.clips[0].eventId = "different",
+            obj => obj.clips[1].speed.denominator++, obj => obj.clips[2].transitionIn.frames = 8,
+            obj => obj.audioMix.sourceGainDb++, obj => obj.narration.startFrame++,
+            obj => obj.narration.assetJobId = "different", obj => obj.overlays.items[0].startFrame++,
+            obj => obj.subtitleOverrides.splice(0), obj => obj.candidateManifestSha256 = "0".repeat(64),
+            obj => obj.replacements[0].targetClipId = "id0",
+        ];
+        return tests.map(mutate => {
+            const next = structuredClone(request);
+            mutate(next);
+            try { checkProjection(request, next, shots); return true; } catch { return false; }
+        });
+    }""")
+    assert results == [True] + [False] * 13
+    assert not state["posts"]
