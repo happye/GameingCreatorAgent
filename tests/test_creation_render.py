@@ -427,3 +427,72 @@ def test_thirty_second_campaign_keeps_every_frame(tmp_path, fps):
     decoded = run_tool(["-i", str(output / "video.mp4"), "-map", "0:v", "-f", "framemd5", "-"])
     rows = [line for line in decoded.splitlines() if not line.startswith(b"#")]
     assert [int(row.split(b",")[2]) for row in rows] == list(range(frames))
+
+
+@pytest.mark.parametrize(
+    ("channels", "rate", "offset", "duration", "filter_graph"),
+    [
+        (2, 48000, 0, 0.3, "anull"),
+        (2, 48000, 0.25, 1, "anull"),
+        (1, 48000, 0, 1, "anull"),
+        (2, 44100, 0, 1, "anull"),
+        # The container still spans one second, but several dozen packets are absent.
+        (2, 48000, 0, 1, "aselect='not(between(t,0.15,0.85))'"),
+    ],
+)
+def test_valid_video_with_wrong_audio_is_not_published(
+    tmp_path, monkeypatch, channels, rate, offset, duration, filter_graph
+):
+    import gamingcreator.infrastructure.ffmpeg_render as implementation
+
+    source = tmp_path / "video-source.mp4"
+    run_tool(["-f", "lavfi", "-i", "color=s=64x48:r=30:d=1", "-c:v", "libx264", str(source)])
+    original_process = implementation.run_media_process
+
+    async def replace_audio_before_probe(arguments, context, **options):
+        if "-count_frames" in arguments:
+            pending = Path(arguments[-1])
+            alternate = tmp_path / "wrong-audio.mp4"
+            run_tool(
+                [
+                    "-i",
+                    str(pending),
+                    "-itsoffset",
+                    str(offset),
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    f"sine=frequency=500:sample_rate={rate}:duration={duration}",
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-ac",
+                    str(channels),
+                    "-af",
+                    filter_graph,
+                    str(alternate),
+                ]
+            )
+            alternate.replace(pending)
+        return await original_process(arguments, context, **options)
+
+    monkeypatch.setattr(implementation, "run_media_process", replace_audio_before_probe)
+
+    async def scenario():
+        context = CancellationContext("audio-receipt", 60)
+        asset = await FfmpegMediaProcessor(ROOT).probe(source, context)
+        plan = RenderPlan(
+            (RenderClip(asset, SourceRange(0, 1_000_000, asset.duration_us), 30),), 30
+        )
+        target = tmp_path / "output"
+        with pytest.raises(ValueError, match="Rendered audio"):
+            await FfmpegCreationRenderer(ROOT).render(plan, target, (), context, 64, 48)
+        for name in ("video.mp4", "receipt.json", "render.partial.mp4"):
+            assert not (target / name).exists()
+
+    asyncio.run(scenario())

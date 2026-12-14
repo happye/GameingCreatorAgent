@@ -43,7 +43,7 @@ export const CAPABILITIES = [
     {id: "P053", stage: "剪辑制作", name: "跨录像试剪", summary: "选两段录像，用已有描述找画面，核对三个镜头后再开始剪辑。", status: "partial", go: {ws: "assets", focus: "#crosscut-open"}, needs: "两段不同的已分析录像"},
     {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机免费预览，确认后应用。", status: "partial", go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
     {id: "P-AI", stage: "剪辑制作", name: "AI 换镜、插入与组合剪辑", summary: "按描述换镜或插入片段，预算内自动，应用前可预览。", status: "partial", go: {ws: "edit", mode: "ai", focus: "[aria-label='创作助手模式']"}, needs: "打开一个方案"},
-    {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "partial", go: {ws: "edit", focus: ".export-movie"}, needs: "打开一个方案"},
+    {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "delivered", go: {ws: "edit", focus: ".export-movie"}, needs: "打开一个方案"},
     {id: "P033", stage: "剪辑制作", name: "专业剪辑软件交接", summary: "导出 FCPXML/OTIO 时间线，给 PR/达芬奇继续剪。", status: "partial", go: {ws: "edit", tab: "export", focus: "[aria-label='时间线下载状态']"}, needs: "打开一个方案"},
     {id: "M-VER", stage: "剪辑制作", name: "版本与草稿", summary: "保存版本、切页和刷新后恢复草稿。", status: "ready", go: {ws: "edit", tab: "export", focus: "[aria-label='版本保存状态']"}, needs: "打开一个方案"},
     {id: "P025", stage: "声音与字幕", name: "解说稿", summary: "AI 起草或导入 TXT/MD/DOCX/PDF 稿件，按段确认。", status: "delivered", go: {ws: "edit", tab: "sound", focus: "[aria-label='旁白稿来源']"}, needs: "打开一个方案"},

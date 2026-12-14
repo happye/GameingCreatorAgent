@@ -79,10 +79,12 @@ def clip_filter(clip: RenderClip, fps: int, width: int, height: int) -> str:
         # delay explicitly on the output sample clock instead of stretching silence.
         af += (
             f",atrim=start={float(delay):.12f}:end={float(source_duration):.12f},"
-            f"asetpts=N/SR/TB,atempo={float(clip.speed):.12f},"
+            # Normalize atempo's initial timestamp before adelay. Otherwise a late
+            # source can lose most of its leading silence even with a full-length MP4.
+            f"asetpts=N/SR/TB,atempo={float(clip.speed):.12f},asetpts=N/SR/TB,"
             f"adelay={round(delay / clip.speed * 48000)}S:all=1,apad"
         )
-    return vf + ";" + af + f",atrim=duration={float(duration):.12f},asetpts=N/SR/TB[a]"
+    return vf + ";" + af + f",atrim=end_sample={round(duration * 48000)},asetpts=N/SR/TB[a]"
 
 
 WATERMARK_MAX_CHARS = 40
@@ -282,6 +284,43 @@ def _presentation_limitations(
     if presentation.safe_area_margin_percent > 0:
         lines.insert(2, "safe-area center crop then scale")
     return lines
+
+
+def _verify_output_audio(
+    streams: Sequence[dict[str, str | int]], expected: Fraction
+) -> dict[str, str | int]:
+    tracks = [s for s in streams if s.get("codec_type") == "audio"]
+    if len(tracks) != 1:
+        raise ValueError("Rendered audio must contain exactly one track.")
+    audio = tracks[0]
+    try:
+        if (
+            audio["codec_name"] != "aac"
+            or audio["profile"] != "LC"
+            or int(audio["sample_rate"]) != 48000
+            or int(audio["channels"]) != 2
+        ):
+            raise ValueError("Expected 48 kHz stereo AAC-LC.")
+        clock = Fraction(audio["time_base"])
+        start = int(audio["start_pts"]) * clock
+        duration = int(audio["duration_ts"]) * clock
+        decoded_frames = int(audio["nb_read_frames"])
+        if clock <= 0 or start != 0 or Fraction(audio["start_time"]) != 0:
+            raise ValueError("Audio clock must start at zero.")
+        # MP4 may truncate the last decoded AAC-LC frame with an edit list.
+        # Check both declared duration and decoded coverage against the edit, not
+        # just that an audio stream exists and decodes without an error.
+        block = Fraction(1024, 48000)
+        if (
+            decoded_frames < 1
+            or duration <= 0
+            or abs(duration - expected) > block
+            or abs(decoded_frames * block - expected) > block
+        ):
+            raise ValueError("Audio length differs from the edit by more than one AAC frame.")
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        raise ValueError(f"Rendered audio does not match the output contract: {exc}") from exc
+    return audio
 
 
 class FfmpegCreationRenderer:
@@ -598,8 +637,8 @@ class FfmpegCreationRenderer:
                 )
                 streams = json.loads(probed.stdout)["streams"]
                 video = next(stream for stream in streams if stream["codec_type"] == "video")
-                audio = next(stream for stream in streams if stream["codec_type"] == "audio")
                 expected = Fraction(plan.frames, plan.fps)
+                audio = _verify_output_audio(streams, expected)
                 actual = int(video["duration_ts"]) * Fraction(video["time_base"])
                 if int(video["nb_read_frames"]) != plan.frames or abs(actual - expected) > Fraction(
                     1, plan.fps
@@ -739,6 +778,7 @@ class FfmpegCreationRenderer:
                 if index:
                     (target / f"join-{index:06d}.nut").unlink(missing_ok=True)
             (target / "parts.txt").unlink(missing_ok=True)
+            (target / "render.partial.mp4").unlink(missing_ok=True)
             ass_path.unlink(missing_ok=True)
             watermark_path.unlink(missing_ok=True)
             badge_path.unlink(missing_ok=True)

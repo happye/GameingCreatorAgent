@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 25,
-   "partial": 30
+   "delivered": 26,
+   "partial": 29
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 15,
-   "delivered": 7
+   "partial": 14,
+   "delivered": 8
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -897,12 +897,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。",
    "first": true,
-   "delivery": "partial",
-   "impl": "partial",
+   "delivery": "delivered",
+   "impl": "delivered",
    "quality": "technical_render_tests_passed_creative_quality_unreviewed",
    "release": "not_released",
-   "remaining": "补跨录像与锁定段的成片一致性检查，复查复杂合成及真实创作质量。",
+   "remaining": "已核跨录像、受保护字幕、混合帧率与变速淡化。更广泛的真实创作质量待人评。",
    "evidence": [
+    "2026-12-14: Verified mixed-source clips and locked captions; enforced MP4 audio clock, decoded AAC coverage and output format. See docs/exec-plans/studio-feature-connection.md#audio-receipt",
     "docs/exec-plans/sprint-creation-render.md",
     "tests/test_creation_render.py",
     "scripts/render-creation.ps1",
@@ -929,9 +930,9 @@ window.PROGRESS_DATA = {
     "tests/test_overlay_composition.py",
     "tests/test_studio_overlays_browser.py"
    ],
-   "done": "FFmpeg本地渲染MP4：裁剪拼接、变速、转场、音频混合、定时文字/图片叠层，均有真实输出帧证据",
-   "todo": "补跨录像与锁定段的成片一致性检查，复查复杂合成及真实创作质量。",
-   "updated": "2026-12-11",
+   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码",
+   "todo": "更大范围真实作品和创作质量待人评",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-creation-render",
     "sprint-clip-speed",
@@ -3021,7 +3022,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项，P024 支持按完整主题查缺口，P025 改稿刷新后可核对引用，P026 可重查本机音色，P027 可准确标识跨源同时间换镜，重开与成片帧序已核。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

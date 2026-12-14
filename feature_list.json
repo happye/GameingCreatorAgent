@@ -973,8 +973,9 @@
             "group": "D",
             "name": "本地渲染与成片文件复核",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Verified mixed-source clips and locked captions; enforced MP4 audio clock, decoded AAC coverage and output format. See docs/exec-plans/studio-feature-connection.md#audio-receipt",
                 "docs/exec-plans/sprint-creation-render.md",
                 "tests/test_creation_render.py",
                 "scripts/render-creation.ps1",
@@ -1003,8 +1004,8 @@
             ],
             "quality_status": "technical_render_tests_passed_creative_quality_unreviewed",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "补跨录像与锁定段的成片一致性检查，复查复杂合成及真实创作质量。",
+            "implementation_status": "delivered",
+            "remaining": "已核跨录像、受保护字幕、混合帧率与变速淡化。更广泛的真实创作质量待人评。",
             "scope_change": "revised",
             "acceptance": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。",
             "batches": [
