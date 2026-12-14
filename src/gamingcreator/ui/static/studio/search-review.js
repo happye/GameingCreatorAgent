@@ -37,20 +37,110 @@ function reviewSlots(hits, topK) {
     });
 }
 
-function downloadReview(search, slots, judgments, misses, elapsed) {
-    const doc = {schemaVersion: "studio-search-review-v1", ...search, misses, searchAndResolveMs: elapsed, exportedAt: new Date().toISOString(),
-        slots: slots.map(slot => ({...slot, judgment: judgments[slot.rank] || null}))};
+// The daily review is separate from the formal benchmark. Count identical usable
+// events or source intervals once, without rewriting the user's original judgment.
+function countReview(slots, judgments) {
+    const counted = new Set(), duplicates = new Map();
+    let reviewed = 0, manualDuplicates = 0;
+    for (const slot of slots) {
+        const judgment = judgments[slot.rank];
+        if (slot.status !== "available" || !judgment) continue;
+        reviewed++;
+        if (judgment === "duplicate") manualDuplicates++;
+        if (judgment !== "useful") continue;
+        const match = slot.comparisons.find(row => counted.has(row.rank)
+            && ["同一分析事件", "同一原片区间"].includes(row.relation));
+        if (match) duplicates.set(slot.rank, match.rank);
+        else counted.add(slot.rank);
+    }
+    return {reviewed, useful: counted.size, repeated: manualDuplicates + duplicates.size, duplicates};
+}
+
+function reviewDocument(search, slots, draft, elapsed) {
+    const {judgments, misses, restoredFrom} = draft;
+    const {useful, repeated, duplicates} = countReview(slots, judgments);
+    return {schemaVersion: "studio-search-review-v1", ...search, misses, searchAndResolveMs: elapsed,
+        useful, repeated, restoredFrom, savedAt: new Date().toISOString(),
+        slots: slots.map(slot => ({...slot, judgment: judgments[slot.rank] || null,
+            ...(duplicates.has(slot.rank) ? {duplicateOf: duplicates.get(slot.rank)} : {})}))};
+}
+
+function readReview(key) {
+    try { return localStorage.getItem(key) || ""; }
+    catch { return null; }
+}
+
+function priorReview(raw, search, slots, runs) {
+    if (!raw) return null;
+    try {
+        const doc = JSON.parse(raw);
+        if (doc.schemaVersion !== "studio-search-review-v1" || doc.project !== search.project
+            || doc.query !== search.query || !/^[a-f0-9]{32}$/.test(doc.searchId)
+            || !/^[a-f0-9]{64}$/.test(doc.searchSha256) || !Array.isArray(doc.slots)) return null;
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const valid = doc.mode === search.mode && doc.topK === search.topK && same(doc.runs, search.runs)
+            && doc.slots.length === slots.length && doc.slots.every(({judgment, duplicateOf, ...slot}, i) =>
+                same(slot, slots[i]) && (judgment === null || (slot.status === "available"
+                    && ["useful", "duplicate", "not-useful"].includes(judgment))))
+            && Array.isArray(doc.misses) && doc.misses.every(row => {
+                const run = runs.find(r => r.id === row.runId);
+                return run && run.sourceSha256 === row.sourceSha256 && run.mediaId === row.mediaId
+                    && run.sourceName === row.sourceName && typeof row.reason === "string"
+                    && globalThis.SourceClock.intervalReplayable(run.sourceClock, row.startUs, row.endUs);
+            });
+        return {doc, valid};
+    } catch { return null; }
+}
+
+function useReviewDraft(search, slots, runs, elapsed) {
+    const key = "studio-search-review-v1:" + JSON.stringify([search.project, search.query]);
+    const [raw, setRaw] = useState(() => readReview(key));
+    const [initial] = useState(() => priorReview(raw, search, slots, runs));
+    const [draft, setDraft] = useState({judgments: {}, misses: []});
+    const [note, setNote] = useState("");
+    const [pending, setPending] = useState(initial);
+    const save = next => {
+        setDraft(next);
+        try {
+            if (raw === null || readReview(key) !== raw) throw Error();
+            const data = JSON.stringify(reviewDocument(search, slots, next, elapsed));
+            localStorage.setItem(key, data);
+            setRaw(data);
+            setNote("本次判断和已记录的漏检已存到本机。");
+        } catch {
+            setNote("存储不可用或其他页面已修改记录。当前输入仅在本页，请下载留存。");
+        }
+    };
+    const restore = () => {
+        const {searchId, searchSha256, slots: previous, misses} = pending.doc;
+        const judgments = Object.fromEntries(previous.map(slot => [slot.rank, slot.judgment]));
+        setPending(null);
+        save({judgments, misses, restoredFrom: {searchId, searchSha256}});
+    };
+    const clear = () => {
+        if (!confirm("清空本机该项目此查询的回看判断和漏检记录？已下载的文件不变。")) return;
+        try {
+            if (raw === null || readReview(key) !== raw) throw Error();
+            localStorage.removeItem(key);
+            setRaw(""); setPending(null); setDraft({judgments: {}, misses: []}); setNote("已清空。");
+        } catch { setNote("无法清空，请检查浏览器存储或刷新后重试。"); }
+    };
+    return {draft, save, note, pending, restore, clear, start: () => setPending(null)};
+}
+
+function downloadReview(data) {
+    const doc = {...data, exportedAt: new Date().toISOString()};
     const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2) + "\n"], {type: "application/json;charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `studio-search-review-${search.searchId}.json`;
+    link.download = `studio-search-review-${doc.searchId}.json`;
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function ReviewSlot({slot, hit, judgment, onJudgment, onShow, onShowTranscript}) {
+function ReviewSlot({slot, hit, judgment, duplicateOf, pending, onJudgment, onShow, onShowTranscript}) {
     const {rank, candidate, comparisons} = slot;
     if (!candidate) return html`<li data-review-rank=${rank}>第 ${rank} 名 · 缺位</li>`;
     const {run, event, unavailable, transcript} = hit;
@@ -62,10 +152,11 @@ function ReviewSlot({slot, hit, judgment, onJudgment, onShow, onShowTranscript})
         <div class="hint">原片 ${seconds(candidate.startUs)}–${seconds(candidate.endUs)} 秒</div>
         ${fact && html`<div>${fact}</div>`}
         ${comparisons.length > 0 && html`<div class="hint">${comparisons.map(({rank, relation}) => `与第 ${rank} 名${relation}`).join("；")}</div>`}
+        ${duplicateOf && html`<p class="hint">与第 ${duplicateOf} 名重复，保留判断，计分只算一次。</p>`}
         ${unavailable ? html`<div class="note">${unavailable}</div>` : html`
             <div class="actions-row">
                 <button type="button" class="btn ghost" onClick=${show}>回看原片</button>
-                <select class="select" aria-label=${`第 ${rank} 名人工判断`} value=${judgment || ""}
+                <select class="select" disabled=${!!pending} aria-label=${`第 ${rank} 名人工判断`} value=${judgment || ""}
                     onChange=${e => onJudgment(rank, e.currentTarget.value)}>
                     <option value="">待判断</option><option value="useful">可用</option>
                     <option value="not-useful">不可用</option><option value="duplicate">重复</option>
@@ -119,23 +210,32 @@ function MissedMoments({runs, misses, setMisses, onShow}) {
 }
 
 export function SearchReview({search, hits, runs, elapsed, onShow, onShowTranscript}) {
-    const [misses, setMisses] = useState([]);
-    const [judgments, setJudgments] = useState({});
     const slots = reviewSlots(hits, search.topK);
-    const reviewed = Object.values(judgments).filter(Boolean);
-    const count = (value) => reviewed.filter(judgment => judgment === value).length;
+    const {draft, save, note, pending, restore, clear, start} = useReviewDraft(search, slots, runs, elapsed);
+    const {misses, judgments} = draft;
+    const counts = countReview(slots, judgments);
     const available = slots.filter(slot => slot.status === "available").length;
-    const setJudgment = (rank, judgment) => setJudgments(old => ({...old, [rank]: judgment}));
+    const setJudgment = (rank, judgment) => save({...draft, judgments: {...judgments, [rank]: judgment}});
+    const setMisses = next => save({...draft, misses: next});
     return html`<details class="search-review">
         <summary>回看前 10 名</summary>
-        <p class="hint">当前查询的人工回看记录。正式验收使用固定测试集。请在重新搜索、离开素材页或刷新前下载记录。</p>
-        <p class="hint" role="status">已判断 ${reviewed.length} / ${available} · 可用 ${count("useful")} / ${search.topK} · 重复 ${count("duplicate")} · 缺位 ${search.topK - hits.length}</p>
-        <button type="button" class="btn ghost" onClick=${() => downloadReview(search, slots, judgments, misses, elapsed)}>下载本次回看记录</button>
-        <${MissedMoments} runs=${runs} misses=${misses} setMisses=${setMisses} onShow=${onShowTranscript} />
+        <p class="hint">每个项目按查询词保存最近一次回看。重搜后可继续相同结果的判断。正式验收单独计分。</p>
+        ${pending && html`<div class="field">
+            <p class="hint">${pending.valid ? "上次的录像版本和排名一致，可恢复判断与漏检。"
+                : "录像、顺序或可用状态已变化，不能沿用旧判断。"} 开始新判断并修改后会覆盖上次记录。</p>
+            ${pending.valid && html`<button class="btn ghost" type="button" onClick=${restore}>恢复上次回看</button>`}
+            <button class="btn ghost" type="button" onClick=${() => downloadReview(pending.doc)}>下载上次记录</button>
+            <button class="btn ghost" type="button" onClick=${start}>重新判断</button>
+        </div>`}
+        <p class="hint" role="status">已判断 ${counts.reviewed} / ${available} · 可用 ${counts.useful} / ${search.topK} · 重复 ${counts.repeated} · 缺位 ${search.topK - hits.length}</p>
+        ${note && html`<p class="hint">${note}</p>`}
+        ${!pending && html`<button type="button" class="btn ghost" onClick=${() => downloadReview(reviewDocument(search, slots, draft, elapsed))}>下载本次回看记录</button>
+            <${MissedMoments} runs=${runs} misses=${misses} setMisses=${setMisses} onShow=${onShowTranscript} />`}
+        ${(pending || note) && html`<button type="button" class="btn ghost" onClick=${clear}>清空本机回看记录</button>`}
         <p class="hint">同一事件只算一次，缺位和重复记零。<a href="/acceptance" target="_blank" rel="noopener">打开正式验收流程</a></p>
         <ol class="hits" style=${{listStyle: "none", padding: 0}}>
             ${slots.map((slot, index) => html`<${ReviewSlot} key=${slot.rank} slot=${slot} hit=${hits[index]}
-                judgment=${judgments[slot.rank]} onJudgment=${setJudgment} onShow=${onShow} onShowTranscript=${onShowTranscript} />`)}
+                pending=${pending} duplicateOf=${counts.duplicates.get(slot.rank)} judgment=${judgments[slot.rank]} onJudgment=${setJudgment} onShow=${onShow} onShowTranscript=${onShowTranscript} />`)}
         </ol>
     </details>`;
 }

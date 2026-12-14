@@ -470,11 +470,11 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
-    "2026-12-14 · tests/test_studio_time_location_browser.py 覆盖所选缺口版本、两页草稿冲突、批量时间参考对照、独立区间匹配、缺口排除及原片回看。开发样本未进入正式人评。",
+    "2026-12-14 · 日常回看同序恢复、异版隔离、重复判定和漏检下载见 tests/test_studio_sentence_search_browser.py。tests/test_studio_time_location_browser.py 覆盖所选缺口版本、两页草稿冲突、批量时间参考对照、独立区间匹配、缺口排除及原片回看。开发样本未进入正式人评。",
     "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "正式八步和日常十槽已联通。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。",
+   "done": "正式八步和日常十槽已联通。日常回看可恢复同版同序判断与漏检，重复事件或相同原片区间只计一次。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。",
    "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。",
    "updated": "2026-12-14",
    "sprints": []

@@ -463,7 +463,7 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
                 "sources": [sources[run_id] for run_id in request["runs"]],
                 **(
                     {"candidateViews": {"run-other": {"runId": "run-alt"}}}
-                    if len(submitted) == 2
+                    if len(submitted) == 3
                     else {}
                 ),
                 "candidates": [
@@ -474,7 +474,15 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
                         "eventId": other_event.event_id,
                         "startUs": other_event.source_range.start_us,
                         "endUs": other_event.source_range.end_us,
-                    }
+                    },
+                    {
+                        **sources["run-other"],
+                        "rank": 2,
+                        "candidateId": "other-transcript",
+                        "eventId": None,
+                        "startUs": other_event.source_range.start_us,
+                        "endUs": other_event.source_range.end_us,
+                    },
                 ],
             }
         )
@@ -500,7 +508,15 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
             original_runs = submitted[0]
             assert len(original_runs) == 2
             review.get_by_label("第 1 名人工判断").select_option("useful")
-            review.get_by_role("button", name="回看原片").click()
+            review.get_by_label("第 2 名人工判断").select_option("useful")
+            playwright.expect(review.get_by_role("status")).to_contain_text("可用 1 / 10 · 重复 1")
+            playwright.expect(review).to_contain_text("与第 1 名重复，保留判断")
+            submit.click()
+            review.locator("> summary").click()
+            review.get_by_role("button", name="恢复上次回看").click()
+            assert submitted[1] == original_runs
+            playwright.expect(review.get_by_label("第 2 名人工判断")).to_have_value("useful")
+            review.get_by_role("button", name="回看原片").first.click()
             playwright.expect(page.get_by_label("预览窗")).to_contain_text("other.mp4")
             playwright.expect(review.get_by_label("第 1 名人工判断")).to_have_value("useful")
             with page.expect_download() as download:
@@ -509,9 +525,22 @@ def test_studio_all_recordings_review_stays_on_submitted_analysis_versions(tmp_p
             assert [run["runId"] for run in export["runs"]] == original_runs
             submit.click()
             playwright.expect(review).to_be_visible()
-            assert len(submitted) == 2
-            assert set(submitted[1]) != set(original_runs)
-            assert set(submitted[1]) & set(original_runs) == {"run-other"}
+            assert export["restoredFrom"]["searchId"] == "1".zfill(32)
+            assert export["slots"][1]["duplicateOf"] == 1
+            assert export["slots"][1]["judgment"] == "useful" and export["useful"] == 1
+            assert len(submitted) == 3
+            assert set(submitted[2]) != set(original_runs)
+            assert set(submitted[2]) & set(original_runs) == {"run-other"}
+            review.locator("> summary").click()
+            playwright.expect(review).to_contain_text("不能沿用旧判断")
+            playwright.expect(review.get_by_role("button", name="恢复上次回看")).to_have_count(0)
+            with page.expect_download() as previous:
+                review.get_by_role("button", name="下载上次记录").click()
+            old = json.loads(Path(previous.value.path()).read_text(encoding="utf-8"))
+            assert old["searchId"] == "2".zfill(32) and old["useful"] == 1
+            page.once("dialog", lambda dialog: dialog.accept())
+            review.get_by_role("button", name="清空本机回看记录").click()
+            playwright.expect(review).to_contain_text("已清空")
             # No silent fallback to an unrelated inspection for a mismatched inline preview.
             failed = search.locator('.hit[data-rank="1"]')
             playwright.expect(failed).to_contain_text("无法核对这段画面的时间线")
