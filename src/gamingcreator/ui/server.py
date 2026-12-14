@@ -192,6 +192,10 @@ ASSETS = {
     "/assets/studio/narration_ai.js": ("studio/narration_ai.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
     "/assets/studio/crosscut.js": ("studio/crosscut.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/crosscut_drafts.js": (
+        "studio/crosscut_drafts.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/time-review.js": ("studio/time-review.js", "text/javascript; charset=utf-8"),
     "/assets/studio/dialogue.js": ("studio/dialogue.js", "text/javascript; charset=utf-8"),
     "/assets/studio/time-location.js": (

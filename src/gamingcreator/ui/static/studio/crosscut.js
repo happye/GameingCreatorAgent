@@ -7,6 +7,7 @@ import {supportedFact} from "./time-location.js";
 import {groupRecordings} from "./recordings.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {useManualPlan} from "./manual-selection.js";
+import {beginTrial, checkTrial, identity, maxFrameChecks, openTrial, readTrial, restorePick, storeTrial} from "./crosscut_drafts.js";
 
 const html = htm.bind(h);
 const example = "把攻击和采集交叉剪辑，第二段短2秒";
@@ -60,7 +61,7 @@ export function* candidates(project, run, view, term, duration, previous, order)
         }
         const clip = {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
         yield {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
-            thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs};
+            thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs, frameId: frame.id};
     }
 }
 
@@ -72,11 +73,20 @@ export async function verifyFrame(row, signal) {
     signal.throwIfAborted();
 }
 
-const MAX_FRAME_CHECKS = 3;
+function failedLabel(index, shot) {
+    return `第 ${index + 1} 镜 · ${shot.name} · ${seconds(shot.frameUs)} 秒采样帧无法核对`;
+}
+
+function retryMessage(label, shot, attempt) {
+    if (shot.order) throw Error(`${label}。指定了${shot.order}匹配，已停止，不会另换时序。`);
+    if (attempt >= maxFrameChecks) throw Error(`${label}。本镜已达 ${maxFrameChecks} 次核对上限，已停止。`);
+    return `${label}。已停止，可手动改查下一候选（${attempt}/${maxFrameChecks}）。`;
+}
 
 // Pause on a failed frame: only the user's next click can resume this candidate iterator.
-async function* findShots(project, pair, text, signal, update, report, failed) {
-    const {terms, trim, order} = parseRequest(text);
+async function* findShots(project, pair, trial, signal, update, report, failed, persist) {
+    const {terms, trim, order} = parseRequest(trial.text);
+    persist();
     const views = [];
     const shots = [];
     let options;
@@ -94,21 +104,37 @@ async function* findShots(project, pair, text, signal, update, report, failed) {
         const duration = (i ? 3 - trim : 3) * 1e6;
         const matches = candidates(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "");
         if (i && !order) options = matches;
-        let shot = matches.next().value;
+        const step = trial.steps[shots.length];
+        let retry;
+        for (const [n, pick] of step.failed.entries()) {
+            const rejected = restorePick(matches, pick, i && order);
+            const label = failedLabel(shots.length, rejected);
+            failed(label);
+            retry = retryMessage(label, rejected, n + 1);
+        }
+        let shot = restorePick(matches, step.pick, i && order);
+        if (retry && !step.pick && shot) {
+            yield retry;
+            signal.throwIfAborted();
+        }
         if (!shot) throw Error(`录像 ${i ? "B" : "A"} 缺少${shots.length === 2 ? "另一段不重叠的" : ""}「${terms[i]}」画面或采样证据。请更换录像或关键词。`);
-        for (let attempt = 1; ; attempt++) {
+        for (;;) {
+            step.pick = identity(shot);
+            persist();
             try {
                 await verifyFrame(shot, signal);
                 break;
             } catch (error) {
                 signal.throwIfAborted();
-                const label = `第 ${shots.length + 1} 镜 · ${shot.name} · ${seconds(shot.frameUs)} 秒采样帧无法核对`;
+                step.failed.push(step.pick);
+                step.pick = null;
+                persist();
+                const label = failedLabel(shots.length, shot);
                 failed(label);
-                if (shot.order) throw Error(`${label}。指定了${shot.order}匹配，已停止，不会另换时序。`);
-                if (attempt >= MAX_FRAME_CHECKS) throw Error(`${label}。本镜已达 ${MAX_FRAME_CHECKS} 次核对上限，已停止。`);
+                const message = retryMessage(label, shot, step.failed.length);
                 const next = matches.next().value;
                 if (!next) throw Error(`${label}。没有其他可核对的候选，已停止。`);
-                yield `${label}。已停止，可手动改查下一候选（${attempt}/${MAX_FRAME_CHECKS}）。`;
+                yield message;
                 signal.throwIfAborted();
                 shot = next;
                 update(shots, `正在核对第 ${shots.length + 1} 镜的下一候选…`);
@@ -207,9 +233,32 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
     const [status, setStatus] = useState("");
     const [busy, setBusy] = useState(false);
     const active = useRef(null);
-    const plan = useManualPlan(project, game, shots.map(s => s.clip), job => { setOpen(false); onOpen(job); });
+    const trial = useRef(null);
+    const [slot] = useState(() => openTrial(project, game));
+    const [pending, setPending] = useState(slot.raw != null);
+    const [restored, setRestored] = useState(false);
+    const [warning, setWarning] = useState(slot.warning || "");
+    const persist = () => setWarning(storeTrial(slot, trial.current));
+    const changed = () => {
+        const conflict = checkTrial(slot);
+        if (conflict) setWarning(conflict);
+        return !!conflict;
+    };
+    const plan = useManualPlan(project, game, shots.map(s => s.clip), job => {
+        trial.current = null;
+        persist();
+        reset();
+        setRestored(false);
+        setText("");
+        setOpen(false);
+        onOpen(job);
+    });
     useLayoutEffect(() => () => active.current?.abort(), []);
-    const alternate = useAlternates(active, shots, setShots, setBusy, setStatus, () => {
+    const alternate = useAlternates(active, shots, rows => {
+        trial.current.steps[1].pick = identity(rows[1]);
+        persist();
+        setShots(rows);
+    }, setBusy, setStatus, () => {
         setAccepted(false);
         plan.clearMessage();
     });
@@ -224,8 +273,19 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
         paused?.controller.abort(); setPaused(null); setFailedFrames([]);
         alternate.reset(); setReports([]); setAccepted(false); setShots([]); setStatus(""); plan.clearMessage();
     };
-    const search = async (resume = null) => {
-        if (active.current || plan.busy) return;
+    const discard = () => {
+        if (changed() || !confirm("丢弃本浏览器中的试剪草稿？已保存的方案不会被更改。")) return;
+        const error = storeTrial(slot, null);
+        setWarning(error);
+        if (error) return;
+        trial.current = null;
+        setPending(false);
+        setRestored(false);
+        setText("");
+        reset();
+    };
+    const search = async (resume = null, restore = false) => {
+        if (active.current || plan.busy || changed()) return;
         const controller = resume?.controller || new AbortController();
         if (controller.signal.aborted) return;
         active.current = controller;
@@ -233,10 +293,25 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
         if (resume) setPaused(null);
         else reset();
         try {
-            const iterator = resume?.iterator || findShots(project, ids.map(id => sources.find(r => r.id === id)), text,
+            let pair = ids.map(id => sources.find(r => r.id === id));
+            if (restore) {
+                const saved = readTrial(slot, sources);
+                parseRequest(saved.trial.text);
+                pair = saved.pair;
+                trial.current = saved.trial;
+                setIds(pair.map(r => r.id));
+                setText(saved.trial.text);
+                setPending(false);
+                setRestored(true);
+            } else if (!resume) {
+                if (pending) return;
+                trial.current = beginTrial(pair, text);
+                setRestored(false);
+            }
+            const iterator = resume?.iterator || findShots(project, pair, trial.current,
                 controller.signal, (rows, message) => { setShots([...rows]); setStatus(message); },
                 report => setReports(items => [...items, report]),
-                label => setFailedFrames(items => [...items, label]));
+                label => setFailedFrames(items => [...items, label]), persist);
             const step = await iterator.next();
             if (controller.signal.aborted) return;
             if (step.done) alternate.setOptions(step.value);
@@ -249,7 +324,7 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
     };
     const locked = busy || plan.busy;
     const ordered = shots.some(row => row.order);
-    const needsConsent = ordered || reports.length > 0 || failedFrames.length > 0;
+    const needsConsent = restored || ordered || reports.length > 0 || failedFrames.length > 0;
     const review = row => {
         close();
         const run = sources.find(item => item.id === row.clip.runId);
@@ -259,18 +334,24 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
     return html`<button class="btn ghost" id="crosscut-open" onClick=${() => setOpen(true)}>跨录像试剪</button>
         ${open && html`<${ProjectDialog} title="跨录像试剪" onClose=${close} closeDisabled=${plan.busy}>
             <p class="hint">本机按已有描述查找，免费。按 A、B、A 各取 3 秒，选用后新建独立方案，保留原声，旁白、字幕和配乐留空。</p>
+            ${warning && html`<p role="alert">${warning}</p>`}
+            ${pending ? html`<div class="actions-row">
+                <p>本浏览器有未完成的试剪。恢复时重新核对原录像和采样帧，不沿用确认，不自动提交。</p>
+                <button class="btn" disabled=${locked} onClick=${() => search(null, true)}>恢复并重新核对</button>
+                <button class="btn ghost" disabled=${locked} onClick=${discard}>丢弃试剪草稿</button>
+            </div>` : html`<p class="hint">本浏览器保留上次试剪需求、候选位置及失败次数，选用成功后清除。</p>`}
             ${sources.length < 2 && html`<p>请先准备两段不同的已分析录像。</p>`}
             ${["录像 A", "录像 B"].map((name, i) => html`<label class="field">${name}
-                <select class="input" aria-label=${name} value=${ids[i]} disabled=${locked}
+                <select class="input" aria-label=${name} value=${ids[i]} disabled=${locked || pending}
                     onChange=${e => { reset(); setIds(ids.with(i, e.currentTarget.value)); }}>
                     ${sources.map(r => html`<option value=${r.id}>${r.sourceName}${r.completedEligible ? "" : "（部分分析）"}</option>`)}
                 </select></label>`)}
-            <label class="field">交叉剪辑需求<input class="input" disabled=${locked} value=${text}
+            <label class="field">交叉剪辑需求<input class="input" maxlength="512" disabled=${locked || pending} value=${text}
                 placeholder=${example} onInput=${e => { reset(); setText(e.currentTarget.value); }} /></label>
             <p class="hint">示例：${example}。第二镜可写「最后一次采集」或「首次采集」，按已存描述的原片时间查找。</p>
             ${ids.length === 2 && ids[0] === ids[1] && html`<p>请为 A 和 B 选择不同录像。</p>`}
             ${busy ? html`<button class="btn ghost" onClick=${stop}>停止查找</button>`
-                : html`<button class="btn" disabled=${plan.busy || ids.length < 2 || ids[0] === ids[1] || !text.trim()} onClick=${() => search()}>查找并试剪</button>`}
+                : html`<button class="btn" disabled=${pending || plan.busy || ids.length < 2 || ids[0] === ids[1] || !text.trim()} onClick=${() => search()}>查找并试剪</button>`}
             <p role="status">${plan.message || status}</p>
             ${paused && html`<button class="btn ghost" disabled=${locked} onClick=${() => search(paused)}>换下一候选再核对</button>`}
             ${failedFrames.length > 0 && html`<ul class="facts" aria-label="未通过的采样帧">
@@ -283,7 +364,8 @@ function Trial({project, game, sources, onShow, onRange, onOpen}) {
                     onChange=${e => setAccepted(e.currentTarget.checked)} />
                 仅采用已有证据中的候选${ordered ? "，无法证明是全片首次或最后一次" : reports.length ? "，未核验窗口可能另有匹配" : ""}
                 ${failedFrames.length > 0 && "，已核对跳过坏帧后的替代镜头"}
+                ${restored && "，已重新核对恢复的镜头"}
             </label>`}
-            <button class="btn" disabled=${locked || shots.length !== 3 || (needsConsent && !accepted)} onClick=${plan.submit}>选用并打开剪辑</button>
+            <button class="btn" disabled=${locked || shots.length !== 3 || (needsConsent && !accepted)} onClick=${() => !changed() && plan.submit()}>选用并打开剪辑</button>
         <//>`}`;
 }

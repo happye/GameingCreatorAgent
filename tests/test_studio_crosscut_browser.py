@@ -484,3 +484,117 @@ def test_crosscut_change_requires_fresh_consent_for_partial_analysis(crosscut):
         playwright.expect(consent).not_to_be_checked()
         playwright.expect(_confirm(dialog)).to_be_disabled()
     assert not state["posts"]
+
+
+def _restore_crosscut(page):
+    page.reload()
+    dialog = _open_crosscut(page)
+    restore = dialog.get_by_role("button", name="恢复并重新核对")
+    playwright.expect(restore).to_be_visible()
+    playwright.expect(dialog.locator("[data-crosscut-shot]")).to_have_count(0)
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    restore.click()
+    return dialog
+
+
+def _crosscut_draft(page):
+    return page.evaluate("""() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith('studio-crosscut-v1:'));
+        return [key, localStorage.getItem(key)];
+    }""")
+
+
+def test_crosscut_reopens_exact_replacement_with_no_automatic_consent_or_writes(crosscut):
+    page, dialog, state = crosscut
+    _request_crosscut(dialog)
+    dialog.get_by_role("button", name="换一个第二镜").click()
+    second = dialog.locator("[data-crosscut-shot='2']")
+    playwright.expect(second).to_contain_text("木材")
+    original = dialog.locator(
+        "[data-crosscut-shot] strong, [data-crosscut-shot] p"
+    ).all_text_contents()
+    _, raw = _crosscut_draft(page)
+    assert REQUEST in raw
+    assert all(term not in raw for term in ("/api/", "木材", "accepted", "攻击录像.mp4"))
+    state["inspects"].clear()
+    dialog = _restore_crosscut(page)
+    playwright.expect(
+        dialog.locator("[data-crosscut-shot] strong, [data-crosscut-shot] p")
+    ).to_have_text(original)
+    playwright.expect(dialog.get_by_role("button", name="撤销换镜")).to_have_count(0)
+    assert RUN_A in state["inspects"] and RUN_B in state["inspects"]
+    consent = dialog.get_by_role("checkbox", name="已重新核对恢复的镜头")
+    playwright.expect(consent).not_to_be_checked()
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    consent.check()
+    playwright.expect(_confirm(dialog)).to_be_enabled()
+    dialog.get_by_role("button", name="换一个第二镜").click()
+    playwright.expect(second).to_contain_text("果实")
+    playwright.expect(consent).not_to_be_checked()
+    dialog.get_by_role("button", name="撤销换镜").click()
+    playwright.expect(second).to_contain_text("木材")
+    assert not state["posts"]
+    consent.check()
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        _confirm(dialog).click()
+    assert saved.value.request.post_data_json["clips"][1]["startUs"] == 9_750_000
+    assert saved.value.status == 409
+    assert _crosscut_draft(page)[1] == raw  # Unsuccessful submission cannot erase a draft.
+
+
+def test_crosscut_reopens_stopped_trial_without_replenishing_attempts(crosscut):
+    page, dialog, state = crosscut
+    state["broken"] = {0, 1, 3, 4}
+    _request_crosscut(dialog)
+    for attempt in (1, 2):
+        playwright.expect(dialog.get_by_role("status")).to_contain_text(f"{attempt}/3")
+        dialog = _restore_crosscut(page)
+        playwright.expect(dialog.get_by_role("status")).to_contain_text(f"{attempt}/3")
+        assert len(state["attempted"]) == attempt
+        dialog.get_by_role("button", name="换下一候选再核对").click()
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("3 次核对上限")
+    dialog = _restore_crosscut(page)
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("3 次核对上限")
+    playwright.expect(dialog.get_by_role("button", name="换下一候选再核对")).to_have_count(0)
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert state["attempted"] == [0, 1, 3] and not state["posts"]
+
+
+def test_crosscut_missing_saved_pick_cannot_fall_back_to_other_available_frame(crosscut):
+    page, dialog, state = crosscut
+    _request_crosscut(dialog)
+    dialog.get_by_role("button", name="换一个第二镜").click()
+    playwright.expect(dialog.locator("[data-crosscut-shot='2']")).to_contain_text("木材")
+    original = _crosscut_draft(page)
+    state["missing_latest"] = True
+    dialog = _restore_crosscut(page)
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("原候选的事件")
+    playwright.expect(dialog.locator("[data-crosscut-shot]")).to_have_count(1)
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert not state["posts"] and _crosscut_draft(page) == original
+
+
+def test_crosscut_changed_recording_and_concurrent_edit_are_not_overwritten(crosscut):
+    page, dialog, state = crosscut
+    _request_crosscut(dialog)
+    playwright.expect(_confirm(dialog)).to_be_enabled()
+    key, raw = _crosscut_draft(page)
+    page.evaluate(
+        """([key,raw]) => {
+        const other = JSON.parse(raw);
+        other.sources[1].sourceSha256 = 'f'.repeat(64);
+        localStorage.setItem(key,JSON.stringify(other));
+    }""",
+        [key, raw],
+    )
+    other = _crosscut_draft(page)
+    _confirm(dialog).click()
+    playwright.expect(dialog.get_by_role("alert")).to_contain_text("其他窗口已更新")
+    dialog = _restore_crosscut(page)
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("录像或分析版本已变化")
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert not state["posts"] and _crosscut_draft(page) == other
+    page.once("dialog", lambda prompt: prompt.accept())
+    dialog.get_by_role("button", name="丢弃试剪草稿").click()
+    playwright.expect(dialog.get_by_label("交叉剪辑需求")).to_be_enabled()
+    assert _crosscut_draft(page)[1] is None
