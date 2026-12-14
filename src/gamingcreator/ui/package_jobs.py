@@ -14,7 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from gamingcreator.application.creation_modes import MODE_LABELS
-from gamingcreator.application.package_validation import validate_package
+from gamingcreator.application.package_validation import archived_validation_v1, validate_package
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.platform_profile import profile_digest, validate_profile
 from gamingcreator.infrastructure.creation_files import read_creation
@@ -23,6 +23,10 @@ from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.publication_package import encode
 from gamingcreator.ui import publication_jobs
 from gamingcreator.ui.media import MediaResource
+
+LEGACY_RECEIPT = "creation-package-receipt-v1"
+CURRENT_RECEIPT = "creation-package-receipt-v2"
+RECEIPT_SCHEMAS = (LEGACY_RECEIPT, CURRENT_RECEIPT)
 
 FILES = {
     "video.mp4": "video/mp4",
@@ -161,7 +165,7 @@ async def save_package(jobs: Any, directory: Path, request: dict[str, Any]) -> N
     jobs.save(
         target / "receipt.json",
         {
-            "schemaVersion": "creation-package-receipt-v1",
+            "schemaVersion": CURRENT_RECEIPT,
             "status": "completed",
             "profileSha256": profile_digest(profile),
             "parentPublicationReceiptSha256": state["resultReceiptSha256"],
@@ -188,7 +192,7 @@ def verify(
         state["parentJobId"] != request["publicationJobId"]
         or state["projectId"] != parent_state["projectId"]
         or stored["parentReceiptSha256"] != parent_state["resultReceiptSha256"]
-        or receipt.get("schemaVersion") != "creation-package-receipt-v1"
+        or receipt.get("schemaVersion") not in RECEIPT_SCHEMAS
         or receipt.get("status") != "completed"
         or receipt.get("profileSha256") != profile_digest(profile)
         or receipt.get("parentPublicationReceiptSha256") != parent_state["resultReceiptSha256"]
@@ -214,9 +218,15 @@ def verify(
     copy = profile["Fields"].get("publicationCopy", publication)
     if "publicationCopy" in profile["Fields"]:
         _verify_metadata_files(jobs, target, copy)
-    validation = _validate_output(profile, receipt["facts"], copy, render)
+    legacy = receipt["schemaVersion"] == LEGACY_RECEIPT
+    validation = _validate_output(profile, receipt["facts"], copy, render, legacy=legacy)
     if jobs.read(target / "validation.json") != validation:
         raise ValueError("Validation changed")
+    if legacy:
+        # Never rewrite a signed archive or present an omitted check as passing.
+        validation["checks"]["audioCodecs"] = "unknown"
+        if validation["localChecks"] == "pass":
+            validation["localChecks"] = "unknown"
     selection = jobs.directory(publication["renderJobId"]) / "selection"
     _, report, selection_digest = read_creation(jobs.safe(selection))
     if selection_digest != render["creationReceiptSha256"]:
@@ -254,8 +264,11 @@ def _validate_output(
     facts: dict[str, Any],
     publication: dict[str, Any],
     render: dict[str, Any],
+    *,
+    legacy: bool = False,
 ) -> dict[str, Any]:
-    validation = validate_package(profile, facts, publication, render)
+    validate = archived_validation_v1 if legacy else validate_package
+    validation = validate(profile, facts, publication, render)
     checks = validation["checks"]
     if (checks["frames"], checks["fps"]) != ("pass", "pass"):
         if "variant" in profile["Fields"]:

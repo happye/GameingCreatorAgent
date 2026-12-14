@@ -3,7 +3,7 @@
 from typing import Any
 
 
-def validate_package(
+def archived_validation_v1(
     profile: dict[str, Any], facts: dict[str, Any], metadata: dict[str, Any], parent: dict[str, Any]
 ) -> dict[str, Any]:
     video = profile["Fields"]["video"]
@@ -57,3 +57,25 @@ def validate_package(
         if (parent.get("music") or {}).get("licenseStatus") == "test_only"
         else "unverified",
     }
+
+
+def validate_package(
+    profile: dict[str, Any], facts: dict[str, Any], metadata: dict[str, Any], parent: dict[str, Any]
+) -> dict[str, Any]:
+    """Check the measured package, not just the parent render's audio contract."""
+    result = archived_validation_v1(profile, facts, metadata, parent)
+    tracks = facts.get("audioCodecs")
+    expects_mix = any(
+        parent.get(key) is not None
+        for key in ("audioMix", "mixPolicy", "audioStartSeconds", "music", "narration")
+    )
+    if tracks == ["aac"]:
+        audio = "pass"
+    elif expects_mix or tracks:
+        audio = "fail"
+    else:
+        audio = "unknown"
+    result["checks"]["audioCodecs"] = audio
+    if audio != "pass" and result["localChecks"] == "pass":
+        result["localChecks"] = audio
+    return result

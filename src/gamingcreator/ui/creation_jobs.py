@@ -1218,12 +1218,13 @@ class CreationJobs:
             schema = "creation-receipt-v1" if kind == "plan" else f"creation-{kind}-receipt-v1"
             if kind == "revision":
                 schema = revision_receipt_schema(stored["request"])
+            schemas = package_jobs.RECEIPT_SCHEMAS if kind == "package" else (schema,)
             parent_field = {
                 "publication": "parentRenderReceiptSha256",
                 "package": "parentPublicationReceiptSha256",
             }.get(kind)
             if (
-                receipt.get("schemaVersion") != schema
+                receipt.get("schemaVersion") not in schemas
                 or (kind not in {"plan", "revision"} and receipt.get("status") != "completed")
                 or (parent_field and receipt.get(parent_field) != stored["parentReceiptSha256"])
             ):

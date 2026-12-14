@@ -56,7 +56,8 @@ export function usePackageBatches({project, pub, enabled = true, profiles, selec
         const body = {projectId: project, publicationJobId: pub.publicationJobId,
             expectedPublicationReceiptSha256: pub.publicationReceiptSha256,
             profiles: profiles.filter(p => selected.includes(p.Platform))};
-        const id = await requestId(body);
+        // A deliberate new build must not reopen a pre-audio-check batch.
+        const id = await requestId({preflight: "creation-package-receipt-v2", ...body});
         await run(path, {requestId: id, ...body});
     };
     const command = (id, action) => run(`${path}/${encodeURIComponent(id)}/${action}`, {projectId: project});

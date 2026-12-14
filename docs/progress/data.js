@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 33,
-   "partial": 22
+   "delivered": 34,
+   "partial": 21
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 9,
-   "delivered": 13
+   "partial": 8,
+   "delivered": 14
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -1265,19 +1265,20 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14: V2 preflight checks the actual AAC track list; legacy V1 archives stay readable but the absent check remains unknown, not a pass. Independent mixed-catalog and sandbox refusal evidence: docs/exec-plans/studio-feature-connection.md#package-audio",
     "docs/exec-plans/sprint-platform-packages.md",
     "tests/test_platform_package.py",
     "tests/test_platform_package_browser.py"
    ],
-   "done": "发布包生成时做本地限值与资格检查，结果写入包内并在页面展示，blocked会阻止沙箱发布",
-   "todo": "多数平台限值仍未配置（无官方可读来源），检查质量未经人评",
-   "updated": "2026-11-10",
+   "done": "包内校验加入音轨。混音成片缺轨、非 AAC 或多轨均不通过，旧版未检项未知。实测问题包可下载但拒绝本机模拟发布",
+   "todo": "本机预检不代表平台资格、官方限值、权属或内容质量；早期包需要重新生成才能获得音轨检查",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-platform-packages"
    ]
@@ -3032,7 +3033,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删，P033 OTIO 原声跟随画面变速。E 组 P034 四平台本机规格可分别改并留存新旧包，不代表官方合规。P035 同稿全片和拼接短版已核对，保留最后一帧。P036 下载拒收分段或截断响应，可只读重取。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删，P033 OTIO 原声跟随画面变速。E 组 P034 四平台本机规格可分别改并留存新旧包，不代表官方合规。P035 同稿全片和拼接短版已核对，保留最后一帧。P036 下载拒收分段或截断响应，可只读重取。P037 新包校验音轨，旧包未验项标未知。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

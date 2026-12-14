@@ -66,10 +66,20 @@ def rendered(service, monkeypatch):  # noqa: F811
                 "lavfi",
                 "-i",
                 "color=blue:s=64x48:r=2:d=1",
+                # Match the real renderer's stereo mix when replacing the test
+                # picture with two known color runs.
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=48000:cl=stereo:d=2",
                 "-filter_complex",
                 "[0:v][1:v]concat=n=2:v=1:a=0[v]",
                 "-map",
                 "[v]",
+                "-map",
+                "2:a:0",
+                "-c:a",
+                "aac",
                 "-c:v",
                 "libx264",
                 str(output / "video.mp4"),
@@ -77,7 +87,7 @@ def rendered(service, monkeypatch):  # noqa: F811
             check=True,
         )
         receipt = json.loads((output / "receipt.json").read_text())
-        receipt.update(frames=4, fpsNumerator=2, fpsDenominator=1)
+        receipt.update(frames=4, fpsNumerator=2, fpsDenominator=1, audioStartSeconds="0.000000")
         receipt["files"]["video.mp4"] = hash_file(output / "video.mp4")
         (output / "receipt.json").write_text(json.dumps(receipt))
 

@@ -1238,8 +1238,9 @@
             "group": "E",
             "name": "投稿前检查（Preflight）",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: V2 preflight checks the actual AAC track list; legacy V1 archives stay readable but the absent check remains unknown, not a pass. Independent mixed-catalog and sandbox refusal evidence: docs/exec-plans/studio-feature-connection.md#package-audio",
                 "docs/exec-plans/sprint-platform-packages.md",
                 "tests/test_platform_package.py",
                 "tests/test_platform_package_browser.py"

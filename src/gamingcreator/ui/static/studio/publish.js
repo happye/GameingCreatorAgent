@@ -15,7 +15,7 @@ import {lastPublicationJob, publicationDraftKey, publicationDraftVersion, readPu
 
 const html = htm.bind(h);
 const PLATFORMS = {bilibili: "B站", douyin: "抖音", kuaishou: "快手", xiaohongshu: "小红书"};
-const CHECKS = {width: "视频宽度", height: "视频高度", codec: "编码", pixelFormat: "像素格式", frames: "帧数", fps: "帧率", maxBytes: "文件大小", minDurationMs: "最短时长", maxDurationMs: "最长时长", titleMaxChars: "标题字数", descriptionMaxChars: "简介字数", tagMaxCount: "标签数量", requiredTags: "必需标签"};
+const CHECKS = {audioCodecs: "AAC 音轨", width: "视频宽度", height: "视频高度", codec: "编码", pixelFormat: "像素格式", frames: "帧数", fps: "帧率", maxBytes: "文件大小", minDurationMs: "最短时长", maxDurationMs: "最长时长", titleMaxChars: "标题字数", descriptionMaxChars: "简介字数", tagMaxCount: "标签数量", requiredTags: "必需标签"};
 const STATUS = {pass: "通过", fail: "未通过", unknown: "未知", not_configured: "未配置"};
 const jobPath = (id) => `/api/creation/jobs/${encodeURIComponent(id)}`;
 const when = (iso) => new Date(iso).toLocaleString("zh-CN", {hour12: false});
@@ -1005,6 +1005,9 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${["failed", "interrupted"].includes(pkg.status) && html`<button class="btn ghost" disabled=${!!busy || !saved} onClick=${() => buildPackage(pkg)}>重试此平台</button>`}
                         ${pkg.generationStatus === "completed" && !pkg.error && html`<div>
                         <p class="v">${PLATFORMS[pkg.profile?.Platform] || ""}：${pkg.generationStatus === "completed" ? "已生成" : "未完成"}；本地检查${STATUS[pkg.localChecks] || "未知"}${pkg.publicationEligibility === "blocked" ? "；发布受阻（含仅供测试的音乐等）" : ""}${pkg.watermark ? "；含水印" : ""}。平台官方规则、素材权利尚未核实。</p>
+                        ${pkg.validation?.checks?.audioCodecs === "fail" && html`<p class="hint warn">${pkg.validation.facts?.audioCodecs?.length
+                            ? "平台包应只有一条 AAC 音轨，请检查转码结果。" : "平台包缺少原成片的混音音轨。"}本机模拟发布已阻止。</p>`}
+                        ${pkg.validation?.checks?.audioCodecs === "unknown" && html`<p class="hint warn">此包未确认音轨。可下载原件，请重新生成并核对后再模拟发布。</p>`}
                         ${pkg.profile?.Fields?.video && pkg.profile.Fields.cover && html`<p class="hint">本包规格：${pkg.profile.RuleVersion} · 视频 ${pkg.profile.Fields.video.width}×${pkg.profile.Fields.video.height} · 封面 ${pkg.profile.Fields.cover.width}×${pkg.profile.Fields.cover.height}</p>`}
                         ${pkg.profile?.Fields?.publicationCopy && html`<p class="hint">发布标题：${pkg.profile.Fields.publicationCopy.title}</p>`}
                         <p class="hint">${Object.entries(pkg.validation?.checks || {}).map(([k, s]) => `${CHECKS[k] || k}：${STATUS[s] || "未知"}`).join("　")}</p>

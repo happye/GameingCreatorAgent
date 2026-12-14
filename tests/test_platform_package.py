@@ -478,13 +478,34 @@ def test_legacy_package_without_watermark_field_still_verifies(rendered, monkeyp
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     assert "watermark" in receipt and receipt["watermark"] is None
     del receipt["watermark"]
+    # Reconstruct the exact pre-audio-check shape, including its archived ZIP.
+    receipt["schemaVersion"] = "creation-package-receipt-v1"
+    target = directory / "result"
+    legacy = json.loads((target / "validation.json").read_text())
+    assert legacy["checks"].pop("audioCodecs") == "pass"
+    jobs.save(target / "validation.json", legacy)
+    with zipfile.ZipFile(target / "package.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in package_jobs.FILES:
+            archive.write(target / name, name)
+    for name in ("validation.json", "package.zip"):
+        receipt["files"][name] = hash_file(target / name)
     receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
     state = json.loads((directory / "status.json").read_text(encoding="utf-8"))
     state["resultReceiptSha256"] = hash_file(receipt_path)
     (directory / "status.json").write_text(json.dumps(state), encoding="utf-8")
     # Render receipt also has no watermark → missing package field still matches None.
     assert jobs.get(job)["status"] == "completed"
-    assert jobs.package(job).get("watermark") is None
+    restored = CreationJobs(jobs.repository).package(job)
+    assert restored.get("watermark") is None
+    assert restored["localChecks"] == "unknown"
+    assert restored["validation"]["checks"]["audioCodecs"] == "unknown"
+    assert legacy["localChecks"] == "pass"
+    assert hash_file(target / "package.zip") == receipt["files"]["package.zip"]
+    req["requestId"] = uuid4().hex
+    new_id = jobs.submit("package", req)["jobId"]
+    assert finish(jobs, new_id)["package"]["localChecks"] == "pass"
+    catalog = CreationJobs(jobs.repository).packages(pub_id, state["projectId"])
+    assert {row["jobId"] for row in catalog["jobs"]} == {job, new_id}
 
 
 @pytest.mark.parametrize(("num", "den"), [(30, 1), (30_000, 1001)])
@@ -559,3 +580,81 @@ def test_joined_package_keeps_full_last_frame_and_parent_rate(tmp_path, num, den
         )
     )["streams"][0]
     assert stream["duration_ts"] * Fraction(stream["time_base"]) == 123 / fps
+
+
+@pytest.mark.parametrize("tracks", [[], ["mp3"], ["aac", "aac"], None, "aac"])
+def test_package_requires_one_aac_track_for_mixed_parent(tracks):
+    profile = package_jobs.profiles()["profiles"][0]
+    facts = dict(
+        width=1280,
+        height=720,
+        codec="h264",
+        pixelFormat="yuv420p",
+        frames=4,
+        fps=dict(numerator=2, denominator=1),
+        durationMs=2000,
+        sizeBytes=200,
+        audioCodecs=tracks,
+    )
+    parent = dict(frames=4, fpsNumerator=2, fpsDenominator=1, audioMix={})
+    validation = package_jobs.validate_package(
+        profile, facts, dict(title="x", description="y", tags=[]), parent
+    )
+    assert validation["checks"]["audioCodecs"] == "fail"
+    assert validation["localChecks"] == "fail"
+    assert validation["platformRules"] == "unknown"
+
+
+def test_package_dropped_audio_is_measured_and_blocked_after_restart(rendered, monkeypatch):  # noqa: F811
+    import subprocess
+
+    from gamingcreator.infrastructure.sandbox_publisher import SandboxPublisher
+
+    jobs, render = rendered
+    parent = jobs.submit("publication", payload(jobs, render))["jobId"]
+    assert finish(jobs, parent)["status"] == "completed"
+    publication = jobs.publication(parent)
+    profile = package_jobs.profiles()["profiles"][0]
+    for key in ("video", "cover"):
+        profile["Fields"][key].update(width=64, height=48)
+    original = package_jobs.encode
+
+    async def dropped(repository, video, cover, target, *args, **kwargs):
+        silent = target.parent / "without-audio.mp4"
+        subprocess.run(
+            [
+                str(ROOT / ".tools/ffmpeg/bin/ffmpeg.exe"),
+                "-v",
+                "error",
+                "-i",
+                str(video),
+                "-an",
+                "-c:v",
+                "copy",
+                str(silent),
+            ],
+            check=True,
+        )
+        return await original(ROOT, silent, cover, target, *args, **kwargs)
+
+    monkeypatch.setattr(package_jobs, "encode", dropped)
+    job = jobs.submit(
+        "package",
+        dict(
+            requestId=uuid4().hex,
+            publicationJobId=parent,
+            expectedPublicationReceiptSha256=publication["publicationReceiptSha256"],
+            profile=profile,
+        ),
+    )["jobId"]
+    assert finish(jobs, job)["status"] == "completed"
+    restored = CreationJobs(jobs.repository).package(job)
+    assert restored["localChecks"] == "fail"
+    assert restored["validation"]["facts"]["audioCodecs"] == []
+    assert restored["validation"]["checks"]["audioCodecs"] == "fail"
+    with zipfile.ZipFile(jobs.package_file(job, "package.zip").path) as archive:
+        assert json.loads(archive.read("validation.json")) == restored["validation"]
+    publisher = SandboxPublisher(jobs.repository)
+    with pytest.raises(ValueError, match="本地检查未通过"):
+        publisher.submit(job, restored, "sandbox")
+    assert publisher.history(job) == []
