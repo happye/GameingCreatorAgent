@@ -546,6 +546,14 @@ async function commandPreview(text, editing, follow) {
         changes: [...substitutions, ...result.changes]};
 }
 
+// A bounded local edit, not a request to search for a new event or synthesize audio.
+export function savedTrimCommand(text) {
+    const match = /^(?:请|帮我)?(保留开头旁白[，,、]?)?(?:把|将)?(中间(?:的?一?[段镜]|镜头)?|第[二2](?:段|镜|个镜头))(?:缩短|短)([一二两12])秒[。！!]?$/.exec(
+        text.replace(/\s+/g, ""));
+    if (!match || (!match[1] && match[2].startsWith("第"))) return null;
+    return {trim: "一1".includes(match[3]) ? 1 : 2, keepVoice: !!match[1], second: match[2].startsWith("第")};
+}
+
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
 function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follow, manual}) {
     const [text, setText] = useState("");
@@ -564,19 +572,22 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         setChecking(false);
         return () => { checkingRef.current?.abort(); checkingRef.current = null; };
     }, [draft.result, JSON.stringify(trialScope), editing.editEpoch, blocked]);
-    const checkMiddle = async (applyNow = false) => {
+    const checkMiddle = async (applyNow = false, command = pendingTrial?.command) => {
         if (!ready || checkingRef.current || !trialScope || (applyNow && (!confirmed || !pendingTrial))) return;
         const scope = draft.active.current;
         const controller = new AbortController();
         checkingRef.current = controller;
         setChecking(true);
         try {
-            const {trialReplacement} = await import("./crosscut_bridge.js");
-            const data = await trialReplacement(editing, trial, locks, revisionFields, controller.signal,
-                applyNow ? pendingTrial : null);
+            const {trialReplacement, trialTrim} = await import("./crosscut_bridge.js");
+            const expected = applyNow ? pendingTrial : null;
+            const data = command
+                ? await trialTrim(editing, trial, locks, revisionFields, controller.signal, command, expected)
+                : await trialReplacement(editing, trial, locks, revisionFields, controller.signal, expected);
             if (controller.signal.aborted || draft.active.current !== scope) return;
             if (applyNow) {
                 editing.ops.applyProposal(data.proposal, draft.result.epoch);
+                setText("");
                 draft.clear(`仅已修改本机第 ${data.trial.index + 1} 镜草稿，可撤销。请回看后另存版本。`);
             } else draft.preview(data, data.detail);
         } catch (error) {
@@ -590,6 +601,13 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         if (!ready || checking || draft.result || !text.trim()) return;
         const scope = draft.active.current;
         try {
+            if ([...text].length > 500) throw Error("请输入1–500字的修改要求。");
+            const command = savedTrimCommand(text);
+            if (command) {
+                if (!trialScope || !trial.active) throw Error("请先打开已保存的 A/B/A 三镜或长版方案。");
+                return void checkMiddle(false, command);
+            }
+            if (/保留开头旁白/.test(text)) throw Error("这里只能缩短已保存的 A/B/A 中镜。请先在素材页核对试剪，再输入“保留开头旁白，中间缩短1秒”。");
             if (manual && /候选\s*\d/.test(text)) throw Error("按内容换镜头需要使用已分析素材生成方案。");
             const data = await commandPreview(text.trim(), editing, follow);
             if (draft.active.current !== scope) return;
@@ -617,9 +635,10 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     return html`<form class="dock assistant" onSubmit=${preview}>
         <strong>创作助手</strong>
         <input class="input" value=${text} disabled=${!ready || checking || !!pendingTrial} onInput=${(e) => setText(e.currentTarget.value)}
+            title=${trialScope ? "已保存的 A/B/A 可输入：保留开头旁白，中间缩短1秒（或2秒）" : ""}
             placeholder=${ready ? "一句话修改，例如：删掉第3个镜头、第2个镜头慢放、前5秒太慢" : "选中方案后可以用一句话修改镜头"} aria-label="一句话修改镜头" />
         ${pendingTrial && html`<label class="check"><input type="checkbox" disabled=${checking} checked=${confirmed}
-            onChange=${e => setConfirmed(e.currentTarget.checked)} />已核对试剪替换镜头</label>`}
+            onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
         ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}

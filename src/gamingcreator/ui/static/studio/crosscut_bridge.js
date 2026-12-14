@@ -1,6 +1,7 @@
-// Read-only, same-duration middle-shot proposal for a unique A/B/A window of a saved edit.
+// Read-only proposals for a unique A/B/A window of a saved edit.
 import * as client from "./api.js";
-import {recheckTrial} from "./crosscut.js";
+import {recheckTrial, verifyFrame} from "./crosscut.js";
+import {editTimeline} from "./preview.js";
 import {checkTrial} from "./crosscut_drafts.js";
 
 const digest = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
@@ -139,8 +140,7 @@ export function checkProjection(request, proposal, shots, originals = request.cl
     }
 }
 
-export async function trialReplacement(editing, context, locks, revisionFields, signal, expected = null) {
-    requireEditable(editing, context, locks);
+async function checkSavedWork(editing, context, signal) {
     // Public job summaries may not carry workId. Resolve the actual parent, not the
     // currently selected listing filter, through the same check used to open a work.
     for (const jobId of new Set([editing.base.jobId, context.planJobId])) {
@@ -148,6 +148,11 @@ export async function trialReplacement(editing, context, locks, revisionFields, 
         const scope = await client.api("/api/creation/work-scope", {projectId: editing.project, jobId}, {signal});
         if (scope.workId !== context.workId) throw Error("当前作品与已保存的父版本不一致。");
     }
+}
+
+export async function trialReplacement(editing, context, locks, revisionFields, signal, expected = null) {
+    requireEditable(editing, context, locks);
+    await checkSavedWork(editing, context, signal);
     const {slot, shots, skipped} = await recheckTrial(editing.project, context.game, context.runs, signal);
     if (expected && expected.raw !== slot.raw) throw Error("试剪草稿已变化，请重新预览。");
     const {base, editor, clips} = editing;
@@ -180,4 +185,153 @@ export async function trialReplacement(editing, context, locks, revisionFields, 
         + (skipped ? "原试剪跳过了未核对的采样帧。" : "");
     return {clips: proposal.clips, proposal, trial,
         detail: `将会：只替换第 ${index + 1} 镜为 ${label}。其余镜头、时长、旁白与图层不动，请回看声画是否匹配。${review}`};
+}
+
+// A saved trial can outlive its original browser slot. A trim must stay on
+// the saved event, not replay a replacement or silently select a new match.
+export function savedTrialIndex(clips) {
+    const indices = [];
+    for (let i = 1; i + 1 < clips.length; i++) {
+        const [a, b, c] = clips.slice(i - 1, i + 2);
+        if (sameSource(a, c) && a.runId !== b.runId && a.sourceSha256 !== b.sourceSha256) indices.push(i);
+    }
+    if (indices.length !== 1) throw Error("须有唯一一组来自两段不同录像的 A/B/A 镜头，不能猜测中间镜。");
+    const i = indices[0];
+    if (clips[i - 1].endUs > clips[i + 1].startUs) throw Error("试剪首尾须按原片先后排列且不重叠。");
+    return i;
+}
+
+function savedCandidate(clip, manifest) {
+    const selected = manifest.candidates.filter(row => sameSource(row, clip)
+        && row.startUs <= clip.startUs && clip.endUs <= row.endUs
+        && (manualPick(clip) || clip.eventId && row.eventId === clip.eventId));
+    if (selected.length !== 1 || !digest(selected[0].candidateId)) {
+        throw Error("保存的镜头无法匹配唯一的已分析事件，请回看原片。");
+    }
+    return selected[0];
+}
+
+async function trimEvidence(editing, context, index, manifest, signal) {
+    const views = new Map(), proof = [];
+    for (const clip of editing.clips.slice(index - 1, index + 2)) {
+        const run = context.runs.find(item => item.id === clip.runId && item.sourceSha256 === clip.sourceSha256);
+        if (!run?.completedEligible || !run.sourceClock ||
+            !globalThis.SourceClock.intervalReplayable(run.sourceClock, clip.startUs, clip.endUs)) {
+            throw Error("这组试剪需要完整分析，并且原片区间可回放。");
+        }
+        const candidate = savedCandidate(clip, manifest);
+        if (!views.has(run.id)) {
+            const inspection = await client.inspect(editing.project, run.id, signal, false);
+            if (!client.matchesInspection(inspection, editing.project, run)) throw Error("原片身份已变化。");
+            views.set(run.id, inspection);
+        }
+        const view = views.get(run.id);
+        const event = view.timeline.find(item => item.eventId === candidate.eventId);
+        if (!event || event.modality === "audio" || event.startUs !== candidate.startUs || event.endUs !== candidate.endUs) {
+            throw Error("事件与候选原区间不一致。");
+        }
+        const frame = view.evidence.find(item => item.kind === "image" && Number.isSafeInteger(item.startUs)
+            && item.startUs >= clip.startUs && item.startUs < clip.endUs && item.id
+            && event.evidenceIds?.includes(item.id) && candidate.evidenceIds?.includes(item.id)
+            && (manualPick(clip) || clip.evidenceIds?.includes(item.id)));
+        if (!frame) throw Error("原区间缺少可复核的画面采样帧。");
+        await verifyFrame({thumb: client.evidenceUrl(editing.project, run.id, frame.id)}, signal);
+        proof.push({clipId:clip.clipId, candidate:candidate.candidateId, eventId:event.eventId, frameId:frame.id, frameUs:frame.startUs});
+    }
+    if (proof[0].eventId === proof[2].eventId) throw Error("首尾不能使用同一事件。");
+    return proof;
+}
+
+export function retainedRange(clip, frameUs, trim, fps) {
+    const length = clip.endUs - clip.startUs - trim * 1000000;
+    if (![1,2].includes(trim) || !Number.isSafeInteger(fps) || fps < 1 || length < 500000) {
+        throw Error("缩短后不足半秒，请改用较短的裁切时长。");
+    }
+    // Prefer a simple tail cut. If it drops the only verified frame, move the
+    // kept range in whole frames, still entirely within the saved shot.
+    const lastShift = trim * fps;
+    const shift = frameUs < clip.startUs + length ? 0 :
+        Math.min(lastShift, Math.max(0, Math.round((frameUs - clip.startUs - length / 2) * fps / 1e6)));
+    const startUs = clip.startUs + Math.floor(shift * 1000000 / fps), endUs = startUs + length;
+    if (!(clip.startUs <= startUs && startUs <= frameUs && frameUs < endUs && endUs <= clip.endUs)) {
+        throw Error("缩短后无法保留已核对的采样帧。");
+    }
+    return {...clip, startUs, endUs};
+}
+
+function preserveIntro(editing, index, keepVoice, before) {
+    const {narration, asset, mix} = editing.audio;
+    const boundary = before[index].outStartFrame;
+    if (editing.overlays.some(layer => layer.endFrame > boundary)
+        || mix.sourceEnvelope?.some(point => point.frame >= boundary)) {
+        throw Error("中镜或后续镜头有定位图层或音量关键帧，请先核对其时机，不能自动移位。");
+    }
+    if (!narration && !keepVoice) return "此版没有旁白。";
+    if (!narration || !asset || narration.assetJobId !== asset.assetJobId
+        || narration.receiptSha256 !== asset.receiptSha256 || !digest(asset.receiptSha256)
+        || ![asset.sampleCount, asset.sampleRate].every(n => Number.isSafeInteger(n) && n > 0)) {
+        throw Error("本版没有已核对的开头旁白，请先选用原录音并另存。");
+    }
+    const start = narration.startFrame, fps = editing.editor.fps;
+    if (!Number.isSafeInteger(start) || start < 0 || start >= before[1].outStartFrame
+        || BigInt(asset.sampleCount) * BigInt(fps) > BigInt(boundary - start) * BigInt(asset.sampleRate)) {
+        throw Error("旁白未从首镜开始或延伸至中镜，不能在保持开头旁白时机的同时缩短此镜。");
+    }
+    return `保留开头旁白 ${(start / fps).toFixed(3)}–${(start / fps + asset.sampleCount / asset.sampleRate).toFixed(3)} 秒，录音与音量不变。`;
+}
+
+export function checkTrimProjection(editing, request, proposal, index, trim) {
+    const {clips, editor, audio} = editing;
+    if (!["candidateManifestSha256","replacements","insertions","subtitleOverrides","audioMix","narration","overlays"]
+        .every(key => equal(proposal[key], request[key])) || !equal(proposal.narrationAsset, audio.asset)
+        || proposal.clips.length !== clips.length || !equal(proposal.bounds, editing.bounds)
+        || !proposal.clips.every((row,i) => equal(row, {...clips[i], ...request.clips[i]}))) {
+        throw Error("核对时发现来源、原版时钟、字幕、旁白、混音或图层改变，未应用。");
+    }
+    // The restore endpoint returns parent clocks, not the newly rendered
+    // clock. Recompute exactly as the preview player will, then check the delta.
+    const after = editTimeline(proposal.clips, editor.fps);
+    const frames = trim * editor.fps;
+    if (!after.every((row, i) => row.outStartFrame === clips[i].outputStartFrame - (i > index ? frames : 0)
+        && row.outFrames === clips[i].outputFrames - (i === index ? frames : 0))) {
+        throw Error("输出时钟与期望的缩短时长不一致，未应用。");
+    }
+}
+
+export async function trialTrim(editing, context, locks, revisionFields, signal, command, expected) {
+    requireEditable(editing, context, locks);
+    const {clips, editor, base} = editing;
+    const {trim, keepVoice, second} = command;
+    const index = savedTrialIndex(clips);
+    if (second && index !== 1) throw Error("试剪中镜不是成片第二镜，请明确说“中间缩短”。");
+    requireWindow(editing, locks, index);
+    const before = editTimeline(clips, editor.fps);
+    const voice = preserveIntro(editing, index, keepVoice, before);
+    await checkSavedWork(editing, context, signal);
+    const manifest = await client.api("/api/creation/jobs/" + encodeURIComponent(base.jobId) + "/candidates",
+        {planId: base.planId}, {signal});
+    const hash = manifest.candidateManifestSha256;
+    if (!digest(hash) || (editor.candidateManifestSha256 && editor.candidateManifestSha256 !== hash)
+        || !clips.every(clip => manifest.sourceRunIds.includes(clip.runId))) throw Error("候选清单与当前方案不符。");
+    const proof = await trimEvidence(editing, context, index, manifest, signal);
+    const old = clips[index];
+    const next = retainedRange(old, proof[1].frameUs, trim, editor.fps);
+    const run = context.runs.find(item => item.id === old.runId);
+    if (!globalThis.SourceClock.intervalReplayable(run.sourceClock, next.startUs, next.endUs)) {
+        throw Error("保留的原片区间无法回放。");
+    }
+    const trial = {command, index, proof, manifest:hash, receipt:editor.expectedParentReceiptSha256,
+        parent:base.jobId, plan:base.planId, work:context.workId, startUs:next.startUs, endUs:next.endUs};
+    if (expected && !equal(expected, trial)) throw Error("方案、候选、目标或采样帧已变化，请重新预览。");
+    const request = {projectId:editing.project, candidateManifestSha256:null, replacements:[],
+        ...revisionFields({...editing,clips:clips.with(index,next)})};
+    const proposal = await client.api("/api/creation/draft-restore-preview", {}, {body:request,signal});
+    signal.throwIfAborted();
+    checkTrimProjection(editing, request, proposal, index, trim);
+    const end = before.at(-1), duration = (end.outStartFrame + end.outFrames) / editor.fps;
+    const span = clip => `${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒`;
+    return {clips:proposal.clips, proposal, trial,
+        detail:`将会：只缩短第 ${index+1} 镜 ${trim} 秒（${run.sourceName}，${span(old)} → ${span(next)}）。`
+            + `保留 ${seconds(proof[1].frameUs)} 秒采样帧。成片 ${duration.toFixed(3)} → ${(duration-trim).toFixed(3)} 秒。`
+            + voice + `后续镜头与原声提前 ${trim} 秒，配乐不移位，请回看声画。`};
 }

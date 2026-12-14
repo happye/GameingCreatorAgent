@@ -1057,7 +1057,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "真实人声逐词质量和端到端同步、跨设备字体和样式往返待验。缺词时不虚构时间；按句保留可用词需独立设计覆盖契约。",
+            "remaining": "混合词句及只裁到回退整句的工作台烧录已验。全段缺时仍拒绝逐词，不虚构时钟。真实多语种人声准确率、逐帧同步质量、跨设备字体和样式往返待验。",
             "scope_change": "revised",
             "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
             "batches": [
@@ -1601,6 +1601,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 已保存唯一 A/B/A 可在原事件内缩短中镜并保留开头旁白，五镜实测缩短 1、2 秒各 420、390 帧，手选三镜无旁白也能确认、另存和重开。见 docs/exec-plans/studio-feature-connection.md#saved-trim",
                 "2026-12-15: 已分析手选父版可在唯一 A/B/A 窗口等时换中镜并另存。三镜及五镜正反向换镜，四次实导共 1380 帧。docs/exec-plans/studio-feature-connection.md#manual-crosscut",
                 "2026-12-15: 非手选长版唯一 A/B/A 窗口内换中镜。实测五镜父版第 3 镜预览、撤销、保存重开与 450 帧导出。docs/exec-plans/studio-feature-connection.md#crosscut-window",
                 "2026-12-14: 新试剪仅在同事件和同镜头区间内自动复核另一已存采样帧；不同事件仍由人选择，明确首末时序不换事件。独立三次 210 帧实导。docs/exec-plans/studio-feature-connection.md#crosscut-witness",
@@ -1614,7 +1615,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源三镜、按原证据重启恢复、手选及非手选版唯一窗口等时换中镜和同事件备用帧已验。手选须原素材均已完成分析。多窗口选择、开放式多步自动局部修正与新证据补采待做。",
+            "remaining": "双源三镜、按原证据重启恢复、手选及非手选版唯一窗口等时换中镜和同事件备用帧已验。手选须原素材均已完成分析。另验已保存唯一 A/B/A 窗口原事件内缩时，保留开头旁白。多窗口选择、开放式多步自动局部修正与新证据补采待做。",
             "batches": [
                 "1.3",
                 "2",

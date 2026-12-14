@@ -891,3 +891,116 @@ def test_manual_trial_requires_exact_source_windows_and_preserves_manual_truth(c
     }""")
     assert results == ["new", *(["blocked"] * 9)]
     assert not state["posts"]
+
+
+def test_saved_trim_preserves_verified_frame_and_refuses_ambiguous_windows(crosscut):
+    page, _, state = crosscut
+    result = page.evaluate("""async () => {
+        const {savedTrimCommand} = await import('/assets/studio/clipedit.js');
+        const {savedTrialIndex, retainedRange} = await import('/assets/studio/crosscut_bridge.js');
+        const shots = ids => [...ids].map((id,i) => ({
+            runId:id, sourceSha256:id.repeat(64), startUs:i*3000000, endUs:(i+1)*3000000
+        }));
+        const clip = {startUs:1500000,endUs:4500000};
+        const denied = fn => {try {fn();return false;} catch {return true;}};
+        return [
+            savedTrimCommand("保留开头旁白，中间缩短 1 秒"),
+            savedTrimCommand("请保留开头旁白，第二段短两秒。"),
+            savedTrimCommand("中间缩短一秒"),
+            ...["将第二段缩短1秒","不保留开头旁白，中间短2秒","中间缩短3秒","中间缩短1秒，删掉旁白"].map(savedTrimCommand),
+            savedTrialIndex(shots("cabac")), savedTrialIndex(shots("aba")),
+            ...["abc", "aaa", "ababa"].map(ids=>denied(()=>savedTrialIndex(shots(ids)))),
+            retainedRange(clip, 3000000, 1, 30),
+            retainedRange(clip, 3000000, 2, 30),
+            retainedRange(clip, 4499999, 2, 30),
+            denied(()=>retainedRange(clip,4500000,2,30)),
+            denied(()=>retainedRange({...clip,endUs:3800000},3000000,2,30))
+        ];
+    }""")
+    assert result == [
+        {"keepVoice": True, "second": False, "trim": 1},
+        {"keepVoice": True, "second": True, "trim": 2},
+        {"keepVoice": False, "second": False, "trim": 1},
+        None,
+        None,
+        None,
+        None,
+        2,
+        1,
+        True,
+        True,
+        True,
+        {"startUs": 1500000, "endUs": 3500000},
+        {"startUs": 2500000, "endUs": 3500000},
+        {"startUs": 3500000, "endUs": 4500000},
+        True,
+        True,
+    ]
+    assert not state["posts"]
+
+
+def test_saved_trim_rechecks_every_clip_and_voice_before_application(crosscut):
+    page, _, state = crosscut
+    answers = page.evaluate("""async () => {
+        const {checkTrimProjection,trialTrim} = await import('/assets/studio/crosscut_bridge.js');
+        const clips = [..."cabac"].map((runId,i)=>({
+            runId, sourceSha256:runId.repeat(64), clipId:"clip"+i, eventId:"event"+i,
+            startUs:i*3000000, endUs:(i+1)*3000000, outputStartFrame:i*90,outputFrames:90,
+            speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}
+        }));
+        const narration = {assetJobId:"asset",receiptSha256:"a".repeat(64),startFrame:21,gainDb:-6};
+        const asset = {...narration,sampleCount:40000,sampleRate:16000};
+        const editor = {parentJobId:"parent",planId:"chronological",expectedParentReceiptSha256:"a".repeat(64),fps:30};
+        const editing = {status:"ready",base:{jobId:"parent",planId:editor.planId}, editor, clips, bounds:{},
+            audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[]};
+        const request = {clips:clips.with(2,{...clips[2],endUs:8000000}),narration, audioMix:{sourceGainDb:-6},
+            replacements:[],candidateManifestSha256:null, subtitleOverrides:[], overlays:{items:[]}};
+        const proposal = {...request,narrationAsset:asset,bounds:{}};
+        checkTrimProjection(editing,request,proposal,2,1);
+        const mutations = [
+            p=>p.narration.startFrame++, p=>p.narrationAsset.sampleCount--, p=>p.clips[0].eventId="other",
+            p=>p.clips[4].outputStartFrame++, p=>p.clips[3].startUs++, p=>p.clips[2].endUs--,
+            p=>p.replacements.push({}), p=>p.audioMix.sourceGainDb++, p=>p.subtitleOverrides.push({}),
+            p=>p.clips[2].sourceSha256="other", p=>p.bounds.new=true,
+        ];
+        for (const mutate of mutations) {
+            const next=structuredClone(proposal);mutate(next);
+            try {checkTrimProjection(editing,request,next,2,1); return ["accepted mutation"];} catch {}
+        }
+        const messages=[];
+        for(const mutate of [
+            x=>x.audio.narration=null, x=>x.audio.asset.sampleCount=90000,
+            x=>x.audio.narration.startFrame=90, x=>x.audio.mix.sourceEnvelope=[{frame:180}],
+            x=>x.overlays=[{endFrame:181}], x=>x.editor.versionProtection=["clip:clip2"],
+            x=>x.subtitleOverrides=[{clipId:"clip2",text:""}],
+        ]) {
+            const next=structuredClone(editing);mutate(next);
+            try {
+                await trialTrim(next,{active:true,game:"a",planGame:"a"},{},null,null,{trim:1,keepVoice:true});
+                messages.push("unexpected success");
+            } catch (e) {messages.push(e.message);}
+        }
+        return messages;
+    }""")
+    expected = ["开头旁白", "旁白未从首镜", "旁白未从首镜", "关键帧", "图层", "受保护", "字幕"]
+    assert all(term in message for term, message in zip(expected, answers, strict=True))
+    assert not state["posts"]
+
+
+def test_invalid_sample_explains_failure_and_preserves_cancellation(crosscut):
+    page, _, state = crosscut
+    page.route(
+        "**/broken-frame.png", lambda route: route.fulfill(content_type="image/png", body=b"bad")
+    )
+    messages = page.evaluate("""async () => {
+        const {verifyFrame} = await import('/assets/studio/crosscut.js');
+        const messages = [], controller = new AbortController();
+        for (const abort of [false,true]) {
+            if (abort) controller.abort();
+            try { await verifyFrame({thumb:'/broken-frame.png'},controller.signal); }
+            catch (error) { messages.push(abort ? error.name : error.message); }
+        }
+        return messages;
+    }""")
+    assert messages == ["镜头采样帧无法解码，请检查原素材后重试。", "AbortError"]
+    assert not state["posts"]

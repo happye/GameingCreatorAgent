@@ -74,8 +74,13 @@ export function* candidates(project, run, view, term, duration, previous, order,
 export async function verifyFrame(row, signal) {
     const response = await fetch(row.thumb, {signal});
     if (!response.ok) throw Error("采样帧不可用，请在素材页核对录像。");
-    const frame = await createImageBitmap(await response.blob());
-    frame.close();
+    try {
+        const frame = await createImageBitmap(await response.blob());
+        frame.close();
+    } catch (error) {
+        signal.throwIfAborted();
+        throw Error("镜头采样帧无法解码，请检查原素材后重试。", {cause:error});
+    }
     signal.throwIfAborted();
 }
 
