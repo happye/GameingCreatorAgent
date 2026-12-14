@@ -109,7 +109,7 @@ try {
     & (Join-Path $PSScriptRoot 'app-smoke.ps1') -AppRoot $Output -TimeoutMilliseconds $SmokeTimeoutMilliseconds
   }
   # Keep the incomplete marker until all requested checks have actually passed.
-  Write-Marker @{ schemaVersion = 'gamingcreator-app-v1'; builtAt = (Get-Date).ToUniversalTime().ToString('o'); bytes = $bytes; version = $version; commit = "$commit".Trim(); smokePassed = [bool]$Smoke }
+  Write-Marker @{ schemaVersion = 'gamingcreator-app-v1'; builtAt = (Get-Date).ToUniversalTime().ToString('o'); bytes = [long]$bytes; version = $version; commit = "$commit".Trim(); smokePassed = [bool]$Smoke }
   Write-Host ("Built {0} ({1:N0} MB)" -f $Output, ($bytes / 1MB))
 } catch {
   if ($created) { Remove-Item -LiteralPath $Output -Recurse -Force -ErrorAction SilentlyContinue } else { Remove-ProgramParts }

@@ -30,6 +30,15 @@
 ./scripts/install-app.ps1           # 安装或升级到 %LOCALAPPDATA%\Programs\GamingCreator；-Uninstall 卸载
 ```
 
+发布前只读检查（从可信源码目录运行，不启动待查的 EXE、不安装、不联网）：
+
+```powershell
+.\.venv\Scripts\python.exe -I -B .\scripts\portable-readiness.py --root .\dist\GamingCreator
+# 加 --json 可保存机器可读报告。安装后也可将 --root 指向实际安装目录。
+```
+
+退出码 1 表示存在待处理项，例如未执行 `-Smoke`、文件缺失或许可缺口；不阻止个人安装。0 只表示所查本机材料无异常，不证明签名、再分发资格或 J3 验收通过。详见[便携包验收步骤](docs/exec-plans/studio-feature-connection.md#portable-evidence)。
+
 ## 文档地图
 
 **日常只打开 [开发总览](docs/progress/index.html)**。下载仓库后可以离线查看。它汇总 [V3.1 执行路线](docs/exec-plans/studio-roadmap-v3.1.md)、本批任务、真实流程、功能与发布条件。
