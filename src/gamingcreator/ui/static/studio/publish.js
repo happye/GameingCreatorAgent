@@ -64,7 +64,20 @@ function joinedKeywordRanges(terms, shots, cap) {
     return missing ? {error: `没有找到「${missing}」的镜头，请更换关键词。`} : mergeShotRanges(picked, cap);
 }
 
-function configuredProfiles(profiles, selected, drafts, fps, pub) {
+// Convert the typed decimal directly to an exact rational. 4.1 * 30 in
+// binary floating point is 122.999..., but a 123-frame cut fits exactly.
+function durationFrames(text, rate, cap) {
+    if (typeof text !== "string" || text.length > 48 || !/^\d+(?:\.\d+)?$/.test(text)
+        || !Number.isSafeInteger(rate?.numerator) || rate.numerator < 1
+        || !Number.isSafeInteger(rate?.denominator) || rate.denominator < 1) return NaN;
+    const [whole, fraction = ""] = text.split(".");
+    const ticks = BigInt(whole + fraction) * BigInt(rate.numerator);
+    const scale = (10n ** BigInt(fraction.length)) * BigInt(rate.denominator);
+    // A cap must never be exceeded; a standalone target rounds to nearest frame.
+    return Number((ticks + (cap ? 0n : scale / 2n)) / scale);
+}
+
+function configuredProfiles(profiles, selected, drafts, pub) {
     const totalFrames = pub?.frames || 0, shots = pub?.contentShots || [];
     let error = "";
     let copyError = "";
@@ -79,9 +92,8 @@ function configuredProfiles(profiles, selected, drafts, fps, pub) {
         const joined = terms.length > 1 || !!themeCut;
         let frames = totalFrames;
         if (duration) {
-            const requested = Number(duration) * fps;
-            frames = joined ? Math.floor(requested) : Math.round(requested);
-            if (!/^\d+(?:\.\d+)?$/.test(duration) || !Number.isSafeInteger(frames) || frames < 1 || (!joined && frames >= totalFrames)) {
+            frames = durationFrames(duration, pub?.fps, joined);
+            if (!Number.isSafeInteger(frames) || frames < 1 || (!joined && frames >= totalFrames)) {
                 error ||= joined
                     ? `${PLATFORMS[profile.Platform]}请输入至少一帧的时长上限，或留空。`
                     : `${PLATFORMS[profile.Platform]}请输入短于原成片的秒数，例如 15 或 12.5；留空保留全片。`;
@@ -749,7 +761,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             return {key: draftKey, values: next};
         });
     };
-    const {chosen, error: variantError, copyError, matches} = configuredProfiles(profiles, selected, drafts, fps, pub);
+    const {chosen, error: variantError, copyError, matches} = configuredProfiles(profiles, selected, drafts, pub);
     const packageError = variantError || copyError;
     const updatePreview = (player, time) => {
         const range = shortEnd.current;
@@ -911,7 +923,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                                 disabled=${!!busy || queue.busy || queue.running} applied=${!!drafts[id]?.themeCut}
                                 onApply=${themeCut => updateDraft(id, {themeCut, content: ""})} />`}
                             ${matches[id] && html`<div>
-                                <span class="hint">${(matches[id].ranges || [matches[id]]).map(span => spanLabel(span, fps)).join(" ＋ ")} · ${matches[id].label}</span>
+                                <span class="hint">${(matches[id].ranges || [matches[id]]).map(span => spanLabel(span, fps)).join(" ＋ ")} · ${matches[id].label} · ${fields.variant.durationFrames} 帧</span>
                                 <button class="btn ghost" disabled=${!!variantError} onClick=${() => previewShort(fields)}>预览${PLATFORMS[id]}所选区间</button>
                             </div>`}
                             ${[["opening", "开场文案"], ["closing", "结尾提示"]].map(([field, label]) => html`<label key=${field}>${PLATFORMS[id]} ${label}

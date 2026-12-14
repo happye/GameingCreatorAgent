@@ -1197,8 +1197,9 @@
             "group": "E",
             "name": "主项目多版本（一稿多平台）",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Exact decimal caps with rational FPS; joined variants explicitly encode parent CFR and preserve the final frame. Studio exported a shared publication to 277-frame and 123-frame ZIPs with different copy; timed frames and audio validated. See docs/exec-plans/studio-feature-connection.md#joined-frame-clock",
                 "docs/exec-plans/sprint-platform-packages.md",
                 "tests/test_platform_package.py",
                 "tests/test_platform_package_browser.py",

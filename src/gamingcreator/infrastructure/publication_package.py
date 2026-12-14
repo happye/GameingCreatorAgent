@@ -123,7 +123,17 @@ async def encode(
                 ranges, video_filter, *output_clock, await _has_audio(tools, video)
             )
         else:
-            media_args = ["-map", "0:v:0", "-map", "0:a?", "-vf", video_filter, *trim_args]
+            media_args = [
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a?",
+                "-vf",
+                video_filter,
+                *trim_args,
+                "-fps_mode",
+                "passthrough",
+            ]
         return await _encode(repository, video, cover, target, profile, media_args, cover_card)
     finally:
         mark.unlink(missing_ok=True)
@@ -184,6 +194,12 @@ def _range_media_args(
         "-map",
         "[joined_video]",
         *(["-map", "[joined_audio]"] if audio else []),
+        # concat does not declare a frame rate; passthrough can leave the final
+        # packet at the exclusive end of the MP4 track with zero duration.
+        "-r",
+        f"{fps.numerator}/{fps.denominator}",
+        "-fps_mode",
+        "cfr",
         "-movie_timescale",
         "48000",
     ]
@@ -219,8 +235,6 @@ async def _encode(
             "libx264",
             "-pix_fmt",
             "yuv420p",
-            "-fps_mode",
-            "passthrough",
             "-c:a",
             "aac",
             "-movflags",

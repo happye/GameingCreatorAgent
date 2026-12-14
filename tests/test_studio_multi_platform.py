@@ -692,3 +692,96 @@ def test_retry_unknown_before_registration_survives_refresh(rendered, monkeypatc
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@pytest.mark.parametrize(
+    ("num", "den", "duration", "below"),
+    [
+        (30, 1, "4.1", "4.09999"),
+        (30000, 1001, "4.1041", "4.104099999999999999"),
+    ],
+)
+def test_joined_short_cap_uses_exact_decimal_frames(service, num, den, duration, below):  # noqa: F811
+    playwright = pytest.importorskip("playwright.sync_api")
+    server = create_server("127.0.0.1", 0, service.repository)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    pub_id = "a" * 32
+    snapshot = {
+        "publicationJobId": pub_id,
+        "publicationReceiptSha256": "d" * 64,
+        "renderJobId": "b" * 32,
+        "expectedRenderReceiptSha256": "e" * 64,
+        "title": "真机验证",
+        "description": "",
+        "tags": [],
+        "coverFrame": 0,
+        "frames": 240,
+        "fps": {"numerator": num, "denominator": den},
+        "width": 64,
+        "height": 48,
+        "contentShots": [
+            {"description": "采集木材", "startFrame": 0, "endFrame": 60},
+            {"description": "炼制草药", "startFrame": 90, "endFrame": 153},
+        ],
+    }
+    submitted = []
+
+    def answer(route):
+        path = route.request.url.split("?", 1)[0]
+        if path.endswith("/publication"):
+            route.fulfill(json=snapshot)
+        elif path.endswith("/packages"):
+            route.fulfill(json={"jobs": []})
+        elif path.endswith("/package-batches"):
+            if route.request.method == "POST":
+                submitted.append(route.request.post_data_json["profiles"])
+            route.fulfill(json={"batches": []})
+        else:
+            route.continue_()
+
+    try:
+        with playwright.sync_playwright() as runtime:
+            browser = runtime.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto(base + "/studio")
+            page.route("**/api/creation/**", answer)
+            page.evaluate(
+                """async id => {
+                const {h, render} = await import('/assets/vendor/preact.module.js');
+                const {PublishWorkspace} = await import('/assets/studio/publish.js');
+                render(h(PublishWorkspace,{project:'artifacts/project',works:[],open:{id,kind:'publication'},
+                    onWorksChanged:()=>{},layout:{bin:true,insp:true}}),document.body);
+            }""",
+                pub_id,
+            )
+            page.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
+            page.get_by_role("checkbox", name="抖音", exact=True).check()
+            page.get_by_label("抖音 内容关键词", exact=True).fill("草药、木材")
+            seconds = page.get_by_label("抖音 时长（秒）", exact=True)
+            create = page.get_by_role("button", name="生成平台包", exact=True)
+            for invalid in (below, "0.0001", "1e3", "9" * 64):
+                seconds.fill(invalid)
+                playwright.expect(create).to_be_disabled()
+            assert submitted == []
+            seconds.fill(duration)
+            playwright.expect(page.get_by_text("123 帧", exact=False)).to_be_visible()
+            playwright.expect(create).to_be_enabled()
+            with page.expect_request(
+                lambda req: req.method == "POST" and req.url.endswith("/package-batches")
+            ):
+                create.click()
+            playwright.expect(create).to_be_enabled()
+            assert len(submitted) == 1
+            chosen = {p["Platform"]: p["Fields"] for p in submitted[0]}
+            assert "variant" not in chosen["bilibili"]
+            assert chosen["douyin"]["variant"] == {
+                "durationFrames": 123,
+                "ranges": [{"startFrame": 0, "endFrame": 60}, {"startFrame": 90, "endFrame": 153}],
+            }
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

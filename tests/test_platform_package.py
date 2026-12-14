@@ -482,3 +482,77 @@ def test_legacy_package_without_watermark_field_still_verifies(rendered, monkeyp
     # Render receipt also has no watermark → missing package field still matches None.
     assert jobs.get(job)["status"] == "completed"
     assert jobs.package(job).get("watermark") is None
+
+
+@pytest.mark.parametrize(("num", "den"), [(30, 1), (30_000, 1001)])
+def test_joined_package_keeps_full_last_frame_and_parent_rate(tmp_path, num, den):
+    import asyncio
+    import json
+    import subprocess
+    from fractions import Fraction
+
+    from gamingcreator.infrastructure.publication_assets import extract_cover
+    from gamingcreator.infrastructure.publication_package import encode
+
+    tools = ROOT / ".tools/ffmpeg/bin"
+    source = tmp_path / "source.mp4"
+    fps = Fraction(num, den)
+    subprocess.run(
+        [
+            str(tools / "ffmpeg.exe"),
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=s=64x48:r={fps}:d=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=880:sample_rate=48000:duration=10",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            str(source),
+        ],
+        check=True,
+    )
+    cover = tmp_path / "source.png"
+    asyncio.run(extract_cover(ROOT, source, cover, 0, 64, 48))
+    target = tmp_path / "output"
+    target.mkdir()
+    profile = package_jobs.profiles()["profiles"][1]
+    for kind in ("video", "cover"):
+        profile["Fields"][kind].update(width=48, height=64, fit="pad")
+    profile["Fields"]["variant"] = {
+        "durationFrames": 123,
+        "ranges": [
+            {"startFrame": 0, "endFrame": 60},
+            {"startFrame": 120, "endFrame": 153},
+            {"startFrame": 187, "endFrame": 217},
+        ],
+    }
+    facts = asyncio.run(
+        encode(ROOT, source, cover, target, profile, duration=123 / fps, output_clock=(123, fps))
+    )
+    assert facts["frames"] == 123
+    assert facts["fps"] == dict(numerator=num, denominator=den)
+    assert facts["audioCodecs"] == ["aac"]
+    stream = json.loads(
+        subprocess.check_output(
+            [
+                str(tools / "ffprobe.exe"),
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=duration_ts,time_base",
+                "-of",
+                "json",
+                str(target / "video.mp4"),
+            ]
+        )
+    )["streams"][0]
+    assert stream["duration_ts"] * Fraction(stream["time_base"]) == 123 / fps
