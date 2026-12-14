@@ -306,9 +306,9 @@
    ]
   },
   "P036": {
-   "done": "可导出平台尺寸变体视频＋封面＋文案七文件ZIP，真实ZIP已验证，Studio可按序构建与恢复",
-   "todo": "复验 Edge 下载失败后的重取和较大文件，区分本机保存与浏览器下载。",
-   "updated": "2026-12-11",
+   "done": "七件 ZIP 下载、另存及本机导出可重试；异常响应不覆盖旧文件，可只读重取包列表。52,400 与 33,639,031 字节实包重取后哈希一致",
+   "todo": "Chromium 已测，未验 Windows Edge 原生对话框。大包流式计数和服务端 SHA，未在前端整包计算哈希",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-platform-packages",
     "sprint-publication-assets"

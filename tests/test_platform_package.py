@@ -48,6 +48,9 @@ def test_platform_package_real(rendered, monkeypatch, index):  # noqa: F811
     expected = "not_configured" if preset_bytes is None else "pass"
     assert package["validation"]["checks"]["maxBytes"] == expected
     assert package["validation"]["facts"]["frames"] == 4
+    archive_path = jobs.package_file(job, "package.zip").path
+    assert package["artifacts"]["package.zip"]["sizeBytes"] == archive_path.stat().st_size
+    assert package["artifacts"]["package.zip"]["sha256"] == hash_file(archive_path)
     with zipfile.ZipFile(jobs.package_file(job, "package.zip").path) as archive:
         assert set(archive.namelist()) == set(package_jobs.FILES)
         assert not any(

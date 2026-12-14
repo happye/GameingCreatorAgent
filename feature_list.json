@@ -1218,8 +1218,9 @@
             "group": "E",
             "name": "平台包生成、下载与失败重取",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Reject partial ZIP responses, check measured size through stream completion, verify smaller downloads in-browser; read-only catalog recovery. Independent 52,400 and 33,639,031 byte archive checks: docs/exec-plans/studio-feature-connection.md#zip-recovery",
                 "docs/exec-plans/sprint-platform-packages.md",
                 "tests/test_platform_package.py",
                 "tests/test_platform_package_browser.py"

@@ -201,6 +201,12 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                 "localChecks": "pass",
                 "profile": {"Platform": "bilibili"},
                 "validation": {"checks": {"width": "pass"}},
+                "artifacts": {
+                    "package.zip": {
+                        "sizeBytes": len(package_bytes),
+                        "sha256": hashlib.sha256(package_bytes).hexdigest(),
+                    }
+                },
             }
             return route.fulfill(json=package)
         return route.continue_()
@@ -442,6 +448,42 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                     return directory.getFileHandle(suggestedName, {create: true});
                 };
             }""")
+            # The writable is committed only after the entire expected archive arrives.
+            page.evaluate("""async () => {
+                const file = await window.showSaveFilePicker({suggestedName: "package.zip"});
+                const stream = await file.createWritable();
+                await stream.write("previous");
+                await stream.close();
+            }""")
+            for code, extra, body in (
+                (206, {"Content-Range": "bytes 0-2/42"}, package_bytes[:3]),
+                (200, {"Content-Range": "bytes 0-2/42"}, package_bytes),
+                (200, {}, package_bytes[:3]),
+                (200, {}, b"x" * len(package_bytes)),
+            ):
+
+                def bad_archive(route, _request, code=code, extra=extra, body=body):
+                    route.fulfill(
+                        status=code, headers={"Content-Type": "application/zip", **extra}, body=body
+                    )
+
+                page.route(archive_route, bad_archive, times=1)
+                with page.expect_response(lambda r: "/package-files/package.zip" in r.url):
+                    link.click()
+                playwright.expect(local).to_be_enabled()
+                playwright.expect(direct).to_be_visible()
+                playwright.expect(page.get_by_text("已保存 ZIP：package.zip")).to_have_count(0)
+                assert (
+                    page.evaluate("""async () => {
+                    const file = await window.showSaveFilePicker({suggestedName: "package.zip"});
+                    return (await file.getFile()).text();
+                }""")
+                    == "previous"
+                )
+            page.get_by_role("button", name="重新读取本版平台包").click()
+            playwright.expect(
+                page.get_by_text("已重新读取本版 1 条平台包记录，未重新生成。")
+            ).to_be_visible()
             link.click()
             playwright.expect(page.get_by_text("已保存 ZIP：package.zip")).to_be_visible()
             saved = page.evaluate("""async () => {

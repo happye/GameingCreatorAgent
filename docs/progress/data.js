@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 32,
-   "partial": 23
+   "delivered": 33,
+   "partial": 22
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 10,
-   "delivered": 12
+   "partial": 9,
+   "delivered": 13
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -1236,19 +1236,20 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "核对实际下载的 ZIP、版本与包内文件，浏览器失败可重取或保存本机。",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14: Reject partial ZIP responses, check measured size through stream completion, verify smaller downloads in-browser; read-only catalog recovery. Independent 52,400 and 33,639,031 byte archive checks: docs/exec-plans/studio-feature-connection.md#zip-recovery",
     "docs/exec-plans/sprint-platform-packages.md",
     "tests/test_platform_package.py",
     "tests/test_platform_package_browser.py"
    ],
-   "done": "可导出平台尺寸变体视频＋封面＋文案七文件ZIP，真实ZIP已验证，Studio可按序构建与恢复",
-   "todo": "复验 Edge 下载失败后的重取和较大文件，区分本机保存与浏览器下载。",
-   "updated": "2026-12-11",
+   "done": "七件 ZIP 下载、另存及本机导出可重试；异常响应不覆盖旧文件，可只读重取包列表。52,400 与 33,639,031 字节实包重取后哈希一致",
+   "todo": "Chromium 已测，未验 Windows Edge 原生对话框。大包流式计数和服务端 SHA，未在前端整包计算哈希",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-platform-packages",
     "sprint-publication-assets"
@@ -3031,7 +3032,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删，P033 OTIO 原声跟随画面变速。E 组 P034 四平台本机规格可分别改并留存新旧包，不代表官方合规。P035 同稿全片和拼接短版已核对，保留最后一帧。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删，P033 OTIO 原声跟随画面变速。E 组 P034 四平台本机规格可分别改并留存新旧包，不代表官方合规。P035 同稿全片和拼接短版已核对，保留最后一帧。P036 下载拒收分段或截断响应，可只读重取。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

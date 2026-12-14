@@ -241,6 +241,7 @@ def verify(
             name: {
                 "url": f"/api/creation/jobs/{directory.name}/package-files/{name}",
                 "sha256": receipt["files"][name],
+                "sizeBytes": jobs.safe(target / name).stat().st_size,
                 "mediaType": DOWNLOADS[name],
             }
             for name in DOWNLOADS

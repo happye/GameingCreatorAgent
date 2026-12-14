@@ -360,6 +360,40 @@ function CoverField({savedSrc, preview, thumbs, coverFrame, coverTitle, titleErr
         <p class="hint">好封面：人物或技能特写、画面清晰不糊、没有转场残影；横版 16:9，留出放标题的位置。</p></div>`;
 }
 
+// Server verifies the artifact against its receipt before serving. Count the
+// complete response against that independently measured size, not just its
+// Content-Length. A failed transform aborts the picker writer before close.
+function completeArchive(response, artifact) {
+    const declared = Number(response.headers.get("Content-Length"));
+    const expected = artifact?.sizeBytes ?? declared;
+    if (response.status !== 200 || !response.body || response.headers.has("Content-Range")
+        || response.headers.get("Content-Type") !== "application/zip"
+        || !Number.isSafeInteger(expected) || expected < 1 || declared !== expected) {
+        void response.body?.cancel().catch(() => {});
+        throw Error("无法完整读取此平台包。");
+    }
+    // WebCrypto has no streaming digest. For small archives also hash received
+    // bytes locally; large packages stay streaming regardless of archive size.
+    const bytes = artifact?.sha256 && expected <= 16 * 1024 * 1024 ? new Uint8Array(expected) : null;
+    let count = 0;
+    return response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+            if (count + chunk.byteLength > expected) throw Error("平台包超出预期大小。");
+            bytes?.set(chunk, count);
+            count += chunk.byteLength;
+            controller.enqueue(chunk);
+        },
+        async flush() {
+            if (count !== expected) throw Error("平台包传输不完整。");
+            if (bytes) {
+                const digest = await crypto.subtle.digest("SHA-256", bytes);
+                const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+                if (hex !== artifact.sha256) throw Error("平台包校验不一致。");
+            }
+        },
+    }));
+}
+
 function LocalPackageFiles({project, pkg}) {
     const [saved, setSaved] = useState(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
     const [recover, setRecover] = useState(false);
@@ -400,12 +434,15 @@ function LocalPackageFiles({project, pkg}) {
                     types: [{description: "ZIP 压缩包", accept: {"application/zip": [".zip"]}}],
                 });
                 phase = "read";
-                const response = await fetch(zipUrl);
-                if (!response.ok || !response.body || response.headers.get("Content-Type") !== "application/zip") {
-                    throw new Error("无法读取此平台包。请检查包状态后重试。");
-                }
+                const response = await fetch(zipUrl, {cache: "no-store"});
+                const archive = completeArchive(response, pkg.artifacts?.["package.zip"]);
                 phase = "write";
-                await response.body.pipeTo(await file.createWritable());
+                try {
+                    await archive.pipeTo(await file.createWritable());
+                } catch (error) {
+                    if (!archive.locked) await archive.cancel().catch(() => {});
+                    throw error;
+                }
                 setRecover(false);
                 setMessage(`已保存 ZIP：${file.name}`);
             } catch (error) {
@@ -453,6 +490,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const [profileError, setProfileError] = useState(false);
     const [profileTry, setProfileTry] = useState(0);
     const [packages, setPackages] = useState([]);
+    const catalogRead = useRef(0);
     const [selected, setSelected] = useState([]);
     const draftSelection = useRef(null);
     const draftVersion = useRef(null);
@@ -650,12 +688,15 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         } finally { if (current()) setBusy(""); }
     };
     const restore = async (snapshot, generation, opened = null) => {
+        const read = ++catalogRead.current;
         const data = await client.api(`${jobPath(snapshot.publicationJobId)}/packages`, {projectId: project});
         if (generation !== epoch.current) return [];
         const selected = opened && data.jobs.find(row => row.jobId === opened.id && row.status === "completed"
             && row.parentReceiptSha256 === opened.detail.expectedPublicationReceiptSha256);
         if (opened && !selected) setMessage("链接中的平台包目前不可用。");
         if (selected) setPreviewPackage(selected.jobId);
+        // A slow earlier list must not erase a package already shown by a newer lookup.
+        if (read !== catalogRead.current) return data.jobs;
         setPackages(current => {
             const loaded = new Map(current.filter(row => row.generationStatus === "completed").map(row => [row.jobId, row]));
             return data.jobs.map(row => {
@@ -685,6 +726,19 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                 setMessage(error.message);
             }
             throw error;
+        }
+    };
+    const refreshPackages = async () => {
+        const generation = epoch.current;
+        if (!pub?.publicationJobId || busy) return;
+        setBusy("refresh-packages");
+        try {
+            const jobs = await restore(pub, generation);
+            if (generation === epoch.current) setMessage(`已重新读取本版 ${jobs.length} 条平台包记录，未重新生成。`);
+        } catch (error) {
+            if (generation === epoch.current) setMessage(`读取平台包失败：${error.message}`);
+        } finally {
+            if (generation === epoch.current) setBusy("");
         }
     };
     const buildPackage = async (retry = null) => {
@@ -891,6 +945,8 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                             setSelected(next);
                         }} />${PLATFORMS[p.Platform] || p.Platform}${selectionReady && selected.includes(p.Platform) && !packages.some((r) => r.profile?.Platform === p.Platform) ? " · 尚未提交" : ""}</label>`)}
                         <button class="btn" disabled=${!selectionReady || !saved || !!busy || queue.busy || queue.running || !selected.length || !!packageError} onClick=${queue.start}>${queue.busy ? "正在加入队列…" : "生成平台包"}</button>
+                        ${pub?.publicationJobId && html`<button class="btn ghost" type="button" disabled=${!!busy}
+                            onClick=${refreshPackages}>重新读取本版平台包</button>`}
                         ${saved && !selected.length ? html`<span class="hint" role="status" aria-label="平台包状态">至少勾选一个平台</span>` : null}
                         ${profileError && html`<span role="alert">本机平台预设暂不可用，已生成的包仍可查看。
                             <button type="button" class="btn ghost" onClick=${() => setProfileTry(n => n + 1)}>重新加载平台预设</button></span>`}
