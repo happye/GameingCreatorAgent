@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 23,
-   "partial": 32
+   "delivered": 24,
+   "partial": 31
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 16,
-   "delivered": 6
+   "partial": 15,
+   "delivered": 7
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -850,12 +850,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
-   "impl": "partial",
+   "delivery": "delivered",
+   "impl": "delivered",
    "quality": "template_draft_not_human_accepted",
    "release": "not_released",
-   "remaining": "Studio saved and rendered an AI edit from a real instruction, with narration and overlays moved with their clips. Complex edit instruction coverage and decision quality remain to be assessed.",
+   "remaining": "Complex edit instruction coverage and decision quality remain to be assessed.",
    "evidence": [
+    "2026-12-14: Studio mixed-source same-time replacement and slow motion preview, undo and reopen, 420 frame verification; see docs/exec-plans/studio-feature-connection.md#edit-projections",
     "docs/exec-plans/studio-feature-connection.md",
     "docs/exec-plans/sprint-creation-planner.md",
     "tests/test_creation_planner.py",
@@ -874,9 +875,9 @@ window.PROGRESS_DATA = {
     "tests/test_clip_replacement_browser.py",
     "docs/exec-plans/sprint-ai-companion-fit.md"
    ],
-   "done": "源绑定剪辑决策可保存。指定换镜会绑定父版本和选中镜头，验证各镜头输出帧时序，Atom 实拍隔离验证通过。",
-   "todo": "复杂修改指令的覆盖与决策质量待验证",
-   "updated": "2026-12-01",
+   "done": "替换或改速可预览、撤销、保存重开并导出；跨录像同时间替换也只标目标镜头。锁定内容和成片时序已核对",
+   "todo": "复杂 AI 修改指令的覆盖与决策质量待验证",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-creation-planner",
     "sprint-creation-editing",
@@ -3018,7 +3019,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项，P024 支持按完整主题查缺口，P025 改稿刷新后可核对引用，P026 可重查本机音色。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项，P024 支持按完整主题查缺口，P025 改稿刷新后可核对引用，P026 可重查本机音色，P027 可准确标识跨源同时间换镜，重开与成片帧序已核。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

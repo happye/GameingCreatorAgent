@@ -937,8 +937,9 @@
             "group": "C",
             "name": "Edit Decision（结构化剪辑决策）",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Studio mixed-source same-time replacement and slow motion preview, undo and reopen, 420 frame verification; see docs/exec-plans/studio-feature-connection.md#edit-projections",
                 "docs/exec-plans/studio-feature-connection.md",
                 "docs/exec-plans/sprint-creation-planner.md",
                 "tests/test_creation_planner.py",
@@ -959,8 +960,8 @@
             ],
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "Studio saved and rendered an AI edit from a real instruction, with narration and overlays moved with their clips. Complex edit instruction coverage and decision quality remain to be assessed.",
+            "implementation_status": "delivered",
+            "remaining": "Complex edit instruction coverage and decision quality remain to be assessed.",
             "batches": [
                 "1.3",
                 "2",

@@ -426,15 +426,21 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
         return (shownClips ? editTimeline(shownClips, fps) : timeline(plan.segments || [], fps)).map(item => ({...item, sourceClock: runs.find(run => run.id === item.runId)?.sourceClock}));
     }, [shownClips, plan, fps, runs]);
     const changed = useMemo(() => {
-        if (!commandRows) return new Set();
-        // Highlight clips whose content changed or that moved relative to the others; a deletion
-        // shifts later clips but does not mark them.
-        const key = (c) => JSON.stringify([c.startUs, c.endUs, c.speed, c.transitionIn]);
-        const before = new Map(editing.clips.map((c) => [c.clipId, key(c)]));
-        const kept = new Set(commandRows.map((r) => r.clipId));
-        const expected = editing.clips.map((c) => c.clipId).filter((id) => kept.has(id));
-        return new Set(commandRows.filter((r, i) => !before.has(r.clipId) || before.get(r.clipId) !== key(r) || expected[i] !== r.clipId).map((r) => r.clipId));
-    }, [commandRows, editing.clips]);
+        if (!commandRows || !shownClips) return new Set();
+        // Compare merged source identities as well as timing. Plain timing commands
+        // omit the source fields, and a deletion alone should not mark later clips.
+        const key = c => JSON.stringify([c.runId, c.eventId, c.sourceSha256, c.startUs, c.endUs,
+            c.speed?.numerator ?? 1, c.speed?.denominator ?? 1,
+            c.transitionIn?.type ?? "cut", c.transitionIn?.frames ?? 0]);
+        const before = new Map(editing.clips.map(c => [c.clipId, key(c)]));
+        const kept = new Set(shownClips.map(c => c.clipId));
+        const expected = editing.clips.map(c => c.clipId).filter(id => kept.has(id));
+        const swapped = new Set((command?.projection?.replacements || [])
+            .filter(row => editing.replacements[row.targetClipId] !== row.candidateId)
+            .map(row => row.targetClipId));
+        return new Set(shownClips.filter((row, i) => swapped.has(row.clipId)
+            || before.get(row.clipId) !== key(row) || expected[i] !== row.clipId).map(row => row.clipId));
+    }, [commandRows, shownClips, command?.projection, editing.clips, editing.replacements]);
     const previewProblem = (shownClips ? transitionProblem(shownClips, fps) : "") || (items.some(item => !SourceClock.clockCandidates({sourceClock: item.sourceClock}).length) ? "素材源时钟不支持即时预览，请导出成片后观看" : "");
     const totalFrames = items.length ? items.at(-1).outStartFrame + items.at(-1).outFrames : 0;
     const matchesAdoptedEditor = editing.base?.planId === planId && (editing.base?.kind === "revision"

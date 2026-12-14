@@ -404,6 +404,8 @@ export function ClipInspector({project, editing, index, onSeek, basket, manual, 
         ${manual ? null : inserted ? html`<p class="hint">新插入的镜头如需换画面，请先保存版本。</p>` : html`<${ReplacePicker} key=${clip.clipId} editing=${editing} clip=${clip} basket=${basket} gapPick=${gapPick} onDismissGap=${onDismissGap} onExtendGapSource=${onExtendGapSource} extensionBlocked=${extensionBlocked} />`}`;
 }
 
+const sameEvent = (a, b) => a.runId === b.runId && a.eventId === b.eventId;
+
 // Replace this clip's footage: basket clips of the same recordings first, then any analysed clip.
 function ReplacePicker({editing, clip, basket, gapPick, onDismissGap, onExtendGapSource, extensionBlocked}) {
     const [open, setOpen] = useState(false);
@@ -425,9 +427,9 @@ function ReplacePicker({editing, clip, basket, gapPick, onDismissGap, onExtendGa
     // Footage already in the version is not offered again (the server refuses duplicate intervals).
     const overlaps = (c) => editing.clips.some((x) => x.clipId !== clip.clipId && x.runId === c.runId && x.startUs < c.endUs && c.startUs < x.endUs);
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const inBasket = (c) => basket?.ids.has(c.eventId);
+    const inBasket = c => basket?.items?.some(item => sameEvent(item, c));
     // Instant events (a moment, not a span) cannot become footage; keep clips of at least half a second.
-    const available = list.filter((c) => c.endUs - c.startUs >= 500000 && c.eventId !== clip.eventId && !overlaps(c));
+    const available = list.filter((c) => c.endUs - c.startUs >= 500000 && !sameEvent(c, clip) && !overlaps(c));
     const returned = gapPick ? available.find(c => c.runId === gapPick.runId && c.eventId === gapPick.eventId) : null;
     const external = gapPick && Array.isArray(editing.candidates?.sourceRunIds)
         && !editing.candidates.sourceRunIds.includes(gapPick.runId);
@@ -506,7 +508,7 @@ async function commandPreview(text, editing, follow) {
     if (isPendingInsertion(editing, target.clipId)) throw Error("请先保存新插入的镜头，再替换它。");
     const available = await editing.loadCandidates();
     const candidate = available?.candidates[Number(candidateNumber) - 1];
-    if (!candidate || candidate.eventId === target.eventId || candidate.endUs - candidate.startUs < 500000) {
+    if (!candidate || sameEvent(candidate, target) || candidate.endUs - candidate.startUs < 500000) {
         throw Error(`候选${candidateNumber}不可用于替换该镜头。请核对「替换这段画面」中的编号。`);
     }
     const draft = replaceClip(editing, target.clipId, candidate, available.candidateManifestSha256);

@@ -458,3 +458,11 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 实际工作台以受控列表验证仅付费、补装本机中文、手选付费不提交后重开、卸载本机再检测，全程无合成或模型请求。Windows 音色列表和测试音使用仓库替身，未在 Linux 声称安装或试听 Windows SAPI。
 - 关闭背景压低时不再将旁白分出无用支路。FFmpeg 7.1.6 旧版本图在同一三段作品连续三次断言失败；修复后从已保存版本导出 1280×720 H.264/AAC 6 秒 180 帧。解码音频每 10 毫秒核对，只有 2.500–2.700 和 3.500–4.000 秒有声，与两句字幕完全对应。另以 2.5 秒起点、3.5 秒测试音验证片尾 6 秒的样本数。开启背景压低仍保留侧链。
 - 定向验证见 test_narration_render.py、test_creation_audio_render.py、test_studio_narration_tools_browser.py、test_studio_narration_revision_browser.py、test_studio_edit_browser.py、test_narration_jobs.py。未实发付费请求，创作听感待独立验收。
+
+<a id="edit-projections"></a>
+
+### 2026-12-14：P027 跨录像换镜的预览和版本重开
+
+- Studio → 剪辑 → 调整。用七段合成素材建六镜作品，要求「第2个镜头换成候选4，然后第3个镜头慢放」。第 2 镜来源由 run-1 换为 run-3，源片时间同为 0–2 秒。预览原本只标第 3 镜；现在按目标与素材来源标第 2、3 镜，其余不变。可取消、撤销、重做、保存版本并重开。独立复核 FFmpeg 14 秒成片 420 帧颜色与时间戳、锁定字幕及 8 个音频采样点。
+- 另修复 FFmpeg 7.1.6 交叉淡化时的输入时钟丢失。25 与 60 fps 两段各 2 秒，第二段半速，重叠 1 秒，输出 150 帧，时戳逐帧为 n/30。版本保护场景重新导出成功。
+- 定向测试见 test_studio_edit_browser.py、test_studio_version_protection_browser.py、test_clip_transition_render.py、test_clip_replacement_core.py、test_creation_editing.py。本次验收为本机结构化决策与重开、渲染，不代表复杂 AI 指令质量或发布验收通过。

@@ -1042,6 +1042,25 @@ def test_replace_clip_saves_and_follow_up_edit_keeps_manifest(fixture_name, requ
             )
             page.goto(base + "/studio")
             playwright.expect(page.get_by_text("方案原样")).to_be_visible()
+            if fixture_name == "replacements":
+                # The same event ID and time span on another recording are different footage.
+                changed = page.locator(".timeline .clip.changed .clip-no")
+                command = page.get_by_label("一句话修改镜头")
+                command.fill("第1个镜头换成候选1，然后第2个镜头慢放")
+                page.get_by_role("button", name="预览改动", exact=True).click()
+                playwright.expect(changed).to_have_text(["1", "2"])
+                page.locator(".dock.assistant").get_by_role(
+                    "button", name="取消", exact=True
+                ).click()
+                playwright.expect(changed).to_have_count(0)
+                command.fill("删掉第1个镜头")
+                page.get_by_role("button", name="预览改动", exact=True).click()
+                playwright.expect(page.locator(".timeline .clip")).to_have_count(2)
+                playwright.expect(changed).to_have_count(0)
+                page.locator(".dock.assistant").get_by_role(
+                    "button", name="取消", exact=True
+                ).click()
+                playwright.expect(page.locator(".timeline .clip")).to_have_count(3)
             # The plan uses one recording; the other's clips are free to swap in.
             page.locator(".timeline .clip").first.click()
             score = page.get_by_label("镜头编辑", exact=True).locator(".candidate-score")
