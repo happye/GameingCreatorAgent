@@ -23,6 +23,10 @@ export function clipFrames(clip, fps) {
 
 // Template positions are not evidence. Recompute them without mutating saved clips.
 export function positionRole(planId, index, count, role) {
+    if (planId === "live-cut") {
+        const speech = role?.endsWith("优先保留原声") ? " · 优先保留原声" : "";
+        return `实况${index + 1}${speech}`;
+    }
     if (planId === "commentary-evidence" && role?.startsWith("解说 · ")) return role;
     if (planId === "commentary-segments" || planId === "commentary-evidence") {
         if (!index) return "开场";

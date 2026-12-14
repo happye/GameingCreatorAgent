@@ -612,3 +612,49 @@ def test_commentary_chapters_follow_cut_not_original_template_positions():
     single = draft_copy(metadata, current[:1], 30, sequential_plan="commentary-segments")
     assert single["description"].endswith("00:00 开场")
     assert current[0]["role"] == "结尾"
+
+
+def test_live_cut_distinguishes_denials_from_transcripts_and_other_positive_clauses():
+    clips = list(
+        material(
+            [
+                ["加载中，没有对话"],
+                ["等待匹配，未发生战斗"],
+                ["没有对话，加载中"],
+                ["未出现加载画面"],
+                ["等待匹配，没有对话；主播欢呼"],
+                ["加载中，未发生战斗，但角色释放技能"],
+                ["黑屏，没有人说话"],
+                ["加载中，未见明显对话"],
+                ["加载中，无对白"],
+            ]
+        )
+    )
+    for i, tag in ((0, "对话"), (1, "战斗"), (3, "加载中"), (7, "对话"), (8, "对白")):
+        clips[i] = replace(clips[i], event=replace(clips[i].event, mechanic_tags=(tag,)))
+    req = brief("live_cut", duration=36)
+    transcript = TranscriptSegment(
+        "media", SourceRange(24_000_000, 26_000_000, 120_000_000), "解说"
+    )
+    selected = plan(plan_creation(req, clips, 30, transcripts={"run": (transcript,)}), "live-cut")
+    assert [row["eventId"] for row in selected["segments"]] == ["e3", "e4", "e5", "e6"]
+    # An explicit user requirement outranks automatic idle trimming.
+    requested = replace(req, mandatory_topics=("等待匹配",))
+    selected = plan(plan_creation(requested, clips, 30), "live-cut")
+    assert [row["eventId"] for row in selected["segments"]] == ["e1", "e3", "e4", "e5"]
+
+
+def test_live_cut_numbers_source_events_in_one_block_and_renumbers_legacy_chapters():
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    footage = material([["行走"], ["主播欢呼"], ["抵达"]])
+    selected = plan(plan_creation(brief("live_cut", duration=12), footage, 30), "live-cut")
+    assert [row["role"] for row in selected["segments"]] == [
+        "实况1 · 优先保留原声",
+        "实况2 · 优先保留原声",
+        "实况3",
+    ]
+    metadata = {"game": "实况样例", "contentType": "live_cut"}
+    legacy = [dict(role="实况", outputFrames=120), dict(role="实况", outputFrames=120)]
+    copy = draft_copy(metadata, legacy, 30, sequential_plan="live-cut")
+    assert copy["description"].endswith("00:00 实况1\n00:04 实况2")

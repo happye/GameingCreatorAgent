@@ -108,6 +108,22 @@ def _prefer_structure(
     return False
 
 
+def _number_segments(
+    identity: str, segments: list[dict[str, object]], segment_shots: list[int]
+) -> None:
+    if identity == "guide-steps":
+        # One step per shot; skipped shots must not leave holes in the step numbers.
+        numbers = {shot_no: n for n, shot_no in enumerate(dict.fromkeys(segment_shots), 1)}
+        for segment, shot_no in zip(segments, segment_shots, strict=True):
+            segment["role"] = f"第{numbers[shot_no]}步"
+    if identity == "live-cut":
+        # One speech block can span several source events. Number the actual
+        # output rows, not the blocks, and keep the source-audio annotation.
+        for number, segment in enumerate(segments, 1):
+            speech = " · 优先保留原声" if segment.get("role") == "优先保留原声" else ""
+            segment["role"] = f"实况{number}{speech}"
+
+
 def _plan_topic_details(
     brief: CreativeBrief,
     identity: str,
@@ -759,11 +775,7 @@ def plan_creation(
                 segment_shots.append(index)
                 position += frames
                 budget -= frames
-        if identity == "guide-steps":
-            # One step per shot; skipped shots must not leave holes in the step numbers.
-            numbers = {shot_no: n for n, shot_no in enumerate(dict.fromkeys(segment_shots), 1)}
-            for segment, shot_no in zip(segments, segment_shots, strict=True):
-                segment["role"] = f"第{numbers[shot_no]}步"
+        _number_segments(identity, segments, segment_shots)
         step_seeds = (
             {(clip.event.run_id, clip.event.event_id) for clip in ordered}
             if identity == "guide-evidence"

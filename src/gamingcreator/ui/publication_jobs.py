@@ -320,6 +320,8 @@ def draft_copy(
         stamp = _timestamp(elapsed) + " " if fps else ""
         if sequential_plan == "guide-steps":
             name = f"第{index + 1}步"
+        elif sequential_plan == "live-cut":
+            name = f"实况{index + 1}"
         elif sequential_plan == "commentary-segments":
             name = commentary_role(index, len(segments))
         if evidenced_guide:

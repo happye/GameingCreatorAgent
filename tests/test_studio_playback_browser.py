@@ -549,3 +549,14 @@ def test_commentary_template_roles_are_not_bound_to_old_source_positions(playbac
         ["开场", "解说画面", "结尾"],
         ["解说 · 环形技能、6880", "解说画面", "结尾"],
     ]
+
+
+def test_live_cut_reindexes_segments_without_losing_audio_hints(playback_page):
+    result = playback_page.evaluate(r"""async () => {
+        const {editTimeline} = await import('/studio/preview.js');
+        const clips = ['优先保留原声', '实况3', '实况1 · 优先保留原声'].map(role => ({
+            role, startUs: 0, endUs: 4000000, speed: {numerator: 1, denominator: 1},
+        }));
+        return editTimeline(clips, 30, "live-cut").map(item => item.role);
+    }""")
+    assert result == ["实况1 · 优先保留原声", "实况2", "实况3 · 优先保留原声"]

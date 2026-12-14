@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from gamingcreator.application.creation_modes import StructureAllocation
+from gamingcreator.application.observation_assertions import denied
 from gamingcreator.application.showcase_topics import topic_matches
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.models import TranscriptSegment
@@ -24,8 +25,8 @@ _IDLE = {
         r"无效操作|(?:角色|人物)原地(?:不动|无操作)|黑屏|近乎全黑|画面几乎全白|无清晰游戏内容"
     ),
 }
-_NEGATED_IDLE = re.compile(r"(?:未见|没有|没有出现|未出现|已离开|结束).{0,8}")
-_DIALOGUE = re.compile(r"说话|对话|交谈|欢呼|惊呼|大笑|主播(?:喊|笑|回应)|台词")
+_ENDED_IDLE = re.compile(r"(?:已离开|结束)(?:了)?\s*$")
+_DIALOGUE = re.compile(r"说话|对话|对白|交谈|欢呼|惊呼|大笑|主播(?:喊|笑|回应)|台词")
 _ACTION = re.compile(
     r"战斗|对战|交战|攻击命中|受击|击杀|格挡|反击|释放技能|技能释放|伤害数字|"
     r"结算|领取|掉落|拾取|拥抱|互动"
@@ -46,13 +47,28 @@ class Moment:
     key: bool
 
 
-def _idle_reason(text: str) -> str:
+def _idle_reason(facts: str, tags: set[str]) -> str:
     for label, pattern in _IDLE.items():
+        text = facts if pattern.search(facts) else "；".join(sorted(tags))
         for hit in pattern.finditer(text):
             preceding = text[max(0, hit.start() - 8) : hit.start()]
-            if not _NEGATED_IDLE.search(preceding) and not text[hit.end() :].startswith("结束"):
+            if denied(text, *hit.span()) or _ENDED_IDLE.search(preceding):
+                continue
+            if not text.startswith(("结束", "已结束"), hit.end()):
                 return label
     return ""
+
+
+def _observed(pattern: re.Pattern[str], facts: str, tags: set[str]) -> bool:
+    # Treat tags only as a fallback when the observations say nothing about this signal.
+    mentioned = False
+    for hit in pattern.finditer(facts):
+        mentioned = True
+        if not denied(facts, *hit.span()):
+            return True
+    return not mentioned and any(
+        not denied(tag, *hit.span()) for tag in tags for hit in pattern.finditer(tag)
+    )
 
 
 def _signals(
@@ -69,9 +85,9 @@ def _signals(
         and transcript.source_range.start_us < framing.end_us
         and transcript.source_range.end_us > framing.start_us
     )
-    dialogue = bool(utterances or _DIALOGUE.search(text))
-    key = dialogue or bool(_ACTION.search(text)) or any(topic_matches(text, t) for t in topics)
-    reason = "" if key else _idle_reason(text)
+    dialogue = bool(utterances) or _observed(_DIALOGUE, facts, tags)
+    key = dialogue or _observed(_ACTION, facts, tags) or any(topic_matches(text, t) for t in topics)
+    reason = "" if key else _idle_reason(facts, tags)
     travel = not key and bool(_TRAVEL.search(facts)) and tags <= _TRAVEL_TAGS
     frames = (framing.end_us - framing.start_us) * fps // 1_000_000
     repeating = bool(_CONTINUING_TRAVEL.search(facts)) and not _SCENE_CUT.search(facts)
