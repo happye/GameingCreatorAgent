@@ -18,7 +18,7 @@ import {CandidateScore, PLAN_STYLES, ProposalCard, ProposalComparison, SourcePre
 import {ProgramTrack} from "./multitrack.js";
 import {SubtitlePreview, useSubtitlePreview, WordHighlightSwitch, wordHighlightDraft, asrWordsPayload} from "./subtitles.js";
 import {OverlayPanel, OverlayPreview, overlayProblem} from "./overlays.js";
-import {matchesStructureFeedback, OUTCOME_LABELS, useStructureFeedback} from "./structure_feedback.js";
+import {feedbackNote, matchesStructureFeedback, useStructureFeedback} from "./structure_feedback.js";
 import {AdBatches, adBatchPlan} from "./ad_batches.js";
 
 const html = htm.bind(h);
@@ -1190,14 +1190,13 @@ function StructureFeedback({contentType, platform, saved, plan, job, disabled, u
         label: plan.title || plan.structure,
         source: {sourceJobId: job.jobId, sourcePlanId: plan.id, sourceReceiptSha256: job.feedbackReceiptSha256},
     });
-    const outcome = job?.creatorFeedback?.applied ? job.creatorFeedback.outcome : null;
+    const note = feedbackNote(job);
     return html`${canRecord || saved ? html`<div class="actions-row" role="group" aria-label="方案结构反馈">
         ${canRecord && html`<button class="btn ghost" type="button" disabled=${disabled} onClick=${remember}>下次优先用此结构</button>`}
         ${saved && html`<button class="btn ghost" type="button" disabled=${disabled} onClick=${() => update(null)}>清除结构偏好</button>`}
     </div>` : null}
     ${saved && html`<p class="hint" role="status">${matchesStructureFeedback(saved, contentType, platform) ? "本作品同类型方案优先" : "其他类型或平台的偏好"}：${saved.label}</p>`}
-    ${outcome && html`<p class="hint" role="status">本次推荐参考 ${outcome.observedOn} 的手录${OUTCOME_LABELS[outcome.metric]} ${(outcome.valueBps / 100).toFixed(2)}%</p>`}
-    ${job?.creatorFeedback && !job.creatorFeedback.applied && html`<p class="hint" role="status">本次素材无法使用偏好结构，已按原顺序推荐。</p>`}`;
+    ${note && html`<p class="hint" role="status">${note}</p>`}`;
 }
 
 // J1 2026-11-11: drag the selected shot's edges to trim it, as in PR/AE. Dragging moves the

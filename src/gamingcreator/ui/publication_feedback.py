@@ -227,7 +227,7 @@ def _lineage(
     if plan is None or original["projectId"] != target["projectId"]:
         raise ValueError("Plan project changed")
     return {
-        "title": pub["title"],
+        "title": profile["Fields"].get("publicationCopy", pub)["title"],
         "workId": original.get("workId"),
         "contentType": verified["brief"]["contentType"],
         "label": plan["structure"],

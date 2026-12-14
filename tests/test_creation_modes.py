@@ -516,3 +516,35 @@ def test_edit_habit_trim_suggestion_shortens_records_and_skips_when_rare():
     ]
     # edit_kinds=None keeps the pre-T9 ordering shape (no editHabits key).
     assert "editHabits" not in baseline["ordering"]
+
+
+def test_recommended_single_preview_uses_ready_creator_choice_without_overriding_explicit():
+    from gamingcreator.application.creation_feedback import CreatorStructureChoice
+
+    clips = material([["角色奔跑"], ["跳跃", "落地", "躲避"], ["结算"], ["过场"]])
+    goal = brief("highlight")
+    saved = CreatorStructureChoice("a" * 32, "chronological", "b" * 64)
+
+    def create(template, choice=saved):
+        return plan_creation(goal, clips, 30, template=template, creator_feedback=choice)
+
+    default = create("recommended", None)
+    assert default["plans"][0]["id"] != saved.source_plan_id
+    preferred = create("recommended")
+    (selected,) = preferred["plans"]
+    assert selected["id"] == "chronological" and selected["rankedByCreatorFeedback"]
+    assert preferred["ordering"]["creatorFeedback"] == {**saved.to_json(), "applied": True}
+    assert preferred["selectedTemplate"] == "recommended"
+    explicit = create("hook-first")
+    (hook,) = explicit["plans"]
+    assert hook["id"] == "hook-first" and not explicit["ordering"]["creatorFeedback"]["applied"]
+    saved_hook = replace(saved, source_plan_id="hook-first")
+    using_hook = create("recommended", saved_hook)
+    assert using_hook["plans"][0]["segments"] == hook["segments"]
+    assert using_hook["ordering"]["creatorFeedback"]["applied"] is True
+    fallback = create("recommended", replace(saved, source_plan_id="unsupported"))
+    assert fallback["plans"] == default["plans"]
+    assert fallback["ordering"]["creatorFeedback"]["applied"] is False
+    short = plan_creation(goal, clips[:1], 30, template="recommended", creator_feedback=saved)
+    assert short["plans"] == plan_creation(goal, clips[:1], 30, template="recommended")["plans"]
+    assert short["ordering"]["creatorFeedback"]["applied"] is False

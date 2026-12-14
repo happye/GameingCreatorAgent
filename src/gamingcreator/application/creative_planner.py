@@ -564,14 +564,26 @@ def _recommendations(
 
 
 def _templates_for_selection(
-    recommended: list[PlanTemplate], generic: list[PlanTemplate], template: str | None
+    recommended: list[PlanTemplate],
+    generic: list[PlanTemplate],
+    template: str | None,
+    feedback: CreatorStructureChoice | None,
 ) -> list[PlanTemplate]:
+    choices = [*recommended, *generic]
     if template is None:
-        return [*recommended, *generic]
-    if template == "recommended" and recommended:
-        return recommended[:1]
-    selected = "chronological" if template == "recommended" else template
-    matches = [item for item in [*recommended, *generic] if item[0] == selected]
+        return choices
+    if template == "recommended":
+        # Keep the mode default as a fallback until we know that the chosen
+        # structure is usable with these clips. Never override an explicit style.
+        fallback = (
+            recommended[0]
+            if recommended
+            else next(item for item in generic if item[0] == "chronological")
+        )
+        if feedback and feedback.source_plan_id != fallback[0]:
+            return [fallback, *(item for item in choices if item[0] == feedback.source_plan_id)]
+        return [fallback]
+    matches = [item for item in choices if item[0] == template]
     if not matches:
         raise ValueError("当前素材不足以生成所选结构，请补充素材或换一种结构。")
     return matches
@@ -643,7 +655,16 @@ def plan_creation(
     )
     generic: list[PlanTemplate] = [
         ("chronological", "按来源顺序展开", picked, None, None),
-        _hook_template(picked, generic_total, template == "hook-first"),
+        _hook_template(
+            picked,
+            generic_total,
+            template == "hook-first"
+            or (
+                template == "recommended"
+                and creator_feedback is not None
+                and creator_feedback.source_plan_id == "hook-first"
+            ),
+        ),
         ("reverse", "倒序逐条回顾", list(reversed(picked)), None, None),
     ]
     habits = {
@@ -669,7 +690,7 @@ def plan_creation(
     )
     plans: list[dict[str, object]] = []
     for identity, description, ordered, roles, weights in _templates_for_selection(
-        recommended, generic, template
+        recommended, generic, template, creator_feedback
     ):
         plan_scores = generic_scores if identity in template_order else scores
         layout = layouts.get(identity)
@@ -790,7 +811,7 @@ def plan_creation(
             }
         )
     applied_feedback = _prefer_structure(plans, creator_feedback)
-    kept = unique_rule_plans(plans)
+    kept = unique_rule_plans(plans) if template is None else plans[:1]
     reason = candidate_count_reason(kept, distinct_source_intervals(eligible))
     return {
         "schemaVersion": "creation-plan-v1",

@@ -1,3 +1,4 @@
+import {feedbackNote} from "./structure_feedback.js";
 import {CampaignMemo} from "./activity.js";
 import {h} from "../vendor/preact.module.js";
 import {useState} from "../vendor/hooks.module.js";
@@ -98,6 +99,7 @@ export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, on
     const {rows, total, sources} = previewStats(plan, job.fps);
     return html`<article class="field" aria-label="待选方案" data-plan-id=${plan.id}>
         <strong>${title(plan)}</strong>
+        ${job.creatorFeedback && html`<p class="hint" role="status">${feedbackNote(job)}</p>`}
         <${CampaignMemo} notes=${job.campaignNotes} />
         <p>${total} 秒 · ${rows.length} 段 · ${sources} 个录像</p>
         <p>画面按下列顺序裁接。保留原声，配乐、旁白和叠加视频待添加。文案是每段的描述草稿。</p>

@@ -103,7 +103,28 @@ def test_platform_copy_controls_zip_preflight_and_reopen(rendered, monkeypatch):
     archive_path = reopened.package_file(job, "package.zip").path
     with zipfile.ZipFile(archive_path) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
+    from gamingcreator.ui import publication_feedback
+
     assert files["title.txt"].decode() == copy["title"]
+    scope = {
+        "projectId": "artifacts/project",
+        "publicationJobId": pub_id,
+        "packageJobId": job,
+        "packageVideoSha256": package["artifacts"]["video.mp4"]["sha256"],
+    }
+    publication_feedback.record(
+        reopened,
+        {
+            **scope,
+            "source": "test",
+            "observedOn": "2026-12-14",
+            "postUrl": None,
+            "metrics": {"completionBps": 0, "ctrBps": None, "retention3sBps": None},
+        },
+    )
+    (row,) = publication_feedback.compare(reopened, {**scope, "metric": "completionBps"})["rows"]
+    assert row["title"] == copy["title"] != snapshot["title"]
+    assert row["metrics"]["completionBps"] == 0 and row["choice"] is None
     assert files["description.txt"].decode() == copy["description"]
     assert json.loads(files["tags.json"]) == copy["tags"]
     with zipfile.ZipFile(archive_path, "w") as archive:
