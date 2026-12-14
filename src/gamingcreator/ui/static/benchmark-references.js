@@ -49,7 +49,7 @@
         return result;
     }
     function notify(message) { byId("status").textContent = message; }
-    function edited() { revision += 1; notify("标注已修改，请下载保存。"); }
+    function edited() { revision += 1; showPending(); drafts.save(); notify("标注已修改，请下载保存。"); }
     function text(value) { return typeof value === "string" && value.trim() && value.length <= 16384; }
     function selectedMedia(index = queryIndex) { return context.media.find((row) => row.id === record.plan.queries[index].sourceId); }
     function seconds(microseconds) { return (microseconds / 1000000).toFixed(6); }
@@ -297,6 +297,75 @@
             card.append(title, ranges, reason, remove); list.append(card);
         }
     }
+    const fieldIds = ["start-seconds", "end-seconds", "event-id", "event-group", "reason"];
+    const emptyFields = () => record.plan.queries.map(() => fieldIds.map(() => ""));
+    let fields = emptyFields();
+    function pending(index) {
+        const [start, end, name, group, reason] = fields[index].map(value => value.trim());
+        if (!start && !end && !name && !group && !reason) return false;
+        try {
+            const a = timeInput(start), b = timeInput(end);
+            return !record.plan.queries[index].referenceEvents.some(event =>
+                event.humanEventId === name && event.independenceGroup === group && event.reason === reason
+                && event.usableRanges.some(range => range.startUs === a && range.endUs === b));
+        } catch { return true; }
+    }
+    function showPending() {
+        const indices = [];
+        for (let i = 0; i < fields.length; i++) {
+            const option = byId("query-select").options[i];
+            if (!option) continue;
+            const incomplete = pending(i);
+            if (incomplete) indices.push(i + 1);
+            const label = (incomplete ? "待登记 · " : "") + option.dataset.label;
+            if (option.textContent !== label) option.textContent = label;
+        }
+        const note = indices.length ? `第 ${indices.join("、")} 题有未登记的输入，下载只包含已登记区间。` : "";
+        byId("pending-reference").textContent = note;
+        return note;
+    }
+    function fillFields() {
+        fieldIds.forEach((id, i) => { byId(id).value = fields[queryIndex][i]; });
+        acknowledgedOverlap = null;
+        showPending();
+    }
+    function fieldEdited() {
+        fields[queryIndex] = fieldIds.map(id => byId(id).value);
+        acknowledgedOverlap = null;
+        revision++;
+        showPending();
+        drafts.save();
+    }
+    function restoreReferenceDraft(draft) {
+        const proposed = structuredClone(source.template);
+        if (!Number.isInteger(draft.index) || !proposed.plan.queries[draft.index]
+            || typeof draft.label !== "string" || typeof draft.names !== "string"
+            || !Array.isArray(draft.events) || draft.events.length !== proposed.plan.queries.length
+            || !Array.isArray(draft.fields) || draft.fields.length !== proposed.plan.queries.length
+            || !draft.fields.every(row => Array.isArray(row) && row.length === fieldIds.length
+                && row.every(value => typeof value === "string"))) throw new Error("草稿中的查询或输入不完整。");
+        proposed.plan.queries.forEach((query, i) => { query.referenceEvents = draft.events[i]; });
+        proposed.plan.humanReferences = {confirmed: false, reviewed: false, annotators: []};
+        proposed.plan.labelVersion = null;
+        record = validate(proposed);
+        fields = draft.fields;
+        fillMetadata();
+        byId("label-version").value = draft.label;
+        byId("annotators").value = draft.names;
+        readMetadata();
+        byId("query-select").value = String(draft.index);
+        switchQuery();
+        notify("本机草稿已恢复。请核对待登记区间和原片时间，再确认、复核和下载。");
+    }
+    const drafts = attachLocalDraft({
+        draftKey: "gc-references-v1:" + source.draftId, id: source.draftId,
+        dirty: () => revision > 1,
+        snapshot: () => ({
+            index: queryIndex, fields, label: byId("label-version").value, names: byId("annotators").value,
+            events: record.plan.queries.map(query => query.referenceEvents)
+        }),
+        restore: restoreReferenceDraft
+    });
     function switchQuery() {
         queryIndex = Number(byId("query-select").value); revision += 1;
         video.pause();
@@ -305,7 +374,7 @@
         video.src = media.videoUrl;
         byId("query-info").textContent = `${query.text} · ${media.path.split(/[\\/]/).pop()} · ${seconds(media.durationUs)} 秒`;
         byId("add-reference").disabled = query.kind === "negative";
-        for (const id of ["start-seconds", "end-seconds", "event-id", "event-group", "reason"]) byId(id).value = "";
+        fillFields();
         acknowledgedOverlap = null;
         renderClockState();
         renderReferences();
@@ -343,11 +412,16 @@
         notify("原片无法播放；请检查原文件和浏览器编码支持，已填标注保留。");
     });
     for (const [index, query] of record.plan.queries.entries()) {
-        const option = document.createElement("option"); option.value = String(index); option.textContent = `${query.text} · ${selectedMedia(index).path.split(/[\\/]/).pop()}`; byId("query-select").append(option);
+        const option = document.createElement("option"); option.value = String(index); option.textContent = `${query.text} · ${selectedMedia(index).path.split(/[\\/]/).pop()}`; option.dataset.label = option.textContent; byId("query-select").append(option);
     }
-    byId("query-select").addEventListener("change", switchQuery);
+    byId("query-select").addEventListener("change", () => { switchQuery(); drafts.save(); });
     for (const id of ["label-version", "annotators", "confirmed", "reviewed"]) byId(id).addEventListener("input", () => { readMetadata(); edited(); });
-    for (const id of ["start-seconds", "end-seconds", "event-id", "event-group", "reason"]) byId(id).addEventListener("input", () => { revision += 1; acknowledgedOverlap = null; });
+    for (const id of fieldIds) byId(id).addEventListener("input", fieldEdited);
+    byId("clear-fields").onclick = () => {
+        fields[queryIndex] = fieldIds.map(() => "");
+        fillFields(); fieldEdited();
+        notify("已清空当前输入，已登记的区间仍保留。");
+    };
     for (const [button, field] of [["capture-start", "start-seconds"], ["capture-end", "end-seconds"]]) byId(button).addEventListener("click", () => {
         const media = selectedMedia();
         if (session.status !== "ready" || !session.clock || session.generation !== loadGeneration || session.url !== media.videoUrl) return notify(unavailableText(session));
@@ -358,7 +432,7 @@
         if (verdict !== null) { markUnavailable(verdict); return notify(unavailableText(session)); }
         const sourcePosition = SourceClock.captureSourceUs(session.clock, video.currentTime);
         if (sourcePosition === null) return notify("当前位置没有可核对的原片画面，请移到有画面的位置，或手填规范源时间。");
-        byId(field).value = seconds(sourcePosition); revision += 1; notify("已把当前位置换算为规范源时间；保存前请核对完整动作与区间。");
+        byId(field).value = seconds(sourcePosition); fieldEdited(); notify("已把当前位置换算为规范源时间；保存前请核对完整动作与区间。");
     });
     byId("add-reference").addEventListener("click", () => {
         try {
@@ -416,7 +490,7 @@
             readMetadata(); validate(record);
             const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + "\n"], { type: "application/json" }));
             const link = document.createElement("a"); link.href = url; link.download = "原片标注记录.json"; document.body.append(link); link.click(); link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已下载标注记录；计划仍待核对和冻结，验收尚未通过。");
+            setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已下载标注记录；计划仍待核对和冻结，验收尚未通过。" + showPending());
         } catch (error) { notify(error.message); }
     });
     byId("load-record").addEventListener("change", async () => {
@@ -426,7 +500,11 @@
             if (file.size > 1049600) throw new Error("标注记录过大。");
             const proposed = validate(JSON.parse((await file.text()).replace(/^\uFEFF/, "")));
             if (revision !== expectedRevision || byId("load-record").files[0] !== file) return notify("载入期间标注已变化，保留当前内容；请重新选择记录。");
-            record = proposed; revision += 1; acknowledgedOverlap = null; fillMetadata(); renderReferences(); notify("已有标注已载入；请继续核对原片并下载保存。");
+            if (fields.some((_, i) => pending(i)) && !confirm("载入会清空各题还未登记的输入，继续吗？")) {
+                byId("load-record").value = "";
+                return notify("已取消载入，保留当前输入。");
+            }
+            drafts.pause(); record = proposed; revision += 1; fields = emptyFields(); fillFields(); fillMetadata(); renderReferences(); notify("已有标注已载入；请继续核对原片并下载保存。");
         } catch (error) { notify(`${error.message} 当前标注保持。`); }
     });
     fillMetadata(); switchQuery();

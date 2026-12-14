@@ -258,3 +258,72 @@ def test_progress_coverage_overlap_warning_and_keyboard_keep_the_record_format(r
             assert not errors
         finally:
             browser.close()
+
+
+def test_reference_draft_preserves_each_query_without_restoring_signoff(reference_page):
+    playwright = pytest.importorskip("playwright.sync_api")
+    path, context, _, assets = reference_page
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 390, "height": 844}, accept_downloads=True)
+        page.goto(path.as_uri())
+        expect = playwright.expect
+        query = page.locator("#query-select")
+        page.locator("#label-version").fill("标注一")
+        page.locator("#annotators").fill("测试人")
+        page.locator("#start-seconds").fill("0.1")
+        page.locator("#end-seconds").fill("0.45")
+        page.locator("#event-id").fill("动作一")
+        page.locator("#event-group").fill("第一组")
+        page.locator("#reason").fill("完整动作")
+        page.locator("#add-reference").click()
+        expect(page.locator(".slot")).to_have_count(1)
+        expect(page.locator("#pending-reference")).to_be_empty()
+        page.locator("#start-seconds").fill("0.750000")
+        page.locator("#end-seconds").fill("1.")
+        query.select_option("1")
+        expect(page.locator("#reason")).to_have_value("")
+        page.locator("#reason").fill("第二题待核对")
+        query.select_option("0")
+        expect(page.locator("#end-seconds")).to_have_value("1.")
+        expect(page.locator("#reason")).to_have_value("完整动作")
+        assert page.evaluate("localStorage.length") == 0
+        page.locator("#save-draft").click()
+        query.select_option("1")
+        page.locator("#confirmed").check()
+        page.locator("#reviewed").check()
+        expect(page.locator("#capture-start")).to_be_enabled(timeout=15000)
+        page.locator("#capture-start").click()
+        captured = page.locator("#start-seconds").input_value()
+        assert captured
+        page.reload()
+        expect(page.locator("#reason")).to_have_value("")
+        page.locator("#resume-draft").click()
+        expect(query).to_have_value("1")
+        expect(page.locator("#start-seconds")).to_have_value(captured)
+        expect(page.locator("#reason")).to_have_value("第二题待核对")
+        expect(page.locator("#confirmed")).not_to_be_checked()
+        expect(page.locator("#reviewed")).not_to_be_checked()
+        expect(page.locator("#pending-reference")).to_contain_text("1、2")
+        page.locator("#clear-fields").click()
+        expect(page.locator("#reason")).to_have_value("")
+        query.select_option("0")
+        expect(page.locator("#event-id")).to_have_value("动作一")
+        expect(page.locator("#end-seconds")).to_have_value("1.")
+        with page.expect_download() as downloaded:
+            page.locator("#download-record").click()
+        saved = Path(downloaded.value.path()).read_bytes()
+        plan = validate_reference_record(saved, context, assets)["plan"]
+        assert not plan["humanReferences"]["confirmed"] and not plan["humanReferences"]["reviewed"]
+        assert plan["queries"][0]["referenceEvents"][0]["usableRanges"] == [
+            {"startUs": 100000, "endUs": 450000}
+        ]
+        assert not plan["queries"][1]["referenceEvents"]
+        expect(page.locator("#status")).to_contain_text("未登记")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.locator("#load-record").set_input_files(
+            {"name": "saved.json", "mimeType": "application/json", "buffer": saved}
+        )
+        expect(page.locator("#status")).to_contain_text("取消载入")
+        expect(page.locator("#end-seconds")).to_have_value("1.")
+        browser.close()

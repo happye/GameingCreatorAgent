@@ -74,6 +74,16 @@ def test_workspace_flow_forms_playback_download_import_and_reload(tmp_path, requ
                 .evaluate("video => video.currentSrc")
                 .startswith(base + "/api/benchmark-source?")
             )
+            editor.locator("#reason").fill("暂存，尚未登记")
+            editor.locator("#save-draft").click()
+            editor.close()
+            with page.expect_popup() as reopened:
+                link.click()
+            editor = reopened.value
+            editor.on("pageerror", lambda error: errors.append(str(error)))
+            playwright.expect(editor.locator("#reason")).to_have_value("")
+            editor.locator("#resume-draft").click()
+            playwright.expect(editor.locator("#reason")).to_have_value("暂存，尚未登记")
             with editor.expect_download() as pending:
                 editor.locator("#download-record").click()
             data = Path(pending.value.path()).read_bytes()

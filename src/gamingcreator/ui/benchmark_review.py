@@ -24,6 +24,19 @@ video{display:block;max-width:100%;width:640px;max-height:min(32vh,320px);backgr
 """
 
 
+DRAFT_CONTROLS = """<div class="review-nav"><button id="save-draft" type="button">保存本机草稿并开启自动保存</button>
+<button id="resume-draft" type="button" hidden>恢复本机草稿</button>
+<button id="clear-draft" type="button" hidden>删除本机草稿</button></div>
+<p id="draft-note" role="status">尚未开启自动保存。</p>
+"""
+
+
+def draft_script() -> str:
+    return (
+        files("gamingcreator.ui").joinpath("static/benchmark-draft.js").read_text(encoding="utf-8")
+    )
+
+
 def render_benchmark_review(
     context: dict[str, object],
     template: dict[str, object],
@@ -57,29 +70,31 @@ def render_benchmark_review(
         + "'),c=>c.charCodeAt(0))));\n"
         + clock
         + "\n"
+        + draft_script()
+        + "\n"
         + asset
     )
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii")
     media_policy = "'self'" if media_urls is not None else "file: blob:"
     policy = f"default-src 'none'; media-src {media_policy}; style-src 'unsafe-inline'; script-src 'sha256-{digest}'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-    body = """<header><h1>检索候选 · 人工判分</h1>
+    body = (
+        """<header><h1>检索候选 · 人工判分</h1>
 <p>按原排名核对十个固定位置。缺位和已知重复保留，不能用后面的结果补位；相同真实动作可映射到同一独立事件。</p>
 <p class="notice">所有评分先留空。模型描述只供对照，请回看原片；下载或选择评分不会自动通过检索验收。没有事前人工参考时，可记录0/1或暂不判分，2/3需要对应的冻结独立事件。</p>
 <p>评审在本机进行。正式提交前请下载记录。导入工具会重新核对原录像、固定结果和冻结依据，再生成评测文件。</p>
 <div class="fields"><label>日期<input id="recordedOn" type="date"></label><label>填写人<input id="reviewer" type="text" autocomplete="off"></label></div>
 <label><input id="reviewed" type="checkbox"> 本次候选记录已由人复核</label>
 <p>可选保存本机草稿，包含日期、填写人、评分、事件选择和备注。共用电脑请在离开前删除草稿。复核勾选不保存。</p>
-<div class="review-nav"><button id="save-draft" type="button">保存本机草稿并开启自动保存</button>
-<button id="resume-draft" type="button" hidden>恢复本机草稿</button>
-<button id="clear-draft" type="button" hidden>删除本机草稿</button></div>
-<p id="draft-note" role="status">尚未开启自动保存。</p>
-<label>继续填写已有记录<input id="load-record" type="file" accept=".json,application/json"></label>
+"""
+        + DRAFT_CONTROLS
+        + """<label>继续填写已有记录<input id="load-record" type="file" accept=".json,application/json"></label>
 <button id="download-record" type="button">下载当前记录</button><p id="status" role="status" aria-live="polite">尚未填写评分。</p></header>
 <div class="review-nav jump"><span id="review-progress"></span>
 <button id="next-pending" type="button">下一待评项</button>
 <a href="#download-record">回到下载区</a><a href="#draft-note" id="draft-warning" hidden>草稿未同步</a>
 <strong id="current-query">选择候选后显示查询和位置</strong></div><div class="player"><video id="source-video" controls preload="none"></video><p id="clock-state">正在核对这段原片的浏览器时钟；核对完成前不能自动播放。</p><p id="play-state">选择“播放此区间”回看原片。</p><a id="open-source" hidden>打开本机原片</a></div>
 <div id="queries"></div>"""
+    )
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         + '<meta http-equiv="Content-Security-Policy" content="'
