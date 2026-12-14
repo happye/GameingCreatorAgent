@@ -364,9 +364,18 @@ function refreshTallies() {
 const scorable = [];
 context.queries.forEach(query => query.slots.forEach(slot => { const input = controls.get(`${query.queryId}:${slot.slot}`); if (input) scorable.push({query, slot, input}); }));
 let currentSlot = -1;
+function sizeJumpBar() {
+  document.documentElement.style.setProperty("--jump-height", document.querySelector(".jump").offsetHeight + "px");
+}
+sizeJumpBar();
+window.addEventListener("resize", sizeJumpBar);
 document.addEventListener("focusin", event => {
   const index = scorable.findIndex(entry => entry.input.card.contains(event.target));
-  if (index >= 0) currentSlot = index;
+  if (index >= 0) {
+    currentSlot = index;
+    const current = document.getElementById("current-query");
+    current.title = current.textContent = `第${scorable[index].slot.slot}位 · ${scorable[index].query.text}`;
+  }
 });
 document.addEventListener("keydown", event => {
   if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
@@ -378,7 +387,7 @@ document.addEventListener("keydown", event => {
   if (event.code === "KeyJ" || event.code === "KeyK") {
     currentSlot = Math.max(0, Math.min(scorable.length - 1, currentSlot + (event.code === "KeyK" ? 1 : -1)));
     const entry = scorable[currentSlot];
-    entry.input.grade.focus(); entry.input.card.scrollIntoView({block: "center"});
+    focusField(entry.input.grade);
   } else if (event.code === "KeyP" && currentSlot >= 0) {
     const entry = scorable[currentSlot];
     play(context.media.find(row => row.runId === entry.query.runId), entry.slot, entry.query);
@@ -387,7 +396,120 @@ document.addEventListener("keydown", event => {
 });
 refreshClockState();
 refreshTallies();
-document.addEventListener("input", () => { editRevision++; refreshTallies(); });
+// A draft can contain half-finished inputs. It is never a review record or a sign-off.
+const draftKey = "gc-review-v1:" + source.draftId;
+const saveDraft = document.getElementById("save-draft");
+const resumeDraft = document.getElementById("resume-draft");
+const clearDraft = document.getElementById("clear-draft");
+const draftNote = document.getElementById("draft-note");
+const pendingButton = document.getElementById("next-pending");
+const progress = document.getElementById("review-progress");
+let lastDraft = null, saving = false;
+function pendingField({input}) {
+  if (!input.grade.value) return input.grade;
+  if (Number(input.grade.value) >= 2 && !input.human.value) return input.human;
+  if (!input.reason.value.trim() || Array.from(input.reason.value).length > 4096) return input.reason;
+  return null;
+}
+function updateProgress() {
+  const pending = scorable.filter(pendingField).length;
+  progress.textContent = scorable.length ? `已填齐 ${scorable.length - pending} / ${scorable.length} 位` : "没有可判分的候选";
+  pendingButton.disabled = !pending;
+}
+function focusField(field) {
+  field.focus({preventScroll: true});
+  const bar = document.querySelector(".player");
+  const top = document.querySelector(".jump").offsetHeight + (getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0);
+  window.scrollBy(0, field.getBoundingClientRect().top - top - 50);
+}
+pendingButton.addEventListener("click", () => {
+  for (let step = 1; step <= scorable.length; step++) {
+    const index = (currentSlot + step) % scorable.length;
+    const field = pendingField(scorable[index]);
+    if (!field) continue;
+    focusField(field);
+    return;
+  }
+});
+function draftButtons() {
+  document.getElementById("draft-warning").hidden = true;
+  saveDraft.hidden = saving || lastDraft !== null;
+  resumeDraft.hidden = saving || lastDraft === null;
+  clearDraft.hidden = lastDraft === null;
+}
+function draftError(message) {
+  saving = false;
+  draftButtons();
+  document.getElementById("draft-warning").hidden = false;
+  draftNote.textContent = message + " 当前输入已保留，请及时下载记录。";
+}
+function unchangedStorage() {
+  if (localStorage.getItem(draftKey) !== lastDraft) fail("其他窗口已更改草稿，请重新打开后核对。");
+}
+function persistDraft() {
+  if (!saving) return;
+  try {
+    unchangedStorage();
+    const raw = JSON.stringify({
+      id: source.draftId, date: document.getElementById("recordedOn").value,
+      reviewer: document.getElementById("reviewer").value,
+      rows: scorable.map(({input}) => [input.grade.value, input.human.value, input.reason.value])
+    });
+    if (new TextEncoder().encode(raw).length > 4194304) fail("草稿超过 4 MiB。");
+    localStorage.setItem(draftKey, raw);
+    lastDraft = raw;
+    draftButtons();
+    draftNote.textContent = "已存本机，继续填写会自动保存。重新打开后请手动恢复。";
+  } catch (error) { draftError("草稿未保存。" + error.message); }
+}
+function validDraftRow(row, index) {
+  if (!Array.isArray(row) || row.length !== 3 || !row.every(value => typeof value === "string")) return false;
+  const {grade, human} = scorable[index].input;
+  return [grade, human].every((field, i) => Array.from(field.options).some(opt => !opt.disabled && opt.value === row[i]));
+}
+saveDraft.onclick = () => { saving = true; persistDraft(); };
+resumeDraft.onclick = () => {
+  try {
+    unchangedStorage();
+    const draft = JSON.parse(lastDraft);
+    if (draft?.id !== source.draftId || typeof draft.date !== "string" || typeof draft.reviewer !== "string"
+      || !Array.isArray(draft.rows) || draft.rows.length !== scorable.length || !draft.rows.every(validDraftRow))
+      fail("草稿与本次评审不符或内容损坏。");
+    if (editRevision && !confirm("恢复会覆盖当前填写内容，继续吗？")) return;
+    document.getElementById("recordedOn").value = draft.date;
+    document.getElementById("reviewer").value = draft.reviewer;
+    document.getElementById("reviewed").checked = false;
+    scorable.forEach(({input}, index) => {
+      [input.grade.value, input.human.value, input.reason.value] = draft.rows[index];
+    });
+    editRevision++;
+    currentSlot = -1; document.getElementById("current-query").textContent = "选择候选后显示查询和位置";
+    refreshTallies(); updateProgress();
+    saving = true; draftButtons();
+    draftNote.textContent = "已恢复并继续自动保存。请重新核对后亲自勾选复核。";
+  } catch (error) { draftError("无法恢复。" + error.message); }
+};
+clearDraft.onclick = () => {
+  if (!confirm("删除此浏览器中的本次草稿并停止自动保存？页面现有输入会保留。")) return;
+  try {
+    unchangedStorage();
+    localStorage.removeItem(draftKey);
+    lastDraft = null; saving = false; draftButtons();
+    draftNote.textContent = "本机草稿已删除，当前填写内容仍保留。";
+  } catch (error) { draftError("未能删除草稿。" + error.message); }
+};
+updateProgress();
+try {
+  lastDraft = localStorage.getItem(draftKey);
+  draftButtons();
+  if (lastDraft !== null) draftNote.textContent = "本次固定结果有本机草稿，未自动填入。";
+} catch { draftError("此浏览器无法访问本机草稿。"); }
+
+document.addEventListener("input", event => {
+  if (event.target.id === "load-record") return;
+  editRevision++; refreshTallies(); updateProgress();
+  if (event.target.id !== "reviewed") persistDraft();
+});
 document.addEventListener("change", refreshTallies);
 document.getElementById("reviewed").addEventListener("change", () => { editRevision++; });
 function collect() {
@@ -429,6 +551,11 @@ document.getElementById("load-record").addEventListener("change", async event =>
       input.grade.value = row.grade === null ? "" : String(row.grade); input.human.value = row.humanEventId || ""; input.reason.value = row.reason || "";
     }));
     refreshTallies();
+    if (saving) {
+      saving = false; draftButtons();
+      draftNote.textContent = "已暂停自动保存，导入文件不会覆盖本机草稿。";
+    }
+    currentSlot = -1; document.getElementById("current-query").textContent = "选择候选后显示查询和位置"; updateProgress();
     editRevision++; status.textContent = "记录已载入，可以继续填写；没有新增验收结论。";
   } catch (error) { status.textContent = "无法载入：" + error.message; }
   finally { if (token === loadRevision) event.target.value = ""; }

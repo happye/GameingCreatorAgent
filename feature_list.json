@@ -671,6 +671,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14 · 第七步支持主动保存、恢复未填齐的本机草稿和待评项定位。下载沿用原记录校验，恢复不代签复核。见 tests/test_benchmark_review_aids_browser.py。",
                 "2026-12-14 · 日常回看同序恢复、异版隔离、重复判定和漏检下载见 tests/test_studio_sentence_search_browser.py。tests/test_studio_time_location_browser.py 覆盖所选缺口版本、两页草稿冲突、批量时间参考对照、独立区间匹配、缺口排除及原片回看。开发样本未进入正式人评。",
                 "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
                 "src/gamingcreator/ui/static/video-retrieval-acceptance.html"

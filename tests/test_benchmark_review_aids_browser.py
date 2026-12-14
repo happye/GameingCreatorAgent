@@ -97,11 +97,17 @@ def test_live_tally_matches_step_eight_scoring_and_never_prefills(tmp_path, widt
             page.keyboard.press("p")
             playwright.expect(page.locator("#play-state")).not_to_have_text(initial)
             playwright.expect(page.locator("#play-state")).to_contain_text("原片")
+            # An explicit record import must not silently overwrite an unfinished draft.
+            page.locator("#save-draft").click()
+            page.locator("textarea").first.fill("导入前的本机草稿")
+            previous = page.evaluate("localStorage.getItem(localStorage.key(0))")
             # Reloading the saved record restores the same counts.
             page.locator("#load-record").set_input_files(
                 {"name": "saved.json", "mimeType": "application/json", "buffer": saved}
             )
             playwright.expect(page.locator("#status")).to_contain_text("已载入")
+            playwright.expect(page.locator("#draft-note")).to_contain_text("已暂停自动保存")
+            assert page.evaluate("localStorage.getItem(localStorage.key(0))") == previous
             assert tally.evaluate("node => ({...node.dataset})") == shown
             # Typing in the reason box never moves between positions.
             page.locator('.slot[data-slot="1"] [data-field="reason"]').press("k")
@@ -129,3 +135,63 @@ def test_live_tally_matches_step_eight_scoring_and_never_prefills(tmp_path, widt
     assert int(shown["unjudged"]) == scored["unjudgedSlots"] == 3
     assert int(shown["missing"]) == scored["missingSlots"] == 0
     assert json.loads(json.dumps(record))["queries"][0]["slots"][1]["grade"] is None
+
+
+def test_draft_resume_and_pending_fields_do_not_sign_off_or_cross_attempts(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    context, template = build(review_fixture(tmp_path, 3))
+    path = tmp_path / "review.html"
+    original = render_benchmark_review(context, template)
+    path.write_text(original, encoding="utf-8")
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(path.as_uri())
+        expect = playwright.expect
+        one = page.locator('.slot[data-slot="1"]').first
+        three = page.locator('.slot[data-slot="3"]').first
+        grade = one.locator('[data-field="grade"]')
+        grade.select_option("2")
+        assert page.evaluate("localStorage.length") == 0
+        page.locator("#save-draft").click()
+        page.locator("#reviewer").fill("测试人")
+        page.locator("#reviewed").check()
+        one.locator("textarea").fill("尚未选择独立事件")
+        page.reload()
+        expect(grade).to_have_value("")
+        page.locator("#resume-draft").click()
+        expect(grade).to_have_value("2")
+        expect(one.locator("textarea")).to_have_value("尚未选择独立事件")
+        expect(page.locator("#reviewer")).to_have_value("测试人")
+        expect(page.locator("#reviewed")).not_to_be_checked()
+        page.locator("#download-record").click()
+        expect(page.locator("#status")).to_contain_text("日期")
+        jump = page.locator("#next-pending")
+        jump.click()
+        event = one.locator('[data-field="humanEventId"]')
+        expect(event).to_be_focused()
+        event.select_option("human-0")
+        jump.click()
+        expect(three.locator('[data-field="grade"]')).to_be_focused()
+        three.locator('[data-field="grade"]').select_option("0")
+        jump.click()
+        expect(three.locator("textarea")).to_be_focused()
+        three.locator("textarea").fill("无关")
+        expect(jump).to_be_disabled()
+        expect(page.locator("#review-progress")).to_have_text("已填齐 2 / 2 位")
+        other = render_benchmark_review(context, {**template, "basisSha256": "0" * 64})
+        path.write_text(other, encoding="utf-8")
+        page.reload()
+        expect(page.locator("#resume-draft")).to_be_hidden()
+        expect(grade).to_have_value("")
+        path.write_text(original, encoding="utf-8")
+        page.reload()
+        page.locator("#resume-draft").click()
+        expect(jump).to_be_disabled()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#clear-draft").click()
+        expect(grade).to_have_value("2")
+        page.reload()
+        expect(grade).to_have_value("")
+        expect(page.locator("#resume-draft")).to_be_hidden()
+        browser.close()

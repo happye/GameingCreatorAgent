@@ -129,6 +129,33 @@ def test_workspace_flow_forms_playback_download_import_and_reload(tmp_path, requ
             browser.close()
 
 
+def _check_http_review_draft(page, expect):
+    page.locator("#save-draft").click()
+    page.locator("[data-field=grade]").first.select_option("1")
+    second = page.context.new_page()
+    second.goto(page.url)
+    second.locator("#resume-draft").click()
+    expect(second.locator("[data-field=grade]").first).to_have_value("1")
+    second.locator("#next-pending").click()
+    expect(second.locator("#current-query")).to_contain_text("第1位")
+    second.locator("textarea").first.fill("新窗口继续填写")
+    page.locator("textarea").first.fill("旧窗口的修改")
+    expect(page.locator("#draft-note")).to_contain_text("其他窗口")
+    expect(page.locator("#draft-warning")).to_be_visible()
+    expect(page.locator("textarea").first).to_have_value("旧窗口的修改")
+    second.reload()
+    second.locator("#resume-draft").click()
+    expect(second.locator("textarea").first).to_have_value("新窗口继续填写")
+    second.close()
+    page.add_init_script("Storage.prototype.getItem = () => { throw new Error('denied'); }")
+    page.reload()
+    expect(page.locator("#draft-note")).to_contain_text("无法访问")
+    page.locator("[data-field=grade]").first.select_option("0")
+    page.locator("#save-draft").click()
+    expect(page.locator("#draft-note")).to_contain_text("草稿未保存")
+    expect(page.locator("[data-field=grade]").first).to_have_value("0")
+
+
 def test_http_candidate_relative_url_seeks_plays_and_pauses_at_original_end(
     tmp_path, request, monkeypatch
 ):
@@ -175,7 +202,7 @@ def test_http_candidate_relative_url_seeks_plays_and_pauses_at_original_end(
     with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True)
         try:
-            page = browser.new_page()
+            page = browser.new_context().new_page()
             page.goto(
                 base
                 + "/api/benchmark-file?"
@@ -197,6 +224,7 @@ def test_http_candidate_relative_url_seeks_plays_and_pauses_at_original_end(
             )
             assert page.locator("video").evaluate("video=>video.currentTime") < end + 0.6
             assert page.locator("[data-field=grade]").first.input_value() == ""
+            _check_http_review_draft(page, playwright.expect)
         finally:
             browser.close()
 
