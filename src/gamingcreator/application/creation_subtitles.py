@@ -153,6 +153,26 @@ class SubtitlePresentation:
     word_highlights: bool
 
 
+def _uncovered_segments(
+    cues: tuple[SubtitleCue, ...], words: tuple[SubtitleCue, ...]
+) -> Iterator[SubtitleCue]:
+    """Retain a segment unless a mapped word intersects its own half-open clip interval."""
+    # Mapped words are start-sorted, even through crossfades. Advancing to each
+    # segment end once avoids a full scan of the word list for every caption.
+    latest_end: dict[int, Fraction] = {}
+    index = 0
+    for cue in sorted(cues, key=lambda item: item.end):
+        while index < len(words) and words[index].start < cue.end:
+            word = words[index]
+            if word.clip_index is not None:
+                latest_end[word.clip_index] = max(
+                    word.end, latest_end.get(word.clip_index, word.end)
+                )
+            index += 1
+        if cue.clip_index is None or latest_end.get(cue.clip_index, cue.start) <= cue.start:
+            yield cue
+
+
 def present_subtitles(
     segment_cues: Iterable[SubtitleCue],
     words: Iterable[object] | None = None,
@@ -190,8 +210,7 @@ def present_subtitles(
     word_cues = tuple(cue for cue in mapped if cue.clip_index not in reserved)
     if not word_cues:
         return fallback
-    used = {cue.clip_index for cue in word_cues}
-    kept = tuple(cue for cue in cues if cue.clip_index in reserved or cue.clip_index not in used)
+    kept = _uncovered_segments(cues, word_cues)
     combined = tuple(sorted((*kept, *word_cues), key=lambda cue: (cue.start, cue.end)))
     return SubtitlePresentation(cues=combined, source="words", word_highlights=True)
 
@@ -208,7 +227,7 @@ def export_subtitle_tracks(
     """SRT 始终用段级字幕；只有核对过的词级结果才进入烧录。"""
     sidecar = present_subtitles(segment_cues)
     burned = present_subtitles(
-        segment_cues,
+        sidecar.cues,
         words,
         sidecar_available=sidecar_available,
         plan=plan,

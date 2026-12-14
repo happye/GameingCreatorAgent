@@ -227,9 +227,9 @@
    ]
   },
   "P029": {
-   "done": "镜头字幕、逐词高亮、烧入样式可选中文字体和文字颜色；漫画群星自定义字幕成片、B 站包及独立 SRT 实测通过",
-   "todo": "",
-   "updated": "2026-12-11",
+   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留",
+   "todo": "真人词级同步、跨设备字体与样式往返待验",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-narration-captions",
     "sprint-premiere-narration-track",

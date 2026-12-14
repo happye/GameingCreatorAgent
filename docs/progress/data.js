@@ -957,6 +957,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "验证词级时间、跨设备字体和样式往返，缺词级结果时不虚构时间。",
    "evidence": [
+    "2026-12-14: Mixed word and segment captions within the same clip retain unmeasured sentences; verified output pixels and unchanged segment SRT with a fixture word sidecar. See docs/exec-plans/studio-feature-connection.md#caption-coverage",
     "docs/exec-plans/sprint-creation-subtitles.md",
     "2026-11-22: Studio burn-in supports CJK font and RGB color. Verified real Manga Allstar MP4 and Bilibili package pixels, with legacy and independent SRT timing preserved.",
     "tests/test_creation_subtitles.py",
@@ -983,9 +984,9 @@ window.PROGRESS_DATA = {
     "2026-11-20: verified narration intervals follow draft and saved audio placement in Studio, SRT, FFmpeg burn-in and FCPXML. Four real narration captions exported on a 60-second Comic Stars video and carried into the local Bilibili package. See sprint-narration-captions.",
     "2026-11-21: Studio independently downloaded the saved Comic Stars revision's SRT and FFprobe read five cues beginning at 2.5 seconds. OTIO, FCPXML and Premiere XML retained the five corresponding frame intervals."
    ],
-   "done": "镜头字幕、逐词高亮、烧入样式可选中文字体和文字颜色；漫画群星自定义字幕成片、B 站包及独立 SRT 实测通过",
-   "todo": "验证词级时间、跨设备字体和样式往返，缺词级结果时不虚构时间。",
-   "updated": "2026-12-11",
+   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留",
+   "todo": "真人词级同步、跨设备字体与样式往返待验",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-narration-captions",
     "sprint-premiere-narration-track",
@@ -3022,7 +3023,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜后句无词级时间时烧入漏字。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

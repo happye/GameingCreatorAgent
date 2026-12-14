@@ -1021,6 +1021,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14: Mixed word and segment captions within the same clip retain unmeasured sentences; verified output pixels and unchanged segment SRT with a fixture word sidecar. See docs/exec-plans/studio-feature-connection.md#caption-coverage",
                 "docs/exec-plans/sprint-creation-subtitles.md",
                 "2026-11-22: Studio burn-in supports CJK font and RGB color. Verified real Manga Allstar MP4 and Bilibili package pixels, with legacy and independent SRT timing preserved.",
                 "tests/test_creation_subtitles.py",
