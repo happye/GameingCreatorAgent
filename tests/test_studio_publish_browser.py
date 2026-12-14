@@ -54,6 +54,7 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
     posted = {}
     publications = {}
     pending_copy = []
+    pending_packages = []
     copy_result = {
         "status": "completed",
         "copy": {
@@ -146,6 +147,9 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             )
         if path in {f"/api/creation/jobs/{job_id}/packages" for job_id in publications}:
             job_id = path.split("/")[-2]
+            if job_id == PUB_NEXT and posted.pop("hold_packages", False):
+                pending_packages.append(route)
+                return
             rows = [
                 {"jobId": PKG, "status": "completed", "parentReceiptSha256": PUB_RECEIPTS[job_id]}
             ]
@@ -274,6 +278,30 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             assert posted["publication"]["expectedRenderReceiptSha256"] == DIGEST
             assert posted["publication"]["coverTitle"] == "三分钟实战"
             playwright.expect(cover_title).to_have_value("三分钟实战")
+            # Duplicate-only edits are still pending, even though their unique set is unchanged.
+            tags = page.get_by_role("textbox", name=re.compile("^标签（"))
+            save_copy = page.get_by_role("button", name="保存发布信息", exact=True)
+            create_package = page.get_by_role("button", name="生成平台包", exact=True)
+            playwright.expect(save_copy).to_be_disabled()
+            playwright.expect(create_package).to_be_enabled()
+            tags.fill("游戏，玩法展示, 游戏")
+            playwright.expect(save_copy).to_be_enabled()
+            playwright.expect(create_package).to_be_disabled()
+            page.reload()
+            playwright.expect(tags).to_have_value("游戏，玩法展示, 游戏")
+            playwright.expect(create_package).to_be_disabled()
+            save_copy.click()
+            playwright.expect(page.get_by_text("标签不能重复。", exact=True)).to_be_visible()
+            assert list(publications) == [PUB] and "batch" not in posted
+            tags.fill("游戏，玩法展示")
+            playwright.expect(save_copy).to_be_disabled()
+            playwright.expect(create_package).to_be_enabled()
+            # This fixture deliberately has no decoded MP4. Never choose an unseen frame.
+            page.get_by_role("button", name="用当前画面做封面").click()
+            playwright.expect(
+                page.get_by_text("请等画面加载和定位完成后再选择封面。")
+            ).to_be_visible()
+            playwright.expect(save_copy).to_be_disabled()
             package_section = page.get_by_label("平台包", exact=True)
             package_section.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
             opening = package_section.get_by_role("textbox", name="B站 开场文案")
@@ -290,8 +318,23 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             playwright.expect(opening).to_have_value("保留这段开场")
             # Saving new general copy must carry the platform-only text forward.
             title.fill("三分钟看懂玩法 2")
-            page.get_by_role("button", name="保存发布信息").click()
+            posted["hold_packages"] = True
+            with page.expect_request(f"**/jobs/{PUB_NEXT}/packages?*"):
+                page.get_by_role("button", name="保存发布信息").click()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
+            # The previous edition must be reopenable even if the package lookup
+            # never completes, or the user reloads immediately after seeing success.
+            old_draft = page.evaluate(
+                """id => {
+                const key = Object.keys(localStorage).find(k =>
+                    k.startsWith("studio-publication-v1:draft:") && k.includes(id));
+                return JSON.parse(localStorage.getItem(key)).data;
+            }""",
+                PUB,
+            )
+            assert old_draft["form"] is None
+            assert old_draft["values"]["bilibili"]["opening"] == "保留这段开场"
+            pending_packages.pop().fulfill(json={"jobs": []})
             package_section.get_by_text("调整各平台时长和文案（可选）", exact=True).click()
             playwright.expect(opening).to_have_value("保留这段开场")
             # J1 2026-11-11: copy buttons were useless and are gone; the cover is part of the

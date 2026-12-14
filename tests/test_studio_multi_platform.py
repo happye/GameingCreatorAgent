@@ -425,7 +425,8 @@ def test_switch_stops_late_batch_submit_and_catch_finally(service, late_error, c
         thread.join()
 
 
-def test_real_main_project_switch_does_not_reopen_old_publication(service):  # noqa: F811
+@pytest.mark.parametrize("wrong_render", [False, True])
+def test_real_main_project_switch_does_not_reopen_old_publication(service, wrong_render):  # noqa: F811
     from urllib.parse import parse_qs, urlsplit
 
     playwright = pytest.importorskip("playwright.sync_api")
@@ -481,7 +482,13 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
                     route.fulfill(
                         json={
                             **snapshot,
+                            "renderJobId": snapshot["renderJobId"]
+                            if pub == old or wrong_render
+                            else new,
                             "publicationJobId": pub if pub == old else None,
+                            "publicationReceiptSha256": snapshot["publicationReceiptSha256"]
+                            if pub == old
+                            else None,
                             "title": "旧项目文案" if pub == old else "新项目草稿",
                         }
                     )
@@ -536,7 +543,13 @@ def test_real_main_project_switch_does_not_reopen_old_publication(service):  # n
                     ]
                 }
             )
-            playwright.expect(title).to_have_value("新项目草稿")
+            if wrong_render:
+                playwright.expect(
+                    page.get_by_text("返回的发布版本与所选任务不一致。")
+                ).to_be_visible()
+                playwright.expect(title).to_have_count(0)
+            else:
+                playwright.expect(title).to_have_value("新项目草稿")
             assert opened == [old, new]
             assert not posted and not errors
             assert page.get_by_role("link", name="下载平台包（zip）", exact=True).count() == 0

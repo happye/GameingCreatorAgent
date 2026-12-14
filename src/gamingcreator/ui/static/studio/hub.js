@@ -50,7 +50,7 @@ export const CAPABILITIES = [
     {id: "P026", stage: "声音与字幕", name: "本机配音", summary: "免费本机声音合成，按镜头旁白可单独改。", status: "delivered", go: {ws: "edit", tab: "sound", focus: "[aria-label='待合成声音'], .local-voice", fallback: "[aria-label='旁白稿来源']"}, needs: "打开方案并准备旁白稿后选择本机声音。"},
     {id: "P029", stage: "声音与字幕", name: "字幕", summary: "按旁白生成字幕，单条修改并预览。", status: "partial", go: {ws: "edit", tab: "export", focus: ".subtitle-choice"}, needs: "打开一个方案"},
     {id: "P030", stage: "声音与字幕", name: "配乐与节拍", summary: "选本机音乐，按节拍对齐剪辑点。", status: "delivered", go: {ws: "edit", tab: "sound", focus: ".import-local-music"}, needs: "打开一个方案"},
-    {id: "P031", stage: "发布分发", name: "封面、标题与文案", summary: "挑封面帧，AI 起草标题简介标签，预算内自动。", status: "partial", go: {ws: "deliver", panel: "insp", focus: ".publication-title"}, needs: "先有一条成片"},
+    {id: "P031", stage: "发布分发", name: "封面、标题与文案", summary: "挑封面帧，AI 起草标题简介标签，预算内自动。", status: "delivered", go: {ws: "deliver", panel: "insp", focus: ".publication-title"}, needs: "先有一条成片"},
     {id: "P034", stage: "发布分发", name: "多平台规格与派生版本", summary: "B站、抖音、快手、小红书，一稿多平台按规格派生。", status: "partial", go: {ws: "deliver", focus: "[aria-label='平台包']"}, needs: "先有一条成片"},
     {id: "P036", stage: "发布分发", name: "发布包与投稿前检查", summary: "七项 ZIP 包，校验后下载或保存到本机导出目录。", status: "partial", go: {ws: "deliver", focus: "[aria-label='平台包状态'], [aria-label='平台包']"}, needs: "先有一条成片"},
     {id: "P042", stage: "发布分发", name: "发布成效反馈", summary: "登记播放与点击数据，下一次策划可引用。", status: "partial", go: {ws: "deliver", focus: ".publication-feedback"}, needs: "先有发布包"},

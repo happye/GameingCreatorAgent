@@ -1087,8 +1087,9 @@
             "group": "D",
             "name": "封面／标题／简介／Tags",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Verified two editions on one render, delayed package lookup, duplicate tags, decoded cover and exact seven-file package from the older edition. See docs/exec-plans/studio-feature-connection.md#edition-cover",
                 "docs/exec-plans/sprint-publication-assets.md",
                 "2026-11-22: independent cover headline saved and reopened in Studio; real Atom Bilibili and Douyin packages render the same chosen frame with the title after fitting to each aspect ratio.",
                 "tests/test_creation_publication.py",

@@ -520,6 +520,14 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             const actual = kind === "render" ? data.renderJobId : data.publicationJobId;
             if (actual !== publicationId) throw new Error("返回的发布版本与所选任务不一致。");
             const key = publicationDraftKey(project, data);
+            // The old edition must no longer display the new copy as an unsaved
+            // draft when the new edition becomes visible. Package lookup can lag.
+            if (carry && key) {
+                if (data.renderJobId !== carry.renderId || data.expectedRenderReceiptSha256 !== carry.renderReceipt) {
+                    throw Error("返回的发布版本不属于本次成片，原草稿已保留。");
+                }
+                writePublicationDraft(carry.key, {form: null, values: carry.values, selection: carry.selection}, carry.version);
+            }
             draftVersion.current = publicationDraftVersion(key);
             const draft = readPublicationDraft(key, data.frames, Object.keys(PLATFORMS));
             draftSelection.current = draft?.selection ?? carry?.selection ?? null;
@@ -536,8 +544,9 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     }, [project, workId]);
 
     const fps = pub ? pub.fps.numerator / pub.fps.denominator : 30;
-    const rawTags = pub && form.tags === pub.tags.join("，") ? pub.tags : parseTags(form.tags);
-    const formTags = [...new Set(rawTags)];
+    // Preserve duplicate input in both the dirty comparison and the draft.
+    // Validation must run before a saved edition can be packaged again.
+    const formTags = pub && form.tags === pub.tags.join("，") ? pub.tags : parseTags(form.tags);
     const coverTitle = form.coverTitle.trim() ? form.coverTitle : "";
     const savedCoverTitle = pub?.coverTitle?.trim() ? pub.coverTitle : "";
     const coverTitleError = COVER_TITLE_INVALID.test(form.coverTitle) ? "封面标题包含无效字符。"
@@ -566,16 +575,28 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const thumbs = useCoverCandidates(videoSrc, pub?.frames || 0, fps);
     const useFrame = () => {
         const el = video.current; if (!el || !pub) return;
+        if (!videoSrc || el.currentSrc !== new URL(videoSrc, location.href).href || el.seeking
+            || el.readyState < 2 || el.error || !el.videoWidth || !el.videoHeight) {
+            setMessage("请等画面加载和定位完成后再选择封面。");
+            return;
+        }
+        el.pause();
         const frame = Math.max(0, Math.min(pub.frames - 1, Math.floor(el.currentTime * fps)));
-        setForm(current => ({...current, coverFrame: frame}));
-        try { setCoverPreview({frame, url: grabFrame(el), src: videoSrc}); } catch { setCoverPreview(null); }
+        try {
+            const url = grabFrame(el);
+            setForm(current => ({...current, coverFrame: frame}));
+            setCoverPreview({frame, url, src: videoSrc});
+            setMessage("");
+        } catch {
+            setMessage("无法截取当前画面，已保留原封面。");
+        }
     };
     const save = async () => {
         if (!pub || aiPending.current) return;
         const savedDraftVersion = draftVersion.current;
         const generation = epoch.current;
         const current = () => generation === epoch.current;
-        const next = publicationFieldErrors({title: form.title.trim(), description: form.description, tags: rawTags});
+        const next = publicationFieldErrors({title: form.title.trim(), description: form.description, tags: formTags});
         if (coverTitleError) next.coverTitle = coverTitleError;
         if (Object.keys(next).length) { setFieldError(next); setMessage(""); return; }
         setFieldError({});
@@ -590,9 +611,11 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             if (done.status !== "completed") throw new Error(`保存失败：${done.error?.message || done.status}`);
             client.forgetIntent("publication"); onWorksChanged();
             const selection = draftSelection.current;
-            const shown = await show(done.jobId, "publication", {values: drafts, selection});
+            const shown = await show(done.jobId, "publication", {
+                values: drafts, selection, key: draftKey, version: savedDraftVersion,
+                renderId: pub.renderJobId, renderReceipt: pub.expectedRenderReceiptSha256,
+            });
             if (epoch.current !== shown) return;
-            writePublicationDraft(draftKey, {form: null, values: drafts, selection}, savedDraftVersion);
             setMessage("已保存。可以生成平台包了。");
         } catch (error) {
             if (current()) {
