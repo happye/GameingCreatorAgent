@@ -979,6 +979,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 按样本同步两路音频后再做旁白和音乐压低。复验 75 帧、120000 样本及末段声道、声量与三种频率，不补静音或放宽成片校验。见 docs/exec-plans/studio-feature-connection.md#paired-ducking",
                 "2026-12-14: Verified mixed-source clips and locked captions; enforced MP4 audio clock, decoded AAC coverage and output format. See docs/exec-plans/studio-feature-connection.md#audio-receipt",
                 "docs/exec-plans/sprint-creation-render.md",
                 "tests/test_creation_render.py",

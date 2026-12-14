@@ -6,6 +6,7 @@ from typing import Any
 
 from gamingcreator.application.narration import NarrationArtifact
 from gamingcreator.domain.creation_narration import NarrationSelection
+from gamingcreator.infrastructure.ffmpeg_filters import paired_ducking_inputs
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.sapi_narration import read_narration_artifact
 
@@ -71,11 +72,12 @@ def narration_filter(selection: NarrationSelection, frames: int, fps: int, index
     # is routed into anullsink. Only split when the sidechain consumes it.
     duck = selection.ducking == "narration-v1"
     if duck:
-        voice += "asplit=2[nraw][nkey];[nraw]"
+        voice = paired_ducking_inputs("[bed]", voice, "voice")
+        voice += ";[voicekey]asplit=2[nraw][nkey];[nraw]"
     voice += f"volume={selection.gain_db}dB[nvoice];"
     if duck:
         voice += (
-            "[bed][nkey]sidechaincompress=threshold=0.015:ratio=12:attack=10:"
+            "[voicebed][nkey]sidechaincompress=threshold=0.015:ratio=12:attack=10:"
             "release=200:makeup=1:knee=1:detection=rms[nducked];"
         )
         bed = "nducked"

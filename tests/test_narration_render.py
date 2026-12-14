@@ -1,6 +1,7 @@
 """Native narration placement, gain, ducking, fit checks and fail-closed identity."""
 
 # ruff: noqa: F811
+import array
 import asyncio
 import hashlib
 import json
@@ -18,7 +19,7 @@ from gamingcreator.domain.creation_narration import NarrationSelection
 from gamingcreator.domain.time import SourceRange
 from gamingcreator.infrastructure import sapi_narration as sapi
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
-from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
+from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer, _mix_filter
 from gamingcreator.infrastructure.narration_mix import narration_filter
 
 TEXT = "旁白 <speak> & 测试"
@@ -104,8 +105,90 @@ def test_only_ducking_uses_a_second_voice_branch(duck):
         assert "[bed][nvoice]amix=" in graph
     else:
         assert "asplit=2[nraw][nkey]" in graph
-        assert "[bed][nkey]sidechaincompress=" in graph
+        assert "[voicea][voiceb]amerge=inputs=2,asplit=2[voiceleft][voiceright]" in graph
+        assert "[voicebed][nkey]sidechaincompress=" in graph
         assert "[nducked][nvoice]amix=" in graph
+
+
+@pytest.mark.parametrize(
+    ("fps", "frames", "start", "bed_packet", "voice_packet", "rate"),
+    [
+        (30, 75, 0, 1024, 2048, 22050),
+        (24, 73, 4, 353, 1777, 44100),
+        (60, 151, 20, 8192, 511, 48000),
+    ],
+)
+def test_ducking_pairs_stereo_samples_and_keeps_both_tails(
+    fps, frames, start, bed_packet, voice_packet, rate
+):
+    # Four distinct tones detect swaps, downmix, dropped bed or a padded voice tail.
+    # The first case has the clocks of a 39+36-frame script-first edit.
+    total = round(frames * 48000 / fps)
+    selection = NarrationSelection("a" * 32, "b" * 64, start, -6.0, "narration-v1")
+    graph = narration_filter(selection, frames, fps, 1)
+    bed = (
+        "aevalsrc=0.12*sin(2*PI*440*t)|0.12*sin(2*PI*550*t)"
+        f":s=48000:n={bed_packet}:c=stereo:d={frames / fps:.12f}"
+    )
+    voice = (
+        "aevalsrc=0.3*sin(2*PI*660*t)|0.3*sin(2*PI*770*t)"
+        f":s={rate}:n={voice_packet}:c=stereo:d={(frames - start) / fps:.12f}"
+    )
+    raw = tool(
+        "-f",
+        "lavfi",
+        "-i",
+        bed,
+        "-f",
+        "lavfi",
+        "-i",
+        voice,
+        "-filter_complex",
+        "[0:a:0]volume=0.0dB[bed];" + graph,
+        "-map",
+        "[mixed]",
+        "-f",
+        "f32le",
+        "-",
+    )
+    samples = array.array("f", raw)
+    assert len(samples) == 2 * total
+    for channel, bed_hz, voice_hz in ((0, 440, 660), (1, 550, 770)):
+        signal = samples[channel::2]
+        if start:
+            assert amplitude(signal, voice_hz, 0, 0.1) < 0.001
+            assert amplitude(signal, bed_hz, 0, 0.1) == pytest.approx(0.12, abs=0.001)
+        # Windows through the final half-second, including the very last 100ms.
+        for i in range(1, 6):
+            end = total / 48000 - (i - 1) / 10
+            assert amplitude(signal, voice_hz, end - 0.1, end) == pytest.approx(0.15, abs=0.003)
+            assert 0.002 < amplitude(signal, bed_hz, end - 0.1, end) < 0.03
+            assert amplitude(signal, 1430 - voice_hz, end - 0.1, end) < 0.001
+            assert amplitude(signal, 990 - bed_hz, end - 0.1, end) < 0.001
+
+
+@pytest.mark.parametrize("voice_duck", ["off", "narration-v1"])
+def test_music_and_voice_ducking_preserve_each_tone_until_the_last_frame(voice_duck):
+    mix = AudioMix(BgmSelection("a" * 32, "b" * 64, 0), 0, "source-v1")
+    graph = _mix_filter(mix, 75, 30, "bed")
+    assert "[musica][musicb]amerge=inputs=2" in graph
+    selection = NarrationSelection("c" * 32, "d" * 64, 0, 0.0, voice_duck)
+    graph += ";" + narration_filter(selection, 75, 30, 2)
+    args = []
+    for hz, rate, packet in ((440, 48000, 1024), (880, 44100, 517), (660, 22050, 2048)):
+        args.extend(["-f", "lavfi", "-i", f"sine=f={hz}:r={rate}:d=2.5:samples_per_frame={packet}"])
+    raw = tool(*args, "-filter_complex", graph, "-map", "[mixed]", "-ac", "1", "-f", "f32le", "-")
+    samples = array.array("f", raw)
+    assert len(samples) == 120000
+    # A complete AAC or PCM duration is insufficient: source and voice alone
+    # can conceal a missing music tail. Compare each tone with its steady level.
+    for hz in (440, 880, 660):
+        level = amplitude(samples, hz, 1.4, 1.5)
+        assert level > 0.001
+        for index in range(19, 25):
+            assert amplitude(samples, hz, index / 10, (index + 1) / 10) == pytest.approx(
+                level, rel=0.05
+            )
 
 
 def test_delayed_voice_reaches_the_last_sample_without_an_idle_split():

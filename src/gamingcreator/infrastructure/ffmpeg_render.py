@@ -20,7 +20,7 @@ from gamingcreator.domain.creation_presentation import (
 )
 from gamingcreator.domain.creation_subtitles import SubtitleCue, quantize_srt, serialize_srt
 from gamingcreator.infrastructure.crossfade_render import compose_transitions
-from gamingcreator.infrastructure.ffmpeg_filters import filter_path
+from gamingcreator.infrastructure.ffmpeg_filters import filter_path, paired_ducking_inputs
 from gamingcreator.infrastructure.ffmpeg_media import hash_source
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.media_process import run_media_process
@@ -233,8 +233,9 @@ def _mix_filter(mix: AudioMix, frames: int, fps: int, output: str = "mixed") -> 
     if mix.ducking == "source-v1":
         # Measure unattenuated source: lowering game volume must not disable ducking.
         source = f"[0:a:0]asplit=2[raw][key];[raw]{_source_gain(mix, fps)}[src]"
+        music += ";" + paired_ducking_inputs("[bgm]", "[key]", "music")
         music += (
-            ";[bgm][key]sidechaincompress=threshold=0.015:ratio=12:attack=10:"
+            ";[musicbed][musickey]sidechaincompress=threshold=0.015:ratio=12:attack=10:"
             "release=200:makeup=1:knee=1:detection=rms[ducked]"
         )
         label = "ducked"
