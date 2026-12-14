@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from gamingcreator.application.creation_modes import StructureAllocation
+from gamingcreator.application.observation_assertions import denied
 from gamingcreator.application.showcase_topics import topic_matches
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.time import SourceRange
@@ -32,10 +33,7 @@ _RULES = tuple(
         ("搞笑事件", r"搞笑事件|意外.{0,12}(?:引发笑声|惹得主播大笑)", r"搞笑事件"),
     )
 )
-_AMBIGUOUS = re.compile(
-    r"未|无法|不确定|不曾|并非|不是|可能|疑似|似乎|没有|没被|或|"
-    r"(?:击杀|连杀|掉落)(?:数|数量)?\s*[：:=]?\s*(?:为|是)?\s*[0０](?!\d)|[0０](?:次|个)?击杀"
-)
+_AMBIGUOUS = re.compile(r"未|无法|不确定|不曾|并非|不是|可能|疑似|似乎|没有|没被|或")
 _CUT = re.compile(r"(?:画面|场景|镜头)(?:又|随后)?切换|转场|过场动画")
 _MAX_GAP_US = 600_000
 _CONTEXT_SECONDS = 2
@@ -68,13 +66,15 @@ def _matches(clip: "CreationClip") -> Highlight | None:
             continue
         if fact_pattern.search(event.uncertainty or ""):
             continue
-        fact = next((fact for fact, clause in clauses if fact_pattern.search(clause)), "")
-        if fact:
-            return Highlight(label, "fact", fact, priority)
+        for fact, clause in clauses:
+            if any(not denied(clause, *hit.span()) for hit in fact_pattern.finditer(clause)):
+                return Highlight(label, "fact", fact, priority)
+        # If this kind was mentioned but never affirmed, its fallback tag is
+        # not independent evidence. Other kinds and positive clauses still qualify.
+        if any(fact_pattern.search(fact) for fact in event.observable_facts):
+            continue
         tag = next((tag for tag in event.mechanic_tags if tag_pattern.fullmatch(tag.strip())), "")
-        if tag and not any(
-            fact_pattern.search(fact) and _AMBIGUOUS.search(fact) for fact in event.observable_facts
-        ):
+        if tag:
             return Highlight(label, "tag", tag, priority)
     return None
 

@@ -35,7 +35,7 @@ from f_mixed_sources import (
 )
 from test_creation_audio_render import amplitude, pcm
 
-from gamingcreator.application.material_scoring import UNKNOWN
+from gamingcreator.application.material_scoring import BASIS, UNKNOWN
 from gamingcreator.application.rendering import output_start_frames
 from gamingcreator.domain.creation_audio import GainPoint, envelope_db
 from gamingcreator.ui import package_jobs
@@ -47,7 +47,7 @@ FPS = 30
 TARGET_SECONDS = 15
 SOURCE_SECONDS = 8
 OVERLAP = 12
-UNKNOWN_PARTS = ("visualQuality", "emotionalIntensity", "narrativeValue")
+UNKNOWN_PARTS = ("emotionalIntensity", "narrativeValue")
 ENVELOPE_DIP_DB = -12.0
 
 
@@ -130,7 +130,11 @@ def test_highlight_mixed_source_transitions_and_volume_envelope(tmp_path):
             (jobs.directory(plan["jobId"]) / "result" / "plans.json").read_text(encoding="utf-8")
         )
         assert report["understandingVerified"] is False
-        assert report["modeHonesty"] == "描述代理评分、非画面理解／未做人评／投放未验证"
+        assert (
+            report["modeHonesty"]
+            == "描述代理评分、非画面理解／未做人评／投放未验证。可用取帧补充亮度对比。"
+        )
+        assert report["scoring"]["basis"]["visualQuality"] == BASIS["visualQuality"]
         for name in UNKNOWN_PARTS:
             assert report["scoring"]["basis"][name] == UNKNOWN
         highlight = next(item for item in plan["plans"] if item["id"] == "highlight-climax")
@@ -139,9 +143,18 @@ def test_highlight_mixed_source_transitions_and_volume_envelope(tmp_path):
         segments = highlight["segments"]
         assert len(segments) >= 3
         roles = [segment["role"] for segment in segments]
-        assert roles[-1] == "高潮"
-        assert roles[:-1] == [f"高光{i}" for i in range(1, len(segments))]
+        # These observations have no confirmed highlight. The strongest
+        # candidate still closes the edit without inventing an event label.
+        assert roles == ["候选片段"] * len(segments)
+        assert "缺少可确认的高光区间" in highlight["structure"]
+        assert not any(segment.get("topicUses") for segment in segments)
+        scores = [segment["score"]["total"] for segment in segments]
+        assert scores[-1] == max(scores)
         for segment in segments:
+            # Real, flat-color source frames have measured zero luma spread.
+            samples = segment["score"]["visualSamples"]
+            assert samples and all(item["lumaSpread"] == 0 for item in samples)
+            assert segment["score"]["parts"]["visualQuality"] == 0.0
             for name in UNKNOWN_PARTS:
                 assert segment["score"]["parts"][name] is None
 
@@ -401,6 +414,8 @@ def test_highlight_mixed_source_transitions_and_volume_envelope(tmp_path):
         zip_path = jobs.package_file(package["jobId"], "package.zip").path
         with zipfile.ZipFile(zip_path) as archive:
             assert set(archive.namelist()) == set(package_jobs.FILES)
+            assert "高潮" not in archive.read("description.txt").decode("utf-8")
+            assert "候选片段" not in archive.read("description.txt").decode("utf-8")
             archive.extractall(products)
         package_video = products / "video.mp4"
         package_probe = probe_media(package_video)

@@ -5,6 +5,8 @@ from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from gamingcreator.application.creative_planner import CreationClip, plan_creation
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.application.narration_script import build_narration_script
@@ -658,3 +660,45 @@ def test_live_cut_numbers_source_events_in_one_block_and_renumbers_legacy_chapte
     legacy = [dict(role="实况", outputFrames=120), dict(role="实况", outputFrames=120)]
     copy = draft_copy(metadata, legacy, 30, sequential_plan="live-cut")
     assert copy["description"].endswith("00:00 实况1\n00:04 实况2")
+
+
+@pytest.mark.parametrize(
+    ("fact", "tag"),
+    [
+        ("击杀数为零", "kill"),
+        ("0 次击杀", "击杀"),
+        ("０次击杀", "kill"),
+        ("击杀失败", "kill"),
+        ("击杀次数：０", "击杀"),
+        ("无稀有掉落", "rare-drop"),
+        ("未获得稀有掉落", "稀有掉落"),
+        ("击杀数: 0，角色跑动", "kill"),
+        ("主播没有欢呼", "主播反应"),
+    ],
+)
+def test_denied_highlight_cannot_be_revived_by_a_matching_tag(fact, tag):
+    clip = material([[fact]])[0]
+    tagged = replace(clip, event=replace(clip.event, mechanic_tags=(tag,)))
+    for source in (clip, tagged):
+        selected = plan_creation(brief("highlight", 4), (source,), 30)["plans"][0]
+        assert selected["id"] == "highlight-climax"
+        assert not any(row.get("topicUses") for row in selected["segments"])
+
+
+@pytest.mark.parametrize(
+    ("fact", "label"),
+    [
+        ("已取得10次击杀", "击杀"),
+        ("击杀数为零，随后出现稀有掉落", "稀有掉落"),
+        ("击杀失败；随后反杀", "反杀"),
+        ("无稀有掉落，但实际击杀对手", "击杀"),
+        ("没有击杀。随后完成击杀", "击杀"),
+        ("10 次击杀，随后返回主界面", "击杀"),
+    ],
+)
+def test_positive_highlights_keep_the_exact_source_observation(fact, label):
+    selected = plan_creation(brief("highlight", 4), material([[fact]]), 30)["plans"][0]
+    assert selected["id"] == "highlight-evidence"
+    (use,) = selected["segments"][0]["topicUses"]
+    assert use["topic"] == label
+    assert use["observationQuote"] == fact
