@@ -484,13 +484,13 @@ def test_registered_knowledge_quote_preview_adopt_reopen(studio):
     from concurrent.futures import ThreadPoolExecutor
 
     def register():
-        _, _, entry = knowledge_context(ctx)
+        store, value, entry = knowledge_context(ctx)
         prep = prepared(ctx)
         knowledge_output(ctx, prep, entry)
-        return entry
+        return store, value, entry
 
     with ThreadPoolExecutor(max_workers=1) as executor:
-        entry = executor.submit(register).result()
+        store, value, entry = executor.submit(register).result()
     prepare(studio)
     page.get_by_text("本次登记知识（1 条）", exact=True).click()
     expect(page.locator(".dynamic-planning")).to_contain_text(entry["text"])
@@ -500,6 +500,10 @@ def test_registered_knowledge_quote_preview_adopt_reopen(studio):
     preview.locator(".knowledge-uses > summary").click()
     expect(preview).to_contain_text(entry["text"])
     expect(preview).to_contain_text(entry["source"]["label"])
+    preview.get_by_role("button", name="核对原文", exact=True).click()
+    expect(preview).to_contain_text("本机未查到后续修订")
+    preview.get_by_text("引用时的全文", exact=False).click()
+    expect(preview.locator(".citation-check mark")).to_have_text(entry["text"])
     artifacts = Path(__file__).resolve().parents[1] / ".cache/scratch"
     artifacts.mkdir(parents=True, exist_ok=True)
     preview.scroll_into_view_if_needed()
@@ -507,10 +511,18 @@ def test_registered_knowledge_quote_preview_adopt_reopen(studio):
     page.get_by_role("button", name="采用这些方案（不再调用模型）").click()
     expect(page.locator(".dynamic-plan-preview")).to_have_count(0)
     expect(page.locator(".knowledge-uses > summary")).to_have_count(1)
+    store.add({**value, "replaces": entry["entryId"], "text": "仅在新版出现的内容"})
     page.reload()
     expect(page.locator(".knowledge-uses > summary")).to_have_count(1)
     page.locator(".knowledge-uses > summary").click()
     expect(page.locator(".knowledge-uses")).to_contain_text(entry["text"])
+    check = page.locator(".knowledge-uses .citation-check")
+    check.get_by_role("button", name="核对原文", exact=True).click()
+    expect(check).to_contain_text("已有后续修订，原稿未改动")
+    check.get_by_text("查看后续修订", exact=False).click()
+    expect(check.get_by_text("仅在新版出现的内容")).to_be_visible()
+    check.get_by_text("引用时的全文", exact=False).click()
+    expect(check.locator("mark")).to_have_text(entry["text"])
     page.screenshot(path=str(artifacts / "knowledge-planning-reopened.png"), full_page=True)
     assert len(ctx.transport.calls) == 1
 

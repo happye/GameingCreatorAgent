@@ -3,6 +3,7 @@
 import {h} from "../vendor/preact.module.js";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {CitationCheck} from "./knowledge.js";
 import * as client from "./api.js";
 
 const html = htm.bind(h);
@@ -117,7 +118,7 @@ export function PlanReasoningPanel({project, jobId, disabled, onAdopt, runs, onB
         </details>` : null}
         ${flow.quote ? html`<p class="hint" aria-label="AI预算">${client.budgetText(flow.quote.budget)}${flow.quote.budget && !flow.quote.budget.eligible ? `${flow.quote.budget.reason}，这次需要你确认。` : ""}</p>
             ${flow.quote.knowledge?.length === 0 ? html`<p class="hint">未命中当前同游戏的登记知识；本次未发送知识资料。按主题/目标字面匹配，长中文词可能零命中。</p>` : null}
-            ${flow.quote.knowledge ? html`<details><summary>本次登记知识（${flow.quote.knowledge.length} 条）</summary><p class="hint">按游戏及主题/目标字面匹配；长中文词可能零命中。资料与引用未做真实性或语义核验。</p>${flow.quote.knowledge.map(entry => html`<p style="overflow-wrap:anywhere">${entry.title} · ${entry.source.kind} · ${entry.source.label} · ${entry.createdAt} · ${entry.entryId}</p><blockquote>${entry.text}</blockquote>`)}</details>` : null}
+            ${flow.quote.knowledge ? html`<details><summary>本次登记知识（${flow.quote.knowledge.length} 条）</summary><p class="hint">按游戏及主题/目标字面匹配；长中文词可能零命中。资料与引用未做真实性或语义核验。</p>${flow.quote.knowledge.map(entry => html`<p style="overflow-wrap:anywhere">${entry.title} · ${entry.source.kind} · ${entry.source.label} · ${entry.createdAt} · ${entry.entryId}</p><blockquote>${entry.text}</blockquote><${CitationCheck} entryId=${entry.entryId} excerpt=${entry.text} />`)}</details>` : null}
             ${flow.quote.originalRequest ? html`<details><summary>本次已保存需求</summary><pre>${JSON.stringify(flow.quote.originalRequest, null, 2)}</pre></details>` : null}
             <${CandidateCoverage} coverage=${flow.quote.candidateCoverage} runs=${runs} onBrowse=${onBrowse} disabled=${disabled || !!flow.busy} />
             ${flow.quote.payloadSummary?.eligibleCandidateCount > flow.quote.payloadSummary?.clipCount
@@ -153,6 +154,7 @@ export function KnowledgeUses({uses}) {
     return html`<details class="knowledge-uses"><summary>登记知识引用（未核验真实性与语义）</summary>${uses.map(use => html`<div>
         <p>策划原句：${use.structureQuote}</p><blockquote>资料原文：${use.text}</blockquote>
         <p class="hint" style="overflow-wrap:anywhere">登记来源：${use.title} · ${use.source.kind} · ${use.source.label} · ${use.createdAt} · ${use.entryId}</p>
+        <${CitationCheck} entryId=${use.entryId} excerpt=${use.text} />
     </div>`)}</details>`;
 }
 

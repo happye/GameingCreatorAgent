@@ -7,7 +7,7 @@ import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.modu
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {AudioPreviewGraph} from "./audio-preview-graph.js";
-import {KnowledgePanel} from "./knowledge.js";
+import {CitationCheck, KnowledgePanel} from "./knowledge.js";
 import {useNarrationAI} from "./narration_ai.js";
 import {clearDraft, draftKey, readDraft, writeDraft} from "./narration_drafts.js";
 
@@ -1205,7 +1205,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                     }}></textarea>
                 <p class="hint" aria-label="待合成稿字符数">${codepoints(revisionText)} 字</p>
                 ${original?.citations?.length > 0 && html`<details aria-label="待合成旁白知识引用"><summary>起草时参考资料（正文修改后请重新核对）</summary>
-                    <ul>${original.citations.map(row => html`<li>${row.text}<div class="hint">${row.citation || row.title || ""}</div></li>`)}</ul></details>`}
+                    <ul>${original.citations.map(row => html`<li>${row.text}<div class="hint">${row.citation || row.title || ""}</div><${CitationCheck} entryId=${row.entryId} excerpt=${row.text} /></li>`)}</ul></details>`}
                 ${toolButtons(revisionText, "待合成")}
                 <label class="form-row">声音（仅本机）<select class="select" value=${revisionVoiceId} disabled=${revising} aria-label="待合成声音"
                     onChange=${(e) => {
@@ -1244,6 +1244,7 @@ export function AudioPanel({commandPreview = false, musicSuggestion, musicSugges
                     <ul class="facts">${citations.map((row) => html`<li key=${row.entryId}>
                         <div>${row.text}</div>
                         <div class="hint">${row.citation || ""}</div>
+                        <${CitationCheck} entryId=${row.entryId} excerpt=${row.text} />
                         <details><summary>条目 ID</summary><code style=${{overflowWrap: "anywhere"}}>${row.entryId}</code></details>
                     </li>`)}</ul>
                 </details>`}

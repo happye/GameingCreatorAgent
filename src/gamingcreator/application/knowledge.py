@@ -88,6 +88,30 @@ def history(entries: list[dict[str, Any]], entry_id: str) -> list[dict[str, Any]
     return chain
 
 
+def citation_versions(entries: list[dict[str, Any]], entry_id: str) -> dict[str, Any]:
+    """Follow only unambiguous same-game revisions of this exact frozen source."""
+    entry = next((row for row in entries if row["entryId"] == entry_id), None)
+    result = {"entry": entry, "newer": None, "ambiguous": False}
+    if entry is None:
+        return result
+    successors: dict[str, list[dict[str, Any]]] = {}
+    for row in entries:
+        if row.get("replaces"):
+            successors.setdefault(row["replaces"], []).append(row)
+    seen = {entry_id}
+    while children := successors.get(entry_id):
+        if (
+            len(children) != 1
+            or children[0]["game"] != entry["game"]
+            or children[0]["entryId"] in seen
+        ):
+            return {"entry": entry, "newer": None, "ambiguous": True}
+        result["newer"] = children[0]
+        entry_id = children[0]["entryId"]
+        seen.add(entry_id)
+    return result
+
+
 def query_words(query: str) -> list[str]:
     return [w for w in re.split(r"[\s,，、；;]+", query.casefold()) if w]
 

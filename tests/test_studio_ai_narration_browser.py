@@ -68,6 +68,8 @@ def ai_setup(monkeypatch):
 
 @pytest.fixture
 def ai_studio(ai_setup, studio_plan):  # noqa: F811
+    # The shared offline fixture forces unavailable. This suite uses its own fake transport.
+    studio_plan.page.unroute("**/api/creation/reasoning/config")
     return studio_plan, ai_setup
 
 
@@ -77,6 +79,10 @@ def test_ai_preview_adopt_then_local_voice(ai_studio):
     page.get_by_role("button", name="AI 编写", exact=True).click()
     expect(page.get_by_role("button", name="填入旁白稿", exact=True)).to_be_visible()
     expect(page.get_by_label("AI旁白预览")).to_contain_text("角色手册 · 登记出处 · entry")
+    preview = page.get_by_label("AI旁白预览")
+    preview.get_by_role("button", name="核对原文", exact=True).click()
+    expect(preview).to_contain_text("本机未找到引用版本")
+    expect(preview).to_contain_text("等待恢复")
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_count(0)
     page.get_by_role("button", name="填入旁白稿", exact=True).click()
     expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_value("一起出发。")

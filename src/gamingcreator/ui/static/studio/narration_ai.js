@@ -1,6 +1,7 @@
 import {h} from "../vendor/preact.module.js";
 import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {CitationCheck} from "./knowledge.js";
 import {api, budgetText} from "./api.js";
 const html = htm.bind(h);
 const post = (body) => api("/api/creation/reasoning", {}, {body});
@@ -72,7 +73,7 @@ export function useNarrationAI({editing, commandPreview = false, working = false
         ${state.script?.text && html`<div class="rules-result"><p>AI 草稿待预览核对</p><p>${state.script.text}</p>
             <p>${[...state.script.text].length} 字 / 上限 ${state.script.budgetCharacters} 字 · 约 ${Number(state.script.estimatedSeconds).toFixed(1)} 秒</p>
             <ul>${(state.script.lines || []).map(line => html`<li>${line.text}<blockquote>镜头原描述：${line.observationQuote}</blockquote>
-                ${(line.knowledgeUses || []).map(use => html`<p>知识引文：${use.quote}（${state.script.citations?.find(c => c.entryId === use.entryId)?.citation || state.script.citations?.find(c => c.entryId === use.entryId)?.title || "登记资料"}）</p>`)}</li>`)}</ul>
+                ${(line.knowledgeUses || []).map(use => html`<p>知识引文：${use.quote}（${state.script.citations?.find(c => c.entryId === use.entryId)?.citation || state.script.citations?.find(c => c.entryId === use.entryId)?.title || "登记资料"}）</p><${CitationCheck} entryId=${use.entryId} excerpt=${use.quote} />`)}</li>`)}</ul>
             <button class="btn" disabled=${!ready || state.busy} onClick=${() => { if (ready && valid()) adopt(state.script); }}>填入旁白稿</button></div>`}
     </div>`;
     return {start, view, busy: state.busy};

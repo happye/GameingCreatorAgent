@@ -89,6 +89,57 @@ function WebSourceDetails({source, link = false}) {
     </div>`;
 }
 
+// Only read the version cited by the work. A later revision never replaces it.
+export function CitationCheck({entryId, excerpt}) {
+    if (!entryId || !excerpt) return html`<p class="hint">缺少资料编号或摘录，无法核对原文。</p>`;
+    return html`<${CitationLookup} key=${JSON.stringify([entryId, excerpt])} entryId=${entryId} excerpt=${excerpt} />`;
+}
+
+function CitationLookup({entryId, excerpt}) {
+    const [state, setState] = useState(null);
+    const pending = useRef(null);
+    useEffect(() => () => pending.current?.abort(), []);
+    const check = async () => {
+        if (pending.current) return;
+        const controller = new AbortController();
+        pending.current = controller;
+        setState({busy: true});
+        try {
+            const value = await api("/api/knowledge", {citation: entryId}, {signal: controller.signal});
+            if (controller.signal.aborted) return;
+            if (value.entry?.entryId !== entryId) {
+                setState({note: "本机未找到引用版本。已保留稿中摘录，请核对原始来源。"});
+            } else {
+                setState({...value, offset: value.entry.text.indexOf(excerpt)});
+            }
+        } catch (error) {
+            if (!controller.signal.aborted) setState({note: "核对失败，请重试。" + error.message});
+        } finally {
+            pending.current = null;
+        }
+    };
+    const {entry, newer, offset, busy, note, ambiguous} = state || {};
+    const style = {whiteSpace: "pre-wrap", overflowWrap: "anywhere"};
+    return html`<div class="citation-check" style=${{overflowWrap: "anywhere"}}>
+        <button type="button" class="btn ghost" disabled=${!!busy} onClick=${check}>${busy ? "正在核对…" : state ? "重新核对原文" : "核对原文"}</button>
+        ${note && html`<p role="status">${note}</p>`}
+        ${entry && html`<div>
+            <p role="status">${offset < 0 ? "未在引用版本找到相同摘录，请人工核对。" : "摘录与引用版本逐字一致，含义和真实性仍需核对。"}
+            ${ambiguous ? "版本关系异常，无法判断后续修订。" : newer ? "已有后续修订，原稿未改动。" : "本机未查到后续修订。"}</p>
+            <details><summary>引用时的全文 · ${entry.title}</summary>
+                <p class="hint">${entry.game} · ${entry.createdAt} · ${sourceLine(entry)}</p>
+                <${WebSourceDetails} source=${entry.web} link=${true} />
+                <p style=${style}>${offset < 0 ? entry.text : html`${entry.text.slice(0, offset)}<mark>${excerpt}</mark>${entry.text.slice(offset + excerpt.length)}`}</p>
+            </details>
+            ${newer && html`<details><summary>查看后续修订 · ${newer.title}</summary>
+                <p class="hint">${newer.createdAt} · ${sourceLine(newer)}</p>
+                <${WebSourceDetails} source=${newer.web} link=${true} />
+                <p style=${style}>${newer.text}</p>
+            </details>`}
+        </div>`}
+    </div>`;
+}
+
 function KnowledgeComparison({value, onOpen}) {
     const [showEqual, setShowEqual] = useState(false);
     const labels = {equal: "未变", removed: "删除", added: "新增"};
@@ -152,6 +203,7 @@ export function BriefKnowledge({game, query, active}) {
             <p class="hint">${sourceLine(entry)} · ${entry.createdAt}</p>
             <p style=${{whiteSpace:"pre-wrap"}}>${entry.text}</p>
             <p class="hint">版本 ${entry.entryId}</p>
+            <${CitationCheck} entryId=${entry.entryId} excerpt=${entry.text} />
         </details>`)}
     </details>`;
 }

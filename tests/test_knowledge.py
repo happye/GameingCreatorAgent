@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from gamingcreator.application.knowledge import (
+    citation_versions,
     compare_entries,
     current,
     history,
@@ -31,6 +32,22 @@ def entry(title, text, replaces=None, game="代号Atom", at="2026-11-01T00:00:00
     if replaces:
         value["replaces"] = replaces
     return new_entry(value, at)
+
+
+def test_citation_versions_keep_original_and_skip_unrelated_or_ambiguous_edits():
+    old = entry("说明", "数值10")
+    key = old["entryId"]
+    second = entry("改版", "数值20", key)
+    third = entry("再改", "数值30", second["entryId"])
+    other = entry("说明", "无关")
+    rows = [other, third, old, second]
+    assert citation_versions(rows, key) == {"entry": old, "newer": third, "ambiguous": False}
+    assert citation_versions(rows, third["entryId"])["newer"] is None
+    assert citation_versions([third, second], key)["entry"] is None
+    for extra in [entry("分支", "数值5", key), entry("其他", "数值1", key, game="其他")]:
+        result = citation_versions([*rows, extra], key)
+        assert result == {"entry": old, "newer": None, "ambiguous": True}
+    assert citation_versions([old, entry("跨游戏", "内容", key, game="其他")], key)["ambiguous"]
 
 
 def test_compare_patch_notes_preserves_text_sources_and_direction():

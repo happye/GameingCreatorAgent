@@ -1892,6 +1892,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/knowledge":
                 from gamingcreator.application.knowledge import (
+                    citation_versions,
                     compare_entries,
                     history,
                     planning_knowledge,
@@ -1913,6 +1914,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     return
                 if set(query) == {"before", "after"}:
                     self._json(200, compare_entries(entries, query["before"], query["after"]))
+                    return
+                if set(query) == {"citation"}:
+                    self._json(200, citation_versions(entries, query["citation"]))
                     return
                 if set(query) == {"entryId"}:
                     self._json(200, {"history": history(entries, query["entryId"])})

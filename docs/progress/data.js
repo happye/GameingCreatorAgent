@@ -558,11 +558,12 @@ window.PROGRESS_DATA = {
     "docs/exec-plans/sprint-studio-narration-revision.md",
     "2026-11-08: Studio manages local knowledge and imports real PNG/PDF with OCR source warnings. Matched current knowledge is frozen into v2 planning requests/quotes and adopted citations; empty context retains v1. Fake transport and baseline-v1 disk compatibility verified; real AI and human quality remain unassessed.",
     "2026-11-21: Studio reads public HTTPS pages on request and saves a selected continuous excerpt with the final URL, fetch time and hashes. Verified a developer announcement and publisher listing from the real Manga Allstar project, including redirect provenance, immutable prior version and current planning lookup.",
+    "2026-12-14 · 策划资料、方案和旁白可核对对应版本全文。实存漫画群星资料高亮 118 字。模拟策划重开后分列旧稿与修订，见 docs/exec-plans/studio-feature-connection.md#b-review。",
     "2026-12-14 · 网页可直接转手动摘录，仅预填站点，失败不重发。已实测切换方式保留草稿、素材知识库带入剪辑草稿、按当前主题预览同版登记资料、刷新保留及跨项目过期结果隔离。见 docs/exec-plans/studio-feature-connection.md#b-review。",
     "2026-12-13 · 素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。已核对漫画群星两版实存资料。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。网页失败可转手动摘录，保存后可见原文与来源。可带入剪辑需求并查匹配原文。漫画群星的两版资料已核对，重开保留游戏名和主题。",
+   "done": "素材页直接管理本机知识，可导入文本、目录、截图、PDF 和公开网页，查历史、对比和复制出处。网页失败可转手动摘录，保存后可见原文与来源。可带入剪辑需求，策划前、方案重开及旁白引用可查当时全文、高亮摘录并查看后续修订。漫画群星的两版资料已核对，重开保留游戏名和主题。",
    "todo": "真实模型引用和人评待验。动态或登录网页须手动导入有权使用的摘录。",
    "updated": "2026-12-14",
    "sprints": [
@@ -3007,7 +3008,7 @@ window.PROGRESS_DATA = {
  "now": [
   "按用户要求优先推进工作板 B 组 P012–P018。入口为 Studio → 更多 → 视频检索验收单，另有[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。验收与实现分开，J2 仍待独立人工打分。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
-  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。真实长库、模型引文和独立时间标注待验。",
+  "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
