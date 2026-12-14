@@ -784,7 +784,12 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
             }
             if (mode !== "plan" || !items.length) return;
             if (event.key === " " && !event.target.closest("[data-duration-complete]")) { event.preventDefault(); player.toggle(); }
-            if ((event.key === "Delete" || event.key === "Backspace") && editing.selectedId && editable && !commandPreview) { event.preventDefault(); editing.ops.remove(editing.selectedId); }
+            if ((event.key === "Delete" || event.key === "Backspace") && editing.selectedId && editable) {
+                event.preventDefault();
+                // Match the inspector: never change the version being saved or rendered.
+                if (!busy && !commandPreview) editing.ops.remove(editing.selectedId);
+                return;
+            }
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); void player.seek(player.outUs + (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 5e6 : 1e6), player.playing); }
         };
         addEventListener("keydown", onKey); return () => removeEventListener("keydown", onKey);

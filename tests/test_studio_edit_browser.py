@@ -554,6 +554,23 @@ def test_edit_clip_save_version_and_command(revisions, monkeypatch):  # noqa: F8
             clips.nth(1).click()
             # Delete acts on the selection; wait until the click has selected the clip.
             playwright.expect(clips.nth(1)).to_have_attribute("aria-current", "true")
+            # An in-flight export references a frozen saved version. Keep the
+            # selection but do not let keyboard shortcuts mutate its timeline.
+            pending = []
+            page.route("**/api/creation/renders", lambda route: pending.append(route), times=1)
+            export = page.locator(".export-movie")
+            with page.expect_request("**/api/creation/renders"):
+                export.click()
+            playwright.expect(export).to_be_disabled()
+            try:
+                for key in ("Delete", "Backspace"):
+                    page.keyboard.press(key)
+                    playwright.expect(clips).to_have_count(count)
+                    playwright.expect(clips.nth(1)).to_have_attribute("aria-current", "true")
+                    playwright.expect(page.get_by_text("方案原样")).to_be_visible()
+            finally:
+                pending.pop().fulfill(status=409, json={"message": "测试：导出未提交"})
+            playwright.expect(export).to_be_enabled()
             page.keyboard.press("Delete")
             playwright.expect(clips).to_have_count(count - 1)
             page.keyboard.press("Control+z")

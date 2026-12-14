@@ -1107,8 +1107,9 @@
             "group": "D",
             "name": "轻量编辑器（调入出点、换镜头、改字幕、换 BGM、重渲染）",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Blocked keyboard deletion during active export and verified mixed-source clip swap, speed, caption, BGM, draft recovery, version save and 420-frame rerender. See docs/exec-plans/studio-feature-connection.md#edit-busy",
                 "docs/exec-plans/sprint-creation-editing.md",
                 "tests/test_creation_editing.py",
                 "tests/test_creation_revision_jobs.py",
