@@ -574,6 +574,12 @@ function ProjectMusicLibrary(props) {
     </details>`;
 }
 
+const localVoice = v => v?.paid === false && v.available !== false && !!v.voiceId;
+const usableVoice = v => localVoice(v) || (v?.paid === true && v.available === true && !!v.voiceId);
+const preferLocal = (voices, id) => voices.find(v => localVoice(v) && v.voiceId === id)
+    || voices.find(v => localVoice(v) && (["804", "zh-CN"].includes(v.language) || /chinese|中文/i.test(v.description)))
+    || voices.find(localVoice);
+
 function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId, voicesStatus, blocked}) {
     const [text, setText] = useState("");
     const [status, setStatus] = useState({});
@@ -588,7 +594,7 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
 
     const original = editing.audio.narration;
     const voiceId = original ? editing.audio.asset?.voice?.voiceId : defaultVoiceId;
-    const voice = voices.find(v => v.voiceId === voiceId && v.paid === false);
+    const voice = voices.find(v => v.voiceId === voiceId && localVoice(v));
     const index = editing.editor?.clips.findIndex(clip => clip.clipId === segment.clipId) ?? -1;
     const clip = editing.editor?.clips[index];
     const problem = !clip ? "请在时间轴上选中一个镜头。"
@@ -672,7 +678,12 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     const [defaultLocalVoiceId, setDefaultLocalVoiceId] = useState("");
     const [voicesStatus, setVoicesStatus] = useState("正在读取本机音色…");
     const [billing, setBilling] = useState({spent: 0, cap: 0});
-    const [voiceId, setVoiceId] = useState("");
+    const [voicePreference, setVoicePreference] = useState("");
+    const [explicitCloudId, setExplicitCloudId] = useState("");
+    const voiceEpoch = useRef(0);
+    // A saved draft is a preference for a local voice, not consent to select a paid one.
+    const voiceId = voices.find(v => v.voiceId === voicePreference
+        && (localVoice(v) || (v.voiceId === explicitCloudId && usableVoice(v))))?.voiceId || defaultLocalVoiceId;
     const [script, setScript] = useState(null);
     const [text, setText] = useState("");
     const [note, setNote] = useState("");
@@ -686,7 +697,9 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     const [original, setOriginal] = useState(null);
     const [revisionOpen, setRevisionOpen] = useState(false);
     const [revisionText, setRevisionText] = useState("");
-    const [revisionVoiceId, setRevisionVoiceId] = useState("");
+    const [revisionPreference, setRevisionPreference] = useState("");
+    const revisionVoiceId = voices.find(v => localVoice(v) && v.voiceId === revisionPreference)?.voiceId
+        || defaultLocalVoiceId;
     const [revisionNote, setRevisionNote] = useState("");
     const [narrationJobId, setNarrationJobId] = useState("");
     const narrationAbort = useRef(null);
@@ -736,18 +749,26 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
         };
     }, []);
 
-    useEffect(() => {
-        client.api("/api/creation/voices").then((data) => {
-            setVoices(data.voices || []);
+    const refreshVoices = async () => {
+        const token = ++voiceEpoch.current;
+        setVoicesStatus("正在读取本机音色…");
+        setExplicitCloudId("");
+        try {
+            const data = await client.api("/api/creation/voices");
+            if (!mounted.current || token !== voiceEpoch.current) return;
+            const rows = data.voices || [];
+            setVoices(rows);
             setBilling({spent: data.spentThisMonthYuan || 0, cap: data.monthlyCapYuan || 0});
-            const chinese = (data.voices || []).find((v) => !v.paid && (v.language === "804" || /chinese|中文/i.test(v.description)));
-            const preferred = (data.voices || []).find((v) => v.voiceId === data.defaultVoiceId && !v.paid);
-            const defaultId = (preferred || chinese || (data.voices || []).find((v) => !v.paid))?.voiceId || "";
-            setVoiceId(defaultId);
-            setDefaultLocalVoiceId(defaultId);
+            setDefaultLocalVoiceId(preferLocal(rows, data.defaultVoiceId)?.voiceId || "");
             setVoicesStatus("");
-        }).catch(error => { setVoices([]); setVoicesStatus(`读取本机音色失败：${error.message}`); });
-    }, []);
+        } catch (error) {
+            if (!mounted.current || token !== voiceEpoch.current) return;
+            setVoices([]);
+            setDefaultLocalVoiceId("");
+            setVoicesStatus(`读取本机音色失败：${error.message}`);
+        }
+    };
+    useEffect(() => { void refreshVoices(); }, []);
 
     // Recovery never replaces the edited text or synthesizes audio. AI results
     // are read only on request, never by replaying quote preparation or execution.
@@ -815,12 +836,15 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
         setRevisionNote("");
         onBusy(false);
         rememberOrigin(null);
+        setVoicePreference("");
+        setRevisionPreference("");
+        setExplicitCloudId("");
         // Attached drafts are restored only when their own editor is opened.
         if (attachedAssetJobId) return;
         const loaded = readDraft(localStorage, freeKey);
         if (loaded.ok && loaded.draft) {
             setText(loaded.draft.text);
-            if (loaded.draft.voiceId) setVoiceId(loaded.draft.voiceId);
+            if (loaded.draft.voiceId) setVoicePreference(loaded.draft.voiceId);
             setDraftMode("handwritten");
             restoreOrigin(loaded.draft.origin);
             setNote(loaded.draft.origin ? "已恢复本机未合成文字。" : "已恢复本机未合成文字，来源需重新核对");
@@ -851,14 +875,13 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
         const previous = revisionOpen ? revisionText : loaded.draft?.text || "";
         if (previous.trim() && previous !== data.text
             && !confirm("替换当前待合成稿？当前修改将丢失，正在使用的音轨保持原样。")) return false;
-        const chosen = voices.find(v => v.voiceId === (revisionOpen ? revisionVoiceId : loaded.draft?.voiceId || voiceId) && !v.paid)
-            || voices.find(v => v.voiceId === audio.asset?.voice?.voiceId && !v.paid)
-            || voices.find(v => !v.paid && (v.language === "804" || /chinese|中文/i.test(v.description)))
-            || voices.find(v => !v.paid);
+        const requested = revisionOpen ? revisionVoiceId : loaded.draft?.voiceId || audio.asset?.voice?.voiceId;
+        const chosen = voices.find(v => localVoice(v) && v.voiceId === requested)
+            || preferLocal(voices, defaultLocalVoiceId);
         rememberOrigin(reference);
         setScript(reference ? data : null);
         setRevisionText(data.text);
-        setRevisionVoiceId(chosen?.voiceId || "");
+        setRevisionPreference(chosen?.voiceId || "");
         setRevisionOpen(true);
         setOriginal({text: data.text, citations: data.citations || []});
         persistAttachedDraft(data.text, chosen?.voiceId || "");
@@ -992,7 +1015,8 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     };
 
     const synthesize = async () => {
-        const chosen = voices.find((v) => v.voiceId === voiceId), body = text.trim();
+        const chosen = voices.find(v => usableVoice(v) && v.voiceId === voiceId), body = text.trim();
+        if (!chosen || voicesStatus || (chosen.paid && explicitCloudId !== voiceId) || !body) return;
         const token = ++synthEpoch.current;
         busy("voice"); setNote(chosen?.paid ? "正在用云端语音合成…" : "正在用本机语音合成…");
         const controller = new AbortController();
@@ -1047,7 +1071,7 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
         const key = attachedDraftKey;
         const loaded = readDraft(localStorage, key);
         let nextText = initial;
-        let nextVoice = voiceId;
+        let nextVoice = audio.asset?.voice?.voiceId || defaultLocalVoiceId;
         let msg = "待合成稿已打开；旧音轨仍有效，直到本机重合成成功并适配当前时间线。";
         if (loaded.ok && loaded.draft) {
             nextText = loaded.draft.text;
@@ -1060,7 +1084,7 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
             writeDraft(localStorage, key, initial, nextVoice);
         }
         setRevisionText(nextText);
-        setRevisionVoiceId(nextVoice);
+        setRevisionPreference(nextVoice);
         setRevisionOpen(true);
         setRevisionNote(msg);
     };
@@ -1101,8 +1125,8 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
 
     const resynthesize = async () => {
         const chosen = voices.find((v) => v.voiceId === revisionVoiceId);
-        if (!chosen) {
-            setRevisionNote("请选择声音。");
+        if (!chosen || voicesStatus || !usableVoice(chosen)) {
+            setRevisionNote("请选择可用的本机声音。");
             return;
         }
         if (chosen.paid) {
@@ -1212,8 +1236,9 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     const selectMusic = (track) => editing.ops.mix({bgm: track ? {
         trackId: track.trackId, trackReceiptSha256: track.trackReceiptSha256, gainDb: bgm?.gainDb ?? -12,
     } : null});
-    const selected = voices.find((v) => v.voiceId === voiceId), paid = !!selected?.paid, cost = costOf(text.trim(), selected);
-    const revisionVoice = voices.find((v) => v.voiceId === revisionVoiceId);
+    const selected = voices.find(v => usableVoice(v) && v.voiceId === voiceId), paid = !!selected?.paid, cost = costOf(text.trim(), selected);
+    const revisionVoice = voices.find(v => localVoice(v) && v.voiceId === revisionVoiceId);
+    const loadingVoices = voicesStatus === "正在读取本机音色…";
     const estimate = text.trim() ? text.trim().length / (script?.charactersPerSecond || 3.5) : 0;
     const charCount = codepoints(text);
     const citations = ["drafted", "ai"].includes(draftMode) ? (original?.citations || script?.citations || []) : [];
@@ -1251,6 +1276,16 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     };
 
     return html`<div class="field audio-panel"><div class="k">旁白</div>
+        <div class="voice-availability">
+            ${voicesStatus && html`<p role="status">${voicesStatus}</p>`}
+            ${!loadingVoices && !defaultLocalVoiceId && html`<p class="note">未找到可用的本机声音。请在 Windows 语音设置中安装兼容 SAPI 的中文语音包，再重新检测。不会自动切换到付费声音。</p>`}
+            ${!loadingVoices && defaultLocalVoiceId && (revisionOpen
+                ? revisionPreference && revisionPreference !== revisionVoiceId
+                : !n && voicePreference && voicePreference !== voiceId)
+                && html`<p class="hint">未沿用原音色，已选择当前可用的免费本机声音。请在合成前核对。</p>`}
+            <button type="button" class="btn ghost" disabled=${loadingVoices || !!working}
+                onClick=${refreshVoices}>重新检测本机音色</button>
+        </div>
         <div class="actions-row" role="group" aria-label="旁白稿来源">
             <button type="button" class="btn ghost" disabled=${!!working || ai.busy || commandPreview || editing.dirty || editing.status !== "ready"}
                 aria-pressed=${sourceMode === "ai"} onClick=${() => changeSource("ai")}>${working === "script" || ai.busy ? "正在起草…" : "AI 编写"}</button>
@@ -1301,15 +1336,16 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
                 <label class="form-row">声音（仅本机）<select class="select" value=${revisionVoiceId} disabled=${revising} aria-label="待合成声音"
                     onChange=${(e) => {
                         const value = e.currentTarget.value;
-                        setRevisionVoiceId(value);
+                        setRevisionPreference(value);
                         persistAttachedDraft(revisionText, value);
                     }}>
-                    ${voices.filter((v) => !v.paid).map((v) => html`<option value=${v.voiceId}>${v.description}</option>`)}
+                    ${!revisionVoiceId && html`<option value="">暂无可用本机声音</option>`}
+                    ${voices.filter(localVoice).map((v) => html`<option value=${v.voiceId}>${v.description}</option>`)}
                     ${voices.some((v) => v.paid) ? html`<option value="" disabled=${true}>付费音色不可用于本路径</option>` : null}
                 </select></label>
                 ${revisionVoice?.paid ? html`<p class="note warn">付费音色已禁用该新增重合成路径。</p>` : html`<p class="hint">本机 Windows 语音重合成，免费离线。</p>`}
                 <div class="actions-row">
-                    <button type="button" class="btn" disabled=${importing || revising || !!revisionVoice?.paid || !String(revisionText).trim()} onClick=${() => void resynthesize()}>${revising ? "正在重合成…" : "本机重新合成"}</button>
+                    <button type="button" class="btn" disabled=${importing || revising || !!voicesStatus || !revisionVoice || !String(revisionText).trim()} onClick=${() => void resynthesize()}>${revising ? "正在重合成…" : "本机重新合成"}</button>
                     ${revising && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}
                     <button type="button" class="btn ghost" disabled=${revising} onClick=${cancelRevision}>取消文字编辑</button>
                     <button type="button" class="btn ghost" disabled=${revising} onClick=${clearRevisionDraft}>清除本机草稿</button>
@@ -1344,14 +1380,15 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
                 </div>
                 <label class="form-row">声音<select class="select local-voice" value=${voiceId} onChange=${(e) => {
                     const value = e.currentTarget.value;
-                    setVoiceId(value);
+                    setVoicePreference(value);
+                    setExplicitCloudId(voices.some(v => v.voiceId === value && v.paid && usableVoice(v)) ? value : "");
                     persistFreeDraft(text, value);
                 }}>
                     ${!voiceId && html`<option value="">未找到本机声音，请选择声音</option>`}
-                    ${voices.map((v) => html`<option value=${v.voiceId} disabled=${v.paid && !v.available}>${v.description}${v.paid && !v.available ? "（未配置）" : ""}</option>`)}</select></label>
+                    ${voices.map((v) => html`<option value=${v.voiceId} disabled=${!usableVoice(v)}>${v.description}${!usableVoice(v) ? "（不可用）" : ""}</option>`)}</select></label>
                 ${paid ? html`<p class="hint">云端付费，约 ￥${cost.toFixed(4)}（${billedCharacters(text.trim())} 计费字符上限）。本月已用约 ￥${billing.spent.toFixed(2)} / 上限 ￥${billing.cap.toFixed(0)}；同样的文字和音色不会重复付费。</p>`
                     : html`<p class="hint">本机 Windows 语音，免费离线，听感偏机械。${voices.some((v) => v.paid && !v.available) ? "云端音色需在启动工作台的终端里设置 DASHSCOPE_API_KEY 后重启。" : ""}</p>`}
-                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !text.trim() || !voiceId} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button>
+                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !!voicesStatus || !text.trim() || !selected} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button>
                     ${working === "voice" && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}</div>`
             : null}
         <${ShotNarration} key=${segmentScope} scope=${segmentScope} segment=${segment} editing=${editing} project=${project}

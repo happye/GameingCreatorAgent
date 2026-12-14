@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 22,
-   "partial": 33
+   "delivered": 23,
+   "partial": 32
   },
   "changes": {
    "retained": 35,
@@ -815,21 +815,22 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14 · 仅默认选可用本机音色，缺失提示安装并可重查；恢复草稿不自动选择付费声音。关闭背景压低也可按镜头出片，见 docs/exec-plans/studio-feature-connection.md#narration-voices。",
     "2026-10-31 R2-I: local Windows SAPI narration asset jobs, preview, output-frame attachment with gain/ducking, inherit/remove/ancestor restore, three-way mix render; 165 targeted tests (.cache/narration-main.xml), real Huihui 5.688s voice located at 3.000s in a 360-frame MP4 (.cache/narration-real-render.json), Bilibili seven-file package from the narrated render; code-quality-guard PASS; voice license unknown",
     "docs/exec-plans/sprint-studio-narration-revision.md",
     "tests/test_studio_narration_revision_browser.py",
     "2026-11-08: Studio edits attached narration, restores per-asset local drafts and resynthesizes with free local voices into a new revision. Late results and asset-switch draft isolation verified; real WAV/MP4/7-file package chain uses explicit fake voice engine. Voice quality and human acceptance remain unassessed.",
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
-   "done": "本机旁白可试听、调位置和音量。Atom 实拍相邻镜头独立配音，更新一段后重开导出 4.5 秒 MP4 与两段对应 SRT",
-   "todo": "核验不同机器的声音可用性、使用许可、听感和段落时长。",
-   "updated": "2026-12-11",
+   "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致",
+   "todo": "当前环境只用离线测试音，Windows 安装体验、真实音色和创作听感待人评",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",
@@ -3017,7 +3018,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项，P024 支持按完整主题查缺口，P025 改稿刷新后可核对引用。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项，P024 支持按完整主题查缺口，P025 改稿刷新后可核对引用，P026 可重查本机音色。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

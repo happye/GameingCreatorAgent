@@ -106,6 +106,51 @@ def import_txt_draft(page, text="原始旁白"):
     return box
 
 
+def test_voice_refresh_never_restores_cloud_or_unavailable_voices(studio_plan):
+    page, expect = studio_plan.page, studio_plan.expect
+    cloud = {
+        "voiceId": "cosyvoice:paid",
+        "description": "云端",
+        "paid": True,
+        "available": True,
+        "yuanPer10kCharacters": 2,
+    }
+    local = {"voiceId": "local", "description": "中文本机", "paid": False}
+    data = {"voices": [cloud, {**local, "available": False}], "defaultVoiceId": cloud["voiceId"]}
+    page.route("**/api/creation/voices", lambda route: route.fulfill(json=data))
+    import_txt_draft(page, "我的稿件")
+    refresh = page.get_by_role("button", name="重新检测本机音色", exact=True)
+    select = page.locator("select.local-voice")
+    submit = page.get_by_role("button", name="合成旁白", exact=True)
+    before = list(studio_plan.posts)
+    refresh.click()
+    expect(page.locator(".voice-availability")).to_contain_text("安装兼容 SAPI 的中文语音包")
+    expect(select).to_have_value("")
+    expect(submit).to_be_disabled()
+    expect(select.locator('option[value="local"]')).to_have_js_property("disabled", True)
+    select.select_option(cloud["voiceId"])
+    expect(page.get_by_role("button", name="确认付费合成", exact=False)).to_be_visible()
+    page.reload()
+    page.get_by_role("tab", name="声音", exact=True).click()
+    expect(page.locator(".voice-availability")).to_contain_text("不会自动切换")
+    expect(select).to_have_value("")
+    expect(submit).to_be_disabled()
+    data["voices"] = [cloud, local, {**local, "voiceId": "alternative"}]
+    refresh.click()
+    expect(select).to_have_value("local")
+    expect(submit).to_be_enabled()
+    select.select_option("alternative")
+    page.reload()
+    page.get_by_role("tab", name="声音", exact=True).click()
+    expect(select).to_have_value("alternative")
+    data["voices"] = []
+    refresh.click()
+    expect(select).to_have_value("")
+    expect(submit).to_be_disabled()
+    expect(page.get_by_role("textbox", name="旁白稿", exact=True)).to_have_value("我的稿件")
+    assert studio_plan.posts == before
+
+
 def test_imported_draft_count_copy_download_and_no_synthesis(studio_plan):
     page, expect = studio_plan.page, studio_plan.expect
     EVIDENCE.mkdir(parents=True, exist_ok=True)
