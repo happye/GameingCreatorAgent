@@ -5,7 +5,11 @@ from typing import Any
 
 from gamingcreator.application.creation_editing import validate_revision
 from gamingcreator.application.creation_replacements import validate_revision_v4
-from gamingcreator.application.creation_subtitles import present_subtitles, subtitle_layout
+from gamingcreator.application.creation_subtitles import (
+    occupies_burn_frame,
+    present_subtitles,
+    subtitle_layout,
+)
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.domain.creation_subtitles import quantize_srt
 from gamingcreator.infrastructure.ffmpeg_render import escape_ass_text
@@ -131,23 +135,32 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
     ]
     words = None
     sidecar_available = False
-    if word_on and asr_words is not None:
+    per_clip = None
+    if mode != "none" and word_on and asr_words is not None:
         import asyncio
 
-        from gamingcreator.infrastructure.asr_words import load_trusted_asr_words
+        from gamingcreator.infrastructure.asr_words import bound_clip_speech, load_trusted_asr_words
 
         words = asyncio.run(
             load_trusted_asr_words(
-                jobs.project(request["projectId"]), asr_words["runId"], asr_words["resultHash"]
+                jobs.project(request["projectId"]),
+                asr_words["runId"],
+                asr_words["resultHash"],
+                strict=True,
             )
         )
         sidecar_available = words is not None
+        if words:
+            per_clip = bound_clip_speech(
+                plan, words, asr_words["runId"], (row["runId"] for row in revised["segments"])
+            )
     presentation = present_subtitles(
         cues,
         words=words,
         sidecar_available=sidecar_available,
         plan=plan if sidecar_available else None,
         reserved_clip_indexes=reserved,
+        per_clip=per_clip,
     )
     saved = quantize_srt(presentation.cues)
     clip_ids = [clip["clipId"] for clip in request["clips"]]
@@ -173,6 +186,7 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
             **({"source": "narration"} if cue.clip_index is None else clip_id(cue.clip_index)),
         }
         for start, end, cue, lane in events
+        if mode != "burn" or occupies_burn_frame(start, end, plan.fps, plan.frames)
     ]
     return {
         "cues": result,

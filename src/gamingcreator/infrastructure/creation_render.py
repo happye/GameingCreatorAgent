@@ -72,7 +72,10 @@ async def execute_render_creation(
         if subtitle_mode == "burn" and (word_run_id is None) != (word_result_hash is None):
             raise AppError("asr.words_identity", "逐词结果需要完整的任务和校对码。", ExitCode.INPUT)
         if subtitle_mode == "burn" and word_run_id and word_result_hash:
-            from gamingcreator.infrastructure.asr_words import load_trusted_asr_words
+            from gamingcreator.infrastructure.asr_words import (
+                bound_clip_speech,
+                load_trusted_asr_words,
+            )
 
             words = await load_trusted_asr_words(
                 project, word_run_id, word_result_hash, strict=True
@@ -84,8 +87,11 @@ async def execute_render_creation(
                 words=words,
                 sidecar_available=words is not None,
                 plan=plan,
+                per_clip=bound_clip_speech(
+                    plan, words, word_run_id, (row["runId"] for row in rows)
+                ),
             )
-            if burned.word_highlights:
+            if burned.custom_burn:
                 burn_cues = burned.cues
         return await renderer.render(
             plan,

@@ -173,6 +173,7 @@ def _infer(  # noqa: C901
                 )
             rows: list[dict[str, object]] = []
             words: list[dict[str, object]] = []
+            word_counts: list[int] = []
             missing_words = False
             for segment in segments:
                 if len(rows) >= MAX_SEGMENTS:
@@ -184,6 +185,7 @@ def _infer(  # noqa: C901
                     segment_words = _segment_words(segment)
                     if not segment_words:
                         missing_words = True
+                    word_counts.append(len(segment_words))
                     words.extend(segment_words)
                 if len(rows) == 1 and readiness_path is not None:
                     temporary = readiness_path.with_suffix(".tmp")
@@ -217,6 +219,7 @@ def _infer(  # noqa: C901
     }
     if request.get("wordTimestamps") is True:
         result["words"] = words
+        result["wordCounts"] = word_counts
     return result
 
 

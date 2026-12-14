@@ -8,14 +8,15 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
-from gamingcreator.application.asr_word_timing import AsrWord
+from gamingcreator.application.asr_word_timing import AsrSentenceFallback, AsrWord
 from gamingcreator.application.providers import CancellationContext, InvocationMetadata
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.media import AudioEvidence, MediaAsset
-from gamingcreator.infrastructure.local_files import read_bounded
+from gamingcreator.infrastructure.local_files import MAX_JSON_BYTES, read_bounded
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 
 SCHEMA_VERSION = "asr-words-v1"
+MIXED_SCHEMA_VERSION = "asr-words-v2"
 RECEIPT_SCHEMA_VERSION = "asr-words-receipt-v1"
 WORDS_FILENAME = "words.json"
 RECEIPT_FILENAME = "receipt.json"
@@ -81,6 +82,66 @@ def _require_run_id(run_id: object) -> str:
     return run_id
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate ASR field.")
+    return result
+
+
+def valid_timings(document: dict[str, object], duration_us: int) -> bool:
+    mixed = document.get("schemaVersion") == MIXED_SCHEMA_VERSION
+    fields = {
+        "schemaVersion",
+        "runId",
+        "mediaId",
+        "sourceSha256",
+        "audioSha256",
+        "clockDigest",
+        "model",
+        "revision",
+        "words",
+    }
+    if mixed:
+        fields.add("fallbackSegments")
+    if set(document) != fields or (not mixed and document["schemaVersion"] != SCHEMA_VERSION):
+        return False
+    previous_end = 0
+    intervals = []
+    for key in ("words", "fallbackSegments") if mixed else ("words",):
+        rows = document[key]
+        if type(rows) is not list or (mixed and not rows):
+            return False
+        expected = {"startUs", "endUs", "text"}
+        if key == "fallbackSegments":
+            expected.update(("reason", "uncertainty"))
+        for row in rows:
+            if type(row) is not dict or set(row) != expected:
+                return False
+            start, end, text = row["startUs"], row["endUs"], row["text"]
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end <= duration_us
+                or type(text) is not str
+                or not text.strip()
+                or len(text) > 16384
+            ):
+                return False
+            if mixed:
+                intervals.append((start, end))
+            if key == "fallbackSegments":
+                if row["reason"] != "zero_word_span" or (
+                    row["uncertainty"] is not None and type(row["uncertainty"]) is not str
+                ):
+                    return False
+    for start, end in sorted(intervals):
+        if start < previous_end:
+            return False
+        previous_end = end
+    return True
+
+
 def encode_words_document(
     *,
     run_id: str,
@@ -91,6 +152,7 @@ def encode_words_document(
     model: str,
     revision: str,
     words: tuple[AsrWord, ...] | list[AsrWord],
+    fallback_segments: tuple[AsrSentenceFallback, ...] = (),
 ) -> bytes:
     run_id = _require_run_id(run_id)
     media_id = _require_text(media_id, "素材编号")
@@ -101,7 +163,7 @@ def encode_words_document(
     revision = _require_text(revision, "模型版本")
     rows = []
     for word in words:
-        if word.media_id != media_id:
+        if type(word) is not AsrWord or word.media_id != media_id:
             raise _fail("asr.words_identity", "词级结果里的来源和这条记录不一致。")
         rows.append(
             {
@@ -121,6 +183,23 @@ def encode_words_document(
         "revision": revision,
         "words": rows,
     }
+    if fallback_segments:
+        if not words or any(
+            type(row) is not AsrSentenceFallback or row.media_id != media_id
+            for row in fallback_segments
+        ):
+            raise _fail("asr.words_identity", "逐词与整句结果必须来自同一素材。")
+        document["schemaVersion"] = MIXED_SCHEMA_VERSION
+        document["fallbackSegments"] = [
+            {
+                "startUs": row.source_range.start_us,
+                "endUs": row.source_range.end_us,
+                "text": row.text,
+                "reason": "zero_word_span",
+                "uncertainty": row.uncertainty,
+            }
+            for row in fallback_segments
+        ]
     return (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
@@ -221,6 +300,7 @@ def load_reusable_asr_words_sidecar(
         return None
     return _verified_sidecar(
         directory,
+        duration_us=asset.duration_us,
         run_id=run_id,
         media_id=media_id,
         source_sha256=source_sha256,
@@ -235,6 +315,7 @@ def load_reusable_asr_words_sidecar(
 def _verified_sidecar(
     directory: Path,
     *,
+    duration_us: int,
     run_id: str,
     media_id: str,
     source_sha256: str,
@@ -256,8 +337,8 @@ def _verified_sidecar(
     try:
         payload = read_bounded(words_path)
         receipt_payload = read_bounded(receipt_path)
-        receipt = json.loads(receipt_payload.decode("utf-8"))
-        document = json.loads(payload.decode("utf-8"))
+        receipt = json.loads(receipt_payload.decode("utf-8"), object_pairs_hook=_unique_fields)
+        document = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_fields)
     except (OSError, UnicodeError, ValueError):
         return None
     if (
@@ -267,7 +348,7 @@ def _verified_sidecar(
         or words_payload_sha256(payload) != result_hash
         or directory.name != result_hash
         or type(document) is not dict
-        or document.get("schemaVersion") != SCHEMA_VERSION
+        or not valid_timings(document, duration_us)
         or document.get("runId") != run_id
         or document.get("mediaId") != media_id
         or document.get("sourceSha256") != source_sha256
@@ -293,6 +374,7 @@ def publish_asr_words_sidecar(
     model: str,
     revision: str,
     words: tuple[AsrWord, ...] | list[AsrWord],
+    fallback_segments: tuple[AsrSentenceFallback, ...] = (),
     metadata: InvocationMetadata | None = None,
     context: CancellationContext | None = None,
 ) -> Path:
@@ -311,7 +393,10 @@ def publish_asr_words_sidecar(
         model=model,
         revision=revision,
         words=words,
+        fallback_segments=fallback_segments,
     )
+    if len(payload) > MAX_JSON_BYTES or not valid_timings(json.loads(payload), asset.duration_us):
+        raise _fail("asr.words_invalid", "逐词或整句的时间、内容或大小无效。")
     result_hash = words_payload_sha256(payload)
     directory = asr_words_directory(project, run_id, result_hash)
     parent = directory.parent
@@ -325,6 +410,7 @@ def publish_asr_words_sidecar(
         lock.acquire()
         reused = _verified_sidecar(
             directory,
+            duration_us=asset.duration_us,
             run_id=run_id,
             media_id=media_id,
             source_sha256=source_sha256,

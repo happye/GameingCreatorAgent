@@ -93,7 +93,8 @@ def test_preview_toggle_on_maps_trusted_words_and_keeps_handwritten(revisions, m
     jobs, root, _ = revisions
     payload, editor = _payload(jobs, root)
     payload["wordHighlights"] = True
-    payload["asrWords"] = {"runId": "run-used", "resultHash": "b" * 64}
+    run_id = editor["clips"][1]["runId"]
+    payload["asrWords"] = {"runId": run_id, "resultHash": "b" * 64}
     chain = load_chain(jobs, payload["parentJobId"], payload["planId"], read_only=True)
     revised, _ = prepare_revision(jobs, payload, chain)
     plan = validate_revision(
@@ -120,7 +121,7 @@ def test_preview_toggle_on_maps_trusted_words_and_keeps_handwritten(revisions, m
     monkeypatch.setattr("gamingcreator.infrastructure.asr_words.load_trusted_asr_words", load)
     before = {str(path): path.read_bytes() for path in jobs.repository.rglob("*") if path.is_file()}
     result = preview(jobs, payload)
-    assert seen == [("run-used", "b" * 64, jobs.project(payload["projectId"]))]
+    assert seen == [(run_id, "b" * 64, jobs.project(payload["projectId"]))]
     assert result["subtitleSource"] == "words"
     assert result["wordHighlights"] is True
     texts = [cue["text"] for cue in result["cues"]]
@@ -190,7 +191,7 @@ def test_replacement_override_stays_reserved_with_trusted_words(
         projectId="artifacts/project",
         subtitleMode=mode,
         wordHighlights=True,
-        asrWords={"runId": "bound-run", "resultHash": "b" * 64},
+        asrWords={"runId": "B", "resultHash": "b" * 64},
         subtitleOverrides=[{"clipId": target, "text": text}],
     )
     chain = load_chain(jobs, root, payload["planId"], read_only=True)
@@ -216,24 +217,35 @@ def test_replacement_override_stays_reserved_with_trusted_words(
     )
     calls = []
 
-    async def load(project, run_id, result_hash):
+    async def load(project, run_id, result_hash, *, strict=False):
+        assert strict
         calls.append((project, run_id, result_hash))
-        return trusted
+        return tuple(
+            word
+            for word, row in zip(trusted, revised["segments"], strict=True)
+            if row["runId"] == run_id
+        )
 
     monkeypatch.setattr("gamingcreator.infrastructure.asr_words.load_trusted_asr_words", load)
     before = {str(p): p.read_bytes() for p in jobs.repository.rglob("*") if p.is_file()}
     automatic = preview(jobs, {**payload, "subtitleOverrides": []})
     assert any(cue["clipId"] == target and cue["text"] == "自动词0" for cue in automatic["cues"])
     result = preview(jobs, payload)
-    assert result["wordHighlights"] is True
+    assert result["wordHighlights"] is False
     assert [cue["text"] for cue in result["cues"] if cue.get("clipId") == target] == (
         [text] if text else []
     )
-    assert any(cue["text"].startswith("自动词") for cue in result["cues"])
-    assert calls == [(jobs.project(payload["projectId"]), "bound-run", "b" * 64)] * 2
+    assert not any(cue["text"].startswith("自动词") for cue in result["cues"])
+    original = revised["segments"][1]["runId"]
+    other = preview(jobs, {**payload, "asrWords": {"runId": original, "resultHash": "c" * 64}})
+    assert other["wordHighlights"] is True
+    assert any(cue["text"].startswith("自动词") for cue in other["cues"])
+    assert all(cue.get("clipId") != target or cue["text"] == text for cue in other["cues"])
+    project = jobs.project(payload["projectId"])
+    assert calls == [(project, "B", "b" * 64)] * 2 + [(project, original, "c" * 64)]
     with pytest.raises(ValueError, match="identity is unknown"):
         preview(jobs, {**payload, "subtitleOverrides": [{"clipId": "unknown", "text": text}]})
     with pytest.raises(ValueError, match="manifest changed"):
         preview(jobs, {**payload, "candidateManifestSha256": "f" * 64})
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert before == {str(p): p.read_bytes() for p in jobs.repository.rglob("*") if p.is_file()}

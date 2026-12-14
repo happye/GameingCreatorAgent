@@ -707,6 +707,7 @@ def test_word_timestamp_mode_is_explicit_and_does_not_invent_times(monkeypatch):
         {"start": "0.31", "end": "0.8", "text": "world"},
     ]
     assert "words" in result
+    assert result["wordCounts"] == [2]
 
 
 def test_default_and_false_word_mode_do_not_pass_word_timestamps(monkeypatch):
@@ -825,3 +826,53 @@ def test_mix_of_complete_and_unmeasured_segments_is_not_silently_shortened(monke
         "status": "failed",
         "code": "asr.words_incomplete",
     }
+
+
+@pytest.mark.parametrize("damage", [None, "counts", "bool", "outside", "text", "all", "reverse"])
+def test_grouped_words_downgrade_only_whole_measured_sentences(fixture, monkeypatch, damage):
+    from gamingcreator.application.asr_word_timing import AsrSentenceFallback, AsrWord
+
+    repository, settings, request = fixture
+    segments = [
+        {"start": "0.0", "end": "0.3", "text": "甲"},
+        {"start": "0.3", "end": "0.9", "text": "乙丙丁"},
+    ]
+    words = [
+        dict(segments[0]),
+        {"start": "0.3", "end": "0.4", "text": "乙"},
+        {"start": "0.4", "end": "0.4", "text": "丙"},
+        {"start": "0.4", "end": "0.9", "text": "丁"},
+    ]
+    counts = [1, 3]
+    if damage == "counts":
+        counts = [1, 2]
+    if damage == "bool":
+        counts = [True, 3]
+    if damage == "outside":
+        words[3]["end"] = "1"
+    if damage == "text":
+        words[2]["text"] = "戊"
+    if damage == "all":
+        words[0]["end"] = "0"
+    if damage == "reverse":
+        words[3]["end"] = "0.31"
+    install_fake(monkeypatch, worker_output(settings, segments, words=words, wordCounts=counts))
+    result = asyncio.run(
+        LocalAsrProvider(repository, settings).transcribe_words(
+            request, CancellationContext("run", 5)
+        )
+    )
+    if damage:
+        assert result.status == ProviderStatus.FAILED and result.output is None
+        assert result.error.code == (
+            "asr.words_incomplete" if damage == "all" else "asr.response_invalid"
+        )
+        return
+    assert result.status == ProviderStatus.COMPLETED
+    word, sentence = result.output
+    assert type(word) is AsrWord and word.text == "甲"
+    assert type(sentence) is AsrSentenceFallback and sentence.text == "乙丙丁"
+    assert (
+        sentence.source_range
+        == request.audio_clock.map_interval(3, 9, request.media_asset).source_range
+    )

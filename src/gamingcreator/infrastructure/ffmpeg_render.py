@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from fractions import Fraction
 from pathlib import Path
 
-from gamingcreator.application.creation_subtitles import subtitle_layout
+from gamingcreator.application.creation_subtitles import occupies_burn_frame, subtitle_layout
 from gamingcreator.application.narration import NarrationArtifact
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.rendering import RenderClip, RenderPlan
@@ -199,11 +199,8 @@ def burn_events(
     cues: tuple[SubtitleCue, ...], output_clock: tuple[int, int] | None = None
 ) -> Iterator[BurnEvent]:
     for start, end, cue, lane in subtitle_layout(cues, 100):
-        if output_clock is not None:
-            fps, frames = output_clock
-            first = (Fraction(int(start * 100) * fps, 100)).__ceil__()
-            if first >= frames or 100 * first >= int(end * 100) * fps:
-                continue
+        if output_clock is not None and not occupies_burn_frame(start, end, *output_clock):
+            continue
         yield start, end, escape_ass_text(cue.text), lane
 
 

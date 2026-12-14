@@ -17,7 +17,7 @@ from gamingcreator.application.asr import LocalAsrSettings
 from gamingcreator.application.asr_word_timing import map_wav_seconds_to_source
 
 if TYPE_CHECKING:
-    from gamingcreator.application.asr_word_timing import AsrWord
+    from gamingcreator.application.asr_word_timing import TimedSpeech
 from gamingcreator.application.providers import (
     AsrRequest,
     CancellationContext,
@@ -255,7 +255,7 @@ class LocalAsrProvider:
             "nativeLibraries",
         }
         if require_words:
-            expected = expected | {"words"}
+            expected.update({"words"} | ({"wordCounts"} & result.keys()))
         if set(result) != expected:
             raise _AsrFailure("asr.response_invalid")
         rows, elapsed, language = result["segments"], result["elapsedMs"], result["language"]
@@ -473,10 +473,11 @@ class LocalAsrProvider:
 
     def _parse_word_output(
         self, output: bytes, request: AsrRequest
-    ) -> tuple[tuple["AsrWord", ...], int, str, list[dict[str, str]]]:
+    ) -> tuple[tuple["TimedSpeech", ...], int, str, list[dict[str, str]]]:
         from gamingcreator.application.asr_word_timing import (
             IncompleteWordTimingError,
             collect_worker_words,
+            map_grouped_worker_words,
             map_worker_words_to_source,
             stitch_window_words,
             validate_worker_words,
@@ -491,6 +492,11 @@ class LocalAsrProvider:
             collected = collect_worker_words(result)
             if segments and not collected:
                 raise _AsrFailure("asr.words_incomplete")
+            if "wordCounts" in result:
+                speech = map_grouped_worker_words(
+                    result, collected, segments, request.audio_clock, request.media_asset
+                )
+                return speech, elapsed, language, libraries
             validated = validate_worker_words(
                 collected,
                 sample_rate=request.audio_clock.sample_rate,
@@ -505,7 +511,7 @@ class LocalAsrProvider:
 
     async def transcribe_words(
         self, request: AsrRequest, context: CancellationContext
-    ) -> ProviderResult[tuple["AsrWord", ...]]:
+    ) -> ProviderResult[tuple["TimedSpeech", ...]]:
         start = time.monotonic()
         try:
             context.check_cancelled()

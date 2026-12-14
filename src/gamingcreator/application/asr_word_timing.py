@@ -86,6 +86,14 @@ class AsrWord:
 
 
 @dataclass(frozen=True, slots=True)
+class AsrSentenceFallback(TranscriptSegment):
+    """The worker's complete segment, never an interpolation of incomplete word clocks."""
+
+
+type TimedSpeech = AsrWord | AsrSentenceFallback
+
+
+@dataclass(frozen=True, slots=True)
 class WordTimingProbeResult:
     version: str
     available: bool
@@ -207,6 +215,57 @@ def map_worker_words_to_source(
         interval = map_wav_seconds_to_source(clock, asset, word.start, word.end)
         mapped.append(AsrWord(asset.media_id, interval.mapping.source_range, word.text))
     return tuple(mapped)
+
+
+def map_grouped_worker_words(
+    result: Mapping[str, Any],
+    words: tuple[WorkerWord, ...],
+    segments: tuple[TranscriptSegment, ...],
+    clock: AudioEvidence,
+    asset: MediaAsset,
+) -> tuple[TimedSpeech, ...]:
+    """Only a measured zero span can downgrade a whole, verified segment."""
+    counts = result["wordCounts"]
+    if (
+        type(counts) is not list
+        or len(counts) != len(segments)
+        or any(type(count) is not int or count <= 0 for count in counts)
+        or sum(counts) != len(words)
+    ):
+        raise ValueError("词与整句的数量不符。")
+    offset = 0
+    measured: list[AsrWord] = []
+    fallback: list[AsrSentenceFallback] = []
+    duration = Decimal(clock.sample_count) / clock.sample_rate
+    for count, segment, raw in zip(counts, segments, result["segments"], strict=True):
+        group = words[offset : offset + count]
+        offset += count
+        start = _word_seconds(raw["start"], duration)
+        end = _word_seconds(raw["end"], duration)
+        if "".join("".join(word.text.split()) for word in group) != "".join(
+            segment.text.split()
+        ) or any(
+            not word.text.strip()
+            or _word_seconds(word.start, duration) < start
+            or _word_seconds(word.end, duration) > end
+            for word in group
+        ):
+            raise ValueError("词与整句的内容或时间不符。")
+        try:
+            validate_worker_words(
+                group, sample_rate=clock.sample_rate, sample_count=clock.sample_count
+            )
+        except IncompleteWordTimingError:
+            fallback.append(
+                AsrSentenceFallback(
+                    segment.media_id, segment.source_range, segment.text, segment.uncertainty
+                )
+            )
+        else:
+            measured.extend(map_worker_words_to_source(group, clock, asset))
+    if fallback and not measured:
+        raise IncompleteWordTimingError("没有完整的逐词段落。")
+    return (*stitch_window_words((measured,)), *fallback)
 
 
 def words_from_provider_segment(

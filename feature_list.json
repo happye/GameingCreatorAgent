@@ -1025,6 +1025,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 真实《42 中队》本机中文识别 18 词与 26 段整句回退；工作台复用校对码导出混排和纯回退两段。保留原 SRT，未验证识别准确率。docs/exec-plans/studio-feature-connection.md#mixed-asr",
                 "2026-12-15: Linux 仅用项目隔离环境和已安装的固定模型；实测四段原片，缺词时不保存残缺结果，0 词不自动填码。合成中文正控实导 7 词与 180 帧，非质量验收。docs/exec-plans/studio-feature-connection.md#asr-linux",
                 "2026-12-14: Mixed word and segment captions within the same clip retain unmeasured sentences; verified output pixels and unchanged segment SRT with a fixture word sidecar. See docs/exec-plans/studio-feature-connection.md#caption-coverage",
                 "docs/exec-plans/sprint-creation-subtitles.md",

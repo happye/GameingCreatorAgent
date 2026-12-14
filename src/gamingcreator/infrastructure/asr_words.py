@@ -9,7 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from gamingcreator.application.asr_word_timing import AsrWord, stitch_window_words
+from gamingcreator.application.asr_word_timing import (
+    AsrSentenceFallback,
+    AsrWord,
+    TimedSpeech,
+    stitch_window_words,
+)
 from gamingcreator.application.providers import (
     AsrRequest,
     CancellationContext,
@@ -27,8 +32,10 @@ from gamingcreator.infrastructure.asr_audio import (
 from gamingcreator.infrastructure.asr_models import select_installed_asr_settings
 from gamingcreator.infrastructure.asr_words_sidecar import (
     WORDS_FILENAME,
+    clock_digest,
     load_reusable_asr_words_sidecar,
     publish_asr_words_sidecar,
+    valid_timings,
     words_payload_sha256,
 )
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -39,7 +46,7 @@ SUMMARY_SCHEMA_VERSION = "asr-words-cli-v1"
 class WordTranscriptProvider(Protocol):
     async def transcribe_words(
         self, request: AsrRequest, context: CancellationContext
-    ) -> ProviderResult[tuple[AsrWord, ...]]: ...
+    ) -> ProviderResult[tuple[TimedSpeech, ...]]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +59,7 @@ class WordTranscriptionSummary:
     reused: bool
     model: str
     revision: str
+    fallback_segment_count: int = 0
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -63,8 +71,23 @@ class WordTranscriptionSummary:
             "resultHash": self.result_hash,
             "resultPath": str(self.result_directory / WORDS_FILENAME),
             "wordCount": self.word_count,
+            **(
+                {"fallbackSegmentCount": self.fallback_segment_count}
+                if self.fallback_segment_count
+                else {}
+            ),
             "reused": self.reused,
         }
+
+
+def _split_speech(
+    output: tuple[TimedSpeech, ...], run_id: str
+) -> tuple[tuple[AsrWord, ...], tuple[AsrSentenceFallback, ...]]:
+    if any(type(w) not in (AsrWord, AsrSentenceFallback) for w in output):
+        raise _damaged_words(run_id)
+    measured = stitch_window_words((tuple(w for w in output if type(w) is AsrWord),))
+    fallback = tuple(w for w in output if type(w) is AsrSentenceFallback)
+    return measured, fallback
 
 
 async def transcribe_project_words(
@@ -150,7 +173,7 @@ async def transcribe_project_words(
                 raise _unavailable_words(run_id, "逐词识别目前不可用。")
             raise AppError(code, "逐词识别失败。", ExitCode.ENVIRONMENT, run_id)
         context.check_cancelled()
-        words = stitch_window_words((result.output,))
+        words, fallback = _split_speech(result.output, run_id)
         directory = publish_asr_words_sidecar(
             project,
             run_id=run_id,
@@ -162,6 +185,7 @@ async def transcribe_project_words(
             model=settings.model_name,
             revision=settings.model_revision,
             words=words,
+            fallback_segments=fallback,
             metadata=result.metadata,
             context=context,
         )
@@ -175,6 +199,7 @@ async def transcribe_project_words(
             False,
             settings.model_name,
             settings.model_revision,
+            len(fallback),
         )
     except asyncio.CancelledError:
         raise AppError("asr.cancelled", "逐词识别已取消。", ExitCode.CANCELLED, run_id) from None
@@ -193,6 +218,7 @@ async def _find_existing_words(
     root = asr_words_directory(project, run_id, "0" * 64).parent
     if not root.exists():
         return None
+    empty = None
     for directory in sorted(root.iterdir()):
         if directory.name.startswith("."):
             continue
@@ -206,18 +232,23 @@ async def _find_existing_words(
             or document["clockDigest"] != clock_digest(clock, asset)
         ):
             raise _damaged_words(run_id)
-        words = _words_from_document(document, asset.media_id, asset.duration_us)
-        return WordTranscriptionSummary(
+        speech = _words_from_document(document, asset.media_id, asset.duration_us) or ()
+        fallback_count = sum(type(item) is AsrSentenceFallback for item in speech)
+        summary = WordTranscriptionSummary(
             run_id,
             asset.media_id,
             directory.name,
             directory,
-            len(words or ()),
+            len(speech) - fallback_count,
             True,
             model,
             revision,
+            fallback_count,
         )
-    return None
+        if speech:
+            return summary
+        empty = summary
+    return empty
 
 
 PROJECTION_SCHEMA_VERSION = "asr-words-http-v1"
@@ -290,7 +321,7 @@ def _inspect_published_words(project: Path, run_id: str, result_hash: str) -> st
     return "present"
 
 
-def _published_model_identity(project: Path, run_id: str, result_hash: str) -> tuple[str, str]:
+def _published_document(project: Path, run_id: str, result_hash: str) -> dict[str, object]:
     from gamingcreator.infrastructure.asr_words_sidecar import WORDS_FILENAME, asr_words_directory
     from gamingcreator.infrastructure.local_files import read_bounded
 
@@ -311,7 +342,7 @@ def _published_model_identity(project: Path, run_id: str, result_hash: str) -> t
         raise _permission_words(run_id) from None
     except (AppError, OSError, UnicodeError, ValueError):
         raise _damaged_words(run_id) from None
-    if not isinstance(document, dict):
+    if words_payload_sha256(payload) != result_hash or not isinstance(document, dict):
         raise _damaged_words(run_id)
     model, revision = document.get("model"), document.get("revision")
     if (
@@ -321,7 +352,7 @@ def _published_model_identity(project: Path, run_id: str, result_hash: str) -> t
         or not revision.strip()
     ):
         raise _damaged_words(run_id)
-    return model, revision
+    return document
 
 
 async def load_asr_words_projection(
@@ -346,7 +377,10 @@ async def load_asr_words_projection(
         if asset is None or clock is None:
             raise _missing_words(run_id)
         verify_prepared_asr_audio(prepared_asr_audio_request(run_id, bundle))
-        model, revision = _published_model_identity(project, run_id, result_hash)
+        document = _published_document(project, run_id, result_hash)
+        if not valid_timings(document, asset.duration_us):
+            raise _damaged_words(run_id)
+        model, revision = str(document["model"]), str(document["revision"])
         directory = load_reusable_asr_words_sidecar(
             project,
             run_id=run_id,
@@ -366,9 +400,10 @@ async def load_asr_words_projection(
             if kind == "damaged":
                 raise _damaged_words(run_id)
             raise _missing_words(run_id)
-        document = json.loads((directory / WORDS_FILENAME).read_text(encoding="utf-8"))
+        mixed = "fallbackSegments" in document
         return {
-            "schemaVersion": PROJECTION_SCHEMA_VERSION,
+            "schemaVersion": "asr-words-http-v2" if mixed else PROJECTION_SCHEMA_VERSION,
+            **({"fallbackSegments": document["fallbackSegments"]} if mixed else {}),
             "runId": document["runId"],
             "mediaId": document["mediaId"],
             "sourceSha256": document["sourceSha256"],
@@ -386,8 +421,7 @@ async def load_asr_words_projection(
 
 def _words_from_document(
     document: dict[str, object], media_id: str, duration_us: int
-) -> tuple[AsrWord, ...] | None:
-    from gamingcreator.application.asr_word_timing import AsrWord
+) -> tuple[TimedSpeech, ...] | None:
     from gamingcreator.domain.time import SourceRange
 
     rows = document.get("words")
@@ -395,7 +429,7 @@ def _words_from_document(
         raise _damaged_words(str(document.get("runId", "")))
     if not rows:
         return None
-    words = []
+    words: list[TimedSpeech] = []
     for row in rows:
         if type(row) is not dict:
             raise _damaged_words(str(document.get("runId", "")))
@@ -410,12 +444,24 @@ def _words_from_document(
         if not 0 <= start < end <= duration_us:
             raise _damaged_words(str(document.get("runId", "")))
         words.append(AsrWord(media_id, SourceRange(start, end, duration_us), text))
+    segments = document.get("fallbackSegments", [])
+    if type(segments) is not list:
+        raise _damaged_words(str(document.get("runId", "")))
+    for segment in segments:
+        words.append(
+            AsrSentenceFallback(
+                media_id,
+                SourceRange(segment["startUs"], segment["endUs"], duration_us),
+                segment["text"],
+                segment["uncertainty"],
+            )
+        )
     return tuple(words)
 
 
 async def _load_verified_asr_words(
     project: Path, run_id: str, result_hash: str
-) -> tuple[AsrWord, ...] | None:
+) -> tuple[TimedSpeech, ...] | None:
     """Explicit bindings must verify; only a trusted empty result permits fallback."""
     document = await load_asr_words_projection(project, run_id, result_hash)
     store = await SqliteTimelineStore.open(project, read_only=True)
@@ -424,6 +470,14 @@ async def _load_verified_asr_words(
         asset = bundle.asset
         if asset is None:
             raise _missing_words(run_id)
+        if (
+            bundle.audio is None
+            or document["mediaId"] != asset.media_id
+            or document["sourceSha256"] != asset.sha256
+            or document["audioSha256"] != bundle.audio.sha256
+            or document["clockDigest"] != clock_digest(bundle.audio, asset)
+        ):
+            raise _damaged_words(run_id)
         return _words_from_document(document, asset.media_id, asset.duration_us)
     finally:
         await store.close()
@@ -435,7 +489,7 @@ async def load_trusted_asr_words(
     result_hash: str,
     *,
     strict: bool = False,
-) -> tuple[AsrWord, ...] | None:
+) -> tuple[TimedSpeech, ...] | None:
     """Preserve optional-reader compatibility; explicit render bindings use strict mode."""
     try:
         return await _load_verified_asr_words(project, run_id, result_hash)
@@ -471,12 +525,33 @@ def parse_word_highlight_request(
     return enabled, (run_id, result_hash)
 
 
+def bound_clip_speech(
+    plan: RenderPlan,
+    speech: tuple[TimedSpeech, ...] | None,
+    run_id: str,
+    clip_run_ids: Iterable[str],
+) -> tuple[tuple[TimedSpeech, ...], ...]:
+    """Never project a verified result into a different run of the same media."""
+    runs = tuple(clip_run_ids)
+    if (
+        len(runs) != len(plan.clips)
+        or run_id not in runs
+        or any(
+            run == run_id and any(item.media_id != clip.asset.media_id for item in speech or ())
+            for run, clip in zip(runs, plan.clips, strict=True)
+        )
+    ):
+        raise AppError("asr.words_identity", "逐词结果不属于成片素材。", ExitCode.INPUT)
+    return tuple((speech or ()) if run == run_id else () for run in runs)
+
+
 async def resolve_word_burn_cues(
     project: Path,
     plan: RenderPlan,
     segment_cues: Iterable[SubtitleCue],
     request: dict[str, object],
     reserved_clip_indexes: Iterable[int] | None = None,
+    clip_run_ids: Iterable[str] | None = None,
 ) -> tuple[SubtitleCue, ...] | None:
     """只有烧录且开关打开并核对过结果时，才给出词级烧录字幕。"""
     from gamingcreator.application.creation_subtitles import present_subtitles
@@ -495,5 +570,8 @@ async def resolve_word_burn_cues(
         sidecar_available=words is not None,
         plan=plan,
         reserved_clip_indexes=reserved_clip_indexes,
+        per_clip=bound_clip_speech(plan, words, binding[0], clip_run_ids)
+        if clip_run_ids is not None
+        else None,
     )
-    return burned.cues if burned.word_highlights else None
+    return burned.cues if burned.custom_burn else None

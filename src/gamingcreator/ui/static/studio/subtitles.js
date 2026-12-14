@@ -35,7 +35,7 @@ export function useSubtitlePreview(project, editing, clips, mode, wordDraft, pro
         const timer = setTimeout(async () => {
             try {
                 const result = await api("/api/creation/subtitle-preview", {}, {body: payload, signal: controller.signal});
-                if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: result.cues, status: result.wordHighlights ? "逐词高亮预览（定位与暂停跟输出时钟走）" : result.cues.length ? "字幕内容与时机预览（字体排版以导出为准）" : "当前没有字幕", subtitleSource: result.subtitleSource, wordHighlights: !!result.wordHighlights});
+                if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: result.cues, status: result.subtitleSource === "fallback" ? "整句回退预览（此处无完整词时间）" : result.subtitleSource === "mixed" ? "逐词高亮预览（缺有效时间的段落保留整句）" : result.wordHighlights ? "逐词高亮预览（定位与暂停跟输出时钟走）" : result.cues.length ? "字幕内容与时机预览（字体排版以导出为准）" : "当前没有字幕", subtitleSource: result.subtitleSource, wordHighlights: !!result.wordHighlights});
             } catch (error) {
                 if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: [], status: `字幕预览失败：${error.message}`});
             }

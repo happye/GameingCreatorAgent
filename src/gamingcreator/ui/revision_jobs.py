@@ -683,7 +683,12 @@ async def render_revision(
     from gamingcreator.infrastructure.asr_words import resolve_word_burn_cues
 
     burn_cues = await resolve_word_burn_cues(
-        project, chain.plan, cues, request, reserved_clip_indexes=reserved
+        project,
+        chain.plan,
+        cues,
+        request,
+        reserved_clip_indexes=reserved,
+        clip_run_ids=(row["runId"] for row in chain.edl["segments"]),
     )
     narration_kwargs: dict[str, Any] = {}
     if chain.narration is not None:

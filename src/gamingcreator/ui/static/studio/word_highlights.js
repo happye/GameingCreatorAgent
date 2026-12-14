@@ -115,6 +115,7 @@ function AsrWordsPanel({project, runs, draft, onChange, disabled}) {
             ${running ? html`<button type="button" class="btn ghost" disabled=${!!job.cancellationRequested} onClick=${() => void cancel()}>停止识别</button>` : null}
         </div>
         ${job ? html`<p role="status">${ASR_LABEL[job.status] || job.status}${Number.isSafeInteger(job.result?.wordCount) ? `，${job.result.wordCount} 个词` : ""}</p>` : null}
+        ${job?.status === "finished" && job.result?.fallbackSegmentCount > 0 && html`<p class="hint">${job.result.fallbackSegmentCount} 段有词缺少有效时长，烧录时保留整句，不补造词时间。SRT 仍使用原字幕。</p>`}
         ${job?.status === "finished" && job.result?.wordCount === 0 && html`<p class="hint">没有识别到可高亮的词，未填入新校对码。可关闭逐词高亮，使用已有的整段字幕。</p>`}
         ${error ? html`<p role="alert">${error}</p>` : null}
     </div>`;
