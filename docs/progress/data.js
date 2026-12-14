@@ -1136,6 +1136,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "Editable mix settings and caption styling, plus Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
    "evidence": [
+    "2026-12-14: OTIO A1 original sound now retains source trims and speed with V1; verified standalone download, 57-frame two-source cut and nine-file handoff. See docs/exec-plans/studio-feature-connection.md#source-retime",
     "2026-11-01: FCPXML 1.9 and OTIO JSON export of saved revisions with source file URIs, frame-aligned rational times, speed time maps and crossfades as centred transitions with whole-frame trims so exported length equals the render; real 34-clip revision exported (299/30s); not import-verified in Final Cut/DaVinci/Premiere; no Premiere XML or audio/subtitle tracks",
     "docs/archive/sprints/sprint-t25-timeline-export-av-tracks.md",
     "tests/test_timeline_export_av_tracks.py",
@@ -1149,9 +1150,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "三种格式保留音轨、字幕、透明图层；支持同版成片混音交接，漫画群星参考 WAV 的 960000 个采样帧与成片解码一致",
-   "todo": "补齐独立音轨增益与闪避的可编辑交接和字幕样式，验证剪辑软件实导、重链及往返",
-   "updated": "2026-11-21",
+   "done": "OTIO 画面与原声同步保留速度及源入点，独立旁白、音乐和参考混音不跟随镜头变速。双源导出及 ZIP 已核",
+   "todo": "补齐可编辑增益与闪避、字幕样式，验证商业剪辑软件实导、重链及往返",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"
@@ -3026,7 +3027,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删，P033 OTIO 原声跟随画面变速。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

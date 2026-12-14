@@ -932,6 +932,48 @@ def _otio_layer(layer: ExportLayer, fps: int) -> dict[str, Any]:
     }
 
 
+def _otio_source_clip(item: dict[str, Any], fps: int, *, audio: bool = False) -> dict[str, Any]:
+    """Source sound and picture share trims and speed, unlike dry or rendered tracks."""
+    row = item["row"]
+    clip: dict[str, Any] = {
+        "OTIO_SCHEMA": "Clip.2",
+        "name": row.get("role") or Path(row["sourcePath"]).name,
+        "source_range": _range(item["sourceStart"], Fraction(item["frames"], fps), fps),
+        "media_references": {
+            "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "target_url": _uri(row["sourcePath"]),
+                "available_range": _range(
+                    Fraction(0), Fraction(row["sourceDurationUs"], 1_000_000), fps
+                ),
+                "metadata": {},
+            }
+        },
+        "active_media_reference_key": "DEFAULT_MEDIA",
+        "effects": [],
+        "markers": [],
+        "metadata": {
+            "gamingcreator": {
+                "sourceSha256": row.get("sourceSha256"),
+                "speed": str(item["speed"]),
+            }
+        },
+    }
+    if item["speed"] != 1:
+        clip["effects"] = [
+            {
+                "OTIO_SCHEMA": "LinearTimeWarp.1",
+                "name": "speed",
+                "effect_name": "LinearTimeWarp",
+                "time_scalar": float(item["speed"]),
+                "metadata": {},
+            }
+        ]
+    if audio:
+        clip["metadata"]["gamingcreator"].update(audio="stereo-best-effort", importVerified=False)
+    return clip
+
+
 def to_otio(
     edl: dict[str, Any],
     name: str,
@@ -947,7 +989,6 @@ def to_otio(
     fps = int(edl["fpsNumerator"])
     children: list[dict[str, Any]] = []
     for item in placed:
-        row = item["row"]
         if item["transition"]:
             _, frames = item["transition"]
             children.append(
@@ -960,41 +1001,7 @@ def to_otio(
                     "metadata": {},
                 }
             )
-        clip: dict[str, Any] = {
-            "OTIO_SCHEMA": "Clip.2",
-            "name": row.get("role") or Path(row["sourcePath"]).name,
-            "source_range": _range(item["sourceStart"], Fraction(item["frames"], fps), fps),
-            "media_references": {
-                "DEFAULT_MEDIA": {
-                    "OTIO_SCHEMA": "ExternalReference.1",
-                    "target_url": _uri(row["sourcePath"]),
-                    "available_range": _range(
-                        Fraction(0), Fraction(row["sourceDurationUs"], 1_000_000), fps
-                    ),
-                    "metadata": {},
-                }
-            },
-            "active_media_reference_key": "DEFAULT_MEDIA",
-            "effects": [],
-            "markers": [],
-            "metadata": {
-                "gamingcreator": {
-                    "sourceSha256": row.get("sourceSha256"),
-                    "speed": str(item["speed"]),
-                }
-            },
-        }
-        if item["speed"] != 1:
-            clip["effects"] = [
-                {
-                    "OTIO_SCHEMA": "LinearTimeWarp.1",
-                    "name": "speed",
-                    "effect_name": "LinearTimeWarp",
-                    "time_scalar": float(item["speed"]),
-                    "metadata": {},
-                }
-            ]
-        children.append(clip)
+        children.append(_otio_source_clip(item, fps))
     tracks: list[dict[str, Any]] = [
         {
             "OTIO_SCHEMA": "Track.1",
@@ -1008,35 +1015,7 @@ def to_otio(
         }
     ]
     if include_audio_track:
-        audio_children: list[dict[str, Any]] = []
-        for item in placed:
-            row = item["row"]
-            audio_children.append(
-                {
-                    "OTIO_SCHEMA": "Clip.2",
-                    "name": row.get("role") or Path(row["sourcePath"]).name,
-                    "source_range": _range(item["sourceStart"], Fraction(item["frames"], fps), fps),
-                    "media_references": {
-                        "DEFAULT_MEDIA": {
-                            "OTIO_SCHEMA": "ExternalReference.1",
-                            "target_url": _uri(row["sourcePath"]),
-                            "available_range": _range(
-                                Fraction(0), Fraction(row["sourceDurationUs"], 1_000_000), fps
-                            ),
-                            "metadata": {},
-                        }
-                    },
-                    "active_media_reference_key": "DEFAULT_MEDIA",
-                    "effects": [],
-                    "markers": [],
-                    "metadata": {
-                        "gamingcreator": {
-                            "audio": "stereo-best-effort",
-                            "importVerified": False,
-                        }
-                    },
-                }
-            )
+        audio_children = [_otio_source_clip(item, fps, audio=True) for item in placed]
         tracks.append(
             {
                 "OTIO_SCHEMA": "Track.1",

@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
-from test_timeline_export import EDL
+from test_timeline_export import EDL, segment
 
 from gamingcreator.application.timeline_export import (
     ExportCaption,
@@ -64,6 +64,27 @@ def test_otio_best_effort_audio_and_caption_tracks() -> None:
     assert timeline["metadata"]["gamingcreator"]["importVerified"] is False
     plain = json.loads(to_otio(EDL, "plain"))
     assert [t["name"] for t in plain["tracks"]["children"]] == ["V1"]
+
+
+def test_otio_original_sound_inherits_speed_but_not_video_transitions() -> None:
+    slow = segment(0, 60, speed=(1, 2))
+    edit = {**EDL, "segments": [slow, *EDL["segments"][1:]]}
+    project = json.loads(to_otio(edit, "原声变速", include_audio_track=True))
+    video, original = project["tracks"]["children"]
+    pictures = [child for child in video["children"] if child["OTIO_SCHEMA"] == "Clip.2"]
+    assert len(video["children"]) == 5
+    assert len(original["children"]) == 3
+    assert [c["source_range"]["duration"]["value"] for c in original["children"]] == [57, 53, 27]
+    for picture, sound, rate in zip(pictures, original["children"], (0.5, 2.0, 1.0), strict=True):
+        assert sound["source_range"] == picture["source_range"]
+        assert sound["media_references"] == picture["media_references"]
+        assert sound["effects"] == picture["effects"]
+        if rate == 1:
+            assert sound["effects"] == []
+        else:
+            assert sound["effects"][0]["OTIO_SCHEMA"] == "LinearTimeWarp.1"
+            assert sound["effects"][0]["time_scalar"] == rate
+        assert sound["metadata"]["gamingcreator"]["importVerified"] is False
 
 
 def test_caption_overlap_and_gaps_survive_cut_and_sequence_end() -> None:
@@ -335,6 +356,12 @@ def test_otio_dry_tracks_preserve_narration_samples_and_music_frames(tmp_path: P
         "Narration (dry)",
         "Music (dry)",
     ]
+    assert all(
+        not item["effects"]
+        for track in (dialogue, bgm)
+        for item in track["children"]
+        if item["OTIO_SCHEMA"] == "Clip.2"
+    )
     gap, voice_clip = dialogue["children"]
     assert gap["OTIO_SCHEMA"] == "Gap.1" and gap["source_range"]["duration"]["value"] == 75
     assert voice_clip["source_range"]["duration"] == {
