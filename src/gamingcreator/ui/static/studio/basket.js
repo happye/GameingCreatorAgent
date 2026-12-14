@@ -118,6 +118,9 @@ export function useBasket(project) {
                 fact: factsOf(event)[0] || "", thumb: thumb || null}]);
         },
         updateRange: (eventId, range) => save(items.map((i) => i.eventId === eventId ? {...i, ...range} : i)),
+        updateDialogue: (item, fact) => {
+            if (ids.has(item.rangeKey)) save(items.map(i => i.rangeKey === item.rangeKey ? {...i, fact} : i), true);
+        },
         toggleSourceRange: item => {
             if (ids.has(item.rangeKey)) save(items.filter(i => basketItemKey(i) !== item.rangeKey));
             else if (items.length < MAX_ITEMS) save([...items, item]);

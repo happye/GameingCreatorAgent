@@ -8,6 +8,7 @@ import * as client from "./api.js";
 import {clipFrames} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
 import {usePrefill} from "./hub.js";
+import {clipCorrection} from "./dialogue.js";
 import {projectCompanions} from "./timeline_companions.js";
 
 import {useClipDrafts, readSnapshot, rebuild, FULL_SCHEMA, V3_SCHEMA, V4_SCHEMA} from "./clip_drafts.js";
@@ -352,13 +353,14 @@ export function useClipEditor(project, workId = null) {
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
-export function ClipInspector({editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
+export function ClipInspector({project, editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
     const fade = (s) => Math.round(s * fps);
     const replacing = !!editing.replacements[clip.clipId], inserted = isPendingInsertion(editing, clip.clipId);
     const mustCut = !!forcedCut(editing.clips, index, editing.replacements);
+    const correction = manual && !replacing ? clipCorrection(project, clip) : "";
     const caption = editing.subtitleOverrides.find((o) => o.clipId === clip.clipId);
     const trimmedHighlight = clip.role?.startsWith("高光 · ") && !clip.topicUses?.some(
         use => use.sourceStartUs === clip.startUs && use.sourceEndUs === clip.endUs
@@ -385,6 +387,8 @@ export function ClipInspector({editing, index, onSeek, basket, manual, gapPick =
         <div class="field">
             <label class="form-row">镜头字幕<textarea class="input" rows="3" disabled=${replacing} value=${caption?.text ?? ""}
                 onInput=${(e) => editing.ops.caption(clip.clipId, e.currentTarget.value)} /></label>
+            ${correction && correction !== caption?.text && html`<p class="hint">本机校对稿 · ${correction}</p>
+                <button type="button" class="btn ghost" onClick=${() => editing.ops.caption(clip.clipId, correction)}>用校对稿填入字幕</button>`}
             <p class="hint" role="status" aria-label="镜头字幕状态">${!caption ? "自动字幕：有原片转录时使用语音字幕，无转录则无字幕。" : caption.text === "" ? "此镜头不显示字幕。" : "手写字幕：覆盖整个镜头。"}</p>
             <p class="hint">仅修改成片字幕，不修改原片转录。最多 2000 字；保存后导出生效。在导出页选择 SRT 或烧入字幕，即可预览内容与时机；字体排版以导出为准。</p>
             ${replacing && html`<p class="hint">先保存替换版本，再编辑新镜头字幕。</p>`}

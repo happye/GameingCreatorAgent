@@ -3,6 +3,7 @@ import {h} from "../vendor/preact.module.js";
 import {useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {dialogueRows, DialogueEdit} from "./dialogue.js";
 import {TimeReview} from "./time-review.js";
 import {groupRecordings} from "./recordings.js";
 import {Coverage, coverageFor, partialRun, sourceRangeItem, SourceRangeBasketButton} from "./basket.js";
@@ -75,13 +76,20 @@ function anchors(view, spec) {
     const rows = speech ? view.transcripts || [] : view.timeline;
     const found = [];
     for (const row of rows) {
-        const fact = speech ? typeof row.text === "string" && row.text.toLowerCase().includes(spec.term) && row.text.trim() : supportedFact(row, spec.term);
+        const corrected = row.dialogue?.corrected;
+        const spoken = typeof row.text === "string" && (row.text.toLowerCase().includes(spec.term)
+            || corrected?.toLowerCase().includes(spec.term)) && row.text.trim();
+        const fact = speech ? spoken : supportedFact(row, spec.term);
         if (!fact || !Number.isSafeInteger(row.startUs) || !Number.isSafeInteger(row.endUs)
             || row.startUs < 0 || row.startUs > row.endUs || row.endUs > view.media.durationUs) continue;
-        found.push({fact, uncertainty: speech ? row.uncertainty : undefined, eventId: speech ? null : row.eventId, startUs: row.startUs, endUs: row.endUs});
+        found.push({fact, dialogue: row.dialogue, uncertainty: speech ? row.uncertainty : undefined, eventId: speech ? null : row.eventId, startUs: row.startUs, endUs: row.endUs});
     }
     found.sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
     return spec.order ? (spec.order < 0 ? found.slice(-1) : found.slice(0, 1)) : found;
+}
+
+function dialogueFact(anchor, corrected) {
+    return corrected ? "已校对 · " + corrected : anchor.fact + (anchor.uncertainty ? "（" + anchor.uncertainty + "）" : "");
 }
 
 function locate(run, spec, anchor) {
@@ -94,7 +102,7 @@ function locate(run, spec, anchor) {
         fact = spec.kind + " " + seconds(startUs) + "–" + seconds(endUs) + " 秒 · " + anchor.fact;
         if (spec.dialogue) {
             start = startUs; end = endUs;
-            fact = anchor.fact + (anchor.uncertainty ? "（" + anchor.uncertainty + "）" : "");
+            fact = dialogueFact(anchor, anchor.dialogue.corrected);
         } else if (side === "前") { start = startUs - length; end = startUs; }
         else if (side === "后") { start = endUs; end = endUs + length; }
         else {
@@ -120,6 +128,9 @@ async function searchBatch(project, run, specs, signal) {
         if (!client.matchesInspection(view, project, run)) throw Error("录像身份已变化，请刷新后重试。");
         if (partial) coverage = coverageFor(run, view);
     }
+    if (view?.transcripts && specs.some(spec => spec.dialogue)) {
+        view = {...view, transcripts: dialogueRows(project, run, view.transcripts)};
+    }
     return specs.map(spec => findInRun(run, view, spec, coverage));
 }
 
@@ -142,7 +153,7 @@ function findInRun(run, view, spec, coverage) {
     return {run, hits, note, coverage, unavailable: unavailable || (matches.length && !hits.length ? note : ""), unverified: !run.completedEligible && !coverage};
 }
 
-function TimeGroup({group, basket, onRange, onShow}) {
+function TimeGroup({group, basket, onRange, onShow, onCorrect}) {
     const {run, hits, note, coverage, unverified} = group;
     const [limit, setLimit] = useState(10);
     return html`<section data-time-run=${run.id}>
@@ -159,7 +170,13 @@ function TimeGroup({group, basket, onRange, onShow}) {
                 ${hit.anchor?.eventId && run.completedEligible && html`<button type="button" class="btn ghost"
                     onClick=${() => onShow(run, hit.anchor)}>核对动作</button>`}
                 ${item ? html`<${SourceRangeBasketButton} basket=${basket} item=${item} />` : "不足一帧"}
-            </div>`;
+            </div>
+            ${hit.anchor?.dialogue && html`<${DialogueEdit} key=${hit.anchor.dialogue.slot}
+                anchor=${hit.anchor} onSaved=${text => {
+                    const fact = dialogueFact(hit.anchor, text);
+                    onCorrect(group, hit, fact, text);
+                    if (item) basket.updateDialogue(item, fact);
+                }} />`}`;
         })}
         ${hits.length > limit && html`<button type="button" class="btn ghost" onClick=${() => setLimit(limit + 10)}>更多匹配（余 ${hits.length - limit}）</button>`}
     </section>`;
@@ -199,11 +216,16 @@ export function TimeSearch({dialogue, project, runs, scope, query, basket, onRan
     const selected = runs.find(r => r.id === selectedId);
     const changed = scope === "all" && selected && result?.groups?.some(({run}) =>
         run.sourceSha256 && run.sourceSha256 === selected.sourceSha256 && run.id !== selectedId);
+    const correct = (group, hit, fact, corrected) => {
+        const next = {...hit, fact, anchor: {...hit.anchor, dialogue: {...hit.anchor.dialogue, corrected}}};
+        setResult(previous => ({...previous, groups: previous.groups.map(g => g !== group ? g
+            : {...g, hits: g.hits.map(row => row === hit ? next : row)})}));
+    };
     const current = scope === "current" ? runs.find(r => r.id === selectedId) : null;
     return html`<form onSubmit=${submit}>
         <input type="search" class="input" aria-label="搜索片段" value=${query} placeholder=${dialogue ? "输入台词，留空浏览全部对白" : "输入时间或事件"}
             onInput=${event => { active.current?.abort(); setResult(null); onQuery(event.currentTarget.value); }} />
-        <p class="hint">${dialogue ? "只查已有转录。按原片顺序逐句回听，片段长度以转录时间为准。"
+        <p class="hint">${dialogue ? "查识别原文和本机校对稿。原片转录不变，直接剪辑后可在镜头字幕处采用校对稿。"
             : hint + "。单个时间点向后取 3 秒。画面按已有描述和标签匹配，语音按转录原文匹配。"}</p>
         <button class="btn" disabled=${(!dialogue && !query.trim()) || !!result?.loading}>${dialogue
             ? (query.trim() ? "查找对白" : "浏览全部对白") : "按时间定位"}</button>
@@ -214,7 +236,7 @@ export function TimeSearch({dialogue, project, runs, scope, query, basket, onRan
             <p class="hint" role="status">找到 ${result.groups.reduce((n, group) => n + group.hits.length, 0)} 段 · 读取与定位 ${result.elapsed} 毫秒</p>
             ${!dialogue && result.spec.term && html`<p class="hint">按每条录像的已存匹配排序。采样可能遗漏，不能证明全片首次或最后一次。请回看原片确认。</p>`}
             ${changed && html`<p class="note warn" role="status">已切换分析版本。下方保留上次结果，重新定位可使用当前版本。</p>`}
-            ${result.groups.map(group => html`<${TimeGroup} key=${group.run.id} group=${group} basket=${basket} onRange=${onRange} onShow=${onShow} />`)}
+            ${result.groups.map(group => html`<${TimeGroup} key=${group.run.id} group=${group} onCorrect=${correct} basket=${basket} onRange=${onRange} onShow=${onShow} />`)}
         </div>`}
         ${!dialogue && current && html`<${TimeReview} project=${project} run=${current} parse=${timeRequest} onRange=${onRange}
             search=${(specs, signal) => searchBatch(project, current, specs, signal)} />`}

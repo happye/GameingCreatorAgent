@@ -612,7 +612,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
-                "2026-12-14 · 已验证素材页对白原文及命令入口。test02 共 43 段，查到“你很能打”，回看并按 4.380–5.380 秒入篮，刷新保留。",
+                "2026-12-14 · 已验证素材页对白原文及命令入口、校对后搜索、字幕采用与实拍副本导出 SRT。test02 共 43 段，查到“你很能打”，回看并按 4.380–5.380 秒入篮，刷新保留。",
                 "2026-12-13 · 本机段级及逐词识别。已用《异人之下》的转录定位“你很能打”之后三秒，入篮重开并剪辑。",
                 "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
             ],

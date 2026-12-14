@@ -59,6 +59,38 @@ def test_dialogue_search_browses_utterances_and_keeps_exact_source_time(crosscut
     expect(group.locator(".hit")).to_have_count(1)
     expect(panel.locator(f'[data-time-run="{RUN_B}"]')).to_contain_text("没有可核对的语音转录")
     group.get_by_role("button", name="加入片段篮").click()
+    group.get_by_role("button", name="校对这句").click()
+    draft = group.get_by_label("校对后的对白")
+    expect(draft).to_have_value("别走")
+    draft.fill("非法 --> 字幕")
+    group.get_by_role("button", name="保存校对").click()
+    expect(group.get_by_role("alert")).to_contain_text("有效字幕")
+    draft.fill("不要离开")
+    group.get_by_role("button", name="保存校对").click()
+    expect(page.locator(".basket")).to_contain_text("已校对 · 不要离开")
+    checks = page.evaluate(
+        """async project => {
+            const {clipCorrection} = await import("/assets/studio/dialogue.js");
+            const [item] = JSON.parse(localStorage.getItem("studio-basket-v1"))[project];
+            const clip = {...item, endUs: 5700000};
+            return [clipCorrection(project, clip), clipCorrection("another", clip),
+                clipCorrection(project, {...clip, sourceSha256: "e".repeat(64)}),
+                clipCorrection(project, {...clip, runId: "b".repeat(32)}),
+                clipCorrection(project, {...clip, endUs: 5500000})];
+        }""",
+        PROJECT,
+    )
+    assert checks == ["不要离开", "", "", "", ""]
+    panel.get_by_label("搜索片段", exact=True).fill("离开")
+    panel.get_by_role("button", name="查找对白").click()
+    expect(group).to_contain_text("不要离开")
+    panel.get_by_label("搜索片段", exact=True).fill("别走")
+    panel.get_by_role("button", name="查找对白").click()
+    group.get_by_role("button", name="修改校对稿").click()
+    expect(group).to_contain_text("识别原文 · 别走")
+    group.get_by_role("button", name="恢复识别原文").click()
+    expect(page.locator(".basket")).to_contain_text("别走")
+    expect(page.locator(".basket")).not_to_contain_text("不要离开")
     panel.get_by_label("搜索片段", exact=True).fill("")
     panel.get_by_role("button", name="浏览全部对白").click()
     expect(group.locator(".hit")).to_have_count(2)
