@@ -1603,8 +1603,9 @@
             "group": "D",
             "name": "锁定内容与局部重排",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Confirmed local range ordering, protection conflicts, undo and reload; all 330 output frames checked and both locked captions unchanged. Deterministic editing only. See docs/exec-plans/studio-feature-connection.md#shot-guard",
                 "2026-12-14: Per-shot protection by stable clip ID and ordinal on both Studio and revision endpoints. Verified five conflicts, undo, inheritance, independent unlock and exact 45+60+54 frames. See docs/exec-plans/studio-feature-connection.md#shot-guard",
                 "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py.",
                 "2026-12-13: Saved protection survives child revisions and restart. Explicit unlock leaves parent unchanged. See tests/test_version_protection.py and studio-feature-connection.md for the two-source 166-frame export."
@@ -1613,7 +1614,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "在已有作品锁住文字、镜头、顺序或音轨，只改指定一段。冲突需说明，撤销、另存、重开和成片都保留未改部分。",
-            "remaining": "任意镜头可按固定序号保护；自动局部重排及实拍成片质量仍待核。",
+            "remaining": "限定本机规则、用户指定区间并确认；自主 AI 重排及实拍成片质量未经验证。",
             "batches": [
                 "3"
             ]

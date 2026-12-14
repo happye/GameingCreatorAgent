@@ -18,7 +18,7 @@ EXAMPLES = (
     "前5秒太慢、删掉第3个镜头、第三个镜头删掉、第2个和第3个镜头慢放、整体快放、整体快一点、"
     "把最后一个镜头移到最前、把第4个镜头放到第1个镜头后面、把第2个镜头挪到片尾、"
     "交换第1个和第2个、对调第一个和第五个、第4个镜头缩短到1.5秒、去掉开头半秒、"
-    "删掉最后1秒、第1个镜头剪掉结尾半秒、去掉转场、加交叉淡化、改回原速"
+    "删掉最后1秒、第1个镜头剪掉结尾半秒、去掉转场、加交叉淡化、改回原速、第2到第4个镜头按时长从短到长"
 )
 _DIGITS = {
     "零": 0,
@@ -326,6 +326,30 @@ def _swap(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
 rule(rf"(?:交换|对调|互换)(?P<t>{_REFLIST})")(_swap)
 rule(rf"(?P<t>{_REFLIST})(?:交换|对调|互换)")(_swap)
 
+_REORDER = re.compile(rf"(?P<t>{_SPAN})(?P<mode>倒序|按时长从短到长|按时长从长到短)")
+
+
+def _reorder(match: re.Match[str], rows: list[dict[str, Any]], fps: int, touched: set[str]) -> str:
+    picked, _ = _resolve(match.group("t"), rows, fps)
+    first, stop = picked[0], picked[-1] + 1
+    if stop - first < 2:
+        raise CommandError("局部重排至少需要两个镜头。")
+    # Do not silently retarget a crossfade to different footage at either boundary.
+    if any(row["transitionIn"]["frames"] for row in rows[first : stop + 1]):
+        raise CommandError("重排区间内或边界有转场，请先核对并改为直接切换。")
+    mode = match.group("mode")
+    original = rows[first:stop]
+    if mode == "倒序":
+        ordered = original[::-1]
+    else:
+        ordered = sorted(original, key=lambda row: _frames(row, fps), reverse=mode.endswith("短"))
+    if original == ordered:
+        raise CommandError("选中区间已是指定顺序，没有可改的。")
+    touched.update(row["clipId"] for row in original)
+    rows[first:stop] = ordered
+    return f"第{first + 1}到第{stop}个镜头{mode}（仅重排区间内画面）"
+
+
 _TRIM = r"缩短|裁短|剪短|截短"
 _CUT = r"去掉|剪掉|裁掉|删掉|删除"
 
@@ -425,11 +449,14 @@ def apply_timeline_command(
     original_ids = [row["clipId"] for row in rows] if keep_original_fade_pairs else []
     before = max(s + _frames(r, fps) for s, r in zip(_starts(rows, fps), rows, strict=True))
     changes: list[str] = []
+    reordered: set[str] = set()
     # Clauses run in order; clip numbers always refer to the order after the previous clause.
     parts = re.split(r"[，,。；;！!\r\n]|然后|并且|接着|同时|再|并", text)
     for part in parts:
         clause = re.sub(r"^(?:请|帮我|把|将)+|(?:吧|了|一下)+$", "", re.sub(r"\s+", "", part))
-        if clause:
+        if match := _REORDER.fullmatch(clause):
+            changes.append(_reorder(match, rows, fps, reordered))
+        elif clause:
             changes += _clause(clause, rows, fps)
     if not changes:
         raise CommandError("没有可执行的修改。")
@@ -455,4 +482,5 @@ def apply_timeline_command(
         "changes": changes,
         "beforeSeconds": before / fps,
         "afterSeconds": after / fps,
+        **({"reorderedClipIds": sorted(reordered)} if reordered else {}),
     }

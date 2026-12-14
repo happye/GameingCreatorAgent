@@ -388,3 +388,41 @@ def test_t26_reject_corpus_no_guessing(text):
     with pytest.raises(CommandError):
         apply_timeline_command(text, original, FPS)
     assert original == clips()
+
+
+def test_local_sort_uses_output_frames_is_stable_and_never_moves_neighbors():
+    original = clips(6)
+    original[1]["speed"] = {"numerator": 1, "denominator": 2}
+    original[3]["speed"] = {"numerator": 2, "denominator": 1}
+    shortest = apply_timeline_command("第二至第五个镜头按时长从短到长", original, FPS)
+    assert ids(shortest) == ["c0", "c3", "c2", "c4", "c1", "c5"]
+    assert shortest["reorderedClipIds"] == ["c1", "c2", "c3", "c4"]
+    assert shortest["beforeSeconds"] == shortest["afterSeconds"] == 13
+    assert ids(apply_timeline_command("第2到第5个镜头按时长从长到短", original, FPS)) == [
+        "c0",
+        "c1",
+        "c2",
+        "c4",
+        "c3",
+        "c5",
+    ]
+    reverse = apply_timeline_command("第2到第4个镜头倒序，然后第2个镜头慢放", original, FPS)
+    assert ids(reverse) == ["c0", "c3", "c2", "c1", "c4", "c5"]
+    assert speeds(reverse)[1] == (1, 2)
+    assert original[3]["speed"]["numerator"] == 2
+
+
+@pytest.mark.parametrize("fade_at", [1, 2, 4])
+def test_local_sort_refuses_overlapping_transitions_including_both_edges(fade_at):
+    original = clips()
+    original[fade_at]["transitionIn"] = {"type": "crossfade", "frames": 5}
+    with pytest.raises(CommandError, match="边界有转场"):
+        apply_timeline_command("第2到第4个镜头倒序", original, FPS)
+
+
+@pytest.mark.parametrize(
+    "text", ["第2到第2个镜头倒序", "第1到第6个镜头倒序", "第一到第三个镜头按时长从短到长"]
+)
+def test_local_sort_requires_real_change_within_existing_shots(text):
+    with pytest.raises(CommandError):
+        apply_timeline_command(text, clips(), FPS)

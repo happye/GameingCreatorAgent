@@ -39,7 +39,7 @@ export const CAPABILITIES = [
     {id: "M-MAN", stage: "创作规划", name: "手动选段直接剪辑", summary: "不分析也能标入出点、排序后直接出片。", status: "ready", go: {ws: "assets", focus: "#manual-selection, [aria-controls='manual-selection']"}, needs: "先选中录像"},
     {id: "F008", stage: "创作规划", name: "片段篮", summary: "把搜到或选中的片段放进篮里，只用篮里的片段生成方案。", status: "delivered", go: {ws: "assets", focus: ".basket"}},
     {id: "P027", stage: "剪辑制作", name: "镜头编辑", summary: "裁剪、换镜、调速、转场，拖动时间轴，随时撤销。", status: "delivered", go: {ws: "edit", tab: "shot", focus: "[aria-label='镜头编辑']"}, needs: "打开一个方案或剪辑版本"},
-    {id: "P055", stage: "剪辑制作", name: "版本保护", summary: "试改前保护指定镜头、顺序、旁白、字幕设置或图层，冲突时提示并阻止保存和导出。", status: "partial", go: {ws: "edit", tab: "shot", focus: "#version-protection"}, needs: "打开一个可编辑方案或已保存版本"},
+    {id: "P055", stage: "剪辑制作", name: "版本保护", summary: "保护指定镜头、顺序、旁白、字幕或图层；在创作助手按区间倒序或按时长排序，预览后确认。", status: "delivered", go: {ws: "edit", tab: "shot", focus: "#version-protection"}, needs: "打开一个可编辑方案或已保存版本"},
     {id: "P053", stage: "剪辑制作", name: "跨录像试剪", summary: "选两段录像，用已有描述找画面，核对三个镜头后再开始剪辑。", status: "partial", go: {ws: "assets", focus: "#crosscut-open"}, needs: "两段不同的已分析录像"},
     {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机免费预览，确认后应用。", status: "partial", go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
     {id: "P-AI", stage: "剪辑制作", name: "AI 换镜、插入与组合剪辑", summary: "按描述换镜或插入片段，预算内自动，应用前可预览。", status: "partial", go: {ws: "edit", mode: "ai", focus: "[aria-label='创作助手模式']"}, needs: "打开一个方案"},

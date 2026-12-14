@@ -1053,7 +1053,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
             </div>
         </aside>
     </div>
-    <${CommandDock} editing=${editing} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
+    <${CommandDock} editing=${editing} locks=${protection.flags} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
 }
 
 function audioLanes(audio, tracks, fps, totalUs) {

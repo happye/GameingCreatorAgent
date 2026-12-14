@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 29,
-   "partial": 26
+   "delivered": 30,
+   "partial": 25
   },
   "changes": {
    "retained": 35,
@@ -1815,18 +1815,19 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "在已有作品锁住文字、镜头、顺序或音轨，只改指定一段。冲突需说明，撤销、另存、重开和成片都保留未改部分。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "任意镜头可按固定序号保护；自动局部重排及实拍成片质量仍待核。",
+   "remaining": "限定本机规则、用户指定区间并确认；自主 AI 重排及实拍成片质量未经验证。",
    "evidence": [
+    "2026-12-14: Confirmed local range ordering, protection conflicts, undo and reload; all 330 output frames checked and both locked captions unchanged. Deterministic editing only. See docs/exec-plans/studio-feature-connection.md#shot-guard",
     "2026-12-14: Per-shot protection by stable clip ID and ordinal on both Studio and revision endpoints. Verified five conflicts, undo, inheritance, independent unlock and exact 45+60+54 frames. See docs/exec-plans/studio-feature-connection.md#shot-guard",
     "2026-12-13: Studio P055 checks first shot, order, saved narration, caption settings and layers against the open parent. Browser verified conflict, undo, second-shot revision, reload and MP4 tracks in tests/test_studio_version_protection_browser.py.",
     "2026-12-13: Saved protection survives child revisions and restart. Explicit unlock leaves parent unchanged. See tests/test_version_protection.py and studio-feature-connection.md for the two-source 166-frame export."
    ],
-   "done": "可按保存的序号保护任意镜头的来源、区间、速度及两侧转场。改前后镜后中镜保留 60 帧，另存重开仍锁定，解锁不改父版",
-   "todo": "局部自动重排与真实作品音画质量待验；逐镜保护不锁绝对时间",
+   "done": "逐镜保护、锁顺序、旁白、字幕及图层已接通。本机按指定区间倒序或按成片时长稳定排序，确认后可撤销。六镜重开后 330 帧及两条锁定字幕已核对",
+   "todo": "保护序号和内容，不锁绝对时间；AI 自主导演和实拍质量未验",
    "updated": "2026-12-14",
    "sprints": []
   }
@@ -1954,7 +1955,7 @@ window.PROGRESS_DATA = {
     "id": "3",
     "name": "稿件与素材双向创作",
     "status": "active",
-    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。待补长稿、任意段锁定与局部重排。"
+    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。自主导演与实拍质量另验。"
    },
    {
     "id": "4",
@@ -3031,7 +3032,7 @@ window.PROGRESS_DATA = {
   "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 本机解析已验，P053 受限试剪可续查，复杂模型与多步恢复待验。P020–027 及 P054 的本机交付范围见[联通清单](docs/exec-plans/studio-feature-connection.md)。D 组 P028 增加实际音轨解码覆盖核验，P029 修复同镜无词级时间的后句漏字，P030 不再命中成片外拍点，P031 多版封面文案已核，P032 保存和导出时阻止误删，P033 OTIO 原声跟随画面变速。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
-  "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可锁指定镜头并随版本继承，待局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
+  "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
   {
