@@ -303,3 +303,30 @@ def test_job_write_and_unexpected_errors_are_terminal(tmp_path, monkeypatch, fai
         "asr.task_failed" if failure == "unexpected" else "asr.words_write"
     )
     assert finished["error"]["message"]
+
+
+def test_incomplete_measurement_explains_segment_fallback_without_saving(tmp_path, monkeypatch):
+    from gamingcreator.application.providers import ProviderFailure, ProviderResult, ProviderStatus
+
+    class Incomplete(FakeWords):
+        async def transcribe_words(self, request, context):
+            sample = await super().transcribe_words(request, context)
+            return ProviderResult(
+                ProviderStatus.FAILED,
+                None,
+                sample.metadata,
+                ProviderFailure("asr.words_incomplete", False),
+            )
+
+    repository, project, _ = _seed(tmp_path)
+    _install_fake(monkeypatch, Incomplete())
+    with workspace(repository) as base:
+        status, _, body = post(
+            base, "/api/asr-words", {"projectId": "project", "runId": "run-1", "model": MODEL}
+        )
+        assert status == 202
+        task = _wait(base, "project", json.loads(body)["taskId"])
+    assert task["status"] == "failed" and task["result"] is None
+    assert task["error"]["code"] == "asr.words_incomplete"
+    assert "已有的整段字幕" in task["error"]["message"]
+    assert not (project / "runs/run-1/asr-words").exists()

@@ -117,3 +117,20 @@ def test_analysis_runtime_pins_asr_identity(tmp_path):
     loaded = load_pinned_asr_settings(tmp_path)
     assert pinned == loaded
     assert pinned.model_name == MODEL and pinned.model_revision == REVISION
+
+
+def test_linux_does_not_require_windows_dlls_but_windows_still_requires_pin(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from gamingcreator.infrastructure import asr_models
+
+    _write_catalog(tmp_path)
+    (tmp_path / "docs/references/asr-native-toolchain.json").unlink()
+    monkeypatch.setattr(asr_models, "sys", SimpleNamespace(platform="linux"))
+    settings = select_installed_asr_settings(tmp_path, MODEL)
+    assert settings.native_library_directory is None and not settings.native_library_files
+    assert len(settings.model_files) == 4
+    monkeypatch.setattr(asr_models, "sys", SimpleNamespace(platform="win32"))
+    with pytest.raises(AppError) as missing:
+        select_installed_asr_settings(tmp_path, MODEL)
+    assert missing.value.code == "environment.asr"

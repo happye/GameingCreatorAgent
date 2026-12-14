@@ -31,7 +31,12 @@ def fixture(tmp_path: Path):
     """Tiny synthetic WAV and fake model bytes. No model package is imported."""
     repository = tmp_path / "项目"
     repository.mkdir()
-    interpreter = repository / ".venv" / "Scripts" / "python.exe"
+    venv = repository / ".venv"
+    if sys.platform == "linux":
+        (venv / "bin").mkdir(parents=True, exist_ok=True)
+        (venv / "pyvenv.cfg").write_text("include-system-site-packages = false", encoding="utf-8")
+        (venv / "bin" / "python").symlink_to(sys.executable)
+    interpreter = venv / "Scripts" / "python.exe"
     interpreter.parent.mkdir(parents=True)
     interpreter.touch()
     source = repository / "source.mp4"
@@ -201,6 +206,8 @@ def test_fake_worker_maps_piecewise_clock_and_records_provenance(fixture, monkey
     assert details["device"] == "cpu" and details["computeType"] == "int8"
     assert details["workerElapsedMs"] == 17
     arguments, payload, limits = capture[0]
+    launcher = "bin/python" if sys.platform == "linux" else "Scripts/python.exe"
+    assert Path(arguments[0]) == repository / ".venv" / launcher
     assert arguments[1:3] == ["-I", "-B"]
     assert Path(arguments[3]) == local_asr.WORKER_SCRIPT
     assert payload["audioPath"] == str(request.audio_clock.path.resolve())
@@ -624,11 +631,12 @@ def test_worker_request_accepts_optional_word_timestamps_flag(tmp_path):
     )
     assert asr_worker._read_request(path)["wordTimestamps"] is True
 
-    path.write_text(
-        json.dumps(_worker_request_document({"wordTimestamps": "true"})), encoding="utf-8"
-    )
-    with pytest.raises(ValueError, match="Request values"):
-        asr_worker._read_request(path)
+    for value in (0, 1, 0.0, 1.0, None, "true"):
+        path.write_text(
+            json.dumps(_worker_request_document({"wordTimestamps": value})), encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="Request values"):
+            asr_worker._read_request(path)
 
     path.write_text(json.dumps(_worker_request_document({"extra": 1})), encoding="utf-8")
     with pytest.raises(ValueError, match="Request schema"):
@@ -740,3 +748,80 @@ def test_default_and_false_word_mode_do_not_pass_word_timestamps(monkeypatch):
     assert captured[0]["word_timestamps"] is True
     assert empty_result["words"] == []
     assert empty_result["segments"] == [{"start": "0.1", "end": "0.8", "text": "one sentence"}]
+
+
+@pytest.mark.parametrize(
+    ("words", "code"),
+    [
+        ([], "asr.words_incomplete"),
+        ([{"text": "音", "start": "0.1", "end": "0.10"}], "asr.words_incomplete"),
+        ([{"text": "音", "start": "0.3", "end": "0.1"}], "asr.response_invalid"),
+        (
+            [
+                {"text": "甲", "start": "0.1", "end": "0.1"},
+                {"text": "乙", "start": "0.4", "end": "1.3"},
+            ],
+            "asr.response_invalid",
+        ),
+    ],
+)
+def test_invalid_words_never_publish_partial_rows(fixture, monkeypatch, words, code):
+    repository, settings, request = fixture
+    segments = [{"start": "0.1", "end": "0.8", "text": "音"}]
+    install_fake(monkeypatch, worker_output(settings, segments, words=words))
+    result = asyncio.run(
+        LocalAsrProvider(repository, settings).transcribe_words(
+            request, CancellationContext("run", 5)
+        )
+    )
+    assert result.status == ProviderStatus.FAILED and result.output is None
+    assert result.error.code == code
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux project venv")
+@pytest.mark.parametrize("damage", ["missing", "wrong_link", "external_bin", "system", "no_cfg"])
+def test_linux_never_falls_back_to_another_launcher(fixture, monkeypatch, damage):
+    repository, settings, request = fixture
+    venv = repository / ".venv"
+    worker = venv / "bin/python"
+    config = venv / "pyvenv.cfg"
+    if damage == "missing":
+        worker.unlink()
+    if damage == "wrong_link":
+        worker.unlink()
+        worker.symlink_to("/bin/true")
+    if damage == "external_bin":
+        worker.parent.rename(repository / "other")
+        worker.parent.symlink_to(repository / "other", target_is_directory=True)
+    if damage == "system":
+        config.write_text("include-system-site-packages = true", encoding="utf-8")
+    if damage == "no_cfg":
+        config.unlink()
+    capture = []
+    install_fake(monkeypatch, worker_output(settings), capture)
+    result = asyncio.run(
+        LocalAsrProvider(repository, settings).transcribe_words(
+            request, CancellationContext("run", 5)
+        )
+    )
+    assert not capture
+    assert result.status == ProviderStatus.FAILED and result.error.code == "asr.runtime_unavailable"
+
+
+def test_mix_of_complete_and_unmeasured_segments_is_not_silently_shortened(monkeypatch):
+    valid = types.SimpleNamespace(start=0.1, end=0.2, word="甲")
+    missing = types.SimpleNamespace(start=0.3, end=None, word="乙")
+    segments = [
+        types.SimpleNamespace(start=0.1, end=0.2, text="甲", words=[valid]),
+        types.SimpleNamespace(start=0.3, end=0.5, text="乙", words=[missing]),
+    ]
+    _install_fake_whisper(
+        monkeypatch, lambda *_, **__: (segments, types.SimpleNamespace(language="zh"))
+    )
+    request = _worker_request_document({"wordTimestamps": True})
+    result = asr_worker._infer(request)
+    assert result == {
+        "schema": asr_worker.WORKER_SCHEMA,
+        "status": "failed",
+        "code": "asr.words_incomplete",
+    }

@@ -150,6 +150,10 @@ def collect_worker_words(result: Mapping[str, Any]) -> tuple[WorkerWord, ...]:
     return tuple(words)
 
 
+class IncompleteWordTimingError(ValueError):
+    """A measured word had no span. Never publish the remaining fragments as complete."""
+
+
 def validate_worker_words(
     words: Sequence[WorkerWord],
     *,
@@ -167,11 +171,16 @@ def validate_worker_words(
     if not isinstance(words, Sequence) or isinstance(words, (str, bytes)):
         raise ValueError("词记录必须是列表。")
     duration = Decimal(sample_count) / sample_rate
+    incomplete = False
     for word in words:
         start = _word_seconds(word.start, duration)
         end = _word_seconds(word.end, duration)
-        if start >= end:
+        if start > end:
             raise ValueError("词时间无效：存在倒序、零长或无法使用的时间。")
+        if start == end:
+            incomplete = True
+    if incomplete:
+        raise IncompleteWordTimingError("词时间无效：存在零长时间。")
     return tuple(words)
 
 

@@ -39,7 +39,12 @@ def _install_complete_runtime(repository: Path) -> None:
 
 
 def _touch_interpreter(repository: Path) -> None:
-    interpreter = repository / ".venv" / "Scripts" / "python.exe"
+    venv = repository / ".venv"
+    if sys.platform == "linux":
+        (venv / "bin").mkdir(parents=True, exist_ok=True)
+        (venv / "pyvenv.cfg").write_text("include-system-site-packages = false", encoding="utf-8")
+        (venv / "bin" / "python").symlink_to(sys.executable)
+    interpreter = venv / "Scripts" / "python.exe"
     interpreter.parent.mkdir(parents=True, exist_ok=True)
     if not interpreter.exists():
         interpreter.touch()

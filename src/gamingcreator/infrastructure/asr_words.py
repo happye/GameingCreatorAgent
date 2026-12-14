@@ -139,6 +139,13 @@ async def transcribe_project_words(
             raise AppError("asr.timeout", "逐词识别超时。", ExitCode.ENVIRONMENT, run_id)
         if result.status == ProviderStatus.FAILED or result.output is None:
             code = result.error.code if result.error is not None else "asr.failed"
+            if code == "asr.words_incomplete":
+                raise AppError(
+                    code,
+                    "部分词缺少有效起止时间，未保存本次逐词结果。可关闭逐词高亮，使用已有的整段字幕。",
+                    ExitCode.ENVIRONMENT,
+                    run_id,
+                )
             if code == "environment.asr":
                 raise _unavailable_words(run_id, "逐词识别目前不可用。")
             raise AppError(code, "逐词识别失败。", ExitCode.ENVIRONMENT, run_id)

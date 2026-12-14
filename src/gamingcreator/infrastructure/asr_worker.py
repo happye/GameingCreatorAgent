@@ -51,7 +51,7 @@ def _read_request(path: Path) -> dict[str, object]:
     ):
         raise ValueError("Request schema.")
     request = cast(dict[str, object], value)
-    if request.get("wordTimestamps") not in (None, True, False):
+    if "wordTimestamps" in request and type(request["wordTimestamps"]) is not bool:
         raise ValueError("Request values.")
     if (
         request["schema"] != WORKER_SCHEMA
@@ -88,6 +88,21 @@ def _read_request(path: Path) -> dict[str, object]:
     return request
 
 
+def _segment_words(segment: object) -> list[dict[str, object]]:
+    """Return only a complete segment. Never silently drop just the unmeasured token."""
+    words: list[dict[str, object]] = []
+    for word in getattr(segment, "words", None) or ():
+        text = getattr(word, "word", None)
+        if text is None:
+            text = getattr(word, "text", None)
+        start = getattr(word, "start", None)
+        end = getattr(word, "end", None)
+        if text is None or start is None or end is None:
+            return []
+        words.append({"start": str(start), "end": str(end), "text": text})
+    return words
+
+
 def _infer(  # noqa: C901
     request: dict[str, object], readiness_path: Path | None = None
 ) -> dict[str, object]:
@@ -96,6 +111,10 @@ def _infer(  # noqa: C901
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     os.environ["DO_NOT_TRACK"] = "1"
+    if sys.platform == "linux":
+        # Disable optional UCX debug sockets before importing the native runtime:
+        # native stdout diagnostics would invalidate the single JSON response.
+        os.environ.setdefault("UCX_VFS_ENABLE", "n")
     native = request["nativeDirectory"]
     with ExitStack() as stack, redirect_stdout(sys.stderr):
         try:
@@ -154,6 +173,7 @@ def _infer(  # noqa: C901
                 )
             rows: list[dict[str, object]] = []
             words: list[dict[str, object]] = []
+            missing_words = False
             for segment in segments:
                 if len(rows) >= MAX_SEGMENTS:
                     raise ValueError("Segment limit.")
@@ -161,15 +181,10 @@ def _infer(  # noqa: C901
                     {"start": str(segment.start), "end": str(segment.end), "text": segment.text}
                 )
                 if word_mode:
-                    for word in getattr(segment, "words", None) or ():
-                        text = getattr(word, "word", None)
-                        if text is None:
-                            text = getattr(word, "text", None)
-                        start = getattr(word, "start", None)
-                        end = getattr(word, "end", None)
-                        if text is None or start is None or end is None:
-                            continue
-                        words.append({"start": str(start), "end": str(end), "text": text})
+                    segment_words = _segment_words(segment)
+                    if not segment_words:
+                        missing_words = True
+                    words.extend(segment_words)
                 if len(rows) == 1 and readiness_path is not None:
                     temporary = readiness_path.with_suffix(".tmp")
                     temporary.write_text(
@@ -184,6 +199,8 @@ def _infer(  # noqa: C901
                         encoding="utf-8",
                     )
                     temporary.replace(readiness_path)
+            if missing_words and words:
+                return {"schema": WORKER_SCHEMA, "status": "failed", "code": "asr.words_incomplete"}
             language = information.language
             libraries = loaded_runtime_libraries(Path(str(request["repository"])))
         except Exception:
@@ -207,7 +224,11 @@ def main() -> None:
     try:
         if len(sys.argv) != 2:
             raise ValueError("Request argument.")
-        request_path = Path(sys.argv[1])
+        request_path = Path(sys.argv[1]).resolve()
+        if sys.platform == "linux":
+            # Isolate native-library session files in this invocation's temporary
+            # directory. The parent owns cleanup, including after cancellation.
+            os.chdir(request_path.parent)
         result = _infer(_read_request(request_path), request_path.with_name("ready.json"))
     except Exception:
         result = {"schema": WORKER_SCHEMA, "status": "failed", "code": "asr.worker_input"}

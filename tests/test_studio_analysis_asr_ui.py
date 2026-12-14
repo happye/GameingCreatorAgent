@@ -43,6 +43,8 @@ def test_analysis_and_asr_ui_decisions_match_the_http_contracts():
             noJump: analysisJumpRun({{status: "failed", result: null}}),
             asr: asrStartBody("artifacts/demo", "run-1", "Systran/faster-whisper-tiny"),
             draft: asrDraftFromJob({{status: "finished", result: {{runId: "run-1", resultHash: hash}}}}),
+            empty: asrDraftFromJob({{status:"finished", result:{{runId:"run-1",resultHash:hash,wordCount:0}}}}),
+            positive: asrDraftFromJob(finished),
             noDraft: asrDraftFromJob({{status: "failed", error: {{message: "停了"}}}}),
             search: unanalyzedSearchNote(),
             basket: unanalyzedBasketNote(),
@@ -64,6 +66,8 @@ def test_analysis_and_asr_ui_decisions_match_the_http_contracts():
         "model": "Systran/faster-whisper-tiny",
     }
     assert payload["draft"] == {"enabled": True, "runId": "run-1", "resultHash": "ab" * 32}
+    assert payload["empty"] is None
+    assert payload["positive"] == payload["draft"]
     assert payload["noDraft"] is None
     assert "手动选段不用分析" in payload["search"]
     assert "不能按描述加入片段篮" in payload["basket"]

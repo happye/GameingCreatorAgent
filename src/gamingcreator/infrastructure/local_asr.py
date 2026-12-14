@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -237,6 +238,7 @@ class LocalAsrProvider:
             code = result.get("code")
             allowed = {
                 "asr.worker_input",
+                "asr.words_incomplete",
                 "asr.runtime_unavailable",
                 "asr.model_load",
                 "asr.inference",
@@ -317,6 +319,40 @@ class LocalAsrProvider:
             previous_start = start
         return tuple(segments), elapsed, language, native_libraries
 
+    def _interpreter(self) -> Path:
+        """Use only this project's venv. Never fall back to PATH or another toolchain."""
+        root = self.repository / ".venv"
+        if sys.platform != "linux":
+            windows = root / "Scripts" / "python.exe"
+            if not windows.is_file():
+                raise _AsrFailure("asr.runtime_unavailable")
+            return windows
+        config, worker = root / "pyvenv.cfg", root / "bin" / "python"
+        try:
+            # Standard Linux venv launchers may link to this installation's base
+            # Python. Pass the unresolved venv path so site packages stay isolated.
+            if (
+                worker.parent.resolve() != worker.parent
+                or not worker.is_file()
+                or not os.access(worker, os.X_OK)
+                or (worker.is_symlink() and not worker.samefile(sys.executable))
+                or not config.is_file()
+                or config.is_symlink()
+                or config.stat().st_size > 65536
+            ):
+                raise _AsrFailure("asr.runtime_unavailable")
+            system_packages = [
+                value.strip().lower()
+                for line in config.read_text(encoding="utf-8").splitlines()
+                for key, _, value in [line.partition("=")]
+                if key.strip().lower() == "include-system-site-packages"
+            ]
+            if system_packages != ["false"]:
+                raise _AsrFailure("asr.runtime_unavailable")
+        except (OSError, UnicodeError, RuntimeError):
+            raise _AsrFailure("asr.runtime_unavailable") from None
+        return worker
+
     def _worker_request_json(self, request: AsrRequest, *, word_timestamps: bool) -> str:
         assert request.audio_evidence is not None
         payload = {
@@ -370,9 +406,7 @@ class LocalAsrProvider:
             async with asyncio.timeout(context.timeout_seconds):
                 await self._validate_audio(request, context)
                 await self._validate_model(context)
-                interpreter = self.repository / ".venv" / "Scripts" / "python.exe"
-                if not interpreter.is_file():
-                    raise _AsrFailure("asr.runtime_unavailable")
+                interpreter = self._interpreter()
                 request_directory = self.repository / ".cache" / "asr-requests"
                 request_directory.mkdir(parents=True, exist_ok=True)
                 with TemporaryDirectory(dir=request_directory) as temporary:
@@ -441,6 +475,7 @@ class LocalAsrProvider:
         self, output: bytes, request: AsrRequest
     ) -> tuple[tuple["AsrWord", ...], int, str, list[dict[str, str]]]:
         from gamingcreator.application.asr_word_timing import (
+            IncompleteWordTimingError,
             collect_worker_words,
             map_worker_words_to_source,
             stitch_window_words,
@@ -454,12 +489,16 @@ class LocalAsrProvider:
         result = _object(json.loads(output))
         try:
             collected = collect_worker_words(result)
+            if segments and not collected:
+                raise _AsrFailure("asr.words_incomplete")
             validated = validate_worker_words(
                 collected,
                 sample_rate=request.audio_clock.sample_rate,
                 sample_count=request.audio_clock.sample_count,
             )
             mapped = map_worker_words_to_source(validated, request.audio_clock, request.media_asset)
+        except IncompleteWordTimingError:
+            raise _AsrFailure("asr.words_incomplete") from None
         except ValueError:
             raise _AsrFailure("asr.response_invalid") from None
         return stitch_window_words((mapped,)), elapsed, language, libraries
@@ -488,9 +527,7 @@ class LocalAsrProvider:
             async with asyncio.timeout(context.timeout_seconds):
                 await self._validate_audio(request, context)
                 await self._validate_model(context)
-                interpreter = self.repository / ".venv" / "Scripts" / "python.exe"
-                if not interpreter.is_file():
-                    raise _AsrFailure("asr.runtime_unavailable")
+                interpreter = self._interpreter()
                 request_directory = self.repository / ".cache" / "asr-requests"
                 request_directory.mkdir(parents=True, exist_ok=True)
                 with TemporaryDirectory(dir=request_directory) as temporary:

@@ -1025,6 +1025,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: Linux 仅用项目隔离环境和已安装的固定模型；实测四段原片，缺词时不保存残缺结果，0 词不自动填码。合成中文正控实导 7 词与 180 帧，非质量验收。docs/exec-plans/studio-feature-connection.md#asr-linux",
                 "2026-12-14: Mixed word and segment captions within the same clip retain unmeasured sentences; verified output pixels and unchanged segment SRT with a fixture word sidecar. See docs/exec-plans/studio-feature-connection.md#caption-coverage",
                 "docs/exec-plans/sprint-creation-subtitles.md",
                 "2026-11-22: Studio burn-in supports CJK font and RGB color. Verified real Manga Allstar MP4 and Bilibili package pixels, with legacy and independent SRT timing preserved.",
@@ -1055,7 +1056,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "验证词级时间、跨设备字体和样式往返，缺词级结果时不虚构时间。",
+            "remaining": "真实人声逐词质量和端到端同步、跨设备字体和样式往返待验。缺词时不虚构时间；按句保留可用词需独立设计覆盖契约。",
             "scope_change": "revised",
             "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
             "batches": [

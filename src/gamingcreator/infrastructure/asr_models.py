@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -17,19 +18,12 @@ def load_pinned_asr_settings(repository: Path) -> LocalAsrSettings:
     pin_raw: object = json.loads(
         (repository / "docs/references/asr-models.json").read_text(encoding="utf-8")
     )
-    native_raw: object = json.loads(
-        (repository / "docs/references/asr-native-toolchain.json").read_text(encoding="utf-8")
-    )
-    if not isinstance(pin_raw, dict) or not isinstance(native_raw, dict):
+    if not isinstance(pin_raw, dict):
         raise ValueError
     pin = cast(dict[str, object], pin_raw)
-    native = cast(dict[str, object], native_raw)
-    file_rows, library_rows = pin["files"], native["files"]
-    version, model, revision = native["version"], pin["model"], pin["revision"]
+    file_rows, model, revision = pin["files"], pin["model"], pin["revision"]
     if (
         not isinstance(file_rows, list)
-        or not isinstance(library_rows, dict)
-        or not isinstance(version, str)
         or not isinstance(model, str)
         or not isinstance(revision, str)
     ):
@@ -43,6 +37,20 @@ def load_pinned_asr_settings(repository: Path) -> LocalAsrSettings:
         if not isinstance(name, str) or type(size) is not int or not isinstance(digest, str):
             raise ValueError
         model_files.append(ModelFile(name, size, digest))
+    directory = model_directory(repository, "faster-whisper", "tiny", revision)
+    if sys.platform == "linux":
+        # The Linux wheel does not use MSVC. All model files still undergo the same
+        # project-local SHA256 checks in LocalAsrProvider before starting a worker.
+        return LocalAsrSettings(directory, model, revision, tuple(model_files))
+    native_raw: object = json.loads(
+        (repository / "docs/references/asr-native-toolchain.json").read_text(encoding="utf-8")
+    )
+    if not isinstance(native_raw, dict):
+        raise ValueError
+    native = cast(dict[str, object], native_raw)
+    library_rows, version = native["files"], native["version"]
+    if not isinstance(library_rows, dict) or not isinstance(version, str):
+        raise ValueError
     native_directory = repository / ".tools" / "native" / "msvc" / version
     libraries: list[ModelFile] = []
     for name, digest in cast(dict[object, object], library_rows).items():
@@ -50,7 +58,7 @@ def load_pinned_asr_settings(repository: Path) -> LocalAsrSettings:
             raise ValueError
         libraries.append(ModelFile(name, (native_directory / name).stat().st_size, digest))
     return LocalAsrSettings(
-        model_directory(repository, "faster-whisper", "tiny", revision),
+        directory,
         model,
         revision,
         tuple(model_files),
