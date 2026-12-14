@@ -30,6 +30,7 @@ export function storeDraft(slot, text, result) {
         }
         const asset = result?.asset;
         const locked = asset && {
+            ...(result.fromVersion ? {fromVersion:result.fromVersion} : {}),
             id: asset.assetJobId, receipt: asset.receiptSha256, voice: asset.voice.voiceId,
             rows: result.rows.map(({keyword, startFrame, frames, choice}) => ({
                 keyword, startFrame, frames,
@@ -50,7 +51,7 @@ export function storeDraft(slot, text, result) {
 export function checkedRecording(saved, job, project, text) {
     const asset = job?.narrationAsset;
     if (job?.kind !== "narration" || job.status !== "completed" || job.projectId !== project
-        || job.jobId !== saved.id || asset?.assetJobId !== saved.id || asset.text !== text.trim()
+        || job.jobId !== saved.id || asset?.assetJobId !== saved.id || asset.text !== text
         || asset.receiptSha256 !== saved.receipt || typeof saved.voice !== "string" || !saved.voice
         || saved.voice.startsWith("cosyvoice:") || asset.voice?.voiceId !== saved.voice) {
         throw Error("原录音或回执与草稿不一致，仅保留正文。");
@@ -69,4 +70,29 @@ export function checkedClip(pick, row, runs, occupied, fps) {
         return null;
     }
     return {run, clip: {runId, sourceSha256, startUs, endUs}};
+}
+
+// Recording jobs are project-level. Bind reuse to the *saved version* which
+// actually selected this full recording. Never scan other work or old jobs.
+const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+export function savedRecordingSource(editor) {
+    const selected = editor?.narration, asset = editor?.narrationAsset;
+    const plan = editor?.ancestry?.filter(parent => parent.kind === "plan") || [];
+    if (!asset || plan.length !== 1 || plan[0].planId !== editor.planId || !id(plan[0].jobId)
+        || !id(editor.parentJobId) || !digest(editor.expectedParentReceiptSha256) || !digest(editor.rootReceiptSha256)
+        || !id(asset.assetJobId) || !digest(asset.receiptSha256) || selected?.assetJobId !== asset.assetJobId
+        || selected.receiptSha256 !== asset.receiptSha256 || typeof asset.text !== "string" || !asset.text.trim()
+        || typeof asset.voice?.voiceId !== "string" || !asset.voice.voiceId || asset.voice.voiceId.startsWith("cosyvoice:")
+        || asset.audioUrl !== `/api/creation/jobs/${asset.assetJobId}/narration-files/narration.wav`) return null;
+    return {parent:editor.parentJobId, plan:editor.planId, root:plan[0].jobId,
+        parentReceipt:editor.expectedParentReceiptSha256, rootReceipt:editor.rootReceiptSha256, selected, asset};
+}
+
+export function assertCurrentDraft(slot) {
+    let current;
+    try { current = localStorage.getItem(slot.key); }
+    catch { throw Error(warning); }
+    if (slot.warning || current !== slot.raw) throw Error("按稿草稿已变化或无法核对，请重新打开后再复用旁白。");
 }

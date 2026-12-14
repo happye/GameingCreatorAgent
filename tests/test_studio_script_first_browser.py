@@ -431,3 +431,150 @@ def test_script_first_explains_host_and_material_blocks_without_losing_script(
     expect(dialog.get_by_role("alert")).to_have_count(0)
     expect(script).to_have_value(SCRIPT_TEXT)
     assert not posts
+
+
+REUSE_JOB = "e" * 32
+REUSE_PLAN = "f" * 32
+REUSE_WORK = "1" * 32
+
+
+def _mounted_recording(script_first):
+    page, runs, posts, reads = script_first
+    editor = {
+        "parentJobId": REUSE_JOB,
+        "planId": "manual",
+        "rootReceiptSha256": "a" * 64,
+        "expectedParentReceiptSha256": "b" * 64,
+        "ancestry": [{"kind": "plan", "jobId": REUSE_PLAN, "planId": "manual"}],
+        "narration": {
+            "assetJobId": ASSET_JOB,
+            "receiptSha256": RECEIPT,
+            "startFrame": 21,
+            "gainDb": -6,
+            "ducking": "narration-v1",
+        },
+        "narrationAsset": page.evaluate(
+            "async url => (await (await fetch(url)).json()).narrationAsset", JOB_PATH
+        ),
+    }
+    reads.clear()
+    owner = {REUSE_JOB: REUSE_WORK, REUSE_PLAN: REUSE_WORK}
+
+    def scope(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        assert query["projectId"] == [PROJECT]
+        route.fulfill(json={"workId": owner[query["jobId"][0]]})
+
+    page.route("**/api/creation/work-scope?*", scope)
+    page.route(f"**/jobs/{REUSE_JOB}/edit?*", lambda route: route.fulfill(json=editor))
+
+    def mount():
+        page.evaluate(
+            """async props => {
+                const {h, render} = await import('/assets/vendor/preact.module.js');
+                const {ScriptFirst} = await import('/assets/studio/script-first.js');
+                const old = document.getElementById("reuse-component");
+                if (old) {render(null, old); old.remove();}
+                const node = document.createElement("div");
+                node.id = "reuse-component";
+                document.body.prepend(node);
+                render(h(ScriptFirst, props), node);
+            }""",
+            {"project": PROJECT, "workId": REUSE_WORK, "runs": runs, "savedEditor": editor},
+        )
+        page.locator("#reuse-component #script-first").click()
+        return page.get_by_role("dialog", name="按稿找画面")
+
+    return mount, editor, owner
+
+
+def test_reuse_saved_narration_rechecks_work_version_and_samples_before_any_write(script_first):
+    page, _, posts, reads = script_first
+    mount, editor, owner = _mounted_recording(script_first)
+    dialog = mount()
+    expect = playwright.expect
+    text = dialog.get_by_label("定稿正文", exact=True)
+    load = dialog.get_by_role("button", name="带入当前版本旁白正文")
+    reuse = dialog.get_by_role("button", name="复用当前版本旁白找画面")
+    expect(reuse).to_be_disabled()
+    load.click()
+    expect(text).to_have_value(SCRIPT_TEXT)
+    text.fill(SCRIPT_TEXT + " ")
+    expect(reuse).to_be_disabled()
+    expect(load).to_have_count(0)
+    expect(dialog).to_contain_text("正文与原录音不一致")
+    text.fill(SCRIPT_TEXT)
+    reuse.click()
+    expect(dialog.locator("[data-script-shot]")).to_have_count(2)
+    expect(dialog).to_contain_text("从第 0 秒开始、增益 0 dB")
+    save = dialog.get_by_role("button", name="生成带旁白首版")
+    expect(save).to_be_enabled()
+    assert reads.count(TIMING_PATH) == 1 and VOICES not in reads and not posts
+    status = dialog.get_by_role("status")
+    for job in owner:
+        owner[job] = "other"
+        save.click()
+        expect(status).to_contain_text("原版本不属于当前作品")
+        expect(save).to_be_enabled()
+        owner[job] = REUSE_WORK
+    editor["narration"]["startFrame"] += 1
+    save.click()
+    expect(status).to_contain_text("旁白绑定已变化")
+    editor["narration"]["startFrame"] -= 1
+    # One sample earlier rounds to the very same output frame. Comparing
+    # frame counts alone would incorrectly accept this stale binding.
+    timing = {
+        "projectId": PROJECT,
+        "assetJobId": ASSET_JOB,
+        "receiptSha256": RECEIPT,
+        "sampleRate": 24_000,
+        "sampleCount": 60_000,
+        "spans": [
+            {"text": "攻击。\n", "startSample": 0, "endSample": 23_999},
+            {"text": "采集。", "startSample": 23_999, "endSample": 60_000},
+        ],
+    }
+    page.route(f"**{TIMING_PATH}?*", lambda route: route.fulfill(json=timing), times=1)
+    save.click()
+    expect(status).to_contain_text("原版本或逐句时长已变化")
+    timing["spans"][0]["endSample"] = timing["spans"][1]["startSample"] = 1
+    page.route(f"**{TIMING_PATH}?*", lambda route: route.fulfill(json=timing), times=1)
+    save.click()
+    expect(status).to_contain_text("句子不足一帧")
+    expect(text).to_have_value(SCRIPT_TEXT)
+    assert not posts
+    save.click()
+    expect(status).to_contain_text(SAVE_ERROR)
+    assert [path for path, _ in posts] == [MANUAL_PLAN]
+    assert posts[0][1]["workId"] == REUSE_WORK
+    assert VOICES not in reads
+
+
+def test_reuse_draft_survives_mismatched_parent_and_refuses_stale_window(script_first):
+    page, _, posts, reads = script_first
+    mount, editor, _ = _mounted_recording(script_first)
+    dialog = mount()
+    dialog.get_by_role("button", name="带入当前版本旁白正文").click()
+    dialog.get_by_role("button", name="复用当前版本旁白找画面").click()
+    expect = playwright.expect
+    expect(dialog.locator("[data-script-shot]")).to_have_count(2)
+    parent = editor["expectedParentReceiptSha256"]
+    editor["expectedParentReceiptSha256"] = "9" * 64
+    dialog = mount()
+    restore = dialog.get_by_role("button", name="恢复并核对已选画面")
+    restore.click()
+    expect(dialog.get_by_role("status")).to_contain_text("原版本或逐句时长已变化")
+    expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value(SCRIPT_TEXT)
+    expect(dialog.locator("[data-script-shot]")).to_have_count(0)
+    editor["expectedParentReceiptSha256"] = parent
+    dialog = mount()
+    restore.click()
+    expect(dialog.locator("[data-script-shot]")).to_have_count(2)
+    page.evaluate("""() => {
+        const key = Object.keys(localStorage).find(key => key.startsWith("studio-script-first-v1:"));
+        localStorage.setItem(key, JSON.stringify({key, text:"其他窗口"}));
+    }""")
+    dialog.get_by_role("button", name="生成带旁白首版").click()
+    expect(dialog.get_by_role("status")).to_contain_text("按稿草稿已变化")
+    expect(mount().get_by_label("定稿正文", exact=True)).to_have_value("其他窗口")
+    assert VOICES not in reads and not posts

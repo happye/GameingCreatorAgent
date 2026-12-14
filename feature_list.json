@@ -1629,6 +1629,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 同一作品已保存版本的本机旁白可按原稿复用，预览、恢复和建版前复核归属、回执、音色、逐句采样。实际工作台保存 39+36 帧独立首版，不重合成。见 docs/exec-plans/studio-feature-connection.md#reuse-narration",
                 "2026-12-15: 按稿找画面区分工作台缺 Windows SAPI、无可用免费音色、素材无分析结果。四段原片重试与重开保留正文，无提交。docs/exec-plans/studio-feature-connection.md#script-preflight",
                 "2026-12-14: Reopened 100 shots across a service restart; verified two-work isolation, failed-frame gaps without substitution and a 45-frame two-shot export with two SRT cues. See docs/exec-plans/studio-feature-connection.md#script-recovery",
                 "2026-12-13: Studio P054 matched a two-line script to two recordings using one measured local voice. Verified preview, missing shots, re-selection, named work, lost revision response and a 104-frame MP4. See docs/exec-plans/studio-feature-connection.md.",

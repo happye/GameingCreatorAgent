@@ -870,6 +870,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             <div class="panel-body">
                 ${workControls}
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
+                    savedEditor=${active && workId && matchesAdoptedEditor && editing.status === "ready" ? editing.editor : null}
                     blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${BriefSentence} key=${scope} project=${project} workId=${workId} draft=${draft} update=${update} runs=${availableRuns} onApply=${focusBrief} />
                 <${Brief} key=${scope} project=${project} active=${active} libraryGame=${libraryGame} onAddMedia=${onAddMedia} runs=${availableRuns} draft=${draft} update=${update} busy=${busy} onGenerate=${generate} basket=${basket} filledFields=${filledFields} />
