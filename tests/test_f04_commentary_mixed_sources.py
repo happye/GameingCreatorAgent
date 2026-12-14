@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import sys
 import zipfile
+from urllib.error import HTTPError
 from uuid import uuid4
 
 import pytest
@@ -36,8 +38,6 @@ from gamingcreator.application.providers import CancellationContext
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.ui import package_jobs
 from gamingcreator.ui.creation_jobs import CreationJobs
-
-pytestmark = pytest.mark.skipif(not FFMPEG.is_file(), reason="本机未准备项目内的 FFmpeg")
 
 BGM_HZ = 2000
 NARRATION_TEXT = "本机解说。"
@@ -90,6 +90,25 @@ def _pick_local_voice(listed):
     return voices[0] if voices else None
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux 工作台的明确降级路径")
+def test_linux_voices_report_windows_requirement_without_starting_a_job(tmp_path):
+    server, thread, base = start_http(tmp_path)
+    try:
+        for _ in range(2):
+            with pytest.raises(HTTPError) as raised:
+                http_json(base, "/api/creation/voices")
+            with raised.value as error:
+                assert error.code == 503
+                payload = json.load(error)
+                assert payload["code"] == "narration.windows_required"
+                assert "Windows SAPI" in payload["message"]
+            assert not list(server.creation_jobs.jobs.iterdir())
+    finally:
+        stop_http(server, thread)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="F04 要求真实 Windows SAPI 本机语音")
+@pytest.mark.skipif(not FFMPEG.is_file(), reason="本机未准备项目内的 FFmpeg")
 def test_commentary_mixed_source_local_narration_bgm_and_ducking(tmp_path):
     require_space(tmp_path)
     link_tools(tmp_path)

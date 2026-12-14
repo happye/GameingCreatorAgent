@@ -36,7 +36,8 @@ pytestmark = pytest.mark.skipif(not FFMPEG.is_file(), reason="本机未准备项
 # 摘要里没有这个主题，用来确认缺口提示会留下来，而不会被写进脚本。
 MISSING_TOPIC = "隐藏结局"
 INVENTED = ("冷却时间是10秒", "背景故事", "画面理解已验证", "创意质量优秀", "人评已通过")
-UNKNOWN_PARTS = ("visualQuality", "emotionalIntensity", "narrativeValue")
+UNKNOWN_PARTS = ("emotionalIntensity", "narrativeValue")
+HONESTY = "描述代理评分、非画面理解／未做人评／投放未验证。可用取帧补充亮度对比。"
 
 
 def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
@@ -69,6 +70,21 @@ def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
                 "exclude": [],
             },
         }
+        # With no named topic the original numbered mode still exists. A missing
+        # requested step must never become a numbered demonstration by accident.
+        plain_request = {
+            **plan_request,
+            "requestId": uuid4().hex,
+            "brief": {**plan_request["brief"], "mandatoryTopics": []},
+        }
+        plain_job = http_json(base, "/api/creation/plans", plain_request)
+        plain = wait_job(base, plain_job["jobId"])
+        assert plain["status"] == "completed", plain
+        steps = next(item for item in plain["plans"] if item["id"] == "guide-steps")
+        assert steps["ready"] and len(steps["segments"]) == len(planted)
+        assert [s["role"] for s in steps["segments"]] == [
+            f"第{i}步" for i in range(1, len(planted) + 1)
+        ]
         plan_job = http_json(base, "/api/creation/plans", plan_request)
         plan = wait_job(base, plan_job["jobId"])
         assert plan["status"] == "completed", plan
@@ -76,29 +92,33 @@ def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
             (jobs.directory(plan["jobId"]) / "result" / "plans.json").read_text(encoding="utf-8")
         )
         assert report["understandingVerified"] is False
-        assert report["modeHonesty"] == "描述代理评分、非画面理解／未做人评／投放未验证"
+        assert report["modeHonesty"] == HONESTY
         scoring = report["scoring"]
-        assert scoring["version"] == "material-score-v1"
+        assert scoring["version"] == "material-score-v2"
+        assert "亮度跨度" in scoring["basis"]["visualQuality"]
         for name in UNKNOWN_PARTS:
             assert scoring["basis"][name] == UNKNOWN
-        guide = next(item for item in plan["plans"] if item["id"] == "guide-steps")
+        guide = next(item for item in plan["plans"] if item["id"] == "guide-evidence")
         assert guide["mode"] == "guide"
         assert guide["modeLabel"] == "攻略"
         assert guide["scriptStatus"] == "saved-descriptions-draft-human-review-required"
-        assert guide["honesty"] == "描述代理评分、非画面理解／未做人评／投放未验证"
+        assert guide["honesty"] == HONESTY
         assert isinstance(guide["gaps"], list)
         assert (
             guide["gaps"]
             == report["plans"][
-                next(i for i, item in enumerate(report["plans"]) if item["id"] == "guide-steps")
+                next(i for i, item in enumerate(report["plans"]) if item["id"] == "guide-evidence")
             ]["gaps"]
         )
         assert guide.get("ready") is True
         segments = guide["segments"]
         assert len(segments) >= 3
         roles = [segment["role"] for segment in segments]
-        assert roles == [f"第{i}步" for i in range(1, len(segments) + 1)]
-        missing_note = f"主题未在画面摘要中找到：{MISSING_TOPIC}（可在旁白或字幕里讲，或补充画面）"
+        assert roles == ["示范片段"] * len(planted)
+        assert guide["topicCoverage"] == [
+            {"topic": MISSING_TOPIC, "status": "missing", "shotIndexes": []}
+        ]
+        missing_note = f"缺少主题映射：{MISSING_TOPIC}（素材记录中未找到，请补充画面或在旁白说明）"
         assert missing_note in guide["advisories"]
         for segment in segments:
             planted_item = by_event[segment["eventId"]]
@@ -107,7 +127,20 @@ def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
             assert MISSING_TOPIC not in segment["scriptDraft"]
             for phrase in INVENTED:
                 assert phrase not in segment["scriptDraft"]
-            parts = segment["score"]["parts"]
+            assert "topicUses" not in segment and "guideStep" not in segment
+            score = segment["score"]
+            assert score["version"] == "material-score-v2"
+            # Solid-colour fixture: measured contrast really is zero, not unknown.
+            assert score["visualSamples"]
+            assert all(
+                sample["evidenceId"] in segment["evidenceIds"]
+                and sample["lumaSpread"] == 0
+                and segment["startUs"] <= sample["timeUs"] < segment["endUs"]
+                for sample in score["visualSamples"]
+            )
+            parts = score["parts"]
+            assert parts["visualQuality"] == 0
+            assert parts["briefMatch"] == 0
             for name in UNKNOWN_PARTS:
                 assert parts[name] is None
         blob = json.dumps(guide, ensure_ascii=False)
@@ -120,7 +153,7 @@ def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
             {
                 "requestId": uuid4().hex,
                 "planJobId": plan["jobId"],
-                "planId": "guide-steps",
+                "planId": "guide-evidence",
                 "width": 160,
                 "height": 90,
             },
@@ -201,6 +234,7 @@ def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
                 for name in archive.namelist()
                 if name.endswith((".txt", ".json"))
             )
+        assert MISSING_TOPIC not in packaged_text
         for phrase in INVENTED:
             assert phrase not in packaged_text
         package_video = products / "video.mp4"
@@ -215,7 +249,7 @@ def test_guide_mixed_source_keeps_scripts_gaps_and_unknown_scores(tmp_path):
         assert any(stream["codec_type"] == "audio" for stream in package_probe["streams"])
         summary = {
             "mode": "攻略",
-            "planId": "guide-steps",
+            "planId": "guide-evidence",
             "scriptStatus": guide["scriptStatus"],
             "understandingVerified": report["understandingVerified"],
             "gaps": guide["gaps"],
