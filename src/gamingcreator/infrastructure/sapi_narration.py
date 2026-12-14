@@ -20,6 +20,7 @@ from gamingcreator.application.narration import (
     NarrationRequest,
 )
 from gamingcreator.application.providers import CancellationContext
+from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.app_paths import scripts_directory
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.media_process import run_media_process
@@ -58,7 +59,12 @@ def _sha(path: Path) -> str:
 
 async def _invoke(mode: str, request_path: Path, context: CancellationContext) -> bytes:
     if sys.platform != "win32":
-        raise ValueError("Local narration requires Windows SAPI.")
+        raise AppError(
+            "narration.windows_required",
+            "工作台服务未运行在 Windows 上。免费本机旁白需要 Windows SAPI，"
+            "请在 Windows 上启动工作台并安装可用的系统语音。仅更换浏览器无效。",
+            ExitCode.ENVIRONMENT,
+        )
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     result = await run_media_process(
         [

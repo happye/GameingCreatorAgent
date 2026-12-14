@@ -388,3 +388,46 @@ def test_unlocked_draft_does_not_overwrite_newer_browser_text(script_first):
     page.get_by_role("button", name="按稿找画面", exact=True).click()
     playwright.expect(editor).to_have_value("另一窗口的定稿")
     assert not posts
+
+
+@pytest.mark.parametrize("script_first", ["prepared"], indirect=True)
+def test_script_first_explains_host_and_material_blocks_without_losing_script(
+    script_first, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from gamingcreator.infrastructure import sapi_narration
+
+    page, _, posts, _ = script_first
+    expect = playwright.expect
+    monkeypatch.setattr(sapi_narration, "sys", SimpleNamespace(platform="linux"))
+    # Exercise the real voice endpoint once; retry with cloud-only and finally a free voice.
+    page.route("**" + VOICES, lambda route: route.continue_(), times=1)
+    with page.expect_response(lambda r: urlsplit(r.url).path == VOICES) as response:
+        page.get_by_role("button", name="按稿找画面", exact=True).click()
+    assert response.value.status == 503
+    assert response.value.json()["code"] == "narration.windows_required"
+    dialog = page.get_by_role("dialog", name="按稿找画面", exact=True)
+    script = dialog.get_by_label("定稿正文", exact=True)
+    lock = dialog.get_by_role("button", name="锁定稿件并找画面", exact=True)
+    retry = dialog.get_by_role("button", name="重新读取本机音色", exact=True)
+    expect(dialog).to_contain_text("暂无可用的画面分析结果")
+    expect(dialog).to_contain_text("逐句手动选画面")
+    expect(dialog).to_contain_text("这里不会自动提交分析")
+    expect(dialog.get_by_role("alert")).to_contain_text("工作台服务未运行在 Windows 上")
+    script.fill(SCRIPT_TEXT)
+    expect(lock).to_be_disabled()
+    page.route(
+        "**" + VOICES,
+        lambda route: route.fulfill(json={"voices": [dict(VOICE, paid=True)]}),
+        times=1,
+    )
+    retry.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("未找到可用的免费本机音色")
+    expect(lock).to_be_disabled()
+    expect(script).to_have_value(SCRIPT_TEXT)
+    retry.click()
+    expect(lock).to_be_enabled()
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    expect(script).to_have_value(SCRIPT_TEXT)
+    assert not posts

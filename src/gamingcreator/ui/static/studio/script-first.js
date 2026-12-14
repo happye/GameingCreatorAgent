@@ -313,6 +313,20 @@ async function readFile(file, signal) {
     return data.text;
 }
 
+async function freeVoices(signal) {
+    try {
+        const data = await client.api("/api/creation/voices", {}, {signal});
+        const local = data.voices.filter(v => v.paid === false && v.available !== false
+            && v.voiceId && !v.voiceId.startsWith("cosyvoice:"));
+        if (!local.length) return {problem: "未找到可用的免费本机音色。请在工作台所在电脑安装支持 Windows SAPI 的语音，再重新读取。"};
+        return {local, id: (local.find(v => v.voiceId === data.defaultVoiceId) || local[0]).voiceId};
+    } catch (error) {
+        signal.throwIfAborted();
+        return {problem: error.code === "narration.windows_required" ? error.message
+            : "无法读取免费本机音色。请检查工作台服务与 Windows SAPI 是否可用，再重新读取。"};
+    }
+}
+
 function useScriptSearch(project, workId, runs, game, onOpen) {
     const active = useRef(null);
     const [busy, setBusy] = useState("");
@@ -323,6 +337,7 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
     const [warning, setWarning] = useState(slot.warning);
     const [result, setResult] = useState(null);
     const [voices, setVoices] = useState([]);
+    const [voiceProblem, setVoiceProblem] = useState("");
     const [voice, setVoice] = useState("");
     useLayoutEffect(() => () => active.current?.abort(), []);
     const remember = (value, selected = null) => {
@@ -347,12 +362,11 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
         setNote("已停止等待，保留当前稿件。已提交的本机录音可能仍在完成。");
     };
     const loadVoices = () => perform("正在读取本机音色…", async signal => {
-        const data = await client.api("/api/creation/voices", {}, {signal});
+        const {local, id, problem} = await freeVoices(signal);
         signal.throwIfAborted();
-        const local = data.voices.filter(v => v.paid === false && v.available !== false && v.voiceId && !v.voiceId.startsWith("cosyvoice:"));
-        if (!local.length) throw Error("未找到本机音色，请安装本机语音后重试。");
-        setVoices(local);
-        setVoice((local.find(v => v.voiceId === data.defaultVoiceId) || local[0]).voiceId);
+        setVoiceProblem(problem || "");
+        setVoices(local || []);
+        setVoice(id || "");
     });
     const loadFile = file => perform("正在导入稿件…", async signal => {
         const value = await readFile(file, signal);
@@ -393,7 +407,7 @@ function useScriptSearch(project, workId, runs, game, onOpen) {
         onOpen(done);
     });
     return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,
-        loadVoices, loadFile, lock, update, find, save, warning, pending, restore,
+        voiceProblem, loadVoices, loadFile, lock, update, find, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
 
@@ -427,16 +441,18 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen}) {
         ${!result && state.pending && html`<button class="btn ghost" disabled=${!!busy || !runs.length}
             onClick=${state.restore}>恢复并核对已选画面</button>`}
         ${!runs.length && html`<p class="note">${noSources}</p>`}
+        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面。要自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
         ${!result && html`<label class="field">导入定稿 · TXT / MD / PDF / DOCX
             <input type="file" accept=".txt,.md,.pdf,.docx" disabled=${!!busy} onChange=${e => {
                 const file = e.currentTarget.files[0]; e.currentTarget.value = ""; if (file) state.loadFile(file);
             }} /></label>`}
         <label class="field">定稿正文<textarea class="input" rows=${result ? 2 : 5} aria-label="定稿正文"
             readOnly=${!!result || !!busy} value=${text} onInput=${e => state.setText(e.currentTarget.value)} /></label>
-        ${!result && html`<label class="field">免费本机音色<select class="input" value=${voice} disabled=${!!busy}
+        ${!result && html`<label class="field">免费本机音色<select class="input" value=${voice} disabled=${!!busy || !voices.length}
             onChange=${e => state.setVoice(e.currentTarget.value)}>
             ${voices.map(v => html`<option value=${v.voiceId}>${v.description}</option>`)}
         </select></label>
+        ${!voices.length && !busy && html`<p class="note" role="alert">${state.voiceProblem || "未读取本机音色。"} 暂时无法按旁白时长分镜，不会自动改用付费音色。</p>`}
         ${!voices.length && !busy && html`<button class="btn ghost" onClick=${state.loadVoices}>重新读取本机音色</button>`}
         <button class="btn" disabled=${!!busy || !voice || !text.trim() || !runs.length} onClick=${state.lock}>锁定稿件并找画面</button>`}
         ${result && result.sources.length < analysed && html`<p class="note">有 ${analysed - result.sources.length} 段录像无法核对时间或分析结果，已跳过。</p>`}
