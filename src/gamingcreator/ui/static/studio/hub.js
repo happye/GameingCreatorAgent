@@ -41,7 +41,7 @@ export const CAPABILITIES = [
     {id: "P027", stage: "剪辑制作", name: "镜头编辑", summary: "裁剪、换镜、调速、转场，拖动时间轴，随时撤销。", status: "delivered", go: {ws: "edit", tab: "shot", focus: "[aria-label='镜头编辑']"}, needs: "打开一个方案或剪辑版本"},
     {id: "P055", stage: "剪辑制作", name: "版本保护", summary: "保护指定镜头、顺序、旁白、字幕或图层；在创作助手按区间倒序或按时长排序，预览后确认。", status: "delivered", go: {ws: "edit", tab: "shot", focus: "#version-protection"}, needs: "打开一个可编辑方案或已保存版本"},
     {id: "P053", stage: "剪辑制作", name: "跨录像试剪", summary: "选两段录像，用已有描述找画面，核对三个镜头后再开始剪辑。", status: "partial", go: {ws: "assets", focus: "#crosscut-open"}, needs: "两段不同的已分析录像"},
-    {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机免费预览，确认后应用。", status: "partial", go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
+    {id: "P041", stage: "剪辑制作", name: "一句话改时间线", summary: "「删掉第3个镜头」「前5秒太慢」，本机免费预览，确认后应用。", status: "delivered", go: {ws: "edit", mode: "local", focus: "[aria-label='一句话修改镜头']"}, needs: "打开一个方案"},
     {id: "P-AI", stage: "剪辑制作", name: "AI 换镜、插入与组合剪辑", summary: "按描述换镜或插入片段，预算内自动，应用前可预览。", status: "partial", go: {ws: "edit", mode: "ai", focus: "[aria-label='创作助手模式']"}, needs: "打开一个方案"},
     {id: "P028", stage: "剪辑制作", name: "导出成片 MP4", summary: "FFmpeg 本机渲染，带字幕、旁白和配乐。", status: "delivered", go: {ws: "edit", focus: ".export-movie"}, needs: "打开一个方案"},
     {id: "P033", stage: "剪辑制作", name: "专业剪辑软件交接", summary: "导出 FCPXML/OTIO 时间线，给 PR/达芬奇继续剪。", status: "partial", go: {ws: "edit", tab: "export", focus: "[aria-label='时间线下载状态']"}, needs: "打开一个方案"},
@@ -68,7 +68,7 @@ const STATUS_LABEL = {delivered: ["已交付", "ok"], ready: ["可用", "ok"], p
 
 // This only orders destinations. The timeline preview validates against the actual open plan.
 const SEARCH = /^(帮我|请|想要|我想)?(找|搜|查|哪里|哪段)|出现在哪|在哪一段/;
-const EDIT = /删|移到|放到|挪到|剪掉|去掉|加速|放慢|慢放|倍速|半速|交换|转场|缩短|快放/;
+const EDIT = /删|移到|放到|挪到|剪掉|去掉|加速|放慢|慢放|倍速|半速|交换|转场|缩短|快放|剪到|剪成|短[\d半一二两三四五六七八九十]|换成候选|替换为候选|不要了|节奏太拖沓/;
 export function routeText(text) {
     const value = text.trim();
     if (!value) return null;

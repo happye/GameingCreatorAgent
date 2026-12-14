@@ -1326,8 +1326,9 @@
             "group": "F",
             "name": "自然语言修改当前时间线",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Verified local trim-to vs trim-by, single and combined candidate changes with preview, undo, save and reload. Fixed E1 engineering corpus: 32/33 correct, 40/40 non-fast refused; remaining item has no transitions to remove. Single-turn target/parent checked with fake transport only. docs/exec-plans/studio-feature-connection.md#local-edits",
                 "docs/exec-plans/studio-feature-connection.md",
                 "2026-11-01: rule-based Chinese timeline commands (speed/delete/move/swap/trim/transitions) previewed via stateless API, applied in the editor and persisted through normal revision validation with ancestor undo; whole-command refusal for unknown/impossible clauses; 20 parser/HTTP tests + browser preview/apply/save test; real 35-clip revision -> 34 clips saved as d7d7a4d5 with narration inherited; no model understanding",
                 "docs/archive/sprints/sprint-t26-timeline-command-corpus.md",
@@ -1342,8 +1343,8 @@
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "补本机漏识别与复杂指令验证。多步试剪、锁定局改分别跟踪 P053、P055。",
+            "implementation_status": "delivered",
+            "remaining": "复杂指令覆盖和真实模型质量待验。多步试剪、锁定局改分别跟踪 P053、P055。",
             "scope_change": "revised",
             "acceptance": "本机规则先预览，拒绝不转付费。单轮建议需核对目标和父版本，确认后可撤销、保存与重开。",
             "batches": [

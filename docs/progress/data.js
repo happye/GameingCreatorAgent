@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 35,
-   "partial": 20
+   "delivered": 36,
+   "partial": 19
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 8,
-   "delivered": 14
+   "partial": 7,
+   "delivered": 15
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -1392,12 +1392,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "本机规则先预览，拒绝不转付费。单轮建议需核对目标和父版本，确认后可撤销、保存与重开。",
    "first": true,
-   "delivery": "partial",
-   "impl": "partial",
+   "delivery": "delivered",
+   "impl": "delivered",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "补本机漏识别与复杂指令验证。多步试剪、锁定局改分别跟踪 P053、P055。",
+   "remaining": "复杂指令覆盖和真实模型质量待验。多步试剪、锁定局改分别跟踪 P053、P055。",
    "evidence": [
+    "2026-12-14: Verified local trim-to vs trim-by, single and combined candidate changes with preview, undo, save and reload. Fixed E1 engineering corpus: 32/33 correct, 40/40 non-fast refused; remaining item has no transitions to remove. Single-turn target/parent checked with fake transport only. docs/exec-plans/studio-feature-connection.md#local-edits",
     "docs/exec-plans/studio-feature-connection.md",
     "2026-11-01: rule-based Chinese timeline commands (speed/delete/move/swap/trim/transitions) previewed via stateless API, applied in the editor and persisted through normal revision validation with ancestor undo; whole-command refusal for unknown/impossible clauses; 20 parser/HTTP tests + browser preview/apply/save test; real 35-clip revision -> 34 clips saved as d7d7a4d5 with narration inherited; no model understanding",
     "docs/archive/sprints/sprint-t26-timeline-command-corpus.md",
@@ -1410,9 +1411,9 @@ window.PROGRESS_DATA = {
     "tests/test_studio_hub_browser.py",
     "tests/test_studio_reasoning_browser.py"
    ],
-   "done": "Ctrl+K 分开本机预览、找片和 AI 填入，未选方案时可确认目标或取消。AI组合剪辑和伴随内容迁移已有实拍。Studio 新增只换选中镜头，代号 Atom 实拍用离线模拟建议只换第 2 段，时长和其他镜头保持。",
-   "todo": "补本机漏识别与复杂指令验证。多步试剪、锁定局改分别跟踪 P053、P055。",
-   "updated": "2026-12-11",
+   "done": "本机指令可区分减去和剪到，支持单次或连续换镜后跟其他操作，先预览再确认，可撤销、另存、重开；单轮建议的目标和父版本有核对。",
+   "todo": "E1 自编语料 32/33，另 1 句因无转场可删明确拒绝；真实复杂模型质量、开放多步试剪待验。",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-ai-companion-fit",
     "sprint-shot-companion-timing",
@@ -3036,7 +3037,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

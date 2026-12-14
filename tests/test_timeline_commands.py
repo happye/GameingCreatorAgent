@@ -426,3 +426,71 @@ def test_local_sort_refuses_overlapping_transitions_including_both_edges(fade_at
 def test_local_sort_requires_real_change_within_existing_shots(text):
     with pytest.raises(CommandError):
         apply_timeline_command(text, clips(), FPS)
+
+
+@pytest.mark.parametrize(
+    ("text", "end_us"),
+    [
+        ("第二段短2秒", 12_000_000),
+        ("第二段缩短一秒半", 12_500_000),
+        ("把第二段缩短到一秒半", 11_500_000),
+        ("第2段剪成两秒", 12_000_000),
+        ("第2个镜头剪到1.5秒", 11_500_000),
+        ("第二段慢放，然后第二段剪到一秒半", 10_750_000),
+    ],
+)
+def test_colloquial_trim_by_and_trim_to_are_output_seconds(text, end_us):
+    before = clips(seconds=4)
+    rows = apply_timeline_command(text, before, FPS)["clips"]
+    assert rows[1]["endUs"] == end_us
+    assert rows[:1] + rows[2:] == before[:1] + before[2:]
+    assert before == clips(seconds=4)
+
+
+def test_specific_colloquial_edits_preserve_relative_speed_and_reject_no_op():
+    before = clips()
+    assert ids(apply_timeline_command("第四个片段不要了", before, FPS)) == ["c0", "c1", "c2", "c4"]
+    assert ids(apply_timeline_command("把最后一个镜头删了", before, FPS)) == [
+        "c0",
+        "c1",
+        "c2",
+        "c3",
+    ]
+    assert ids(apply_timeline_command("交换第一个和最后一个镜头", before, FPS)) == [
+        "c4",
+        "c1",
+        "c2",
+        "c3",
+        "c0",
+    ]
+    quick = apply_timeline_command("节奏太拖沓了", before, FPS)
+    assert speeds(quick) == [(2, 1)] * 5
+    assert speeds(apply_timeline_command("第三个镜头放慢一点", quick["clips"], FPS))[2] == (1, 1)
+    faded = apply_timeline_command("加上交叉淡化转场", before, FPS)
+    assert [clip["transitionIn"]["frames"] for clip in faded["clips"]] == [0, 6, 6, 6, 6]
+    assert apply_timeline_command("所有转场都去掉", faded["clips"], FPS)["clips"] == before
+    with pytest.raises(CommandError, match="当前没有转场"):
+        apply_timeline_command("所有转场都去掉", before, FPS)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "第三个片段不要删了",
+        "第三个片段不要",
+        "第三个片段不要了，不对，是第二个",
+        "不要把第二段缩短到一秒半",
+        "第二段不要短1秒",
+        "第二段短0秒",
+        "第二段剪到1.5秒半",
+        "第二段缩短到半秒半",
+        "第二段换成一秒半",
+        "第二段短1秒，再帮我选个好看的",
+        "交换第五个和最后一个镜头",
+    ],
+)
+def test_refuse_negation_invalid_half_and_unrecognized_tails(text):
+    before = clips(seconds=4)
+    with pytest.raises(CommandError):
+        apply_timeline_command(text, before, FPS)
+    assert before == clips(seconds=4)

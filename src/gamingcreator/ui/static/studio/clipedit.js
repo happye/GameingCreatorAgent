@@ -493,38 +493,55 @@ function useTimelinePreview(editing, qualifier, onPreview) {
     return {result, message, setMessage, active, preview, clear};
 }
 
+// Candidate numbers belong to one verified manifest. Resolve all leading swaps
+// against that same snapshot before trying any remaining local-only commands.
+const swapPrefix = /^(?:请|帮我|把|将)*第([1-9]\d*)(?:个镜头|镜头|段)(?:换成|替换为)候选([1-9]\d*)(?:[。！!]?\s*$|\s*(?:[，,；;]\s*(?:然后|再)?|然后|再)\s*(.+)$)/s;
+
 async function commandPreview(text, editing, follow) {
-    const mixed = /^(?:请|帮我|把|将)*第([1-9]\d*)(?:个)?镜头(?:换成|替换为)候选([1-9]\d*)\s*(?:[，,；;]\s*(?:然后|再)?|然后|再)\s*(.+)$/s.exec(text);
+    if ([...text].length > 500) throw Error("请输入1–500字的修改要求。");
     const fps = editing.editor.fps;
+    const seconds = clips => clips.reduce((count, clip) => count + clipFrames(clip, fps) - clip.transitionIn.frames, 0) / fps;
     const run = (instruction, clips) => client.api("/api/creation/timeline-commands", {}, {body: {text: instruction, fps, clips}});
-    if (!mixed) {
+    let swap = swapPrefix.exec(text);
+    if (!swap) {
         const result = await run(text, editing.rows());
         return {...result, companions: projectCompanions(editing, result.clips, follow)};
     }
-    if ([...text].length > 500) throw Error("请输入1–500字的修改要求。");
-    const [, shotNumber, candidateNumber, remainder] = mixed;
-    const target = editing.clips[Number(shotNumber) - 1];
-    if (!target) throw Error(`找不到第${shotNumber}个镜头。`);
-    if (isPendingInsertion(editing, target.clipId)) throw Error("请先保存新插入的镜头，再替换它。");
     const available = await editing.loadCandidates();
-    const candidate = available?.candidates[Number(candidateNumber) - 1];
-    if (!candidate || sameEvent(candidate, target) || candidate.endUs - candidate.startUs < 500000) {
-        throw Error(`候选${candidateNumber}不可用于替换该镜头。请核对「替换这段画面」中的编号。`);
+    const changed = new Set(), substitutions = [];
+    let draft = editing, remainder = text;
+    while (swap) {
+        const [, shotNumber, candidateNumber, tail] = swap;
+        const target = draft.clips[Number(shotNumber) - 1];
+        if (!target) throw Error(`找不到第${shotNumber}个镜头。`);
+        if (changed.has(target.clipId)) throw Error("同一镜头不能在一条指令中重复替换。");
+        if (isPendingInsertion(editing, target.clipId)) throw Error("请先保存新插入的镜头，再替换它。");
+        const candidate = available?.candidates[Number(candidateNumber) - 1];
+        if (!candidate || sameEvent(candidate, target) || candidate.endUs - candidate.startUs < 500000) {
+            throw Error(`候选${candidateNumber}不可用于替换该镜头。请核对「替换这段画面」中的编号。`);
+        }
+        draft = replaceClip(draft, target.clipId, candidate, available.candidateManifestSha256);
+        changed.add(target.clipId);
+        substitutions.push(`第${shotNumber}个镜头换成候选${candidateNumber}`);
+        remainder = tail?.trim() || "";
+        swap = swapPrefix.exec(remainder);
     }
-    const draft = replaceClip(editing, target.clipId, candidate, available.candidateManifestSha256);
-    const result = await run(remainder, rows(draft.clips));
-    if (!result.clips.some((row) => row.clipId === target.clipId)) throw Error("后续指令删掉了刚替换的镜头，请调整指令。");
+    const result = remainder ? await run(remainder, rows(draft.clips))
+        : {clips: rows(draft.clips), changes: [], afterSeconds: seconds(draft.clips)};
     const finalClips = result.clips;
+    if ([...changed].some(id => !finalClips.some(clip => clip.clipId === id))) {
+        throw Error("后续指令删掉了刚替换的镜头，请调整指令。");
+    }
     const insertions = composedInsertions(draft, finalClips);
     const proposal = await client.api("/api/creation/draft-restore-preview", {}, {body: {
         projectId: editing.project,
         ...revisionFields({...draft, clips: finalClips, insertions}),
-        ...projectCompanions(editing, finalClips, follow, [target.clipId]),
+        ...projectCompanions(editing, finalClips, follow, [...changed]),
     }});
-    const beforeSeconds = editing.clips.reduce((count, clip) => count + clipFrames(clip, fps) - clip.transitionIn.frames, 0) / fps;
+    const beforeSeconds = seconds(editing.clips);
     const clips = proposal.clips.map((clip) => ({...clip, rangeProvenance: clip.rangeProvenance ?? null}));
     return {...result, beforeSeconds, clips, proposal: {...proposal, insertions},
-        changes: [`第${shotNumber}个镜头换成候选${candidateNumber}`, ...result.changes]};
+        changes: [...substitutions, ...result.changes]};
 }
 
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
@@ -569,7 +586,7 @@ function LocalCommandDock({editing, locks = {}, onPreview, blocked, follow, manu
         ${draft.result ? html`<button type="button" class="btn" onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || !text.trim()}>预览改动</button>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。" : "可组合指令，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。"}</p>
     </form>`;
 }
 

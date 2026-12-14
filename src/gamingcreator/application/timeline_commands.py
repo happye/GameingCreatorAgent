@@ -17,7 +17,7 @@ SPEEDS = {Fraction(1, 2): "0.5倍", Fraction(1): "原速", Fraction(2): "2倍"}
 EXAMPLES = (
     "前5秒太慢、删掉第3个镜头、第三个镜头删掉、第2个和第3个镜头慢放、整体快放、整体快一点、"
     "把最后一个镜头移到最前、把第4个镜头放到第1个镜头后面、把第2个镜头挪到片尾、"
-    "交换第1个和第2个、对调第一个和第五个、第4个镜头缩短到1.5秒、去掉开头半秒、"
+    "交换第1个和第2个、对调第一个和第五个、第4个镜头缩短到一秒半、第2段短1秒、去掉开头半秒、"
     "删掉最后1秒、第1个镜头剪掉结尾半秒、去掉转场、加交叉淡化、改回原速、第2到第4个镜头按时长从短到长"
 )
 _DIGITS = {
@@ -46,9 +46,7 @@ _SINGLE = rf"(?:第{_NUM}{_UNIT}|{_LAST})"
 _FAST = (
     r"快放|加速|加快|快一点|太慢了?|拖沓|太拖沓了?|改成?2倍速?|改为2倍速?|2倍速|两倍速|改成?两倍速?"
 )
-_SLOW = (
-    r"慢放|放慢|减速|慢一点|太快了?|改成?0\.5倍速?|改为0\.5倍速?|0\.5倍速?|改成?半速|改为半速|半速"
-)
+_SLOW = r"慢放|放慢(?:一点)?|减速|慢一点|太快了?|改成?0\.5倍速?|改为0\.5倍速?|0\.5倍速?|改成?半速|改为半速|半速"
 _RESTORE = r"恢复原速|恢复正常速度|恢复正常|改回原速|改成?原速|改为原速|原速|1倍速|一倍速"
 _TR = r"交叉淡化|淡入淡出|转场|淡化"
 
@@ -253,6 +251,8 @@ _DELETE = r"删掉|删除|去掉|剪掉|移除"
 
 def _speed_rule(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
     word = m.group("s")
+    if word == "放慢一点":
+        word = "慢一点"
     speed = (
         Fraction(1)
         if word == "恢复" or re.fullmatch(_RESTORE, word)
@@ -315,16 +315,21 @@ def _move(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
 
 
 def _swap(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
-    picked, _ = _resolve(m.group("t"), rows, fps)
-    if len(picked) != 2 or re.search("到|至", m.group("t")):
+    target = m.group("t")
+    if "最后" in target:
+        picked = [_single(part, rows, fps) for part in re.split(_SEP, target)]
+    else:
+        picked, _ = _resolve(target, rows, fps)
+    if len(set(picked)) != 2 or re.search("到|至", target):
         raise CommandError("交换需要恰好两个镜头，例如“交换第1个和第2个”。")
     a, b = picked
     rows[a], rows[b] = rows[b], rows[a]
     return [f"交换第{a + 1}个和第{b + 1}个镜头"]
 
 
-rule(rf"(?:交换|对调|互换)(?P<t>{_REFLIST})")(_swap)
-rule(rf"(?P<t>{_REFLIST})(?:交换|对调|互换)")(_swap)
+_PAIR = rf"(?:{_REFLIST}|{_SINGLE}{_SEP}{_LAST}|{_LAST}{_SEP}{_SINGLE})"
+rule(rf"(?:交换|对调|互换)(?P<t>{_PAIR})")(_swap)
+rule(rf"(?P<t>{_PAIR})(?:交换|对调|互换)")(_swap)
 
 _REORDER = re.compile(rf"(?P<t>{_SPAN})(?P<mode>倒序|按时长从短到长|按时长从长到短)")
 
@@ -354,14 +359,28 @@ _TRIM = r"缩短|裁短|剪短|截短"
 _CUT = r"去掉|剪掉|裁掉|删掉|删除"
 
 
-@rule(rf"(?P<t>{_SINGLE})的?(?:{_TRIM})到(?P<n>{_NUM})秒")
+_TRIM_AMOUNT = rf"(?P<n>{_NUM})秒(?P<plus_half>半)?"
+
+
+def _trim_seconds(m: re.Match[str]) -> Fraction:
+    value = _number(m.group("n"))
+    if value <= 0:
+        raise CommandError("缩短时长必须大于零。")
+    if m.group("plus_half"):
+        if value.denominator != 1 or "." in m.group("n"):
+            raise CommandError("请使用一秒半或1.5秒，不要混用。")
+        value += Fraction(1, 2)
+    return value
+
+
+@rule(rf"(?P<t>{_SINGLE})的?(?:(?:{_TRIM}|剪)到|剪成){_TRIM_AMOUNT}")
 def _trim_to(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
-    return [_trim(rows, _single(m.group("t"), rows, fps), fps, _number(m.group("n")), None, None)]
+    return [_trim(rows, _single(m.group("t"), rows, fps), fps, _trim_seconds(m), None, None)]
 
 
-@rule(rf"(?P<t>{_SINGLE})的?(?:{_TRIM}|减少)(?P<n>{_NUM})秒")
+@rule(rf"(?P<t>{_SINGLE})的?(?:{_TRIM}|减少|短){_TRIM_AMOUNT}")
 def _trim_by(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
-    return [_trim(rows, _single(m.group("t"), rows, fps), fps, None, None, _number(m.group("n")))]
+    return [_trim(rows, _single(m.group("t"), rows, fps), fps, None, None, _trim_seconds(m))]
 
 
 def _cut_edge(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
@@ -378,6 +397,7 @@ rule(rf"(?:{_CUT})(?:(?P<t>{_SINGLE})的?)?(?P<e>{_EDGE})的?(?P<n>{_NUM})秒")(
 rule(rf"(?P<t>{_SINGLE})的?(?:{_CUT})(?P<e>{_EDGE})的?(?P<n>{_NUM})秒")(_cut_edge)
 
 
+@rule(r"(?:全部|所有)转场都?(?:去掉|删除|移除)")
 @rule(
     rf"(?:去掉|取消|删掉|删除|移除|不要)(?:全部|所有)?的?(?:{_TR})|(?:全部|都)?(?:改成|改为|用)?(?:直接切换|硬切)"
 )
@@ -390,7 +410,7 @@ def _remove_transitions(m: re.Match[str], rows: list[dict[str, Any]], fps: int) 
     return [f"去掉{len(changed)}处交叉淡化，全部直接切换"]
 
 
-@rule(rf"(?:全部|所有|都)?(?:加|添加|增加|用|改成|改为)上?(?:{_TR})")
+@rule(rf"(?:全部|所有|都)?(?:加|添加|增加|用|改成|改为)上?(?:{_TR}|交叉淡化转场)")
 def _add_transitions(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> list[str]:
     frames = max(1, round(fps * 0.2))
     added = 0
@@ -410,6 +430,7 @@ def _add_transitions(m: re.Match[str], rows: list[dict[str, Any]], fps: int) -> 
 # Generic delete/speed rules come last so specific trims and transitions win.
 rule(rf"(?:{_DELETE})(?P<t>{_TARGET})")(_delete)
 rule(rf"(?P<t>{_TARGET})(?:{_DELETE})")(_delete)
+rule(rf"(?P<t>{_SINGLE})(?:不要了|删了)")(_delete)
 rule(rf"(?P<t>{_TARGET})(?:都|全部|统一)?的?(?P<s>{_FAST}|{_SLOW}|{_RESTORE})")(_speed_rule)
 rule(rf"(?P<s>快放|慢放|加速|减速|放慢|加快)(?P<t>{_TARGET})")(_speed_rule)
 rule(rf"(?P<s>恢复)(?P<t>{_TARGET})的?(?:原速|正常速度)")(_speed_rule)
@@ -453,7 +474,13 @@ def apply_timeline_command(
     # Clauses run in order; clip numbers always refer to the order after the previous clause.
     parts = re.split(r"[，,。；;！!\r\n]|然后|并且|接着|同时|再|并", text)
     for part in parts:
-        clause = re.sub(r"^(?:请|帮我|把|将)+|(?:吧|了|一下)+$", "", re.sub(r"\s+", "", part))
+        clause = re.sub(r"^(?:请|帮我|把|将)+", "", re.sub(r"\s+", "", part))
+        # “第四个片段不要了” is a complete removal request. Never infer this from
+        # a negated action (“第四个片段不要删了”) or an unfinished instruction.
+        if not clause.endswith(("不要了", "删了")):
+            clause = re.sub(r"(?:吧|了|一下)+$", "", clause)
+        if clause == "节奏太拖沓":
+            clause = "整体太拖沓"
         if match := _REORDER.fullmatch(clause):
             changes.append(_reorder(match, rows, fps, reordered))
         elif clause:
