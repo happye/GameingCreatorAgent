@@ -41,6 +41,14 @@ def test_full_sentence():
         ("5秒片头，总时长1分钟", 60),
         ("十五分钟实况精剪", 900),
         ("90s 集锦", 90),
+        ("按稿子来做一个1:30的视频，要同时有BGM和配音", 90),
+        ("剪成1分30的攻略，片头5秒", 90),
+        ("做个 01：05 的 9:16 竖版视频", 65),
+        ("总时长1：30，原片第2分钟之后开始", 90),
+        ("原片1:30到2:30，剪成45秒", 45),
+        ("片头1:30，整片2分30", 150),
+        ("剪成90秒竖屏视频", 90),
+        ("做个1分钟30个镜头", 60),
     ],
 )
 def test_durations(text, seconds):
@@ -123,6 +131,11 @@ def test_local_or_uncertain_length_does_not_overwrite_duration(text):
     "text,target",
     [
         ("只发 B 站，快手不发", "bilibili"),
+        ("发 B 站，不要抖音和快手", "bilibili"),
+        ("出B站版，抖音不要", "bilibili"),
+        ("只发B站，排除快手和小红书", "bilibili"),
+        ("不要把视频发布到抖音，发B站", "bilibili"),
+        ("发B站，不要上抖音", "bilibili"),
         ("不要发布到抖音，只要 B站", "bilibili"),
         ("发B站和抖音，后来想想不要发抖音", "bilibili"),
         ("发B站不发抖音", "bilibili"),
@@ -136,3 +149,25 @@ def test_platform_corrections_and_negated_lists(text, target):
 
 def test_negative_only_platform_does_not_select_an_alternative():
     assert fields("别发B站") == {"objective": "别发B站", "excludedPlatforms": ["bilibili"]}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "保留 9:16 的画幅",
+        "16:9 横版",
+        "比分1:30",
+        "从1分30开始，保留原片",
+        "剪原片1:30～2:30",
+        "30秒到60秒",
+        "片头1:30",
+        "成片1:30或2:00",
+        "定位00:01:30",
+        "晚上8:30剪辑",
+        "定在18:30发布",
+        "时长1:75",
+        "时长1分75",
+    ],
+)
+def test_timecode_aspect_ratio_and_range_are_not_output_duration(text):
+    assert "targetDuration" not in fields(text)

@@ -28,11 +28,13 @@ PLATFORMS = (
 PLATFORM_ALIASES = {alias: (name, aliases[0]) for name, aliases in PLATFORMS for alias in aliases}
 _PLATFORM_NAME = "|".join(PLATFORM_ALIASES)
 _PLATFORM_LIST = rf"(?:{_PLATFORM_NAME})(?:\s*(?:、|和|与|及|或|以及|/)\s*(?:{_PLATFORM_NAME}))*"
-_NO_POST = r"(?:不要|别|不|不用|禁止)(?:再)?(?:发布|发|投放|投)(?:到|至)?"
+_POST = r"(?:发布|发|投放|投|上传|上|同步|加|选|做)(?:到|至|给)?"
+_NEGATE = r"(?:不要|别|不用|不需(?:要)?|不想|禁止|不)(?:再)?"
+_NO_POST = rf"(?:{_NEGATE}\s*(?:把(?:视频|成片))?\s*{_POST}|{_NEGATE}|排除|去掉|取消)"
 PLATFORM_MENTION = re.compile(
-    rf"(?:(?P<negative>{_NO_POST})|(?P<only>只(?:发布|发|投)(?:到|至)?))?"
+    rf"(?:(?P<negative>{_NO_POST})|(?P<only>只(?:要|{_POST})))?"
     rf"\s*(?P<names>{_PLATFORM_LIST})"
-    rf"(?P<after>\s*(?:都|也|就)?{_NO_POST}(?!到|至|布|\s*(?:{_PLATFORM_NAME})))?"
+    rf"(?P<after>\s*(?:都|也|就)?{_NO_POST}(?=\s*(?:了|[，,。；;！!？?、]|$)))?"
 )
 DIGITS = {
     "零": 0,
@@ -82,15 +84,35 @@ def _number(token: str) -> Fraction | None:
 _AMOUNT = r"(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)"
 _LENGTH = re.compile(
     rf"(?P<minutes>{_AMOUNT}|半)\s*(?:分钟|分(?!数|辨率|割|析)|min)"
-    rf"(?:\s*(?:(?P<half>半)|(?P<extra>{_AMOUNT})\s*(?:秒|s\b)))?"
-    rf"|(?P<seconds>{_AMOUNT})\s*(?:秒|s\b)",
+    rf"(?:\s*(?:(?P<half>半)|(?P<extra>{_AMOUNT})\s*(?:秒|s\b)"
+    rf"|(?P<short>\d{{1,2}})(?![\d.a-z]|帧|个|条|段|张|分)))?"
+    rf"|(?P<seconds>{_AMOUNT})\s*(?:秒|s\b)"
+    r"|(?<![\d.])(?P<clock>\d{1,4}[:：][0-5]\d)(?![\d:：]|\.\d)",
     re.I,
 )
 _LOCAL = re.compile(
-    r"(?:开头|开场|片头|片尾|结尾|最后|镜头|片段|每段|每个镜头|转场|前|后|第)"
+    r"(?:开头|开场|片头|片尾|结尾|最后|镜头|片段|每段|每个镜头|转场|前|后|第|原片|素材|时间码|从|比分|比例|画幅)"
     r"\s*(?:只|各|约|用|要|留|给|保留|加入|加上|加|放|插入|时长|持续|控制在|最多|至少|为|：|:|\s)*$"
 )
-_TOTAL = re.compile(r"(?:全片|总长|总时长|成片|全长|时长)\s*(?:控制在|为|约|：|:|\s)*$")
+_TOTAL = re.compile(r"(?:全片|整片|总长|总时长|成片|全长|时长)\s*(?:控制在|为|约|：|:|\s)*$")
+_RANGE = r"(?:至|到|或者|或|[-~～—–])"
+_SOURCE_END = re.compile(
+    rf"^\s*(?:{_RANGE}\s*{_AMOUNT}|处|起剪|开始|结束|时刻|之后|之前|位置|附近|比例|画幅)"
+)
+
+
+def _read_length(match: re.Match[str], prefix: str) -> int | None:
+    if match["clock"]:
+        minutes, seconds = map(int, re.split(r"[:：]", match["clock"]))
+        if (minutes, seconds) == (9, 16) and not _TOTAL.search(prefix):
+            return None  # A common vertical aspect ratio, not an implicit 556-second target.
+        return minutes * 60 + seconds
+    if match["short"] and int(match["short"]) >= 60:
+        return None
+    total = (_number(match["minutes"] or "0") or 0) * 60
+    rest = match["seconds"] or match["extra"] or match["short"] or "0"
+    total += 30 if match["half"] else (_number(rest) or 0)
+    return int(total)
 
 
 def _duration(text: str, notes: list[str]) -> int | None:
@@ -99,11 +121,22 @@ def _duration(text: str, notes: list[str]) -> int | None:
     possible: set[int] = set()
     for match in _LENGTH.finditer(text):
         prefix = text[: match.start()]
-        if _LOCAL.search(prefix):
+        suffix = text[match.end() :]
+        if _LOCAL.search(prefix) or _SOURCE_END.search(suffix):
             continue
-        total = (_number(match["minutes"] or "0") or 0) * 60
-        total += 30 if match["half"] else (_number(match["seconds"] or match["extra"] or "0") or 0)
-        (explicit if _TOTAL.search(prefix) else possible).add(int(total))
+        if re.search(rf"{_AMOUNT}(?:秒|分钟|分)?\s*{_RANGE}\s*$", prefix):
+            continue
+        if match["clock"] and (
+            re.search(
+                r"(?:\d[:：]|今晚|明晚|今早|早上|上午|中午|下午|晚上|凌晨|定时|北京时间)\s*$",
+                prefix,
+            )
+            or re.match(r"\s*(?:发布|发出|上线|开播|投稿|上传)", suffix)
+        ):
+            continue  # Neither a scheduled time nor the tail of HH:MM:SS is a duration.
+        total = _read_length(match, prefix)
+        if total is not None:
+            (explicit if _TOTAL.search(prefix) else possible).add(total)
     lengths = explicit or possible
     if len(lengths) > 1:
         notes.append("有多个可能的时长，保留原秒数，请核对")
