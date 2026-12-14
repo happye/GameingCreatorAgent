@@ -150,6 +150,15 @@ def _guide(
     )
 
 
+def commentary_role(index: int, count: int, *, evidenced: bool = False) -> str:
+    """Positions belong to this cut; they are not intrinsic properties of source clips."""
+    if index == 0:
+        return "开场"
+    if index == count - 1:
+        return "结尾"
+    return "解说画面" if evidenced else f"解说段{index}"
+
+
 def _commentary(
     brief: CreativeBrief, eligible: Sequence["CreationClip"], score: Score, target_frames: int
 ) -> ModeStructure:
@@ -159,12 +168,10 @@ def _commentary(
     context = [clip for clip in eligible if id(clip) not in chosen]
     chosen.update(map(id, sample_clips(context, count - len(anchors), score)))
     picked = tuple(clip for clip in eligible if id(clip) in chosen)
-    roles = ["解说画面"] * len(picked)
-    roles[0] = "开场"
-    if len(roles) > 1:
-        roles[-1] = "结尾"
-    if not brief.mandatory_topics:
-        roles[1:-1] = [f"解说段{i}" for i in range(1, len(picked) - 1)]
+    roles = [
+        commentary_role(i, len(picked), evidenced=bool(brief.mandatory_topics))
+        for i in range(len(picked))
+    ]
     description = (
         "游戏解说模板：先保留主题画面，再按录像顺序补齐背景"
         if brief.mandatory_topics

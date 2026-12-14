@@ -530,3 +530,16 @@ def test_reordered_guide_preview_uses_current_positions_not_stale_roles(playback
     assert result["roles"] == ["第1步", "第2步", "第3步"]
     assert result["starts"] == [0, 105, 210]
     assert result["original"] == ["第3步", None, "第1步"]
+
+
+def test_commentary_template_roles_are_not_bound_to_old_source_positions(playback_page):
+    result = playback_page.evaluate(r"""async () => {
+        const {editTimeline} = await import('/studio/preview.js');
+        const clips = ['结尾', '解说段2', '开场'].map(role => ({
+            role, startUs: 0, endUs: 4000000, speed: {numerator: 1, denominator: 1},
+        }));
+        const roles = (plan, rows = clips) => editTimeline(rows, 30, plan).map(item => item.role);
+        return [roles("commentary-segments"), roles("commentary-segments", clips.slice(0, 1)),
+            roles("commentary-evidence")];
+    }""")
+    assert result == [["开场", "解说段1", "结尾"], ["开场"], ["开场", "解说画面", "结尾"]]

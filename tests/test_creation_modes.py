@@ -591,3 +591,24 @@ def test_showcase_publication_only_promises_retained_evidence_in_edit_order():
     ]
     assert "领奖" not in str(draft_copy(metadata, [], 30, evidenced_showcase=True))
     assert "领奖" in draft_copy(metadata, [], 30)["tags"]
+
+
+def test_commentary_chapters_follow_cut_not_original_template_positions():
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    metadata = {"game": "示例", "contentType": "commentary", "mandatoryTopics": []}
+    original = ["开场", "解说段1", "解说段2", "解说段3", "结尾"]
+    current = [
+        dict(role=original[i], outputStartFrame=n * 105, outputFrames=120)
+        for n, i in enumerate((4, 3, 1, 0))
+    ]
+    copy = draft_copy(metadata, current, 30, sequential_plan="commentary-segments")
+    assert copy["description"].splitlines()[-4:] == [
+        "00:00 开场",
+        "00:03 解说段1",
+        "00:07 解说段2",
+        "00:10 结尾",
+    ]
+    single = draft_copy(metadata, current[:1], 30, sequential_plan="commentary-segments")
+    assert single["description"].endswith("00:00 开场")
+    assert current[0]["role"] == "结尾"

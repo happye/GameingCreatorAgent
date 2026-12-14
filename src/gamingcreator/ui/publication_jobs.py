@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from gamingcreator.application.ad_cut import AD_ACTIONS
-from gamingcreator.application.creation_modes import MODE_LABELS
+from gamingcreator.application.creation_modes import MODE_LABELS, commentary_role
 from gamingcreator.application.showcase_topics import (
     retained_source_topics,
     same_topic_label,
@@ -320,6 +320,8 @@ def draft_copy(
         stamp = _timestamp(elapsed) + " " if fps else ""
         if sequential_plan == "guide-steps":
             name = f"第{index + 1}步"
+        elif sequential_plan == "commentary-segments":
+            name = commentary_role(index, len(segments))
         if evidenced_guide:
             topic = _clean(row.get("guideStep"), 100).strip()
             name = f"第{len(chapters) + 1}步 {topic}" if topic else ""
