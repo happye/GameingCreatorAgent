@@ -8,7 +8,7 @@ import math
 import wave
 
 import pytest
-from test_creation_audio_render import TOOLS, amplitude, inputs, pcm
+from test_creation_audio_render import TOOLS, amplitude, inputs, pcm, tool
 
 from gamingcreator.application.narration import NarrationRequest
 from gamingcreator.application.providers import CancellationContext
@@ -19,6 +19,7 @@ from gamingcreator.domain.time import SourceRange
 from gamingcreator.infrastructure import sapi_narration as sapi
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
+from gamingcreator.infrastructure.narration_mix import narration_filter
 
 TEXT = "旁白 <speak> & 测试"
 
@@ -89,6 +90,47 @@ def span(samples, hz, window=0.01, floor=0.1):
 
 def db(a, b):
     return 20 * math.log10(a / b)
+
+
+@pytest.mark.parametrize("duck", ["off", "narration-v1"])
+def test_only_ducking_uses_a_second_voice_branch(duck):
+    selection = NarrationSelection("a" * 32, "b" * 64, 75, -3.0, duck)
+    graph = narration_filter(selection, frames=900, fps=30, index=8)
+    assert "adelay=120000S:all=1,apad,atrim=end_sample=1440000," in graph
+    assert "volume=-3.0dB[nvoice]" in graph
+    assert "anullsink" not in graph
+    if duck == "off":
+        assert "asplit" not in graph and "[nkey]" not in graph
+        assert "[bed][nvoice]amix=" in graph
+    else:
+        assert "asplit=2[nraw][nkey]" in graph
+        assert "[bed][nkey]sidechaincompress=" in graph
+        assert "[nducked][nvoice]amix=" in graph
+
+
+def test_delayed_voice_reaches_the_last_sample_without_an_idle_split():
+    selection = NarrationSelection("a" * 32, "b" * 64, 75, 0.0, "off")
+    graph = narration_filter(selection, frames=180, fps=30, index=1)
+    raw = tool(
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo:d=6",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=660:r=22050:d=3.5",
+        "-filter_complex",
+        "[0:a:0]volume=0.0dB[src];[src]anull[bed];" + graph,
+        "-map",
+        "[mixed]",
+        "-f",
+        "s16le",
+        "-",
+    )
+    assert len(raw) == 6 * 48_000 * 2 * 2
+    assert not any(raw[: 2 * 48_000 * 4])
+    assert any(raw[-4_800 * 4 :])
 
 
 @pytest.mark.parametrize("start", [0, 12])

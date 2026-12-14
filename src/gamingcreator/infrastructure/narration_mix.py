@@ -65,17 +65,21 @@ def narration_filter(selection: NarrationSelection, frames: int, fps: int, index
     total = round(Fraction(frames * 48000, fps))
     voice = (
         f"[{index}:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,"
-        f"adelay={start}S:all=1,apad,atrim=end_sample={total},asplit=2[nraw][nkey];"
-        f"[nraw]volume={selection.gain_db}dB[nvoice];"
+        f"adelay={start}S:all=1,apad,atrim=end_sample={total},"
     )
-    if selection.ducking == "narration-v1":
+    # FFmpeg 7 can abort scheduling multiple inputs when an unused split
+    # is routed into anullsink. Only split when the sidechain consumes it.
+    duck = selection.ducking == "narration-v1"
+    if duck:
+        voice += "asplit=2[nraw][nkey];[nraw]"
+    voice += f"volume={selection.gain_db}dB[nvoice];"
+    if duck:
         voice += (
             "[bed][nkey]sidechaincompress=threshold=0.015:ratio=12:attack=10:"
             "release=200:makeup=1:knee=1:detection=rms[nducked];"
         )
         bed = "nducked"
     else:
-        voice += "[nkey]anullsink;"
         bed = "bed"
     return (
         voice
