@@ -175,3 +175,93 @@ def test_premiere_xmeml_keeps_frames_and_flags_speed():
     assert len(root.findall(".//file/pathurl")) == 2
     transition = track.find("transitionitem")
     assert (transition.find("start").text, transition.find("end").text) == ("54", "61")
+
+
+@pytest.mark.parametrize("archived", [True, False])
+def test_mix_bundle_only_includes_receipted_burn_input(revisions, monkeypatch, archived):
+    import hashlib
+    from zipfile import ZipFile
+
+    import gamingcreator.infrastructure.mix_handoff as audio
+    from gamingcreator.domain.errors import AppError
+    from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
+    from gamingcreator.ui.revision_jobs import load_chain
+    from gamingcreator.ui.timeline_handoff import ReferenceRender, timeline_bundle
+
+    jobs, root, _ = revisions
+    edit = payload(jobs, root)
+    edit["subtitleOverrides"] = [{"clipId": edit["clips"][0]["clipId"], "text": "整句"}]
+    child = jobs.submit("revision", edit)["jobId"]
+    assert finish(jobs, child)["status"] == "completed"
+    saved = load_chain(jobs, child, "hook-first", read_only=True)
+    styled = (
+        b"[Script Info]\nPlayResX: 320\nPlayResY: 180\n[Events]\nDialogue: one\nDialogue: two\n"
+    )
+    digest = hashlib.sha256(styled).hexdigest()
+    base = FfmpegCreationRenderer.render
+
+    async def burn(self, plan, output, *args, **kwargs):
+        await base(self, plan, output, *args, **kwargs)
+        path = output / "receipt.json"
+        receipt = json.loads(path.read_text())
+        receipt.update(fpsNumerator=plan.fps, fpsDenominator=1)
+        receipt["subtitles"]["burnedCueCount"] = 2
+        if archived:
+            receipt["files"]["captions.ass"] = digest
+        # An unlisted file beside a legacy receipt must never enter the archive.
+        (output / "captions.ass").write_bytes(styled)
+        path.write_text(json.dumps(receipt))
+
+    async def extract(bin_dir, source, output, frames, fps, context):
+        output.write_bytes(b"mix")
+        return frames * 48000 // fps
+
+    monkeypatch.setattr(FfmpegCreationRenderer, "render", burn)
+    monkeypatch.setattr(audio, "extract_render_mix", extract)
+    render = jobs.submit(
+        "render",
+        {
+            "requestId": "e" * 32,
+            "revisionJobId": child,
+            "width": 320,
+            "height": 180,
+            "subtitleMode": "burn",
+        },
+    )["jobId"]
+    job = finish(jobs, render)
+    assert job["status"] == "completed", job
+    ref = ReferenceRender(render, job["artifact"]["receiptSha256"])
+    with (
+        timeline_bundle(
+            jobs, saved.project_id, child, "hook-first", saved.digest, "720x1280", False, ref
+        ) as (path, _),
+        ZipFile(path) as archive,
+    ):
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["width"] == 720 and manifest["height"] == 1280
+        assert "整句" in archive.read("subtitles.srt").decode()
+        if archived:
+            assert archive.read("captions.ass") == styled
+            assert manifest["styledSubtitles"] == {
+                "file": "captions.ass",
+                "sha256": digest,
+                "burnedCueCount": 2,
+                "width": 320,
+                "height": 180,
+                "importVerified": False,
+            }
+        else:
+            assert "captions.ass" not in archive.namelist()
+            assert "styledSubtitles" not in manifest
+
+    if archived:
+        (jobs.directory(render) / "result/captions.ass").write_bytes(b"changed")
+        with (
+            pytest.raises(AppError, match="成片、字幕或回执") as rejected,
+            timeline_bundle(
+                jobs, saved.project_id, child, "hook-first", saved.digest, "720x1280", False, ref
+            ),
+        ):
+            pytest.fail("tampered subtitle input was accepted")
+        assert rejected.value.code == "creation.artifact_invalid"
+        assert jobs.get(render)["status"] == "failed"

@@ -217,6 +217,11 @@ def test_renderer_burns_word_intervals_and_keeps_segment_srt(tmp_path):
         assert data.count(b"-->") == 1
         assert "你好".encode() not in data
         assert "世界".encode() not in data
+        styled = (output / "captions.ass").read_bytes()
+        assert result["files"]["captions.ass"] == hashlib.sha256(styled).hexdigest()
+        assert result["subtitles"]["burnedCueCount"] == styled.count(b"Dialogue: ") == 2
+        assert "整段台词".encode() not in styled
+        assert "你好".encode() in styled and "世界".encode() in styled
         pixels = run_tool(
             ["-i", str(output / "video.mp4"), "-pix_fmt", "gray", "-f", "rawvideo", "-"]
         )

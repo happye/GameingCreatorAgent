@@ -19,7 +19,10 @@ def timeline_view(studio_audio):
         const last=JSON.parse(localStorage.getItem('studio-last-job-v1'))['artifacts/project'];
         const revision=await (await fetch(`/api/creation/jobs/${last.id}`)).json();
         const host=document.createElement('div'); host.id='timeline-harness';
-        host.style='position:fixed;inset:0;background:white;z-index:9999';document.body.append(host);
+        // Use the real shell's workspace and assistant rows; the test has no app header.
+        host.className='shell';
+        host.style='position:fixed;inset:0;background:white;z-index:9999;grid-template-rows:minmax(0,1fr) auto';
+        document.body.append(host);
         let props={project:'artifacts/project',runs:[],open:last,onWorksChanged(){},
             layout:{insp:true,brief:true},basket:{items:[]},onBasketSeen(){}};
         const original=window.fetch, create=URL.createObjectURL.bind(URL), pending=[];

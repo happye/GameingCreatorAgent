@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import shutil
 import wave
@@ -30,6 +31,7 @@ from gamingcreator.application.timeline_export import (
 from gamingcreator.domain.creation_subtitles import serialize_srt
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
+from gamingcreator.infrastructure.local_files import read_bounded
 from gamingcreator.infrastructure.music_library import MusicLibrary, UnsupportedTimelineMusic
 from gamingcreator.infrastructure.overlay_assets import OverlayAssetLibrary, resolve_overlay_assets
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from gamingcreator.ui.creation_jobs import CreationJobs
 
 
+_MAX_DOCUMENT_BYTES = 32 * 1024**2
 _FILES = {
     "fcpxml": (".fcpxml", "application/xml"),
     "otio": (".otio", "application/json"),
@@ -199,15 +202,28 @@ class ReferenceRender:
     receipt_sha256: str
 
 
+@dataclass(frozen=True, slots=True)
+class _StyledSubtitles:
+    data: bytes
+    record: dict[str, object]
+
+
 def _extract_mix(
     jobs: CreationJobs, chain: Chain, job_id: str, requested: ReferenceRender, output: Path
-) -> tuple[ExportReferenceMix, dict[str, object]]:
+) -> tuple[ExportReferenceMix, dict[str, object], _StyledSubtitles | None]:
     from gamingcreator.infrastructure.mix_handoff import extract_render_mix
 
     directory = jobs.directory(requested.job_id)
     stored = jobs.read(directory / "request.json")
     request = stored["request"]
-    state, receipt, digest = render_parent(jobs, requested.job_id)
+    try:
+        state, receipt, digest = render_parent(jobs, requested.job_id)
+    except (OSError, ValueError) as error:
+        raise fail(
+            "creation.artifact_invalid",
+            "成片、字幕或回执已缺失或变更，请核对原文件后重新导出。",
+            True,
+        ) from error
     belongs = request.get("revisionJobId") == job_id or (
         request.get("planJobId") == job_id and request.get("planId") == chain.plan_id
     )
@@ -242,21 +258,50 @@ def _extract_mix(
     receipt_path = jobs.safe(directory / "result/receipt.json")
     if hash_file(video) != video_sha or hash_file(receipt_path) != digest:
         raise fail("creation.artifact_invalid", "成片或回执在导出混音时发生变化。", True)
+    styled = None
+    if "captions.ass" in receipt["files"]:
+        try:
+            captions = read_bounded(
+                jobs.safe(directory / "result/captions.ass"), _MAX_DOCUMENT_BYTES
+            )
+        except (OSError, ValueError) as error:
+            raise fail(
+                "creation.artifact_invalid", "烧录字幕无法读取或超出交接容量上限。", True
+            ) from error
+        checksum = hashlib.sha256(captions).hexdigest()
+        if checksum != receipt["files"]["captions.ass"]:
+            raise fail("creation.artifact_invalid", "烧录字幕在交接时发生变化。", True)
+        subtitles = receipt["subtitles"]
+        styled = _StyledSubtitles(
+            captions,
+            {
+                "file": "captions.ass",
+                "sha256": checksum,
+                "burnedCueCount": subtitles.get("burnedCueCount", subtitles["cueCount"]),
+                "width": receipt["width"],
+                "height": receipt["height"],
+                "importVerified": False,
+            },
+        )
     mix = ExportReferenceMix(samples)
-    return mix, {
-        "renderJobId": requested.job_id,
-        "renderReceiptSha256": digest,
-        "renderVideoSha256": video_sha,
-        "file": mix.path,
-        "sha256": hash_file(output),
-        "sampleCount": samples,
-        "sampleRate": mix.sample_rate,
-        "channels": mix.channels,
-        "depth": mix.depth,
-        "audioMix": chain.audio_mix.to_json(),
-        "mixPolicy": receipt.get("mixPolicy"),
-        "narration": chain.narration.to_json() if chain.narration else None,
-    }
+    return (
+        mix,
+        {
+            "renderJobId": requested.job_id,
+            "renderReceiptSha256": digest,
+            "renderVideoSha256": video_sha,
+            "file": mix.path,
+            "sha256": hash_file(output),
+            "sampleCount": samples,
+            "sampleRate": mix.sample_rate,
+            "channels": mix.channels,
+            "depth": mix.depth,
+            "audioMix": chain.audio_mix.to_json(),
+            "mixPolicy": receipt.get("mixPolicy"),
+            "narration": chain.narration.to_json() if chain.narration else None,
+        },
+        styled,
+    )
 
 
 def _archive_layers(
@@ -271,8 +316,8 @@ def _archive_layers(
     from gamingcreator.infrastructure.overlay_handoff import MAX_LAYER_BYTES
 
     mix_asset = directory / ExportReferenceMix.path
-    mix, mix_record = (
-        _extract_mix(jobs, chain, job_id, reference, mix_asset) if reference else (None, None)
+    mix, mix_record, styled = (
+        _extract_mix(jobs, chain, job_id, reference, mix_asset) if reference else (None, None, None)
     )
     paths = _bundle_layer_media(jobs, chain, directory, canvas)
     verified = resolve_overlay_assets(OverlayAssetLibrary(jobs.repository), chain.overlays)
@@ -301,7 +346,9 @@ def _archive_layers(
     )
     media_bytes = sum(path.stat().st_size for path in paths)
     document_bytes = sum(len(body) for body in (*documents.values(), *mix_documents.values()))
-    if media_bytes > MAX_LAYER_BYTES or document_bytes > 32 * 1024**2:
+    if styled is not None:
+        document_bytes += len(styled.data)
+    if media_bytes > MAX_LAYER_BYTES or document_bytes > _MAX_DOCUMENT_BYTES:
         raise fail("creation.input", "专业交接包超出容量上限，请缩短或降低输出尺寸。")
     mix_bytes = mix_asset.stat().st_size if mix is not None else 0
     if shutil.disk_usage(directory).free < 256 * 1024**2 + media_bytes + mix_bytes + document_bytes:
@@ -338,6 +385,9 @@ def _archive_layers(
             for fmt, body in mix_documents.items():
                 archive.writestr("timeline-mix" + _FILES[fmt][0], body)
             archive.write(mix_asset, mix.path)
+        if styled is not None:
+            manifest["styledSubtitles"] = styled.record
+            archive.writestr("captions.ass", styled.data)
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     return archive_path
 

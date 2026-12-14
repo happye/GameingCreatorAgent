@@ -1,5 +1,6 @@
 """Fixed local FFmpeg renderer, preserving source clocks and publishing receipt last."""
 
+import hashlib
 import json
 from collections.abc import Iterator, Sequence
 from fractions import Fraction
@@ -437,19 +438,21 @@ class FfmpegCreationRenderer:
         if subtitle_mode != "none":
             with subtitle_path.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(subtitle_text)
+        ass_sha = None
         if burned_count:
-            ass_path.write_text(
-                _burn_ass(
-                    burned,
-                    width,
-                    height,
-                    presentation.subtitle_style,
-                    font=presentation.subtitle_font,
-                    color=presentation.subtitle_color,
-                    layout=burn_layout,
-                ),
-                encoding="utf-8",
-            )
+            ass_data = _burn_ass(
+                burned,
+                width,
+                height,
+                presentation.subtitle_style,
+                font=presentation.subtitle_font,
+                color=presentation.subtitle_color,
+                layout=burn_layout,
+            ).encode("utf-8")
+            ass_sha = hashlib.sha256(ass_data).hexdigest()
+            with ass_path.open("xb") as handle:
+                handle.write(ass_data)
+            del ass_data
             video_filter += f",ass=filename={_filter_path(ass_path)}"
         if presentation.badge_text is not None:
             badge_path.write_text(
@@ -673,10 +676,17 @@ class FfmpegCreationRenderer:
                     verify_narration(narration, narration_artifact)
                 resolve_overlay_assets(overlay_library, overlays)
                 context.check_cancelled()
+                # Archive the exact subtitle filter input, not a reconstruction from the SRT.
+                # Word timings and line placement can differ. Badge/watermark stay transient.
+                if ass_sha is not None and await hash_source(ass_path, context) != ass_sha:
+                    raise ValueError("Subtitle style changed during rendering.")
                 final = target / "video.mp4"
                 pending.rename(final)
                 digest = await hash_source(final, context)
                 files = {"video.mp4": digest}
+                if ass_sha is not None:
+                    ass_path.rename(target / "captions.ass")
+                    files["captions.ass"] = ass_sha
                 if subtitle_mode != "none":
                     files["subtitles.srt"] = await hash_source(subtitle_path, context)
                 if narration_artifact is not None:

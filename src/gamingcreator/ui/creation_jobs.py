@@ -889,6 +889,12 @@ class CreationJobs:
             expected_files = {"video.mp4"}
             if mode != "none":
                 expected_files.add("subtitles.srt")
+            # Earlier burns have no ASS companion. Never discover one from disk.
+            if burned and "captions.ass" in receipt.get("files", {}):
+                expected_files.add("captions.ass")
+                ass = self.safe(directory / "result/captions.ass")
+                if not ass.stat().st_size or hash_file(ass) != receipt["files"]["captions.ass"]:
+                    raise ValueError("Burned subtitle file changed")
             if narration is not None:
                 from gamingcreator.infrastructure.narration_mix import narration_receipt
 

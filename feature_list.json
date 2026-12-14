@@ -1151,6 +1151,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14: New burns archive the exact subtitle-only ASS consumed by FFmpeg. The matching reference-mix ZIP checks and delivers those bytes with the original canvas and cue count. No reconstruction from SRT, no bundled fonts or claim of native NLE styling. See docs/exec-plans/studio-feature-connection.md#timeline-ass",
                 "2026-12-14: Saved static gain carried into FCPXML 1.9 per-clip adjust-volume and OTIO per-track handoff metadata. No extra gain on the reference mix. docs/exec-plans/studio-feature-connection.md#timeline-static-gains",
                 "2026-12-14: OTIO A1 original sound now retains source trims and speed with V1; verified standalone download, 57-frame two-source cut and nine-file handoff. See docs/exec-plans/studio-feature-connection.md#source-retime",
                 "2026-11-01: FCPXML 1.9 and OTIO JSON export of saved revisions with source file URIs, frame-aligned rational times, speed time maps and crossfades as centred transitions with whole-frame trims so exported length equals the render; real 34-clip revision exported (299/30s); not import-verified in Final Cut/DaVinci/Premiere; no Premiere XML or audio/subtitle tracks",
@@ -1169,7 +1170,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Editable gain envelopes, ducking, Premiere volume and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+            "remaining": "Editable gain envelopes, ducking, Premiere volume and native NLE caption styling (independent ASS supplied for new burns); Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
             "batches": [
                 "5"
             ]

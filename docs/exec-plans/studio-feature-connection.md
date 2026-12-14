@@ -698,3 +698,11 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - Studio 从已保存版本读原声、旁白、配乐增益，复用混音器的 −60 至 0 dB 校验。FCPXML 1.9 在对应 asset-clip 的 timeMap 后和挂接片段前写 adjust-volume，零分贝沿用默认值。OTIO 只在每条分轨 Track.metadata.gamingcreator.gainDb 交接，不承诺适配器应用。参考混音不叠加音量。
 - 格式依据：[Apple adjust-volume](https://developer.apple.com/documentation/professional-video-applications/adjust-volume)、[Apple FCPXML DTD](https://developer.apple.com/documentation/professional-video-applications/document-type-definition)。只验证生成结构及数值，不声称通过 1.9 DTD 或外部剪辑软件实导。
 - 时间线、音频和 Premiere 旁白 51 项通过。独立 HTTP 下载和包内回读：FCPXML 和 OpenTimelineIO 0.18.1 各 10 份，原声 −4.25、旁白 −6（第 21 帧起）、配乐 −12.5 dB（120+120+30 帧），零值及越界拒绝另测。三份交接包中参考 WAV 均与按画面时长截齐的解码音频一致，48 kHz 双声道 24 位 432000 帧。旁白以测试音验证。动态曲线、自动压低、限幅及样式仍需复核。
+
+<a id="timeline-ass"></a>
+
+### 2026-12-14：P033 二轮：交接实际烧录字幕
+
+- 仅新成片实际烧入至少一条字幕时，把送入 FFmpeg 的独立字幕脚本保留为 captions.ass，核对原始字节 SHA-256 并登记成片回执。混音交接 ZIP 要求作品版本、时钟、成片及回执匹配，复核脚本并计入文档容量；manifest.styledSubtitles 记录原画布、实际烧录条数和摘要。字幕 SRT 仍按原稿导出，不以整句 SRT 补造词级样式。旧回执、无字幕、零句、仅外挂及未关联成片不附 ASS。
+- 真实 640×360 成片 270 帧：独立拦取烧录输入，与成片存档及 ZIP 逐字节一致；宋体、字号 20、色值 #44e0ff、0.70–2.00 及 2.00–3.20 秒，逐帧对应 21–95。角标和测试水印不入字幕；本机平台包仍为 7 件。缺档与同长篡改拒绝。未附字体、未验证第三方原生样式导入。
+- 时间线、字幕、词级烧录、任务及下载浏览器合计 91 项通过，Windows CRT 共享冲突 1 项跳过。独立浏览器测试壳按 Studio 的受限网格布局承载助手，避免控件落到视口外；仍用真实点击。

@@ -107,6 +107,17 @@ def test_real_subtitle_render(tmp_path, mode):
                 assert data == b""
         else:
             assert not (output / "subtitles.srt").exists()
+        assert not (output / "subtitles.ass").exists()
+        companion = output / "captions.ass"
+        if mode in {"burn", "boxed"}:
+            data = companion.read_bytes()
+            assert result["files"]["captions.ass"] == hashlib.sha256(data).hexdigest()
+            assert b"Dialogue: 0,0:00:00.20,0:00:00.70,Default" in data
+            assert "本地字幕测试".encode() in data
+            assert (b"&H60323232" in data) == (mode == "boxed")
+        else:
+            assert "captions.ass" not in result["files"]
+            assert not companion.exists()
         pixels = run_tool(
             ["-i", str(output / "video.mp4"), "-pix_fmt", "gray", "-f", "rawvideo", "-"]
         )
@@ -149,3 +160,5 @@ def test_burn_failure_never_publishes_receipt(tmp_path, monkeypatch):
             )
         )
     assert not (output / "receipt.json").exists()
+    assert not (output / "subtitles.ass").exists()
+    assert not (output / "captions.ass").exists()
