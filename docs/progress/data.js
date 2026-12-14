@@ -1481,14 +1481,15 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14: Showcase publication drafts use current edit order and only retained topic evidence for source-matched plans. Verified 420→300 frames and title, description and tags in actual ZIP. Cross-game human assessment remains pending. docs/exec-plans/studio-feature-connection.md#showcase-current",
     "2026-11-01: feature showcase mode (richest-description opening hook, ordered showcase, closing) real instance demo-phase0 -> 10-shot MP4 373 frames -> cover/text -> Bilibili package, all configured checks pass (.cache/content-modes-e2e.json); hook chosen by description detail, not visual understanding",
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: local showcase reserves matching required topics, prioritizes observed gameplay feedback at the opening and reports source gaps. Real Comic Stars footage produced a 900-frame video and seven-file Bilibili package. See sprint-showcase-topic-coverage.",
     "2026-11-20: retained 1V1, 3V3 and skill topics were used in the local narration of a 60-second real footage showcase and exported with its Bilibili package. See sprint-showcase-narration."
    ],
-   "done": "玩法展示按操作和反馈记录选开场，保留必讲主题并在本机稿按保存顺序讲解；漫画群星 1V1、3V3、技能释放已走通 60 秒带旁白成片及 B 站包",
-   "todo": "J1 第六次样片已由用户判定可发布；不同游戏的创作质量仍需验证",
-   "updated": "2026-11-20",
+   "done": "玩法展示据操作和反馈安排开场，保留主题，按剪辑现序讲解。带主题依据的方案删镜重导后，发布稿与压缩包不再引用已删除的主题。",
+   "todo": "J1 漫画群星第六次样片获用户认可；多游戏、跨素材的创作质量待人评。",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-showcase-narration",
     "sprint-showcase-topic-coverage",
@@ -3038,7 +3039,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

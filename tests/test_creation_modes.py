@@ -548,3 +548,36 @@ def test_recommended_single_preview_uses_ready_creator_choice_without_overriding
     short = plan_creation(goal, clips[:1], 30, template="recommended", creator_feedback=saved)
     assert short["plans"] == plan_creation(goal, clips[:1], 30, template="recommended")["plans"]
     assert short["ordering"]["creatorFeedback"]["applied"] is False
+
+
+def test_showcase_publication_only_promises_retained_evidence_in_edit_order():
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    clips = list(material([["领取奖励，领奖完成"], ["技能展示"], ["移动"], ["过场"]]))
+    clips[2] = replace(clips[2], event=replace(clips[2].event, mechanic_tags=("闪避",)))
+    goal = brief("feature_showcase", topics=("领奖", "技能展示", "闪避", "未拍到的地图"))
+    report = plan_creation(goal, tuple(clips), 30)
+    rows = select_edit_decision(report, "showcase")["segments"]
+    marked = {use["topic"]: row for row in rows for use in row.get("topicUses", [])}
+    metadata = {
+        "game": goal.game,
+        "contentType": goal.content_type,
+        "mandatoryTopics": list(goal.mandatory_topics),
+    }
+    reordered = [
+        dict(marked["闪避"], outputStartFrame=0),
+        dict(marked["技能展示"], outputStartFrame=90),
+    ]
+    copy = draft_copy(metadata, reordered, 30, evidenced_showcase=True)
+    assert copy["title"].endswith("：闪避、技能展示")
+    assert copy["tags"][2:] == ["闪避", "技能展示"]
+    assert "重点讲闪避、技能展示。" in copy["description"]
+    assert "领奖" not in str(copy) and "未拍到的地图" not in str(copy)
+    # Stale text, unauthoritative tags or a cut without any evidence cannot inherit the brief.
+    stale = dict(marked["技能展示"], scriptDraft="空白画面", role="镜头")
+    assert draft_copy(metadata, [stale], 30, evidenced_showcase=True)["tags"] == [
+        goal.game,
+        "玩法展示",
+    ]
+    assert "领奖" not in str(draft_copy(metadata, [], 30, evidenced_showcase=True))
+    assert "领奖" in draft_copy(metadata, [], 30)["tags"]

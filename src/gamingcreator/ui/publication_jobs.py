@@ -8,7 +8,11 @@ from typing import Any
 
 from gamingcreator.application.ad_cut import AD_ACTIONS
 from gamingcreator.application.creation_modes import MODE_LABELS
-from gamingcreator.application.showcase_topics import retained_source_topics
+from gamingcreator.application.showcase_topics import (
+    retained_source_topics,
+    same_topic_label,
+    topic_matches,
+)
 from gamingcreator.domain.publication import user_input_message as user_input_message  # noqa: F401
 from gamingcreator.domain.publication import validate_metadata
 from gamingcreator.domain.time import SourceInstant, SourceRange
@@ -87,6 +91,11 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         brief,
         edl.get("segments") or [],
         fps,
+        evidenced_showcase=edl.get("selectedPlan") == "showcase"
+        and any(
+            plan.get("id") == "showcase" and plan.get("topicCoverageBasis") == "source-matched"
+            for plan in report["plans"]
+        ),
         evidenced_guide=edl.get("selectedPlan") == "guide-evidence",
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
         evidenced_highlight=brief.get("contentType") == "highlight",
@@ -223,6 +232,25 @@ def _timestamp(seconds: float) -> str:
     return f"{whole // 60:02d}:{whole % 60:02d}"
 
 
+def _showcase_topics(rows: list[Any], requested: list[str]) -> list[str]:
+    """Only promote a retained observation or exact source tag in the current cut."""
+    found = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for use in row.get("topicUses", []):
+            topic, quote = use.get("topic"), use.get("observationQuote")
+            if topic not in requested or topic in found or not isinstance(quote, str):
+                continue
+            if (use.get("evidenceKind") == "tag" and same_topic_label(quote, topic)) or (
+                use.get("evidenceKind") == "fact"
+                and quote in row.get("scriptDraft", "")
+                and topic_matches(quote, topic)
+            ):
+                found.append(topic)
+    return found
+
+
 def _commentary_topics(row: dict[str, Any]) -> list[str]:
     return [use["topic"] for use in row.get("topicUses", []) if use.get("evidenceKind") == "fact"]
 
@@ -232,6 +260,7 @@ def draft_copy(
     segments: list[Any],
     fps: float | None = None,
     *,
+    evidenced_showcase: bool = False,
     evidenced_guide: bool = False,
     evidenced_commentary: bool = False,
     evidenced_highlight: bool = False,
@@ -246,6 +275,8 @@ def draft_copy(
     game = _clean(brief["game"], 100).strip()
     label = MODE_LABELS.get(brief["contentType"], brief["contentType"])
     topics = [t for t in (_clean(x, 50).strip() for x in brief.get("mandatoryTopics") or []) if t]
+    if evidenced_showcase:
+        topics = _showcase_topics(segments, topics)
     if evidenced_guide:
         topics = list(
             dict.fromkeys(
@@ -290,7 +321,7 @@ def draft_copy(
             name = f"第{len(chapters) + 1}步 {topic}" if topic else ""
         if evidenced_scenes:
             name = _clean("、".join(scene_topics(row)), 60).strip()
-        if evidenced_guide or evidenced_scenes:
+        if evidenced_showcase or evidenced_guide or evidenced_scenes:
             if fps and type(row.get("outputStartFrame")) is int:
                 stamp = _timestamp(row["outputStartFrame"] / fps) + " "
         chapter = stamp + name
