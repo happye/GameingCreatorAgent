@@ -219,6 +219,18 @@ def test_asset_link_chooses_named_project_and_never_substitutes_a_different_one(
     url = page.url.split("?")[0]
     page.goto(url + "?project=artifacts%2Fother")
     expect(picker).to_have_value("artifacts/other")
+    edit = page.get_by_role("tab", name="剪辑", exact=True)
+    edit.click()
+    expect(edit).to_have_attribute("aria-selected", "true")
+    page.wait_for_function("history.state?.studioArea?.workspace === 'edit'")
+    page.reload()
+    expect(picker).to_have_value("artifacts/other")
+    expect(edit).to_have_attribute("aria-selected", "true")
+    page.goto(url + "?project=artifacts%2Fproject")
+    expect(picker).to_have_value("artifacts/project")
+    expect(page.get_by_role("tab", name="素材", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
     page.goto(url + "?project=artifacts%2Fother&project=artifacts%2Fproject")
     expect(page.get_by_text("素材链接的项目不可用", exact=False)).to_be_visible()
     expect(picker).to_have_value("")

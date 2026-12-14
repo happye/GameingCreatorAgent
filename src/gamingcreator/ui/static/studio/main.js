@@ -91,7 +91,13 @@ function App() {
     const initialLink = useMemo(readJobLink, []);
     const pendingLink = useRef(initialLink);
     const [linkStatus, setLinkStatus] = useState(initialLink ? "正在打开指定作品…" : "");
-    const [workspace, setWorkspace] = useState(initialLink ? "assets" : prefs.workspace || "assets");
+    const [workspace, setWorkspace] = useState(() => {
+        if (!initialLink) return prefs.workspace || "assets";
+        const saved = history.state?.studioArea;
+        if (initialLink.assetsOnly && initialLink.project && saved?.project === initialLink.project
+            && ["home", "assets", "edit", "deliver"].includes(saved.workspace)) return saved.workspace;
+        return "assets";
+    });
     const [searchSeed, setSearchSeed] = useState(null);
     const [gapPick, setGapPick] = useState(null);
     const advanceGap = (pick, id, clipId) => setGapPick(current => current === pick
@@ -338,6 +344,13 @@ function App() {
     useEffect(() => {
         if (project) savePrefs({project, runId, workspace, publishWorkId: workId, bin: layout.bin, insp: layout.insp});
     }, [project, runId, workspace, workId, layout]);
+
+    useEffect(() => {
+        // A project link opens Assets once. Refresh keeps this tab's workspace and project.
+        if (project && initialLink?.assetsOnly && project === initialLink.project && location.search) {
+            history.replaceState({...history.state, studioArea: {project, workspace}}, "");
+        }
+    }, [project, workspace, initialLink]);
 
     useEffect(() => {
         const controller = new AbortController();
