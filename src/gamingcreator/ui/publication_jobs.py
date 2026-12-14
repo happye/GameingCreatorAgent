@@ -6,7 +6,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from gamingcreator.application.ad_cut import AD_ACTIONS
+from gamingcreator.application.ad_cut import AD_ACTIONS, retained_ad_topics
 from gamingcreator.application.creation_modes import MODE_LABELS, commentary_role
 from gamingcreator.application.showcase_topics import (
     retained_source_topics,
@@ -290,7 +290,13 @@ def draft_copy(
     is_ad = brief.get("contentType") == "ad"
     source_bound = evidenced_highlight or is_ad
     evidenced_scenes = evidenced_commentary or source_bound
-    scene_topics = retained_source_topics if source_bound else _commentary_topics
+    scene_topics = (
+        retained_ad_topics
+        if is_ad
+        else retained_source_topics
+        if source_bound
+        else _commentary_topics
+    )
     if evidenced_scenes:
         topics = list(
             dict.fromkeys(

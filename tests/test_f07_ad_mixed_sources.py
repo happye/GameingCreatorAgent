@@ -34,7 +34,7 @@ from f_mixed_sources import (
     wait_job,
 )
 
-from gamingcreator.application.material_scoring import UNKNOWN
+from gamingcreator.application.material_scoring import BASIS, UNKNOWN
 from gamingcreator.application.rendering import output_start_frames
 from gamingcreator.domain.creation_presentation import safe_area_crop_filter
 from gamingcreator.ui import package_jobs
@@ -52,7 +52,7 @@ BADGE_TEXT = "试拍角标"
 BADGE_CORNER = "top-left"
 WATERMARK_TEXT = "GamingCreator Free"
 TOPIC = "新英雄"
-UNKNOWN_PARTS = ("visualQuality", "emotionalIntensity", "narrativeValue")
+UNKNOWN_PARTS = ("emotionalIntensity", "narrativeValue")
 
 
 def _even_floor(value: int) -> int:
@@ -244,7 +244,11 @@ def test_ad_mixed_source_safe_area_badge_and_watermark(tmp_path):
             (jobs.directory(plan["jobId"]) / "result" / "plans.json").read_text(encoding="utf-8")
         )
         assert report["understandingVerified"] is False
-        assert report["modeHonesty"] == "描述代理评分、非画面理解／未做人评／投放未验证"
+        assert (
+            report["modeHonesty"]
+            == "描述代理评分、非画面理解／未做人评／投放未验证。可用取帧补充亮度对比。"
+        )
+        assert report["scoring"]["basis"]["visualQuality"] == BASIS["visualQuality"]
         for name in UNKNOWN_PARTS:
             assert report["scoring"]["basis"][name] == UNKNOWN
         ad = next(item for item in plan["plans"] if item["id"] == "ad-evidence-demo")
@@ -259,9 +263,19 @@ def test_ad_mixed_source_safe_area_badge_and_watermark(tmp_path):
         assert all(role == "展示画面" for role in roles[2:-1])
         hook = by_event[segments[0]["eventId"]]
         assert hook["color"] == "red"
-        assert by_event[segments[1]["eventId"]]["color"] == "green"
+        # Both green and yellow mention the hero. The true bordered frames
+        # give yellow higher contrast and a higher weighted candidate score.
+        assert by_event[segments[1]["eventId"]]["color"] == "yellow"
+        green = next(s for s in segments if by_event[s["eventId"]]["color"] == "green")
+        assert segments[1]["score"]["total"] > green["score"]["total"]
         assert segments[1]["topicUses"][0]["topic"] == TOPIC
+        assert segments[1]["topicUses"][0]["observationQuote"] == "新英雄技能"
         for segment in segments:
+            samples = segment["score"]["visualSamples"]
+            assert samples
+            measured = sum(s["lumaSpread"] for s in samples) / (255 * len(samples))
+            assert 0 < measured <= 1
+            assert segment["score"]["parts"]["visualQuality"] == round(measured, 3)
             for name in UNKNOWN_PARTS:
                 assert segment["score"]["parts"][name] is None
 

@@ -4,11 +4,10 @@ import re
 from fractions import Fraction
 from typing import Any
 
-from gamingcreator.application.ad_cut import AD_ACTIONS
+from gamingcreator.application.ad_cut import AD_ACTIONS, retained_ad_uses
 from gamingcreator.application.knowledge import query_words
 from gamingcreator.application.showcase_topics import (
     mentions_gameplay,
-    retained_source_uses,
     same_topic_label,
     topic_matches,
 )
@@ -226,7 +225,10 @@ def build_narration_script(
     budget = int(Fraction(output_frames, fps) * CHARS_PER_SECOND * FILL_RATIO)
     opening = _OPENINGS.get(brief.content_type, "{game}实机片段").format(game=brief.game.strip())
     action = AD_ACTIONS.get(ad_plan, "")
-    evidenced_story = evidenced_commentary or bool(action)
+    # A fallback ad with no confirmed selling points is not permission to
+    # read unverified source summaries or stale knowledge as promotional copy.
+    ad_proof = bool(action) or (brief.content_type == "ad" and bool(brief.mandatory_topics))
+    evidenced_story = evidenced_commentary or ad_proof
     opening_room = budget - (len(action) + 1 if action else 0)
     parts = [opening] if not evidenced_guide and len(opening) + 1 <= opening_room else []
     used = sum(len(part) + 1 for part in parts)
@@ -236,10 +238,10 @@ def build_narration_script(
     else:
         closing = ""
     sources = (
-        [{**clip, "topicUses": retained_source_uses(clip)} for clip in clips] if action else clips
+        [{**clip, "topicUses": retained_ad_uses(clip)} for clip in clips] if ad_proof else clips
     )
     theme_lines = (
-        _commentary_lines(sources, budget - used, concise=bool(action))
+        _commentary_lines(sources, budget - used, concise=ad_proof)
         if evidenced_story
         else _showcase_lines(brief.mandatory_topics, clips, budget - used)
         if prefer_showcase_topics
@@ -284,7 +286,7 @@ def build_narration_script(
     citations: list[dict[str, str]] = []
     knowledge_sentence = ""
     words = query_words(knowledge_query(brief))
-    for entry in () if action else knowledge or ():
+    for entry in () if ad_proof else knowledge or ():
         candidate = _knowledge_clause(entry.get("text"), words)
         if candidate and used + len(candidate) + 1 <= budget:
             knowledge_sentence = candidate

@@ -136,6 +136,11 @@ def _plan_topic_details(
 ) -> tuple[list[str], dict[str, object]]:
     if ad_trial is not None:
         return ad_coverage(ad_trial, brief.mandatory_topics, segments)
+    if brief.content_type == "ad":
+        # A raw keyword hit (e.g. "不支持联机") is never proof for a fallback ad.
+        return [
+            f"主题缺少完整卖点画面依据：{topic}" for topic in dict.fromkeys(brief.mandatory_topics)
+        ], {}
     if identity in ("showcase", "guide-evidence", "commentary-evidence") and brief.mandatory_topics:
         coverage = showcase_coverage(
             brief.mandatory_topics,

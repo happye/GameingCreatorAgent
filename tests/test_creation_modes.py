@@ -702,3 +702,91 @@ def test_positive_highlights_keep_the_exact_source_observation(fact, label):
     (use,) = selected["segments"][0]["topicUses"]
     assert use["topic"] == label
     assert use["observationQuote"] == fact
+
+
+@pytest.mark.parametrize(
+    "denial",
+    [
+        "不支持联机",
+        "无联机模式",
+        "联机功能暂不可用",
+        "暂不支持“联机”",
+        "未开放联机",
+        "当前不支持多人联机",
+        "联机模式尚未开放",
+        "联机已禁用",
+        "可能支持联机",
+    ],
+)
+def test_denied_ad_claims_do_not_become_selling_points_or_unverified_script_lines(denial):
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    req = brief("ad", duration=12, topics=("联机",))
+    footage = material([[denial], ["角色奔跑"], ["开启关卡"]])
+    ad = plan_creation(req, footage, 30)["plans"][0]
+    assert ad["id"] == "ad-hook"
+    assert "主题缺少完整卖点画面依据：联机" in ad["advisories"]
+    rows = [dict(row, clipId=row["eventId"]) for row in ad["segments"]]
+    assert all(not row.get("topicUses") for row in rows)
+    script = build_narration_script(
+        req,
+        rows,
+        360,
+        30,
+        ad_plan=ad["id"],
+        knowledge=[{"text": "联机全面开放。", "entryId": "stale", "citation": "旧版"}],
+    )
+    assert "联机" not in script["text"]
+    assert not script["citations"]
+    metadata = {"game": req.game, "contentType": "ad", "mandatoryTopics": ["联机"]}
+    assert "联机" not in str(draft_copy(metadata, rows, 30, ad_plan=ad["id"]))
+
+
+def test_ad_variants_keep_independent_positive_claims_and_recheck_old_rendered_evidence():
+    from gamingcreator.application.ad_cut import stale_spoken_selling_points
+    from gamingcreator.application.creation_subtitles import ad_caption_fallback
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    req = brief("ad", duration=20, topics=("联机", "换装", "连招"))
+    metadata = {
+        "game": req.game,
+        "contentType": "ad",
+        "mandatoryTopics": list(req.mandatory_topics),
+    }
+    facts = [["不支持联机，支持换装"], ["连招演示"], ["跑动"], ["跳跃"], ["片尾"]]
+    direct, demo = plan_creation(req, material(facts), 30)["plans"][:2]
+    for ad in (direct, demo):
+        assert [item["status"] for item in ad["topicCoverage"]] == [
+            "missing",
+            "source-matched",
+            "source-matched",
+        ]
+        rows = [dict(row, clipId=row["eventId"]) for row in ad["segments"]]
+        anchor = next(row for row in rows if row["eventId"] == "e0")
+        assert anchor["topicUses"][0]["observationQuote"] == facts[0][0]
+        # Simulate an immutable pre-fix result with an unsupported extra mapping.
+        anchor["topicUses"].append(dict(anchor["topicUses"][0], topic="联机"))
+        assert stale_spoken_selling_points("支持联机。", rows, rows) == ("联机",)
+        script = build_narration_script(req, rows, 600, 30, ad_plan=ad["id"])
+        assert (
+            "联机" not in script["text"] and "换装" in script["text"] and "连招" in script["text"]
+        )
+        copy = draft_copy(metadata, rows, 30, ad_plan=ad["id"])
+        assert "联机" not in str(copy) and set(copy["tags"]) == {
+            req.game,
+            "广告/买量",
+            "换装",
+            "连招",
+        }
+        clock = SimpleNamespace(
+            start_frames=[r["outputStartFrame"] for r in rows],
+            frames=sum(r["outputFrames"] for r in rows),
+            fps=30,
+        )
+        cues = ad_caption_fallback(clock, {"selectedPlan": ad["id"], "segments": rows}, ())
+        labels = " ".join(cue.text for cue in cues)
+        assert "联机" not in labels and "换装" in labels and "连招" in labels
+        assert anchor["topicUses"][-1]["topic"] == "联机"
+    affirmative = material([["支持联机"], ["换装"], ["连招"]])
+    ad = plan_creation(req, affirmative, 30)["plans"][0]
+    assert ad["topicCoverage"][0]["status"] == "source-matched"

@@ -1,14 +1,17 @@
 """Offline ad trials with source-bound selling points and editable calls to action."""
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from gamingcreator.application.creation_modes import StructureAllocation
+from gamingcreator.application.observation_assertions import denied
 from gamingcreator.application.showcase_topics import (
     gameplay_opening,
     retained_source_topics,
+    retained_source_uses,
     topic_matches,
 )
 from gamingcreator.domain.creation import CreativeBrief
@@ -21,7 +24,10 @@ AD_ACTIONS = {
     "ad-evidence-hook": "现在就来体验",
     "ad-evidence-demo": "打开游戏，试试这些玩法",
 }
-_UNCERTAIN = re.compile(r"未|无法|不确定|可能|疑似|没有|并非|不是|或")
+_UNCERTAIN = re.compile(
+    r"未|无法|不确定|可能|疑似|没有|并非|不是|或|不(?:支持|可用|提供|具备|开放|允许|包含)|"
+    r"(?:已|暂时?)?(?:禁用|下线|关闭)|尚无|暂无"
+)
 
 
 @dataclass(slots=True)
@@ -39,6 +45,40 @@ def _frames(clip: "CreationClip", fps: int) -> int:
     return (clip.framing.end_us - clip.framing.start_us) * fps // 1_000_000
 
 
+def _supports(fact: str, topic: str) -> bool:
+    """Require positive mentions in their own clauses; preserve the verbatim fact."""
+    key = unicodedata.normalize("NFKC", topic).strip().casefold()
+    if not key:
+        return False
+    found = False
+    for part in re.split(r"[，,；;。！？!?\n]", fact):
+        if not topic_matches(part, key):
+            continue
+        text = unicodedata.normalize("NFKC", part).casefold()
+        if _UNCERTAIN.search(text) or any(
+            denied(text, *hit.span()) for hit in re.finditer(re.escape(key), text)
+        ):
+            return False
+        found = True
+    return found
+
+
+def retained_ad_uses(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Old edits may contain a denied topic mapping; never mutate their receipts."""
+    return [
+        use
+        for use in retained_source_uses(row)
+        if use.get("evidenceKind") == "fact"
+        and (quote := use.get("observationQuote"))
+        and quote in row.get("scriptDraft", "")
+        and _supports(quote, use["topic"])
+    ]
+
+
+def retained_ad_topics(row: dict[str, Any]) -> list[str]:
+    return [use["topic"] for use in retained_ad_uses(row)]
+
+
 def _quote(clip: "CreationClip", topic: str, fps: int) -> str:
     event = clip.event
     source, observed = clip.framing, event.source_range
@@ -54,11 +94,7 @@ def _quote(clip: "CreationClip", topic: str, fps: int) -> str:
     ):
         return ""
     return next(
-        (
-            fact
-            for fact in event.observable_facts
-            if not _UNCERTAIN.search(fact) and topic_matches(fact, topic)
-        ),
+        (fact for fact in event.observable_facts if _supports(fact, topic)),
         "",
     )
 
@@ -221,7 +257,7 @@ def ad_coverage(
 def stale_spoken_selling_points(
     text: str, original: Sequence[dict[str, Any]], current: Sequence[dict[str, Any]]
 ) -> tuple[str, ...]:
-    retained = {topic for row in current for topic in retained_source_topics(row)}
+    retained = {topic for row in current for topic in retained_ad_topics(row)}
     return tuple(
         topic
         for topic in dict.fromkeys(

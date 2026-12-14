@@ -1661,6 +1661,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
     "2026-11-01: ad/UA mode template (hook, up to three selling points preferring mandatory topics, call to action) real instance -> 270-frame MP4 -> Bilibili package; ad performance unknown",
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: evidence-bound ad editions have distinct openings and calls to action, with stale voice feedback after evidence edits. Two Comic Stars vertical renders, local narration, two subtitle styles and Douyin packages verified. See sprint-ad-evidence.",
@@ -1670,9 +1671,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Ad music suggestions rank declared local tracks by measured beat proximity to output cuts and selected pace. An Atom edit previewed and reopened the chosen 150 BPM verification track, then produced a Douyin package with the same measured audio. See sprint-ad-rhythm-matching.",
     "2026-11-21: Studio persists creator mood, energy and drop markers with each local track. Mood and drop preferences moved the 80 BPM verification track to the top for the Atom edit, with a 50 ms drop gap. The chosen audio was verified in the reopened revision's render and seven-file Douyin package. See sprint-ad-rhythm-matching."
    ],
-   "done": "广告可按实际切换点、节奏及创作者标注的情绪、力度和高潮匹配本机配乐，代号 Atom 已试听并出包；支持批量导出不同修订",
-   "todo": "投放效果、曲目权利与成片质量待人评",
-   "updated": "2026-11-21",
+   "done": "卖点版、演示版按完整来源核实卖点，新旧版重出不把明确否定作为卖点。双版包装、节奏配乐及水印通过本地核验。",
+   "todo": "实际投放资格、效果、曲目权利与成片质量待核验；旧包及历史映射不会改写。",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-ad-rhythm-matching",
     "sprint-ad-variant-batches",
@@ -3044,7 +3045,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。",
+  "按用户要求依次推进 B 至 G。B 组 P015 人评未做；C 组 P019 本机规则、P053 受限试剪已测，复杂模型与多步恢复待验；D 组 P029 真词级同步、P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 只在本机模拟，无平台实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 自检失败回滚已测脚本事务，干净 Windows 验收未做。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043 删镜后重建玩法主题。P044 活动预估与平台包实测分开。P045 攻略按现序编号。P046 解说重排跟随剪辑。P047 实况否定识别和分章。P048 排除零次和失败高光。P049 核实广告卖点。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 逐句选片草稿可跨会话恢复，已核对 100 镜。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
