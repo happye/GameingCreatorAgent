@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -88,11 +89,44 @@ def selected_protection(
     allowed = {"first", "order", "voice", "captions", "layers"}
     if (
         not isinstance(values, list)
-        or any(not isinstance(item, str) or item not in allowed for item in values)
+        or any(
+            not isinstance(item, str)
+            or (item not in allowed and not re.fullmatch(r"clip:[0-9a-f]{64}", item))
+            for item in values
+        )
         or values != sorted(set(values))
     ):
         raise ValueError("版本保护选项无效，请重新选择。")
     return tuple(values)
+
+
+def _check_protected_shots(
+    flags: tuple[str, ...], before: list[dict[str, Any]], after: list[dict[str, Any]]
+) -> None:
+    """Keep the same saved shot at the same ordinal, not an absolute output timestamp."""
+    selected = {flag[5:] for flag in flags if flag.startswith("clip:")}
+    if not selected <= {row["clipId"] for row in before}:
+        raise ValueError("版本保护包含不属于原版本的镜头，请重新选择。")
+    cut = {"type": "cut", "frames": 0}
+    normal = {"numerator": 1, "denominator": 1}
+    keys = ("clipId", "runId", "sourceSha256", "startUs", "endUs", "outputFrames")
+
+    def join(rows: list[dict[str, Any]], index: int) -> Any:
+        return rows[index].get("transitionIn", cut) if index < len(rows) else cut
+
+    for index, saved in enumerate(before):
+        first = index == 0 and "first" in flags
+        if not first and saved["clipId"] not in selected:
+            continue
+        if (
+            index >= len(after)
+            or any(saved.get(k) != after[index].get(k) for k in keys)
+            or saved.get("speed", normal) != after[index].get("speed", normal)
+            or join(before, index) != join(after, index)
+            or join(before, index + 1) != join(after, index + 1)
+        ):
+            label = "首镜" if first else f"第 {index + 1} 镜"
+            raise ValueError(f"{label}受保护，请撤销改动或取消保护。")
 
 
 def check_version_protection(
@@ -103,17 +137,7 @@ def check_version_protection(
         return
     before = editable_clips(chain.edl, chain.root_sha)
     after = editable_clips(revised, chain.root_sha)
-    if "first" in flags:
-        speed = {"numerator": 1, "denominator": 1}
-        cut = {"type": "cut", "frames": 0}
-        keys = ("clipId", "runId", "sourceSha256", "startUs", "endUs", "outputFrames")
-        if (
-            any(before[0].get(k) != after[0].get(k) for k in keys)
-            or before[0].get("speed", speed) != after[0].get("speed", speed)
-            or (before[1] if len(before) > 1 else {}).get("transitionIn", cut)
-            != (after[1] if len(after) > 1 else {}).get("transitionIn", cut)
-        ):
-            raise ValueError("首镜受保护，请撤销改动或取消保护。")
+    _check_protected_shots(flags, before, after)
     if "order" in flags and (
         len(before) != len(after)
         or [r["clipId"] for r in before] != [r["clipId"] for r in request["clips"]]
@@ -400,6 +424,10 @@ def load_chain(
             if revised != build_revision(edl, root_sha, request["clips"]):
                 raise ValueError("Revision differs from its saved request")
             plan = validate_revision(root_edl, report, edl, revised, timelines, root_sha)
+        if protection and any(name.startswith("clip:") for name in protection):
+            _check_protected_shots(
+                protection, editable_clips(edl, root_sha), editable_clips(revised, root_sha)
+            )
         overrides = resolve_overrides(request, overrides, revised, root_sha)
         audio_mix = resolve_audio(jobs, request, audio_mix)
         overlays = resolve_selection(

@@ -64,3 +64,58 @@ def test_protect_hidden_caption_and_reject_invalid_choices(revisions):
     protected = _save(jobs, {**_unchanged(jobs, child, "c"), "versionProtection": ["captions"]})
     with pytest.raises(ValueError, match="字幕"):
         jobs.submit("revision", {**_unchanged(jobs, protected, "d"), "subtitleOverrides": []})
+
+
+def test_named_shot_stays_locked_through_reopen_but_can_shift_with_the_timeline(revisions):
+    jobs, root, _ = revisions
+    source = _unchanged(jobs, root, "b")
+    assert len(source["clips"]) == 3
+    middle = source["clips"][1]["clipId"]
+    flags = ["clip:" + middle]
+    parent = _save(jobs, {**source, "versionProtection": flags})
+    value = _unchanged(jobs, parent, "c")
+    value["clips"][0]["speed"]["denominator"] = 2
+    child = _save(jobs, value)
+    jobs = CreationJobs(jobs.repository)
+    saved = jobs.edit(child, "hook-first")
+    assert saved["versionProtection"] == flags
+    assert saved["clips"][1]["clipId"] == middle
+    assert (
+        saved["clips"][1]["outputStartFrame"]
+        > jobs.edit(parent, "hook-first")["clips"][1]["outputStartFrame"]
+    )
+    change = _unchanged(jobs, child, "d")
+    change["clips"][1]["speed"]["denominator"] = 2
+    with pytest.raises(ValueError, match="第 2 镜受保护"):
+        jobs.submit("revision", change)
+    unlocked = _save(jobs, {**change, "versionProtection": []})
+    assert jobs.edit(unlocked, "hook-first")["versionProtection"] == []
+    assert jobs.edit(child, "hook-first")["versionProtection"] == flags
+
+
+@pytest.mark.parametrize("change", ["delete", "move", "trim", "left", "right"])
+def test_shot_guard_checks_position_source_trim_and_both_transition_edges(revisions, change):
+    jobs, root, _ = revisions
+    request = _unchanged(jobs, root, "b")
+    rows = request["clips"]
+    request["versionProtection"] = ["clip:" + rows[1]["clipId"]]
+    if change == "delete":
+        del rows[1]
+    elif change == "move":
+        rows[1], rows[2] = rows[2], rows[1]
+    elif change == "trim":
+        rows[1]["startUs"] += 100_000
+    else:
+        for row in rows:
+            row["transitionIn"] = {"type": "cut", "frames": 0}
+        rows[1 if change == "left" else 2]["transitionIn"] = {"type": "crossfade", "frames": 2}
+    with pytest.raises(ValueError, match="第 2 镜受保护"):
+        jobs.submit("revision", request)
+
+
+def test_shot_guard_requires_a_known_stable_parent_identity(revisions):
+    jobs, root, _ = revisions
+    value = _unchanged(jobs, root, "b")
+    for flag in ("clip:1", "clip:" + "A" * 64, "clip:" + "0" * 64):
+        with pytest.raises(ValueError, match="版本保护"):
+            jobs.submit("revision", {**value, "versionProtection": [flag]})

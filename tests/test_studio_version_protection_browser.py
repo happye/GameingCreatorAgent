@@ -216,3 +216,32 @@ def test_saved_caption_and_layer_guard_reject_changes_and_undo(studio_audio):
     undo.click()
     expect(field).to_have_value("开局先看左侧提示")
     expect(page.get_by_role("button", name="导出成片", exact=True)).to_be_enabled()
+
+
+def test_individual_shot_guard_blocks_speed_change_then_survives_undo_and_reload(studio_audio):
+    page = studio_audio
+    status = page.get_by_role("status", name="版本保存状态")
+    save = page.get_by_role("button", name="保存版本", exact=True)
+    export = page.get_by_role("button", name="导出成片", exact=True)
+    clean = status.inner_text()
+    guard = page.get_by_role("checkbox", name="保护第 2 镜", exact=True)
+    scope = page.locator("#version-protection summary")
+    scope.click()
+    guard.check()
+    parent, body = _save_version(page, save, status, clean)
+    assert body["versionProtection"] == ["clip:" + body["clips"][1]["clipId"]]
+    with page.expect_response(f"**/api/creation/jobs/{parent}/edit?*"):
+        page.reload()
+    scope.click()
+    expect(guard).to_be_checked()
+    second = page.locator(".timeline .clip").nth(1)
+    second.evaluate("shot => shot.click()")
+    expect(second).to_have_attribute("aria-current", "true")
+    page.get_by_role("combobox", name="速度", exact=True).select_option("1/2")
+    expect(status).to_contain_text("第 2 镜")
+    expect(save).to_be_disabled()
+    expect(export).to_be_disabled()
+    page.get_by_role("button", name="撤销一步").click()
+    expect(status).to_have_text(clean)
+    expect(export).to_be_enabled()
+    expect(guard).to_be_checked()

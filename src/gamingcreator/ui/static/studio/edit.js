@@ -26,14 +26,19 @@ const html = htm.bind(h);
 // A guard compares the draft with the saved parent, never with a moving preview.
 function protectionConflict(editor, draft, flags) {
     const conflicts = [];
-    if (flags.first) {
-        const before = editor.clips[0], after = draft.clips[0];
-        const speed = clip => [clip.speed?.numerator ?? 1, clip.speed?.denominator ?? 1].join("/");
-        const join = clips => [clips[1]?.transitionIn?.type ?? "cut", clips[1]?.transitionIn?.frames ?? 0].join("/");
+    const speed = clip => [clip.speed?.numerator ?? 1, clip.speed?.denominator ?? 1].join("/");
+    const join = clip => [clip?.transitionIn?.type ?? "cut", clip?.transitionIn?.frames ?? 0].join("/");
+    for (const [i, before] of editor.clips.entries()) {
+        const first = i === 0 && flags.first;
+        if (!first && !flags["clip:" + before.clipId]) continue;
+        const after = draft.clips[i];
         if (!after || draft.replacements?.[before.clipId]
             || ["clipId", "startUs", "endUs"].some(key => before[key] !== after[key])
-            || speed(before) !== speed(after) || join(editor.clips) !== join(draft.clips)) {
-            conflicts.push("首镜的画面、入出点、速度或转场设置已改变");
+            || speed(before) !== speed(after) || join(before) !== join(after)
+            || join(editor.clips[i+1]) !== join(draft.clips[i+1])) {
+            const label = first ? "首镜" : `第 ${i + 1} 镜`;
+            conflicts.push(label + "的画面、序号、入出点、速度或转场设置已改变");
+            break;
         }
     }
     if (flags.voice && ["assetJobId", "receiptSha256", "startFrame", "gainDb", "ducking"]
@@ -85,7 +90,9 @@ function useVersionProtection(editing, project, workId) {
         setLocal({key, flags: next, temporary});
     };
     const problem = key ? protectionConflict(editor, {...editing, narration: editing.audio.narration}, flags) : "";
-    const selected = ["captions", "first", "layers", "order", "voice"].filter(name => flags[name] === true);
+    const ids = key ? editor.clips.map(clip => "clip:" + clip.clipId) : [];
+    const selected = ["captions", "first", "layers", "order", "voice", ...ids]
+        .filter(name => flags[name] === true).sort();
     const changed = !!key && selected.join() !== (editor.versionProtection || []).join();
     const fields = changed ? {versionProtection: selected} : {};
     const saved = () => {
@@ -107,6 +114,16 @@ function ProtectionControls({guard, editor, disabled}) {
             <input type="checkbox" checked=${!!guard.flags[id]}
                 onChange=${event => guard.toggle(id, event.currentTarget.checked)} />${label}
         </label>`)}</div>
+        <details>
+            <summary>逐镜保护（已选 ${editor.clips.filter(clip => guard.flags["clip:" + clip.clipId]).length} 镜）</summary>
+            <p class="hint">按已保存的序号保护素材、入出点、速度和两侧转场。前面镜头的时长变化会让本镜随之顺移，不锁定绝对时间。</p>
+            <div class="actions-row" style=${{maxHeight: "12rem", overflowY: "auto"}}>
+                ${editor.clips.map((clip, i) => html`<label key=${clip.clipId}>
+                    <input type="checkbox" checked=${!!guard.flags["clip:" + clip.clipId]}
+                        onChange=${event => guard.toggle("clip:" + clip.clipId, event.currentTarget.checked)} />保护第 ${i + 1} 镜
+                </label>`)}
+            </div>
+        </details>
         <p class="hint">以当前保存的内容为准。可试改，有冲突时不能保存或导出。保存版本后，保护会随新版本保留。取消保护后保存也不会改动旧版。
             旁白、手写字幕和图层保存后可保护。
             ${guard.temporary ? "浏览器无法记录选择，刷新后需重新勾选。" : ""}</p>
