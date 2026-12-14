@@ -1189,6 +1189,51 @@
             $("package-profile-notice").textContent = platformProfiles.length ? "本地预设可修改；修改后生成独立版本，原包保留。" : "平台预设暂不可用，已有创作功能仍可使用。";
         } catch { $("package-profile-notice").textContent = "平台预设暂不可用，已有创作功能仍可使用。"; }
     }
+    function localSimulation(id, data) {
+        const initial = "沙箱发布（本机模拟，不上传）";
+        const publish = node("button", "正在读取模拟记录…"), trace = node("p", ""), note = node("p", "");
+        publish.type = "button"; publish.id = "sandbox-publish";
+        trace.id = "sandbox-trace"; trace.setAttribute("role", "status");
+        note.setAttribute("role", "alert");
+        const names = {submitted: "已提交", processing: "处理中", published: "已发布（模拟）"};
+        const unavailable = data.localChecks !== "pass" || data.publicationEligibility === "blocked";
+        let saved = null, needsRead = true;
+        const update = async () => {
+            if (publish.disabled) return;
+            publish.disabled = true; note.textContent = "";
+            try {
+                let record;
+                if (needsRead) {
+                    const {records} = await api(`/api/creation/publish?packageJobId=${encodeURIComponent(id)}`);
+                    record = records.at(-1);
+                    if (!record && saved) throw Error("此前的模拟记录不可用，请核对平台包。");
+                } else {
+                    record = saved
+                        ? await api(`/api/creation/publish/${encodeURIComponent(saved.publishId)}/advance`,
+                            {packageJobId: id, expectedState: saved.state})
+                        : await api("/api/creation/publish", {packageJobId: id, target: "sandbox"});
+                }
+                if (record && (record.packageJobId !== id || record.target !== "sandbox" || record.simulation !== true))
+                    throw Error("模拟记录与当前平台包不一致。");
+                trace.textContent = record ? `${record.note} 模拟编号 ${record.remoteId}：${record.events.map((e) => `${names[e.state]} ${e.at.slice(11, 19)}`).join(" → ")}` : "";
+                saved = record;
+                needsRead = false;
+                publish.textContent = !record ? initial : record.state === "published" ? "本机模拟已完成"
+                    : record.schemaVersion !== "sandbox-publish-v2" || !record.archiveSha256
+                        ? "旧模拟记录，仅可查看" : "推进一步（本机模拟）";
+            } catch (error) {
+                needsRead = true;
+                publish.textContent = "重新读取模拟记录";
+                note.textContent = `未确认模拟结果：${error.message}`;
+            } finally {
+                publish.disabled = !needsRead && (unavailable || (!!saved && (saved.state === "published"
+                    || saved.schemaVersion !== "sandbox-publish-v2" || !saved.archiveSha256)));
+            }
+        };
+        publish.addEventListener("click", update);
+        $("package-downloads").append(reviewControls(id), publish, trace, note);
+        void update();
+    }
     function showPackage(data, id) {
         fillProfile(data.profile); $("package-result").hidden = false;
         const watermarkNote = data.watermark ? "含 Free 水印；" : "";
@@ -1206,30 +1251,7 @@
             if (parsed.origin !== location.origin || parsed.pathname !== url || parsed.search || parsed.hash) throw new Error("预览包地址无效。");
             const link = node("a", `下载 ${file}`); link.href = url; link.download = file; link.dataset.file = file; $("package-downloads").append(link);
             if (file === "package.zip") {
-                const publish = node("button", "沙箱发布（本机模拟，不上传）"), trace = node("p", ""); publish.type = "button"; publish.id = "sandbox-publish"; trace.id = "sandbox-trace"; trace.setAttribute("role", "status");
-                const names = {submitted: "已提交", processing: "处理中", published: "已发布（模拟）"};
-                let saved = null;
-                publish.addEventListener("click", async () => {
-                    publish.disabled = true;
-                    try {
-                        const record = saved
-                            ? await api(`/api/creation/publish/${encodeURIComponent(saved.publishId)}/advance`,
-                                {packageJobId: id, expectedState: saved.state})
-                            : await api("/api/creation/publish", {packageJobId: id, target: "sandbox"});
-                        if (record.packageJobId !== id || record.target !== "sandbox" || record.simulation !== true)
-                            throw Error("模拟记录与当前平台包不一致。");
-                        saved = record;
-                        trace.textContent = `${record.note} 模拟编号 ${record.remoteId}：${record.events.map((e) => `${names[e.state]} ${e.at.slice(11, 19)}`).join(" → ")}`;
-                        publish.textContent = record.state === "published" ? "本机模拟已完成"
-                            : record.schemaVersion !== "sandbox-publish-v2" || !record.archiveSha256
-                                ? "旧模拟记录，仅可查看" : "推进一步（本机模拟）";
-                    } catch (error) { trace.textContent = `未确认模拟结果：${error.message}`; }
-                    finally {
-                        publish.disabled = !!saved && (saved.state === "published"
-                            || saved.schemaVersion !== "sandbox-publish-v2" || !saved.archiveSha256);
-                    }
-                });
-                $("package-downloads").append(reviewControls(id), publish, trace);
+                localSimulation(id, data);
             }
             if (file === "video.mp4" || file === "cover.png") { const media = document.createElement(file === "video.mp4" ? "video" : "img"); media.src = url; if (file === "video.mp4") { media.controls = true; media.preload = "metadata"; } else media.alt = "平台预览包封面"; $("package-preview").append(media); }
         }

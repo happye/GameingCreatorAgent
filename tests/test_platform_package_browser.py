@@ -90,6 +90,23 @@ def test_package_versions_downloads_refresh_retry_and_stale(width):
                 r.fulfill(json={"team": None})
             elif path == "/api/enterprise/audit":
                 r.fulfill(body="{}", content_type="application/json")
+            elif path == "/api/creation/publish":
+                assert r.request.method == "GET"
+                package_id = query.removeprefix("packageJobId=")
+                if package_id == "5" * 32:
+                    r.fulfill(status=400, json={"message": "历史记录损坏"})
+                    return
+                record = {
+                    "packageJobId": package_id,
+                    "target": "sandbox",
+                    "simulation": True,
+                    "remoteId": "sandbox-test",
+                    "schemaVersion": "sandbox-publish-v1",
+                    "state": "submitted",
+                    "events": [{"state": "submitted", "at": "2026-01-01T10:00:00"}],
+                    "note": "本机历史",
+                }
+                r.fulfill(json={"records": [record] if package_id == "2" * 32 else []})
             elif path == "/api/creation/platform-profiles":
                 r.fulfill(json={"profiles": profiles})
             elif path.startswith("/api/runs"):
@@ -163,6 +180,9 @@ def test_package_versions_downloads_refresh_retry_and_stale(width):
             pw.expect(page.locator("#package-status")).to_contain_text("未通过")
             pw.expect(page.locator("#package-status")).to_contain_text("仅供测试")
             pw.expect(page.locator("#package-validation")).to_contain_text("未知")
+            pw.expect(page.locator("#sandbox-trace")).to_contain_text("本机历史")
+            pw.expect(page.locator("#sandbox-publish")).to_have_text("旧模拟记录，仅可查看")
+            pw.expect(page.locator("#sandbox-publish")).to_be_disabled()
             assert page.locator("#package-downloads a").count() == 8
             assert page.evaluate("window.injected") is None
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -193,6 +213,11 @@ def test_package_versions_downloads_refresh_retry_and_stale(width):
             jobs["5" * 32]["package"]["publicationEligibility"] = "unverified"
             page.reload()
             pw.expect(page.locator("#package-status")).to_contain_text("发布资格：未核实")
+            pw.expect(page.locator("#sandbox-publish")).to_have_text("重新读取模拟记录")
+            page.locator("#sandbox-publish").click()
+            pw.expect(page.locator("#package-downloads [role=alert]")).to_contain_text(
+                "历史记录损坏"
+            )
             assert len(posts) == 5
             page.locator("#history button").nth(1).click()
             pw.expect(page.locator("#video-width")).to_have_value("480")
