@@ -332,3 +332,28 @@ def test_time_review_uses_first_ten_distinct_matches(crosscut):
     }""")
     assert outcome["hit5"] is False and outcome["hit10"] is True
     assert outcome["evidenceRanks"] == [7, 6, None]
+
+
+def test_time_and_crosscut_evidence_require_one_affirmed_occurrence(crosscut):
+    page, _, state = crosscut
+    observed = page.evaluate("""async () => {
+        const {supportedFact} = await import("/assets/studio/time-location.js");
+        const hit = (term, ...displayFacts) => supportedFact({displayFacts, mechanicTags:[term]}, term);
+        return [hit("技能", "未能释放技能"), hit("联机", "“双人联机”尚未开放"),
+            hit("击杀", "战斗、击杀与联机均为零次"), hit("击杀", "预告片展示击杀"),
+            hit("联机", "联机将在下一版开放"), hit("技能", "未释放技能", "成功释放技能"),
+            hit("击杀", "没有对话但完成 １０ 次击杀"), hit("3v3", "13v3", "开放３Ｖ３"),
+            hit("联机", "未开放联机，更新后实测双人联机")];
+    }""")
+    assert observed == [
+        None,
+        None,
+        None,
+        None,
+        None,
+        "成功释放技能",
+        "没有对话但完成 １０ 次击杀",
+        "开放３Ｖ３",
+        "未开放联机，更新后实测双人联机",
+    ]
+    assert not state["posts"]

@@ -6,8 +6,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from gamingcreator.application.creation_modes import StructureAllocation
-from gamingcreator.application.observation_assertions import denied
-from gamingcreator.application.showcase_topics import topic_matches
+from gamingcreator.application.observation_assertions import clauses, denied
+from gamingcreator.application.showcase_topics import asserted_clause
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.time import SourceRange
 
@@ -55,10 +55,10 @@ class HighlightCut:
 
 def _matches(clip: "CreationClip") -> Highlight | None:
     event = clip.event
-    clauses = [
+    parts = [
         (fact, clause)
         for fact in event.observable_facts
-        for clause in re.split(r"[，,；;。！？]", fact)
+        for clause in clauses(fact)
         if clause.strip() and not _AMBIGUOUS.search(clause)
     ]
     for priority, (label, fact_pattern, tag_pattern) in enumerate(_RULES):
@@ -66,7 +66,7 @@ def _matches(clip: "CreationClip") -> Highlight | None:
             continue
         if fact_pattern.search(event.uncertainty or ""):
             continue
-        for fact, clause in clauses:
+        for fact, clause in parts:
             if any(not denied(clause, *hit.span()) for hit in fact_pattern.finditer(clause)):
                 return Highlight(label, "fact", fact, priority)
         # If this kind was mentioned but never affirmed, its fallback tag is
@@ -161,7 +161,7 @@ def highlight_cut(
     def rank(item: tuple["CreationClip", Highlight]) -> tuple[int, int, bool, float]:
         clip, hint = item
         text = "；".join((hint.label, *clip.event.observable_facts))
-        covered = sum(topic_matches(text, topic) for topic in brief.mandatory_topics)
+        covered = sum(bool(asserted_clause(text, topic)) for topic in brief.mandatory_topics)
         return covered, -hint.priority, hint.kind == "fact", score(clip)
 
     remaining = brief.target_duration * fps

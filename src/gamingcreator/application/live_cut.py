@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from gamingcreator.application.creation_modes import StructureAllocation
 from gamingcreator.application.observation_assertions import denied
-from gamingcreator.application.showcase_topics import topic_matches
+from gamingcreator.application.showcase_topics import observed_topic
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.models import TranscriptSegment
 
@@ -77,7 +77,6 @@ def _signals(
     framing = clip.framing
     facts = "；".join(clip.event.observable_facts)
     tags = set(clip.event.mechanic_tags)
-    text = "；".join((facts, *tags))
     utterances = frozenset(
         i
         for i, transcript in enumerate(transcripts)
@@ -86,7 +85,11 @@ def _signals(
         and transcript.source_range.end_us > framing.start_us
     )
     dialogue = bool(utterances) or _observed(_DIALOGUE, facts, tags)
-    key = dialogue or _observed(_ACTION, facts, tags) or any(topic_matches(text, t) for t in topics)
+    key = (
+        dialogue
+        or _observed(_ACTION, facts, tags)
+        or any(observed_topic(clip.event, t) for t in topics)
+    )
     reason = "" if key else _idle_reason(facts, tags)
     travel = not key and bool(_TRAVEL.search(facts)) and tags <= _TRAVEL_TAGS
     frames = (framing.end_us - framing.start_us) * fps // 1_000_000

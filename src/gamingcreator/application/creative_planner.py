@@ -32,6 +32,7 @@ from gamingcreator.application.material_scoring import (
 )
 from gamingcreator.application.showcase_topics import (
     FACTS_ONLY_PLAN_IDS,
+    asserted_clause,
     showcase_coverage,
     visual_topic_count,
 )
@@ -167,14 +168,14 @@ def _plan_topic_details(
         ]
         return notes, {"topicCoverage": coverage, "topicCoverageBasis": "source-matched"}
     fields = highlight_coverage(highlight, segments) if highlight is not None else {}
-    text = " ".join(
-        " ".join([segment["scriptDraft"], *(use["topic"] for use in segment.get("topicUses", []))])
+    text = "；".join(
+        "；".join([segment["scriptDraft"], *(use["topic"] for use in segment.get("topicUses", []))])
         for segment in segments
     ).casefold()
     return [
         f"主题未在画面摘要中找到：{topic}（可在旁白或字幕里讲，或补充画面）"
         for topic in brief.mandatory_topics
-        if topic.casefold() not in text
+        if not asserted_clause(text, topic)
     ], fields
 
 

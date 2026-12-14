@@ -5,6 +5,8 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from gamingcreator.application.observation_assertions import clauses, denied
+
 if TYPE_CHECKING:
     from gamingcreator.application.creative_planner import CreationClip
     from gamingcreator.application.storage import StoredTimeline
@@ -26,16 +28,67 @@ def _normalize(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold()
 
 
-def topic_matches(text: str, topic: str) -> bool:
+def _topic_pattern(topic: str) -> str:
     wanted = _normalize(topic).strip()
-    source = _normalize(text)
     if re.fullmatch(r"[a-z0-9]+", wanted):
-        return re.search(rf"(?<![a-z0-9]){re.escape(wanted)}(?![a-z0-9])", source) is not None
-    return bool(wanted and wanted in source)
+        return rf"(?<![a-z0-9]){re.escape(wanted)}(?![a-z0-9])"
+    return re.escape(wanted)
+
+
+def topic_matches(text: str, topic: str) -> bool:
+    """Literal mention, including denials. Still used for stale claims."""
+    pattern = _topic_pattern(topic)
+    return bool(pattern and re.search(pattern, _normalize(text)))
+
+
+def asserted_clause(text: str, topic: str) -> str:
+    """First affirmative phrase; callers persist the original unmodified observation."""
+    pattern = _topic_pattern(topic)
+    if pattern:
+        for part in clauses(text):
+            source = _normalize(part)
+            if any(not denied(source, *hit.span()) for hit in re.finditer(pattern, source)):
+                return part
+    return ""
+
+
+def observed_topic(event: "SemanticEvent", topic: str) -> bool:
+    """Tags may add information but cannot overrule a contrary observation."""
+    if any(topic_matches(fact, topic) for fact in event.observable_facts):
+        return any(asserted_clause(fact, topic) for fact in event.observable_facts)
+    return any(asserted_clause(tag, topic) for tag in event.mechanic_tags)
 
 
 def same_topic_label(text: str, topic: str) -> bool:
     return _normalize(text).strip() == _normalize(topic).strip()
+
+
+def supported_phrase(row: dict[str, Any], use: dict[str, Any]) -> str:
+    """Recheck old topic mappings when preparing new copy, never edit their receipt."""
+    topic, quote = use.get("topic"), use.get("observationQuote")
+    draft = row.get("scriptDraft", "")
+    if not isinstance(topic, str) or not isinstance(quote, str) or not isinstance(draft, str):
+        return ""
+    if use.get("evidenceKind") == "fact" and quote in draft:
+        return asserted_clause(quote, topic) if asserted_clause(draft, topic) else ""
+    if (
+        use.get("evidenceKind") == "tag"
+        and same_topic_label(quote, topic)
+        and not topic_matches(draft, topic)
+    ):
+        return quote
+    return ""
+
+
+def supported_step(row: dict[str, Any]) -> str:
+    """Only keep step labels backed by the original topic-to-observation mapping."""
+    if not row.get("guideStep"):
+        return ""
+    return "、".join(
+        use["topic"]
+        for use in row.get("topicUses", [])
+        if use.get("evidenceKind") == "fact" and supported_phrase(row, use)
+    )
 
 
 def retained_source_uses(row: dict[str, Any]) -> list[dict[str, Any]]:
@@ -55,7 +108,7 @@ def retained_source_topics(row: dict[str, Any]) -> list[str]:
 
 
 def mentions_gameplay(text: str) -> bool:
-    return any(marker in text for marker in _GAMEPLAY_MARKERS)
+    return any(asserted_clause(text, marker) for marker in _GAMEPLAY_MARKERS)
 
 
 def _evidence(clip: "CreationClip", topic: str, facts_only: bool) -> tuple[str, str] | None:
@@ -65,10 +118,10 @@ def _evidence(clip: "CreationClip", topic: str, facts_only: bool) -> tuple[str, 
 def _event_evidence(event: "SemanticEvent", topic: str, facts_only: bool) -> tuple[str, str] | None:
     if event.modality == "audio":
         return None
-    fact = next((text for text in event.observable_facts if topic_matches(text, topic)), None)
+    fact = next((text for text in event.observable_facts if asserted_clause(text, topic)), None)
     if fact is not None:
         return "fact", fact
-    if facts_only:
+    if facts_only or any(topic_matches(text, topic) for text in event.observable_facts):
         return None
     tag = next(
         (tag for tag in event.mechanic_tags if same_topic_label(tag, topic)),
@@ -139,7 +192,7 @@ def gameplay_opening(clip: "CreationClip") -> bool:
     event = clip.event
     if event.modality == "audio" or event.uncertainty:
         return False
-    return any(mentions_gameplay(text) for text in (*event.mechanic_tags, *event.observable_facts))
+    return any(observed_topic(event, marker) for marker in _GAMEPLAY_MARKERS)
 
 
 def visual_topic_count(clip: "CreationClip", topics: Sequence[str]) -> int:

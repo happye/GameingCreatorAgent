@@ -790,3 +790,125 @@ def test_ad_variants_keep_independent_positive_claims_and_recheck_old_rendered_e
     affirmative = material([["支持联机"], ["换装"], ["连招"]])
     ad = plan_creation(req, affirmative, 30)["plans"][0]
     assert ad["topicCoverage"][0]["status"] == "source-matched"
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "未见跳跃、战斗、击杀或联机",
+        "战斗和击杀都没有发生，联机也未开放",
+        "战斗、击杀与联机均为零次",
+        "暂无战斗、击杀、联机画面",
+        "预告片展示连杀，实际还没发生",
+        "仅预告双人联机，即将上线",
+        "联机将在下一版开放",
+        "尚未开放“联机”",
+    ],
+)
+def test_temporal_claims_and_coordinated_denials_are_not_observations(fact):
+    from gamingcreator.application.ad_cut import _supports
+    from gamingcreator.application.highlight_cut import _matches
+    from gamingcreator.application.live_cut import _signals
+    from gamingcreator.application.showcase_topics import asserted_clause
+
+    (clip,) = material([[fact]])
+    assert not _signals(clip, ("联机",), (), 30)[0].key
+    assert not _matches(clip)
+    assert not _supports(fact, "联机")
+    assert not asserted_clause(fact, "联机")
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "没有对话但出现战斗和击杀并支持联机",
+        "未见掉落。战斗取得 １０ 次击杀，支持联机",
+        "未开放联机，更新后实测双人联机；没有失败，随后击杀",
+        "击杀数０，随后击杀。联机暂不可用，重连后联机成功",
+    ],
+)
+def test_independent_positive_mentions_keep_complete_source_quote(fact):
+    from gamingcreator.application.ad_cut import _supports
+    from gamingcreator.application.highlight_cut import _matches
+    from gamingcreator.application.live_cut import _signals
+
+    (clip,) = material([[fact]])
+    assert _matches(clip).quote == fact
+    assert _supports(fact, "联机")
+    assert _signals(clip, (), (), 30)[0].key
+
+
+def test_denied_tags_never_improve_score_opening_or_topic_coverage():
+    from gamingcreator.application.material_scoring import score_materials
+    from gamingcreator.application.showcase_topics import gameplay_opening, topic_matches
+
+    denied, valid, ending = material([["没有释放技能"], ["角色奔跑"], ["结算画面"]])
+    tagged = replace(denied, event=replace(denied.event, mechanic_tags=("释放技能", "技能")))
+    assert not gameplay_opening(tagged)
+    assert topic_matches("未能释放技能", "技能")
+    clips = (tagged, valid, ending)
+    for mode in ("feature_showcase", "guide", "commentary", "campaign"):
+        request = brief(mode, topics=("技能",))
+        score = score_materials(request, clips)["run", "e0"]
+        assert score["parts"]["briefMatch"] == 0
+        report = plan_creation(request, clips, 30)
+        selected = report["plans"][0]
+        assert not any(s.get("topicUses") for s in selected["segments"])
+        assert all(s.get("role") != "活动主题：技能" for s in selected["segments"])
+        assert any("技能" in message for message in selected["advisories"])
+        for variant in report["plans"][1:]:
+            assert any("技能" in note for note in variant["advisories"])
+
+
+def test_new_copy_rechecks_legacy_denials_without_mutating_receipts():
+    from copy import deepcopy
+
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    fact = "未开放联机，更新后实测双人联机"
+    other = "未能释放技能"
+    row = {
+        "clipId": "clip",
+        "outputStartFrame": 0,
+        "scriptDraft": fact + "；" + other,
+        "guideStep": "技能、联机",
+        "topicUses": [
+            {"topic": topic, "evidenceKind": "fact", "observationQuote": quote}
+            for topic, quote in (("技能", other), ("联机", fact))
+        ],
+    }
+    original = deepcopy(row)
+    for kind, options in (
+        ("guide", {"evidenced_guide": True}),
+        ("commentary", {"evidenced_commentary": True}),
+        ("feature_showcase", {"prefer_showcase_topics": True}),
+    ):
+        req = brief(kind, 30, topics=("技能", "联机"))
+        script = build_narration_script(req, [row], 900, 30, **options)
+        assert "技能" not in script["text"] and "未开放" not in script["text"]
+        assert "联机" in script["text"]
+        if kind == "commentary":
+            assert script["lines"][0]["observationQuote"] == fact
+        metadata = {"game": req.game, "contentType": kind, "mandatoryTopics": ["技能", "联机"]}
+        if kind == "feature_showcase":
+            options = {"evidenced_showcase": True}
+        copy = draft_copy(metadata, [row], 30, **options)
+        assert "联机" in copy["tags"] and "技能" not in copy["tags"]
+        assert row == original
+
+
+def test_campaign_narration_and_copy_prefer_affirmed_topics_not_requested_denials():
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    req = brief("campaign", 20, ("联机", "攀爬"))
+    clips = material([["战斗、击杀与联机均为零次"], ["更新后实测攀爬"], ["片尾"]])
+    selected = plan_creation(req, clips, 30)["plans"][0]
+    rows = [dict(row, clipId=row["eventId"]) for row in selected["segments"]]
+    assert "活动主题：攀爬" in [row["role"] for row in rows]
+    script = build_narration_script(req, rows, 600, 30)
+    assert "攀爬" in script["text"] and "联机" not in script["text"]
+    metadata = {"game": req.game, "contentType": "campaign", "mandatoryTopics": ["联机", "攀爬"]}
+    denied = next(row for row in rows if row["eventId"] == "e0")
+    denied["role"] = "活动主题：联机"
+    copy = draft_copy(metadata, rows, 30)
+    assert "攀爬" in copy["tags"] and "联机" not in str(copy)

@@ -9,9 +9,10 @@ from typing import Any
 from gamingcreator.application.ad_cut import AD_ACTIONS, retained_ad_topics
 from gamingcreator.application.creation_modes import MODE_LABELS, commentary_role
 from gamingcreator.application.showcase_topics import (
+    asserted_clause,
     retained_source_topics,
-    same_topic_label,
-    topic_matches,
+    supported_phrase,
+    supported_step,
 )
 from gamingcreator.domain.publication import user_input_message as user_input_message  # noqa: F401
 from gamingcreator.domain.publication import validate_metadata
@@ -243,17 +244,43 @@ def _showcase_topics(rows: list[Any], requested: list[str]) -> list[str]:
             topic, quote = use.get("topic"), use.get("observationQuote")
             if topic not in requested or topic in found or not isinstance(quote, str):
                 continue
-            if (use.get("evidenceKind") == "tag" and same_topic_label(quote, topic)) or (
-                use.get("evidenceKind") == "fact"
-                and quote in row.get("scriptDraft", "")
-                and topic_matches(quote, topic)
-            ):
+            if supported_phrase(row, use):
                 found.append(topic)
     return found
 
 
 def _commentary_topics(row: dict[str, Any]) -> list[str]:
-    return [use["topic"] for use in row.get("topicUses", []) if use.get("evidenceKind") == "fact"]
+    return [
+        use["topic"]
+        for use in row.get("topicUses", [])
+        if use.get("evidenceKind") == "fact" and supported_phrase(row, use)
+    ]
+
+
+def _publication_topics(
+    brief: dict[str, Any], segments: list[Any], evidenced_showcase: bool, evidenced_guide: bool
+) -> list[str]:
+    topics = [t for t in (_clean(x, 50).strip() for x in brief.get("mandatoryTopics") or []) if t]
+    if brief.get("contentType") == "campaign":
+        topics = [
+            topic
+            for topic in topics
+            if any(
+                isinstance(row, dict) and asserted_clause(row.get("scriptDraft") or "", topic)
+                for row in segments
+            )
+        ]
+    if evidenced_showcase:
+        topics = _showcase_topics(segments, topics)
+    if evidenced_guide:
+        topics = list(
+            dict.fromkeys(
+                _clean(step, 50).strip()
+                for row in segments
+                if isinstance(row, dict) and (step := supported_step(row))
+            )
+        )
+    return topics
 
 
 def draft_copy(
@@ -276,17 +303,7 @@ def draft_copy(
     """
     game = _clean(brief["game"], 100).strip()
     label = MODE_LABELS.get(brief["contentType"], brief["contentType"])
-    topics = [t for t in (_clean(x, 50).strip() for x in brief.get("mandatoryTopics") or []) if t]
-    if evidenced_showcase:
-        topics = _showcase_topics(segments, topics)
-    if evidenced_guide:
-        topics = list(
-            dict.fromkeys(
-                _clean(row["guideStep"], 50).strip()
-                for row in segments
-                if isinstance(row, dict) and row.get("guideStep")
-            )
-        )
+    topics = _publication_topics(brief, segments, evidenced_showcase, evidenced_guide)
     is_ad = brief.get("contentType") == "ad"
     source_bound = evidenced_highlight or is_ad
     evidenced_scenes = evidenced_commentary or source_bound
@@ -323,6 +340,9 @@ def draft_copy(
         role = _clean(row.get("role"), 40).strip()
         fact = _clean(row.get("scriptDraft"), 400).split("；")[0].strip().rstrip("。")[:40]
         name = role if role and role != "镜头" else fact
+        if brief.get("contentType") == "campaign" and role.startswith("活动主题："):
+            if not asserted_clause(row.get("scriptDraft") or "", role.removeprefix("活动主题：")):
+                name = "活动片段"
         stamp = _timestamp(elapsed) + " " if fps else ""
         if sequential_plan == "guide-steps":
             name = f"第{index + 1}步"
@@ -331,7 +351,7 @@ def draft_copy(
         elif sequential_plan == "commentary-segments":
             name = commentary_role(index, len(segments))
         if evidenced_guide:
-            topic = _clean(row.get("guideStep"), 100).strip()
+            topic = _clean(supported_step(row), 100).strip()
             name = f"第{len(chapters) + 1}步 {topic}" if topic else ""
         if evidenced_scenes:
             name = _clean("、".join(scene_topics(row)), 60).strip()

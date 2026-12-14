@@ -7,8 +7,10 @@ from typing import Any
 from gamingcreator.application.ad_cut import AD_ACTIONS, retained_ad_uses
 from gamingcreator.application.knowledge import query_words
 from gamingcreator.application.showcase_topics import (
+    asserted_clause,
     mentions_gameplay,
-    same_topic_label,
+    supported_phrase,
+    supported_step,
     topic_matches,
 )
 from gamingcreator.domain.creation import CreativeBrief
@@ -91,10 +93,10 @@ def _showcase_sentence(clip: dict[str, Any], topic: str) -> str:
     for use in clip.get("topicUses", []):
         if use.get("topic") != topic:
             continue
-        quote = use.get("observationQuote")
-        if not isinstance(quote, str):
+        quote = supported_phrase(clip, use)
+        if not quote:
             continue
-        if use["evidenceKind"] == "tag" and same_topic_label(quote, topic):
+        if use["evidenceKind"] == "tag":
             clauses = re.split(r"[，,；;。！？!?\n]", clip["scriptDraft"])
             detail = next(
                 (text for part in clauses if mentions_gameplay(text := _sentence(part))), ""
@@ -104,12 +106,6 @@ def _showcase_sentence(clip: dict[str, Any], topic: str) -> str:
                 if detail and not topic_matches(detail, topic)
                 else detail or quote
             )
-        if (
-            use["evidenceKind"] != "fact"
-            or quote not in clip["scriptDraft"]
-            or not topic_matches(quote, topic)
-        ):
-            continue
         title = next(
             (label for label in re.findall(r"“([^”]+)”", quote) if topic_matches(label, topic)),
             "",
@@ -142,9 +138,9 @@ def _showcase_lines(
 def _guide_lines(clips: list[dict[str, Any]], room: int) -> list[tuple[dict[str, Any], str]]:
     chosen: list[tuple[dict[str, Any], str]] = []
     for clip in clips:
-        if not clip.get("guideStep"):
+        if not (step := supported_step(clip)):
             continue
-        label = f"第{len(chosen) + 1}步，{clip['guideStep']}"
+        label = f"第{len(chosen) + 1}步，{step}"
         if len(label) + 1 > room:
             break
         chosen.append((clip, label))
@@ -168,29 +164,21 @@ def _commentary_lines(
                 or not isinstance(topic, str)
                 or not quote
                 or quote not in clip.get("scriptDraft", "")
-                or not topic_matches(quote, topic)
+                or not (part := supported_phrase(clip, use))
             ):
                 continue
             if concise:
                 phrase = next(
                     (
                         name
-                        for name in re.findall(r"“([^”]+)”", quote)
+                        for name in re.findall(r"“([^”]+)”", part)
                         if len(name) <= MAX_CLIP_CHARS and topic_matches(name, topic)
                     ),
                     topic,
                 )
             else:
-                phrase = next(
-                    (
-                        text
-                        for part in re.split(r"[，,；;]", quote)
-                        if topic_matches(
-                            text := _sentence(part.replace("“", "").replace("”", "")), topic
-                        )
-                    ),
-                    topic,
-                )
+                text = _sentence(part.replace("“", "").replace("”", ""))
+                phrase = text if topic_matches(text, topic) else topic
             next_phrases = list(dict.fromkeys([*phrases, phrase]))
             if len("，".join(next_phrases)) + len("最后看。") <= room:
                 phrases = next_phrases
@@ -206,6 +194,37 @@ def _commentary_lines(
             chosen.append((evidence, sentence))
             room -= len(sentence) + len("最后看。")
     return chosen
+
+
+def _campaign_candidates(
+    clips: list[dict[str, Any]], topics: tuple[str, ...]
+) -> list[tuple[dict[str, Any], str]]:
+    """Prefer actual affirmative descriptions, not a requested-but-unseen activity."""
+    result: list[tuple[dict[str, Any], str]] = []
+    used: set[str] = set()
+    for clip in clips:
+        for topic in topics:
+            if topic in used:
+                continue
+            part = asserted_clause(clip.get("scriptDraft") or "", topic)
+            if part and (sentence := _sentence(part)):
+                result.append((clip, sentence))
+                used.add(topic)
+                break
+    return result
+
+
+def _template_candidates(
+    brief: CreativeBrief, clips: list[dict[str, Any]]
+) -> list[tuple[dict[str, Any], str]]:
+    if brief.content_type == "campaign" and brief.mandatory_topics:
+        return _campaign_candidates(clips, brief.mandatory_topics)
+    candidates: list[tuple[dict[str, Any], str]] = []
+    for clip in clips:
+        sentence = _sentence(clip.get("scriptDraft"))
+        if sentence and (not candidates or candidates[-1][1] != sentence):
+            candidates.append((clip, sentence))
+    return candidates
 
 
 def build_narration_script(
@@ -247,12 +266,11 @@ def build_narration_script(
         if prefer_showcase_topics
         else []
     )
-    candidates: list[tuple[dict[str, Any], str]] = []
-    if not theme_lines and not evidenced_guide and not evidenced_story:
-        for clip in clips:
-            sentence = _sentence(clip.get("scriptDraft"))
-            if sentence and (not candidates or candidates[-1][1] != sentence):
-                candidates.append((clip, sentence))
+    candidates = (
+        []
+        if theme_lines or evidenced_guide or evidenced_story
+        else _template_candidates(brief, clips)
+    )
     # Guide steps are numbered by their position in this draft, so edits never leave gaps.
     steps = brief.content_type == "guide"
 

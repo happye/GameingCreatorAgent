@@ -1,14 +1,14 @@
 """Offline ad trials with source-bound selling points and editable calls to action."""
 
 import re
-import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from gamingcreator.application.creation_modes import StructureAllocation
-from gamingcreator.application.observation_assertions import denied
+from gamingcreator.application.observation_assertions import clauses
 from gamingcreator.application.showcase_topics import (
+    asserted_clause,
     gameplay_opening,
     retained_source_topics,
     retained_source_uses,
@@ -20,14 +20,15 @@ if TYPE_CHECKING:
     from gamingcreator.application.creation_modes import Score
     from gamingcreator.application.creative_planner import CreationClip
 
-AD_ACTIONS = {
-    "ad-evidence-hook": "现在就来体验",
-    "ad-evidence-demo": "打开游戏，试试这些玩法",
-}
 _UNCERTAIN = re.compile(
     r"未|无法|不确定|可能|疑似|没有|并非|不是|或|不(?:支持|可用|提供|具备|开放|允许|包含)|"
     r"(?:已|暂时?)?(?:禁用|下线|关闭)|尚无|暂无"
 )
+
+AD_ACTIONS = {
+    "ad-evidence-hook": "现在就来体验",
+    "ad-evidence-demo": "打开游戏，试试这些玩法",
+}
 
 
 @dataclass(slots=True)
@@ -47,20 +48,9 @@ def _frames(clip: "CreationClip", fps: int) -> int:
 
 def _supports(fact: str, topic: str) -> bool:
     """Require positive mentions in their own clauses; preserve the verbatim fact."""
-    key = unicodedata.normalize("NFKC", topic).strip().casefold()
-    if not key:
-        return False
-    found = False
-    for part in re.split(r"[，,；;。！？!?\n]", fact):
-        if not topic_matches(part, key):
-            continue
-        text = unicodedata.normalize("NFKC", part).casefold()
-        if _UNCERTAIN.search(text) or any(
-            denied(text, *hit.span()) for hit in re.finditer(re.escape(key), text)
-        ):
-            return False
-        found = True
-    return found
+    return any(
+        not _UNCERTAIN.search(part) and asserted_clause(part, topic) for part in clauses(fact)
+    )
 
 
 def retained_ad_uses(row: dict[str, Any]) -> list[dict[str, Any]]:

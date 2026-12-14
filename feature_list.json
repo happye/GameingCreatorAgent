@@ -1393,6 +1393,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 否定、预告或未来描述不再由同名标签恢复为玩法证据，保留原始引文。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Showcase publication drafts use current edit order and only retained topic evidence for source-matched plans. Verified 420→300 frames and title, description and tags in actual ZIP. Cross-game human assessment remains pending. docs/exec-plans/studio-feature-connection.md#showcase-current",
                 "2026-11-01: feature showcase mode (richest-description opening hook, ordered showcase, closing) real instance demo-phase0 -> 10-shot MP4 373 frames -> cover/text -> Bilibili package, all configured checks pass (.cache/content-modes-e2e.json); hook chosen by description detail, not visual understanding",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
@@ -1412,6 +1413,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
                 "2026-11-01: campaign mode (opening, mandatory-topic clips in topic order, highlights, closing; missing topic stays a gap) real instance with topic 贝多芬 -> MP4 390 frames -> Bilibili package passing configured checks; activity rule parsing (P020) not done",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
@@ -1430,6 +1432,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 按肯定观察生成步骤，草稿重新核对旧版映射。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 顺序攻略删镜、调序后现场重编步骤，按成片起帧生成章节；原始证据与手稿保留。docs/exec-plans/studio-feature-connection.md#guide-order",
                 "2026-11-01: guide mode (evenly spaced numbered steps, spoken step numbers follow current order) real instance -> MP4 372 frames -> Bilibili package passing configured checks; real guide correctness not human-reviewed",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
@@ -1449,6 +1452,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 口播取肯定分句，证据仍保留完整原文。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 解说稿驱动成片与分段修改的本机路径已交付；继 11/20 实拍和 P025、026、054 复核，补齐顺序解说调序、变速和章节回读。docs/exec-plans/studio-feature-connection.md#commentary-order",
                 "2026-11-01: commentary mode template (ordered ~3s segments, opening/commentary/ending roles, closing line) real demo-phase0 instance -> 315-frame MP4 -> Bilibili package passing configured checks (.cache/content-modes-e2e-r3.json)",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
@@ -1468,6 +1472,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 区分明确否定、肯定事实和独立转写，恢复实况镜号及逐镜章节。docs/exec-plans/studio-feature-connection.md#live-denials",
                 "2026-11-01: live-cut mode template (ordered ~1.5s segments, best-scored clip near each slot) real instance -> 445-frame MP4 -> Bilibili package passing configured checks",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
@@ -1486,6 +1491,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 预告不算高光，保留随后发生的同名事件。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 明确否定、零次和失败不作高光依据，保持正例与原始引文；F06 实导复验。docs/exec-plans/studio-feature-connection.md#highlight-denials",
                 "2026-11-01: highlight mode template (top-scored clips in recording order, best last as climax) real instance -> 445-frame MP4 -> Bilibili package; scores are description proxies, not visual understanding",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
@@ -1504,6 +1510,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
                 "2026-11-01: ad/UA mode template (hook, up to three selling points preferring mandatory topics, call to action) real instance -> 270-frame MP4 -> Bilibili package; ad performance unknown",
                 "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",

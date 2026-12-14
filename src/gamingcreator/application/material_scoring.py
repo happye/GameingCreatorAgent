@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any
 
+from gamingcreator.application.showcase_topics import observed_topic
 from gamingcreator.domain.creation import CreativeBrief
 
 if TYPE_CHECKING:
@@ -44,10 +45,6 @@ class VisualSample:
     luma_spread: int
 
 
-def _text(clip: "CreationClip") -> str:
-    return " ".join(clip.event.observable_facts + clip.event.mechanic_tags).casefold()
-
-
 def score_materials(
     brief: CreativeBrief,
     clips: Sequence["CreationClip"],
@@ -63,7 +60,7 @@ def score_materials(
         parts: dict[str, Fraction | None] = {name: None for name in WEIGHTS}
         if topics:
             parts["briefMatch"] = Fraction(
-                sum(topic in _text(clip) for topic in topics), len(topics)
+                sum(observed_topic(event, topic) for topic in topics), len(topics)
             )
         parts["gameplayClarity"] = min(
             Fraction(1), Fraction(len(event.observable_facts) + len(event.mechanic_tags), 3)
@@ -153,7 +150,7 @@ def advisories(
     if len({c.asset.sha256 for c in clips}) == 1 and len(clips) > 1:
         notes.append("单一来源：全部片段来自同一段录像，画面可能单调；可多选不同录像。")
     for topic in brief.mandatory_topics:
-        hits = sum(topic.casefold() in _text(c) for c in clips)
+        hits = sum(observed_topic(c.event, topic) for c in clips)
         if hits == 1:
             notes.append(f"主题“{topic}”只有1个片段，无法换镜头；可补充相关录像。")
     return notes

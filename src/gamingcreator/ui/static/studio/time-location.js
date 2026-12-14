@@ -56,19 +56,31 @@ export function looksTimed(text) {
     return /^(?:第?\d+(?:[:：分]|\.\d+秒|\d*秒(?:$|到|至|[-–—]))|片头|片尾|开头|结尾|最后一次|首次|第一次|末次)|(?:前|后)(?:的)?\d+(?:\.\d+)?秒$/.test(text.trim());
 }
 
-// A negative observation is not evidence for the action it explicitly rules out.
+// Match an affirmative occurrence, not just the first mention. Keep the original
+// observation for review; a fallback tag cannot override contrary facts.
+const contrast = /[，,；;。！？!?\n]|但是?|然而|不过|随后|接着|而后|却/;
+const negative = /没|未(?!来)|无法|不(?!断|停|时)|并非|无(?!敌|限|效操作|清晰游戏内容)|看不到|可能|疑似|似乎|预告|即将|将于|将在|计划|未来|敬请期待|(?:^|\D)[零0]\s*(?:次|个)\s*$/;
+const deniedAfter = /^\s*["”」』']?\s*(?:(?:数(?:量)?|次数|画面|功能|模式|操作|释放|特效)\s*)?(?:(?:[、和与或及][^、和与或及]{1,8}){1,6}[均都皆])?(?:也|都|均|皆|并|还|尚|暂时?|目前|已)*\s*(?:失败|未|没有|不存在|不可用|不可见|不支持|禁用|下线|关闭|预告|即将|将在|将于|预计|计划|未来|敬请期待|[:=]?\s*(?:为|是)?\s*[零0](?!\d))/;
 export function supportedFact(event, term) {
-    const target = term.toLowerCase();
+    const target = term.normalize("NFKC").trim().toLowerCase();
+    if (!target) return null;
     const facts = event.displayFacts || event.observableFacts || [];
-    for (const line of facts) {
-        for (const clause of line.toLowerCase().split(/[，。！？；,;!?]/)) {
-            const index = clause.indexOf(target);
-            if (index < 0) continue;
-            if (/(?:没有|并未|未见|未出现|未显示|未发现|未观察到|未能|无法确认|看不到|尚未|并无|未(?!来)|无(?!限|敌)|不(?!断|停|时))[^，。]{0,10}$/.test(clause.slice(0, index))
-                || /^(?:并未|未发生|未出现|不存在|不可见|没有出现)/.test(clause.slice(index + target.length))) return null;
+    let mentioned = false;
+    for (const group of [facts, event.mechanicTags || []]) {
+        for (const line of group) {
+            for (const clause of line.normalize("NFKC").toLowerCase().split(contrast)) {
+                for (let i = clause.indexOf(target); i >= 0; i = clause.indexOf(target, i + target.length)) {
+                    const end = i + target.length;
+                    if (/^[a-z0-9]+$/.test(target) && /[a-z0-9]/.test((clause[i - 1] || "") + (clause[end] || ""))) continue;
+                    mentioned = true;
+                    if (!negative.test(clause.slice(Math.max(0, i - 24), i))
+                        && !deniedAfter.test(clause.slice(end, end + 32))) return line;
+                }
+            }
         }
+        if (mentioned) return null;
     }
-    return [...facts, ...(event.mechanicTags || [])].find(line => line.toLowerCase().includes(target));
+    return null;
 }
 
 function anchors(view, spec) {

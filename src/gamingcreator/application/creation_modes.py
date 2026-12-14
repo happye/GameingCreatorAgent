@@ -5,7 +5,11 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from gamingcreator.application.showcase_topics import gameplay_opening, reserve_topics
+from gamingcreator.application.showcase_topics import (
+    gameplay_opening,
+    observed_topic,
+    reserve_topics,
+)
 from gamingcreator.domain.creation import CreativeBrief
 
 if TYPE_CHECKING:
@@ -203,9 +207,7 @@ def mode_structure(
                 (
                     clip
                     for clip in eligible
-                    if clip not in used
-                    and topic.casefold()
-                    in " ".join(clip.event.observable_facts + clip.event.mechanic_tags).casefold()
+                    if clip not in used and observed_topic(clip.event, topic)
                 ),
                 None,
             )
@@ -252,9 +254,7 @@ def mode_structure(
             clip
             for topic in brief.mandatory_topics
             for clip in eligible
-            if clip is not hook
-            and topic.casefold()
-            in " ".join(clip.event.observable_facts + clip.event.mechanic_tags).casefold()
+            if clip is not hook and observed_topic(clip.event, topic)
         ]
         selling: list[CreationClip] = []
         for clip in topic_clips:
