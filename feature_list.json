@@ -874,8 +874,9 @@
             "group": "C",
             "name": "素材缺口发现",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14 · 待选方案可见提醒，采用后按完整缺口主题打开关键词搜索并返回；含中文括号、已折叠素材箱与细节模式见 docs/exec-plans/studio-feature-connection.md#material-gaps。",
                 "2026-11-01: non-blocking plan advisories (too few clips, insufficient total footage, short output, single source, single-clip topic, unknown dimensions) with suggestions alongside existing blocking gaps; real demo-phase0 single-source advisory correct"
             ],
             "quality_status": "not_separately_assessed",

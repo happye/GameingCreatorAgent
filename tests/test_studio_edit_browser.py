@@ -102,6 +102,41 @@ def test_proposal_comparison_only_lists_real_changes(service):  # noqa: F811
             browser.close()
 
 
+def test_saved_and_legacy_gap_topics_preserve_parentheses(service):  # noqa: F811
+    from test_inspection_http import workspace
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(service.repository) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.goto(base + "/studio")
+            topics = page.evaluate("""async () => {
+                const {gapTopics} = await import('/assets/studio/edit.js');
+                const title = '转场（含对白）';
+                const exact = '镜头（请预览核对或补充镜头）';
+                return gapTopics({
+                    topicCoverage: [
+                        {topic:title, status:'missing'},
+                        {topic:'主城：复活（夜）', status:'available'},
+                        {topic:'命中', status:'source-matched'},
+                    ],
+                    gaps:['缺少主题映射：' + title + '（请预览核对或补充镜头）'],
+                    advisories:['主题缺少已保存文字证据：' + exact,
+                        '主题未在画面摘要中找到：旧主题（说明）（可在旁白或字幕里讲，或补充画面）',
+                        '时长不足：10秒'],
+                }, [title, exact]);
+            }""")
+            assert topics == [
+                "转场（含对白）",
+                "主城：复活（夜）",
+                "镜头（请预览核对或补充镜头）",
+                "旧主题（说明）",
+            ]
+        finally:
+            browser.close()
+
+
 def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
     playwright = pytest.importorskip("playwright.sync_api")
     import gamingcreator.ui.creation_jobs as implementation
@@ -158,7 +193,10 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                 "mode": "feature_showcase",
                 "ready": True,
                 "gaps": [],
-                "advisories": ["主题缺少已保存文字证据：Boss战"],
+                "advisories": [
+                    "主题未在画面摘要中找到：转场（含对白）（可在旁白或字幕里讲，或补充画面）",
+                    "主题缺少已保存文字证据：转场（含对白）",
+                ],
                 "scriptStatus": "draft",
                 "segments": [
                     {**segment, "startUs": 0, "endUs": 2_000_000},
@@ -263,6 +301,11 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             first_plan_job_id = first.value.json()["jobId"]
             proposal = page.get_by_label("待选方案", exact=True)
             playwright.expect(proposal).to_contain_text("测试录像")
+            advice = proposal.locator(".proposal-advice")
+            advice.locator("summary").click()
+            playwright.expect(advice).to_contain_text("转场（含对白）")
+            playwright.expect(advice.locator("button")).to_have_count(0)
+            advice.locator("summary").click()
             score = proposal.locator(".candidate-score").first
             score.locator("summary").click()
             playwright.expect(score).to_contain_text("画面亮度对比分 0.00")
@@ -400,14 +443,20 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                 "aria-selected", "true"
             )
             page.get_by_role("tab", name="剪辑").click()
+            # A previous detail check must not hide the incoming topic search.
+            page.get_by_role("tab", name="素材", exact=True).click()
+            page.get_by_label("搜索方式", exact=True).select_option("detail")
+            page.get_by_role("tab", name="剪辑", exact=True).click()
             # P024: a missing topic offers a one-click search in the Assets workspace.
-            gap = page.get_by_role("button", name="在素材里找「Boss战」")
+            gap = page.get_by_role("button", name="在素材里找「转场（含对白）」", exact=True)
+            playwright.expect(gap).to_have_count(1)
             origin_plan = gap.locator("xpath=ancestor::article[1]").get_attribute("data-plan-id")
             gap.click()
             playwright.expect(page.get_by_role("tab", name="素材")).to_have_attribute(
                 "aria-selected", "true"
             )
-            playwright.expect(page.get_by_label("搜索片段")).to_have_value("Boss战")
+            playwright.expect(page.get_by_label("搜索方式", exact=True)).to_have_value("literal")
+            playwright.expect(page.get_by_label("搜索片段")).to_have_value("转场（含对白）")
             playwright.expect(page.get_by_label("搜索范围")).to_have_value("plan")
             # Work lists use Chinese states and mark the newest finished item.
             playwright.expect(

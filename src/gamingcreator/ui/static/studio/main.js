@@ -134,7 +134,7 @@ function App() {
         return () => window.removeEventListener("beforeunload", warn);
     }, []);
     const findMaterial = useCallback((text, target) => {
-        if (target.browseCandidates) setLayout(old => ({...old, bin: true}));
+        setLayout(old => old.bin ? old : {...old, bin: true});
         setGapPick(null); setSearchSeed({text, target, at: Date.now()}); setWorkspace("assets");
     }, []);
     const [layout, setLayout] = useState({bin: prefs.bin !== false, insp: prefs.insp !== false});

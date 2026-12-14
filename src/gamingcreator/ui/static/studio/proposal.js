@@ -111,6 +111,10 @@ export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, on
         </li>`)}</ol>
         ${rows.length > limit && html`<button type="button" class="btn ghost" onClick=${() => setLimit(limit + 4)}>显示后 4 段</button>`}
         ${(plan.gaps || []).length > 0 && html`<p class="note">${plan.gaps.join("；")}</p>`}
+        ${plan.advisories?.length > 0 && html`<details class="proposal-advice">
+            <summary>选用前提醒（${plan.advisories.length}）</summary>
+            <ul class="facts">${plan.advisories.map(note => html`<li>${note}</li>`)}</ul>
+        </details>`}
         <button type="button" class="btn" disabled=${disabled || !plan.ready} onClick=${onAdopt}>选用并打开剪辑</button>
     </article>`;
 }

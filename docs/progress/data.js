@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 20,
-   "partial": 35
+   "delivered": 21,
+   "partial": 34
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 18,
-   "delivered": 4
+   "partial": 17,
+   "delivered": 5
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -756,17 +756,18 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-14 · 待选方案可见提醒，采用后按完整缺口主题打开关键词搜索并返回；含中文括号、已折叠素材箱与细节模式见 docs/exec-plans/studio-feature-connection.md#material-gaps。",
     "2026-11-01: non-blocking plan advisories (too few clips, insufficient total footage, short output, single source, single-clip topic, unknown dimensions) with suggestions alongside existing blocking gaps; real demo-phase0 single-source advisory correct"
    ],
-   "done": "Studio 从主题缺口搜索并带回原镜头。可另存版本纳入同项目新录像，再确认替换。漫画群星 1V1 与跨录像带回代号 Atom 均已实拍验证",
+   "done": "待选先看提醒，采用后按完整缺口主题打开素材箱并带回。已有漫画群星 1V1 和跨录像带回代号 Atom 实拍验证",
    "todo": "跨措辞匹配和补回素材的创作质量待人评",
-   "updated": "2026-12-03",
+   "updated": "2026-12-14",
    "sprints": [
     "sprint-material-scoring"
    ]
@@ -3015,7 +3016,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项。",
+  "按用户要求依次推进 B 至 G。B 组 P015 与 J2 仍待独立人评，入口 Studio → 更多 → 视频检索验收单或[离线版](src/gamingcreator/ui/static/video-retrieval-acceptance.html)。C 组 P019 修复本机时长解析和平台排除；P020 活动备忘与旧条款可重开；P021–022 七类单案、对照、显式开场已核；P023 可核对原候选评分及未知项，P024 支持按完整主题查缺口。",
   "素材页可查原句和校对稿，按句回放、入篮、直接剪辑，采用字幕后重开并导出 SRT。绝对时间、片头片尾、事件和语音前后定位均已实拍回看。可跨录像入篮、刷新并剪辑，缺口明确提示。日常十槽支持漏检记录和分项耗时下载。原片标注可切换查询、区分未登记输入和已登记区间。正式候选评审可恢复半填草稿、跳过已填齐项，复核仍需本人勾选。时间参考按项目和原片时钟保存，切版重算。历史向量缓存无权限时单独重建，原片候选原序不变。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 受限三镜试剪已导出。P054 按稿选片实拍已验。P055 保护可随子版本继承，待任意段锁定和局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

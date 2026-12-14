@@ -366,7 +366,10 @@ export function ClipSearch({project, runs, runId, basket, onShow, onShowTranscri
             setMode("literal"); setQuery("");
             setScope(seed.target.run ? "current" : planRuns?.length ? "plan" : "all");
         }
-        else if (seed?.text) { setQuery(seed.text); setScope(planRuns?.length ? "plan" : "all"); }
+        else if (seed?.text) {
+            setMode("literal"); setQuery(seed.text);
+            setScope(planRuns?.length ? "plan" : "all");
+        }
         else setScope(value => value === "plan" ? "current" : value);
     }, [seed?.at]);
     const scopedRuns = useMemo(() => scope === "all" ? recordingRuns(runs, runId)

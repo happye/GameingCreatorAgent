@@ -27,7 +27,7 @@ export const CAPABILITIES = [
     {id: "P014", stage: "理解与检索", name: "一句话找片段", summary: "关键词或一句话，在当前或全部录像里混合检索。切换到时间定位，按原片时间、片头片尾或事件前后找片。", status: "delivered", go: {ws: "assets", search: "sentence", focus: "[aria-label='搜索片段']"}},
     {id: "P017", stage: "理解与检索", name: "细节条件核对", summary: "按人物、持有物、动作前后关系核对已存证据。", status: "delivered", go: {ws: "assets", search: "detail", focus: "[aria-label='搜索方式']"}},
     {id: "P016", stage: "理解与检索", name: "多帧动作与证据", summary: "回放动作前后，逐帧对照语音和画面文字。", status: "delivered", go: {ws: "assets", panel: "insp", focus: ".action-review > summary", fallback: ".analysis-interval"}, needs: "请在时间轴点选有采样帧的分析片段。"},
-    {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "partial", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
+    {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "delivered", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
     {id: "P018", stage: "理解与检索", name: "游戏知识库", summary: "导入 Wiki、补丁说明、截图或 PDF，按版本核对策划和旁白引用。", status: "delivered", go: {ws: "assets", focus: ".asset-knowledge [aria-label=知识库游戏名]"}, needs: "在素材页确认游戏名称即可管理资料"},
     {id: "C-STAT", stage: "理解与检索", name: "静态画面观察", summary: "导入本机观察包、核对选段证据，勾选特征在当前分析的一个或全部集合里找相似帧。可给单帧报价、授权发送或在本机恢复。", status: "delivered", go: {ws: "assets", panel: "insp", focus: ".saved-observations summary"}, also: {cli: "gamingcreator prepare-static-observation-generation"}, plan: "UI-C2"},
     {id: "P054", stage: "创作规划", name: "按稿找画面", summary: "导入定稿，按实测本机旁白时长逐句选片，缺画面可单独补找。", status: "partial", go: {ws: "edit", focus: "#script-first"}},

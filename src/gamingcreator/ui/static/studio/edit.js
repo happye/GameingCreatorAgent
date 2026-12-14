@@ -537,7 +537,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
     }, [activeGap]);
     const findGap = (text, targetPlanId = planId) => {
         if (!planJob || !targetPlanId) return;
-        const base = editing.base?.planId === targetPlanId && editing.status === "ready" ? editing.base : null;
+        const base = matchesAdoptedEditor && editing.base?.planId === targetPlanId && editing.status === "ready" ? editing.base : null;
         onFindMaterial(text, {project, workId, id: base?.jobId || planJob.jobId, kind: base?.kind || "plan",
             planId: targetPlanId, clipId: base ? editing.selectedId || null : null,
             ready: planJob.plans.some(p => p.id === targetPlanId && p.ready),
@@ -852,7 +852,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
                 ${planJob && html`<div class="section-label">当前作品方案</div>`}
                 <${CampaignMemo} notes=${planJob?.campaignNotes} />
                 ${planJob && planJob.candidateCountReason ? html`<p class="note">${planJob.candidateCountReason}</p>` : null}
-                ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${text => findGap(text, p.id)}
+                ${planJob ? planJob.plans.map((p) => html`<${PlanCard} plan=${p} mandatoryTopics=${planJob.brief?.mandatoryTopics} fps=${fps} active=${p.id === planId} thumb=${thumb} onFind=${text => findGap(text, p.id)}
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
                     durationBlocked=${durationBlocked} onComplete=${() => completeDuration(p)}
                     durationMessage=${durationFeedback?.planId === p.id ? durationFeedback.text : ""}
@@ -1109,12 +1109,31 @@ function Brief({project, active, libraryGame, onAddMedia, runs, draft, update, b
 }
 
 // P024: a topic the footage lacks gets a one-click search in the Assets workspace.
-const gapTopics = (notes = []) => notes.map((g) => /^(?:主题(?:缺少|未在)[^：]*|缺少主题映射)：([^（]+)/.exec(g)?.[1]?.trim()).filter(Boolean);
+const gapExplanations = [
+    "（素材记录中未找到，请补充画面或在旁白说明）", "（素材中已有描述，本版未排入，请加镜头或延长时长）",
+    "（请预览核对或补充镜头）", "（可在旁白或字幕里讲，或补充画面）",
+];
+export function gapTopics(plan, mandatoryTopics = []) {
+    const missing = (plan.topicCoverage || []).filter(row => ["missing", "available"].includes(row.status))
+        .map(row => row.topic);
+    const topics = new Set(missing);
+    const saved = new Set([...mandatoryTopics, ...missing]);
+    for (const note of [...(plan.gaps || []), ...(plan.advisories || [])]) {
+        const raw = /^(?:主题(?:缺少|未在)[^：]*|缺少主题映射)：(.+)$/s.exec(note)?.[1].trim();
+        if (!raw) continue;
+        // Parentheses can be part of the topic. Only remove a known generated
+        // explanation, and never strip an exact topic in the saved brief.
+        const suffix = !saved.has(raw) && gapExplanations.find(text => raw.endsWith(text));
+        const topic = suffix ? raw.slice(0, -suffix.length).trim() : raw;
+        if (topic) topics.add(topic);
+    }
+    return [...topics];
+}
 const canCompleteDuration = (plan) => plan?.ready && plan.id.startsWith("dynamic-") && plan.actualFrames < plan.targetFrames;
 
-function PlanCard({plan, fps, active, thumb, recommended, onPick, onFind, onComplete, durationBlocked, durationMessage}) {
+function PlanCard({plan, mandatoryTopics, fps, active, thumb, recommended, onPick, onFind, onComplete, durationBlocked, durationMessage}) {
     const items = timeline(plan.segments || [], fps), groups = shots(items);
-    const topics = gapTopics([...(plan.gaps || []), ...(plan.advisories || [])]);
+    const topics = gapTopics(plan, mandatoryTopics);
     const total = items.length ? items.at(-1).outStartUs + items.at(-1).outDurUs : 0;
     const title = plan.title || plan.structure;
     const short = canCompleteDuration(plan);
