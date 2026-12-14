@@ -13,6 +13,8 @@ import zipfile
 import pytest
 from test_creation_jobs import service  # noqa: F401
 
+from gamingcreator.domain.platform_profile import validate_profile
+from gamingcreator.infrastructure.platform_preset_loader import load_platform_profiles
 from gamingcreator.ui.creation_jobs import CreationJobs
 from gamingcreator.ui.media import MediaResource
 from gamingcreator.ui.server import create_server
@@ -130,13 +132,10 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
                 return None
             return route.fulfill(json=copy_result)
         if path == "/api/creation/platform-profiles":
-            profile = {
-                "Platform": "bilibili",
-                "RuleVersion": "v1",
-                "UpdatedAt": "x",
-                "Fields": {"limits": {"titleMaxChars": 80}},
-            }
-            return route.fulfill(json={"profiles": [profile]})
+            if "tried_profiles" not in posted:
+                posted["tried_profiles"] = True
+                return route.fulfill(status=503, json={"message": "fixture failure"})
+            return route.fulfill(json={"profiles": load_platform_profiles()})
         if path == "/api/creation/publications":
             if posted.pop("reject_publication", False):
                 return route.fulfill(status=400, json={"message": "测试：保存暂时失败"})
@@ -223,6 +222,7 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             playwright.expect(title).to_have_value("游戏 · 目标")
             playwright.expect(page.get_by_label("方案活动备忘")).to_contain_text("先核对音乐授权")
             playwright.expect(page.get_by_label("活动要求核对")).to_contain_text("旧版条款须竖屏")
+            page.get_by_role("button", name="重新加载平台预设").click()
             # Packaging waits for saved copy.
             playwright.expect(page.get_by_role("button", name="生成平台包")).to_be_disabled()
             # Stage B: within the AI budget one click fills title/description/tags (unsaved).
@@ -284,6 +284,25 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             create_package = page.get_by_role("button", name="生成平台包", exact=True)
             playwright.expect(save_copy).to_be_disabled()
             playwright.expect(create_package).to_be_enabled()
+            page.get_by_text("B站 导出规格", exact=True).click()
+            width = page.get_by_label("B站 视频宽度", exact=True)
+            count = page.get_by_label("B站 最多标签数", exact=True)
+            playwright.expect(count).to_have_value("")
+            width.fill("641")
+            playwright.expect(create_package).to_be_disabled()
+            playwright.expect(
+                page.get_by_text("B站 视频宽度请填 16 到 3840 的偶数。", exact=True)
+            ).to_be_visible()
+            width.fill("640")
+            page.get_by_label("B站 视频适配", exact=True).select_option("crop")
+            count.fill("0")
+            page.get_by_label("B站 必需标签（每行一个）").fill("游戏\n实测")
+            minimum = page.get_by_label("B站 最短时长（毫秒）", exact=True)
+            minimum.fill("36000001")
+            playwright.expect(create_package).to_be_disabled()
+            minimum.fill("")
+            playwright.expect(create_package).to_be_enabled()
+            assert "batch" not in posted
             tags.fill("游戏，玩法展示, 游戏")
             playwright.expect(save_copy).to_be_enabled()
             playwright.expect(create_package).to_be_disabled()
@@ -296,6 +315,10 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             tags.fill("游戏，玩法展示")
             playwright.expect(save_copy).to_be_disabled()
             playwright.expect(create_package).to_be_enabled()
+            page.get_by_text("B站 导出规格", exact=True).click()
+            playwright.expect(width).to_have_value("640")
+            playwright.expect(count).to_have_value("0")
+            playwright.expect(page.get_by_label("B站 视频适配", exact=True)).to_have_value("crop")
             # This fixture deliberately has no decoded MP4. Never choose an unseen frame.
             page.get_by_role("button", name="用当前画面做封面").click()
             playwright.expect(
@@ -436,7 +459,15 @@ def test_publish_copy_cover_and_package(service, monkeypatch):  # noqa: F811
             with zipfile.ZipFile(download.path()) as package:
                 assert package.read("video.mp4") == b"fixture-video"
             assert posted["batch"]["publicationJobId"] == PUB_NEXT
-            assert posted["batch"]["profiles"][0]["Platform"] == "bilibili"
+            spec = validate_profile(posted["batch"]["profiles"][0])
+            assert spec["Platform"] == "bilibili"
+            assert spec["RuleVersion"].startswith("local-v2-edited-")
+            assert spec["Fields"]["video"]["width"] == 640
+            assert spec["Fields"]["video"]["fit"] == "crop"
+            assert spec["Fields"]["limits"]["tagMaxCount"] == 0
+            assert spec["Fields"]["limits"]["minDurationMs"] is None
+            assert spec["Fields"]["limits"]["requiredTags"] == ["游戏", "实测"]
+            assert load_platform_profiles()[0]["Fields"]["video"]["width"] == 1280
             assert not errors
             browser.close()
     finally:

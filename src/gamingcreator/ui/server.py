@@ -235,6 +235,10 @@ ASSETS = {
     "/assets/studio/frame-text.js": ("studio/frame-text.js", "text/javascript; charset=utf-8"),
     "/assets/studio/recordings.js": ("studio/recordings.js", "text/javascript; charset=utf-8"),
     "/assets/studio/publish.js": ("studio/publish.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/platform_specs.js": (
+        "studio/platform_specs.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/publish_drafts.js": (
         "studio/publish_drafts.js",
         "text/javascript; charset=utf-8",

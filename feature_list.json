@@ -1178,8 +1178,9 @@
             "group": "E",
             "name": "平台规格配置（抖音／快手／B站／小红书，不硬编码）",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14: Studio per-publication local export overrides for all four platform presets; verified 13 fields per platform, draft restore, distinct edited versions and immutable ZIP downloads. See docs/exec-plans/studio-feature-connection.md#local-export-specs",
                 "docs/exec-plans/sprint-platform-packages.md",
                 "tests/test_platform_package.py",
                 "tests/test_platform_package_browser.py",

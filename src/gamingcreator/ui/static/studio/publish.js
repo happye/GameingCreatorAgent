@@ -8,6 +8,7 @@ import * as client from "./api.js";
 import {CampaignChecks, CampaignMemo, campaignTags} from "./activity.js";
 import {publicationErrorFields, publicationFieldErrors} from "./publication_form.js";
 import {PublicationFeedback} from "./publication_feedback.js";
+import {configureSpec, PlatformSpecEditor} from "./platform_specs.js";
 import {usePackageBatches} from "./package_batches.js";
 import {EnterpriseTeam, PackageReview} from "./enterprise.js";
 import {lastPublicationJob, publicationDraftKey, publicationDraftVersion, readPublicationDraft, writePublicationDraft} from "./publish_drafts.js";
@@ -68,7 +69,9 @@ function configuredProfiles(profiles, selected, drafts, fps, pub) {
     let error = "";
     let copyError = "";
     const matches = {};
-    const chosen = selected.map(key => profiles.find(p => p.Platform === key)).filter(Boolean).map(profile => {
+    const chosen = selected.map(key => profiles.find(p => p.Platform === key)).filter(Boolean).map(preset => {
+        const {profile, error: specError} = configureSpec(preset, drafts[preset.Platform]?.spec);
+        if (specError) error ||= PLATFORMS[preset.Platform] + " " + specError;
         const {duration = "", content = "", opening = "", closing = "", themeCut, publicationCopy} = drafts[profile.Platform] || {};
         const fields = {...profile.Fields};
         delete fields.publicationCopy;
@@ -435,7 +438,8 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const [pub, setPub] = useState(null); // the snapshot shown: a draft from the render or a saved publication
     const [form, setForm] = useState({title: "", description: "", tags: "", coverFrame: 0, coverTitle: ""});
     const [profiles, setProfiles] = useState([]);
-    const [platform, setPlatform] = useState("");
+    const [profileError, setProfileError] = useState(false);
+    const [profileTry, setProfileTry] = useState(0);
     const [packages, setPackages] = useState([]);
     const [selected, setSelected] = useState([]);
     const draftSelection = useRef(null);
@@ -468,8 +472,15 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const selectionReady = !!selectionKey && defaultedRender.current === selectionKey;
 
     useEffect(() => {
-        client.api("/api/creation/platform-profiles").then((data) => setProfiles(data.profiles || [])).catch(() => setProfiles([]));
-    }, []);
+        let active = true;
+        setProfileError(false);
+        client.api("/api/creation/platform-profiles").then(data => {
+            if (!active) return;
+            if (!Array.isArray(data.profiles) || !data.profiles.length) { setProfileError(true); return; }
+            setProfiles(data.profiles);
+        }).catch(() => { if (active) setProfileError(true); });
+        return () => { active = false; };
+    }, [profileTry]);
     useLayoutEffect(() => {
         if (!selectionKey || selectionReady || !profiles.length) return;
         defaultedRender.current = selectionKey;
@@ -484,7 +495,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         }
         const selection = draftSelection.current?.filter(id => available.includes(id) && (!allowed.length || allowed.includes(id))) ?? picked;
         if (draftSelection.current) draftSelection.current = selection;
-        setSelected(selection); setPlatform(selection[0] || "");
+        setSelected(selection);
     }, [selectionKey, selectionReady, profiles, pub]);
     // Open what was asked for (a video, publication or package from the bin), else the newest video.
     useEffect(() => {
@@ -732,7 +743,10 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         }
         setPlatformDraft(previous => {
             const values = previous.key === draftKey ? previous.values : {};
-            return {key: draftKey, values: {...values, [platformId]: {...values[platformId], ...patch}}};
+            const next = {...values, [platformId]: {...values[platformId], ...patch}};
+            if (patch.spec === null) delete next[platformId].spec;
+            if (!Object.keys(next[platformId]).length) delete next[platformId];
+            return {key: draftKey, values: next};
         });
     };
     const {chosen, error: variantError, copyError, matches} = configuredProfiles(profiles, selected, drafts, fps, pub);
@@ -801,7 +815,6 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         onChanged: () => { const generation = epoch.current; if (pub?.publicationJobId) void restore(pub, generation).catch(e => { if (epoch.current === generation) setMessage(e.message); }); }});
     const coverSrc = pub?.publicationJobId && !coverChanged ? `${jobPath(pub.publicationJobId)}/publication-files/cover.png` : null;
     const localCover = coverPreview?.src === videoSrc && coverPreview.frame === form.coverFrame ? coverPreview.url : "";
-    const limits = profiles.find((p) => p.Platform === platform)?.Fields?.limits || {};
     const cls = `work${layout.bin ? "" : " no-bin"}${layout.insp ? "" : " no-insp"}`;
     const chooseJob = (job) => leave(() => { void show(job.jobId, job.kind); });
     const visibleEpoch = epoch.current;
@@ -863,12 +876,19 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${profiles.map((p) => html`<label><input type="checkbox" checked=${selectionReady && selected.includes(p.Platform)} disabled=${!selectionReady || !!busy} onChange=${(e) => {
                             const next = e.currentTarget.checked ? [...selected, p.Platform] : selected.filter(v => v !== p.Platform);
                             draftSelection.current = next;
-                            setPlatform(p.Platform); setSelected(next);
+                            setSelected(next);
                         }} />${PLATFORMS[p.Platform] || p.Platform}${selectionReady && selected.includes(p.Platform) && !packages.some((r) => r.profile?.Platform === p.Platform) ? " · 尚未提交" : ""}</label>`)}
                         <button class="btn" disabled=${!selectionReady || !saved || !!busy || queue.busy || queue.running || !selected.length || !!packageError} onClick=${queue.start}>${queue.busy ? "正在加入队列…" : "生成平台包"}</button>
                         ${saved && !selected.length ? html`<span class="hint" role="status" aria-label="平台包状态">至少勾选一个平台</span>` : null}
-                        <span class="hint">${["titleMaxChars", "descriptionMaxChars", "tagMaxCount"].filter((k) => limits[k]).map((k) => `${CHECKS[k]}≤${limits[k]}`).join(" · ")}</span>
+                        ${profileError && html`<span role="alert">本机平台预设暂不可用，已生成的包仍可查看。
+                            <button type="button" class="btn ghost" onClick=${() => setProfileTry(n => n + 1)}>重新加载平台预设</button></span>`}
                     </div>
+                    ${saved && selectionReady && chosen.map(profile => {
+                        const id = profile.Platform;
+                        return html`<${PlatformSpecEditor} key=${draftKey + id} name=${PLATFORMS[id]}
+                            preset=${profiles.find(p => p.Platform === id)} profile=${profile} draft=${drafts[id]?.spec}
+                            disabled=${!!busy || queue.busy || queue.running} onChange=${spec => updateDraft(id, {spec})} />`;
+                    })}
                     ${profiles.length > 0 && html`<${PlatformAccounts} platforms=${selected.length ? selected : profiles.map(p => p.Platform)} />`}
                     ${saved && selected.length > 0 && html`<details>
                         <summary>调整各平台时长和文案（可选）</summary>
@@ -917,6 +937,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${["failed", "interrupted"].includes(pkg.status) && html`<button class="btn ghost" disabled=${!!busy || !saved} onClick=${() => buildPackage(pkg)}>重试此平台</button>`}
                         ${pkg.generationStatus === "completed" && !pkg.error && html`<div>
                         <p class="v">${PLATFORMS[pkg.profile?.Platform] || ""}：${pkg.generationStatus === "completed" ? "已生成" : "未完成"}；本地检查${STATUS[pkg.localChecks] || "未知"}${pkg.publicationEligibility === "blocked" ? "；发布受阻（含仅供测试的音乐等）" : ""}${pkg.watermark ? "；含水印" : ""}。平台官方规则、素材权利尚未核实。</p>
+                        ${pkg.profile?.Fields?.video && pkg.profile.Fields.cover && html`<p class="hint">本包规格：${pkg.profile.RuleVersion} · 视频 ${pkg.profile.Fields.video.width}×${pkg.profile.Fields.video.height} · 封面 ${pkg.profile.Fields.cover.width}×${pkg.profile.Fields.cover.height}</p>`}
                         ${pkg.profile?.Fields?.publicationCopy && html`<p class="hint">发布标题：${pkg.profile.Fields.publicationCopy.title}</p>`}
                         <p class="hint">${Object.entries(pkg.validation?.checks || {}).map(([k, s]) => `${CHECKS[k] || k}：${STATUS[s] || "未知"}`).join("　")}</p>
                         <${CampaignChecks} rules=${pub.campaignRules} media=${pkg.validation?.facts} tags=${pkg.profile?.Fields?.publicationCopy?.tags ?? pub.tags}

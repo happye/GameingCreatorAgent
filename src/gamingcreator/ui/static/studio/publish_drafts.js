@@ -1,3 +1,5 @@
+import {readSpec} from "./platform_specs.js";
+
 const SCHEMA = "studio-publication-v1";
 const ID = /^[0-9a-f]{32}$/;
 const RECEIPT = /^[0-9a-f]{64}$/;
@@ -40,6 +42,7 @@ const hasText = (value, fields) => value && fields.every(field => typeof value[f
 function platformFields(draft, frames) {
     const text = Object.fromEntries(["duration", "content", "opening", "closing"]
         .filter(field => typeof draft?.[field] === "string").map(field => [field, draft[field]]));
+    if (draft?.spec) text.spec = readSpec(draft.spec);
     const copy = draft?.publicationCopy;
     if (hasText(copy, ["title", "description", "tags"])) {
         text.publicationCopy = {title: copy.title, description: copy.description, tags: copy.tags};
