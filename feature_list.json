@@ -1557,6 +1557,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-14: A failed preview frame now pauses with explicit next-candidate review (up to three attempts for that shot), strict ordered requests stop, and consent is required before plan creation. See docs/exec-plans/studio-feature-connection.md#crosscut-recovery",
                 "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
                 "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
             ],

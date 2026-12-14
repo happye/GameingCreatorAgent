@@ -185,7 +185,12 @@ def crosscut(crosscut_media, request):
             assert params["project"] == [PROJECT]
             run = params["run"][0]
             assert params["id"][0] in {item["id"] for item in views[run]["evidence"]}
-            route.fulfill(body=image, content_type="image/png")
+            index = int(params["id"][0].rsplit(":", 1)[1])
+            if run == RUN_B and index in state.get("broken", ()):
+                state.setdefault("attempted", []).append(index)
+                route.fulfill(body=b"not an image", content_type="image/png")
+            else:
+                route.fulfill(body=image, content_type="image/png")
         else:
             route.continue_()
 
@@ -279,6 +284,62 @@ def test_crosscut_blocks_unsupported_directions_and_cuts_without_evidence(crossc
     playwright.expect(dialog.locator("li[data-crosscut-shot]")).to_contain_text("攻击敌人")
     playwright.expect(_confirm(dialog)).to_be_disabled()
     assert state["posts"] == []
+
+
+def test_failed_frame_waits_for_explicit_next_candidate_and_new_consent(crosscut):
+    page, dialog, state = crosscut
+    state["broken"] = {0}
+    _request_crosscut(dialog)
+    retry = dialog.get_by_role("button", name="换下一候选再核对")
+    playwright.expect(retry).to_be_visible()
+    playwright.expect(dialog.locator("[data-crosscut-shot]")).to_have_count(1)
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    assert state["attempted"] == [0] and not state["posts"]
+    retry.click()
+    playwright.expect(dialog.locator("[data-crosscut-shot]")).to_have_count(3)
+    playwright.expect(dialog.locator("[data-crosscut-shot='2']")).to_contain_text("继续采集矿石")
+    playwright.expect(dialog.get_by_label("未通过的采样帧")).to_contain_text("5.250 秒")
+    playwright.expect(_confirm(dialog)).to_be_disabled()
+    dialog.get_by_role("checkbox", name="已核对跳过坏帧后的替代镜头").check()
+    playwright.expect(_confirm(dialog)).to_be_enabled()
+    assert state["attempted"] == [0] and state["posts"] == []
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        _confirm(dialog).click()
+    assert state["posts"] == [MANUAL_PLAN]
+    assert saved.value.request.post_data_json["clips"][1]["startUs"] == 5_000_000
+
+
+def test_failed_frames_stop_at_limit_and_cannot_bypass_explicit_order(crosscut):
+    _, dialog, state = crosscut
+    state["broken"] = {0, 1, 3, 4}
+    retry = dialog.get_by_role("button", name="换下一候选再核对")
+    _request_crosscut(dialog)
+    retry.click()
+    retry.click()
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("已达 3 次核对上限")
+    playwright.expect(retry).to_have_count(0)
+    assert state["attempted"] == [0, 1, 3]
+    for word, expected in (("首次", 4), ("最后一次", 3)):
+        _request_crosscut(dialog, REQUEST.replace("采集", word + "采集"))
+        playwright.expect(dialog.get_by_role("status")).to_contain_text("不会另换时序")
+        playwright.expect(retry).to_have_count(0)
+        playwright.expect(_confirm(dialog)).to_be_disabled()
+        assert state["attempted"][-1] == expected
+    assert state["attempted"] == [0, 1, 3, 4, 3]
+    assert not state["posts"]
+
+
+def test_changing_request_discards_paused_crosscut(crosscut):
+    _, dialog, state = crosscut
+    state["broken"] = {0}
+    _request_crosscut(dialog)
+    retry = dialog.get_by_role("button", name="换下一候选再核对")
+    playwright.expect(retry).to_be_visible()
+    dialog.get_by_label("交叉剪辑需求").fill("把攻击和木材交叉剪辑")
+    playwright.expect(retry).to_have_count(0)
+    playwright.expect(dialog.locator("[data-crosscut-shot]")).to_have_count(0)
+    playwright.expect(dialog.get_by_label("未通过的采样帧")).to_have_count(0)
+    assert not state["posts"]
 
 
 def test_crosscut_swaps_and_undoes_only_the_second_shot_until_confirmation(crosscut):
