@@ -65,6 +65,34 @@ function previewStats(plan, fps) {
         sources: new Set(rows.map(row => row.runId)).size};
 }
 
+const scoreLabels = {
+    briefMatch: "主题匹配", visualQuality: "取帧亮度对比", gameplayClarity: "事实与玩法标签",
+    emotionalIntensity: "情绪强度", narrativeValue: "叙事价值", novelty: "描述独特度",
+    platformFit: "候选可用时长", technicalQuality: "分析确定性",
+};
+const percent = value => Math.round(value * 100) + "%";
+
+export function CandidateScore({score, legend}) {
+    if (!score?.parts || !Number.isFinite(score.total) || !Number.isFinite(score.coverage)) return null;
+    const range = score.visualRange;
+    const sampled = Number.isFinite(score.parts.visualQuality) && score.visualSamples?.length > 0
+        && Number.isFinite(range?.startUs) && Number.isFinite(range?.endUs);
+    return html`<details class="candidate-score">
+        <summary>原候选区间评分 · 总分 ${score.total.toFixed(3)} · 已测维度占权重 ${percent(score.coverage)}</summary>
+        <p class="hint">按选片时的原候选计算，不代表裁剪后表现或成片质量。未知项不计入总分。</p>
+        ${sampled ? html`<p class="hint">画面亮度对比分 ${score.parts.visualQuality.toFixed(2)} · ${score.visualSamples.length} 个已存取帧
+            · 原片 ${seconds(range.startUs)}–${seconds(range.endUs)} 秒，不代表清晰度。</p>` : null}
+        <ul class="facts">${Object.entries(scoreLabels).map(([key, label]) => {
+            const value = score.parts[key], weight = legend?.weights?.[key];
+            const known = Number.isFinite(value) && (key !== "visualQuality" || sampled);
+            const basis = known && legend?.basis?.[key];
+            return html`<li>${label}：${known ? value.toFixed(3) : "未知"}
+                ${Number.isFinite(weight) ? " · 权重 " + percent(weight) : ""}
+                ${basis && html`<div class="hint">${basis}</div>`}</li>`;
+        })}</ul>
+    </details>`;
+}
+
 export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, onAdopt, disabled}) {
     const [limit, setLimit] = useState(4);
     const {rows, total, sources} = previewStats(plan, job.fps);
@@ -79,6 +107,7 @@ export function ProposalCard({job, plan, sourceFor, onPreview, canAddPreview, on
             <button type="button" class="btn ghost" onClick=${() => onPreview(row, false)}>看片段</button>
             ${canAddPreview(row) && html`<button type="button" class="btn ghost" onClick=${() => onPreview(row, true)}>加入预览</button>`}
             ${row.scriptDraft && html`<p class="hint">文案草稿 ${row.scriptDraft}</p>`}
+            <${CandidateScore} score=${row.score} legend=${job.scoring} />
         </li>`)}</ol>
         ${rows.length > limit && html`<button type="button" class="btn ghost" onClick=${() => setLimit(limit + 4)}>显示后 4 段</button>`}
         ${(plan.gaps || []).length > 0 && html`<p class="note">${plan.gaps.join("；")}</p>`}

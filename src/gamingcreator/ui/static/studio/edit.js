@@ -14,7 +14,7 @@ import {AudioPanel, narrationProblem, useAudioPreview, useMusicCatalog} from "./
 import {BRIEF_PLATFORMS, BriefSentence, briefPlatforms} from "./brief_sentence.js";
 import {BriefKnowledge} from "./knowledge.js";
 import {KnowledgeUses, PlanReasoningPanel, TopicCoverage} from "./planning.js";
-import {PLAN_STYLES, ProposalCard, ProposalComparison, SourcePreview} from "./proposal.js";
+import {CandidateScore, PLAN_STYLES, ProposalCard, ProposalComparison, SourcePreview} from "./proposal.js";
 import {ProgramTrack} from "./multitrack.js";
 import {SubtitlePreview, useSubtitlePreview, WordHighlightSwitch, wordHighlightDraft, asrWordsPayload} from "./subtitles.js";
 import {OverlayPanel, OverlayPreview, overlayProblem} from "./overlays.js";
@@ -826,7 +826,9 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
             form.querySelector(`[name="${fields[0]}"]`)?.focus();
         }
     };
-    const selectedScore = selectedClip && matchesAdoptedEditor && !editing.replacements[selectedClip.clipId]
+    const selectedScore = selectedClip?.score && matchesAdoptedEditor && !editing.replacements[selectedClip.clipId]
+        && plan?.segments.some(row => row.runId === selectedClip.runId && row.eventId === selectedClip.eventId
+            && row.startUs <= selectedClip.startUs && row.endUs >= selectedClip.endUs)
         ? selectedClip.score : null;
     const seekClip = (clipId) => { const item = items.find((i) => i.clipId === clipId); if (item) { setProposalView(null); setMode("plan"); void player.seek(item.outStartUs, true); } };
     return html`<div class=${cls}>
@@ -1003,7 +1005,7 @@ export function EditWorkspace({project, libraryGame, onScriptVersion, active = t
                     preview=${!!commandRows} onFind=${text => findGap(text, plan?.id)} onSeek=${seekClip} />
                 ${activeGap && selectedIndex < 0 && html`<p class="hint" role="status">已带回「${activeGap.topic}」的片段。请在时间轴选择需要替换的镜头。</p>`}
                 ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${busy === "save" || busy === "render" || busy === "extend-source"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
-                    <${CandidateVisualScore} score=${selectedScore} />
+                    <${CandidateScore} score=${selectedScore} legend=${planJob?.scoring} />
                     <${ClipInspector} project=${project} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap}
                         onExtendGapSource=${extendGapSource} extensionBlocked=${extensionBlocked || !!busy} /></fieldset>`
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
@@ -1144,16 +1146,6 @@ function StructureFeedback({contentType, platform, saved, plan, job, disabled, u
     ${saved && html`<p class="hint" role="status">${matchesStructureFeedback(saved, contentType, platform) ? "本作品同类型方案优先" : "其他类型或平台的偏好"}：${saved.label}</p>`}
     ${outcome && html`<p class="hint" role="status">本次推荐参考 ${outcome.observedOn} 的手录${OUTCOME_LABELS[outcome.metric]} ${(outcome.valueBps / 100).toFixed(2)}%</p>`}
     ${job?.creatorFeedback && !job.creatorFeedback.applied && html`<p class="hint" role="status">本次素材无法使用偏好结构，已按原顺序推荐。</p>`}`;
-}
-
-function CandidateVisualScore({score}) {
-    const contrast = score?.parts?.visualQuality;
-    if (!Number.isFinite(contrast) || !score.visualSamples?.length || !score.visualRange) return null;
-    const {startUs, endUs} = score.visualRange;
-    return html`<div class="field"><div class="k">原候选区间评分</div>
-        <div class="v">画面亮度对比分 ${contrast.toFixed(2)} · ${score.visualSamples.length} 个已存取帧</div>
-        <p class="hint">按原片 ${(startUs / 1e6).toFixed(2)}–${(endUs / 1e6).toFixed(2)} 秒的已存画面估算亮度对比</p>
-        <p class="hint">总分 ${score.total.toFixed(2)} · 已测维度占权重 ${Math.round(score.coverage * 100)}%</p></div>`;
 }
 
 // J1 2026-11-11: drag the selected shot's edges to trim it, as in PR/AE. Dragging moves the

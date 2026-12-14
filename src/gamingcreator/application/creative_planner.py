@@ -622,9 +622,11 @@ def plan_creation(
     mode_honesty = (
         MODE_HONESTY_SHORT + "。可用取帧补充亮度对比。" if visual_measured else MODE_HONESTY_SHORT
     )
+    # Removing overlaps changes candidate duration and description counts even
+    # without saved frames. Keep highlight evidence on the original pool.
     generic_scores = (
         score_materials(brief, eligible, visual_samples)
-        if highlight_candidates and visual_samples
+        if highlight_candidates and highlight_candidates != eligible
         else scores
     )
 

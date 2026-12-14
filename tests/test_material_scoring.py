@@ -142,6 +142,44 @@ def test_explicit_highlight_hook_uses_highest_generic_score_without_reordering_o
     assert [s["eventId"] for s in hook["segments"]] == ["e2", "e0", "e1"]
 
 
+def test_generic_highlight_score_uses_remaining_interval_even_without_frames():
+    lead = clip(0, ["开场"])
+    overlap = clip(1, ["关键战斗", "跳跃", "闪避"])
+    overlap = replace(
+        overlap,
+        event=replace(overlap.event, source_range=SourceRange(1_800_000, 5_000_000, 120_000_000)),
+    )
+    tail = clip(2, ["收尾"])
+    highlight = replace(brief(duration=6), content_type="highlight")
+
+    def remaining(samples):
+        report = plan_creation(
+            highlight, (lead, overlap, tail), 30, template="chronological", visual_samples=samples
+        )
+        return next(s for s in report["plans"][0]["segments"] if s["eventId"] == "e1")
+
+    row = remaining(None)
+    assert row["startUs"] == 4_000_000 and row["endUs"] == 5_000_000
+    assert row["score"]["parts"]["platformFit"] == 0.667
+    assert row["score"]["total"] == 0.917
+    assert row == remaining({("other", "frame"): VisualSample(0, "a" * 64, 255)})
+
+
+def test_duplicate_highlight_analysis_does_not_dilute_generic_description_novelty():
+    first = clip(0, ["开场"])
+    duplicate = replace(first, event=replace(first.event, event_id="e-duplicate"))
+    highlight = replace(brief(duration=6), content_type="highlight")
+    report = plan_creation(
+        highlight,
+        (first, duplicate, clip(1, ["中段"]), clip(2, ["结尾"])),
+        30,
+        template="chronological",
+    )
+    segments = report["plans"][0]["segments"]
+    assert [s["eventId"] for s in segments] == ["e0", "e1", "e2"]
+    assert segments[0]["score"]["parts"]["novelty"] == 1.0
+
+
 def test_highlight_generic_plan_does_not_score_a_frame_trimmed_by_overlap():
     lead = clip(0, ["开场"], seconds=6)
     overlap = clip(1, ["接续"], seconds=5)

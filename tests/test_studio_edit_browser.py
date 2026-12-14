@@ -106,6 +106,7 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
     playwright = pytest.importorskip("playwright.sync_api")
     import gamingcreator.ui.creation_jobs as implementation
     import gamingcreator.ui.server as server_module
+    from gamingcreator.application.material_scoring import scoring_legend
     from gamingcreator.infrastructure.creation_files import write_creation
 
     async def runs(project):
@@ -142,6 +143,13 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             "evidenceIds": [],
             "scriptDraft": "测试镜头",
             "sourcePath": "private",
+            "score": {
+                "total": 0.0,
+                "coverage": 0.15,
+                "parts": {"visualQuality": 0},
+                "visualRange": {"startUs": 0, "endUs": 6_000_000},
+                "visualSamples": [{"lumaSpread": 0}],
+            },
         }
         plans = [
             {
@@ -193,6 +201,8 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
                     "fps": fps,
                     "brief": json.loads(brief.read_text()),
                     "plans": plans[:1] if template else plans,
+                    "planner": "offline-template-v1",
+                    "scoring": scoring_legend(visual_measured=True),
                     **({"selectedTemplate": template} if template else {}),
                 }
             },
@@ -253,6 +263,13 @@ def test_brief_to_exported_video(service, monkeypatch):  # noqa: F811
             first_plan_job_id = first.value.json()["jobId"]
             proposal = page.get_by_label("待选方案", exact=True)
             playwright.expect(proposal).to_contain_text("测试录像")
+            score = proposal.locator(".candidate-score").first
+            score.locator("summary").click()
+            playwright.expect(score).to_contain_text("画面亮度对比分 0.00")
+            playwright.expect(score).to_contain_text("原片 0.00–6.00 秒，不代表清晰度")
+            playwright.expect(score).to_contain_text("取帧亮度对比：0.000 · 权重 15%")
+            playwright.expect(score).to_contain_text("情绪强度：未知")
+            score.locator("summary").click()
             central = page.get_by_role("region", name="预览窗")
             raw = central.get_by_label("候选片段预览").locator("video")
             proposal.get_by_role("button", name="看片段", exact=True).first.click()
@@ -978,14 +995,23 @@ def test_replace_clip_saves_and_follow_up_edit_keeps_manifest(fixture_name, requ
             playwright.expect(page.get_by_text("方案原样")).to_be_visible()
             # The plan uses one recording; the other's clips are free to swap in.
             page.locator(".timeline .clip").first.click()
+            score = page.get_by_label("镜头编辑", exact=True).locator(".candidate-score")
+            score.locator("summary").click(timeout=5000)
+            playwright.expect(score.locator("li")).to_have_count(8)
+            playwright.expect(score).to_contain_text("已测维度占权重 40%")
+            playwright.expect(score).to_contain_text("取帧亮度对比：未知")
+            playwright.expect(score).to_contain_text("候选可用时长：1.000 · 权重 10%")
             page.get_by_role("button", name="替换这段画面").click()
             choices = page.get_by_role("button", name="换成这段")
             playwright.expect(choices.first).to_be_visible()
             choices.first.click()
+            playwright.expect(score).to_have_count(0)
             page.get_by_role("button", name="保存版本", exact=True).click()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
             page.reload()
             playwright.expect(page.get_by_text("已保存的版本")).to_be_visible()
+            page.locator(".timeline .clip").first.click()
+            playwright.expect(score).to_have_count(0)
             page.locator(".timeline .clip").last.click()
             page.get_by_label("速度").select_option("2/1")
             page.get_by_role("button", name="保存版本", exact=True).click()

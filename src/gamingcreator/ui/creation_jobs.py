@@ -804,6 +804,8 @@ class CreationJobs:
                     state[key] = report[key]
             if report.get("planner") == "offline-template-v1":
                 state["feedbackReceiptSha256"] = digest
+                if isinstance(report.get("scoring"), dict):
+                    state["scoring"] = report["scoring"]
             if "creatorFeedback" in request:
                 state["creatorFeedback"] = _verified_feedback_projection(report, request)
             if report.get("candidateCountReason"):
