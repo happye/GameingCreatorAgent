@@ -59,8 +59,8 @@ export function looksTimed(text) {
 // Match an affirmative occurrence, not just the first mention. Keep the original
 // observation for review; a fallback tag cannot override contrary facts.
 const contrast = /[，,；;。！？!?\n]|但是?|然而|不过|随后|接着|而后|却/;
-const negative = /没|未(?!来)|无法|不(?!断|停|时)|并非|无(?!敌|限|效操作|清晰游戏内容)|看不到|可能|疑似|似乎|预告|即将|将于|将在|计划|未来|敬请期待|(?:^|\D)[零0]\s*(?:次|个)\s*$/;
-const deniedAfter = /^\s*["”」』']?\s*(?:(?:数(?:量)?|次数|画面|功能|模式|操作|释放|特效)\s*)?(?:(?:[、和与或及][^、和与或及]{1,8}){1,6}[均都皆])?(?:也|都|均|皆|并|还|尚|暂时?|目前|已)*\s*(?:失败|未|没有|不存在|不可用|不可见|不支持|禁用|下线|关闭|预告|即将|将在|将于|预计|计划|未来|敬请期待|[:=]?\s*(?:为|是)?\s*[零0](?!\d))/;
+const negative = /没|未(?!来)|无法|不(?!断|停|时)|并非|无(?!敌|限|伤|效操作|清晰游戏内容)|看不到|可能|疑似|似乎|预告|即将|将于|将在|计划|未来|敬请期待|(?:^|\D)[零0]\s*(?:次|个)\s*$/;
+const deniedAfter = /^\s*["”」』']?\s*(?:(?:数(?:量)?|次数|画面|功能|模式|操作|释放|特效)\s*)?(?:(?:[、和与或及][^、和与或及]{1,8}){1,6}[均都皆])?(?:也|都|均|皆|并|还|尚|暂时?|目前|已)*\s*(?:失败|未|没有|不存在|不可用|不可见|不支持|不开放|不开启|禁用|下线|关闭|(?:(?:仅|只)(?:为|是|在)?)?预告|即将|将在|将于|预计|计划|未来|敬请期待|[:=]?\s*(?:为|是)?\s*[零0](?!\d))/;
 export function supportedFact(event, term) {
     const target = term.normalize("NFKC").trim().toLowerCase();
     if (!target) return null;

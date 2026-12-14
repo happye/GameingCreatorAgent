@@ -343,7 +343,10 @@ def test_time_and_crosscut_evidence_require_one_affirmed_occurrence(crosscut):
             hit("击杀", "战斗、击杀与联机均为零次"), hit("击杀", "预告片展示击杀"),
             hit("联机", "联机将在下一版开放"), hit("技能", "未释放技能", "成功释放技能"),
             hit("击杀", "没有对话但完成 １０ 次击杀"), hit("3v3", "13v3", "开放３Ｖ３"),
-            hit("联机", "未开放联机，更新后实测双人联机")];
+            hit("联机", "未开放联机，更新后实测双人联机"),
+            hit("联机", "联机模式仅预告"), hit("联机", "联机仅为预告"),
+            hit("联机", "多人联机暂不开放"), hit("击杀", "无伤击杀首领"),
+            hit("通关", "无伤通关"), hit("击杀", "没有无伤击杀")];
     }""")
     assert observed == [
         None,
@@ -355,5 +358,11 @@ def test_time_and_crosscut_evidence_require_one_affirmed_occurrence(crosscut):
         "没有对话但完成 １０ 次击杀",
         "开放３Ｖ３",
         "未开放联机，更新后实测双人联机",
+        None,
+        None,
+        None,
+        "无伤击杀首领",
+        "无伤通关",
+        None,
     ]
     assert not state["posts"]

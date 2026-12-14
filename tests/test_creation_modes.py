@@ -689,6 +689,7 @@ def test_denied_highlight_cannot_be_revived_by_a_matching_tag(fact, tag):
     ("fact", "label"),
     [
         ("已取得10次击杀", "击杀"),
+        ("无伤击杀首领", "击杀"),
         ("击杀数为零，随后出现稀有掉落", "稀有掉落"),
         ("击杀失败；随后反杀", "反杀"),
         ("无稀有掉落，但实际击杀对手", "击杀"),
@@ -803,6 +804,10 @@ def test_ad_variants_keep_independent_positive_claims_and_recheck_old_rendered_e
         "仅预告双人联机，即将上线",
         "联机将在下一版开放",
         "尚未开放“联机”",
+        "联机模式仅预告",
+        "联机仅为预告",
+        "多人联机暂不开放",
+        "没有无伤击杀",
     ],
 )
 def test_temporal_claims_and_coordinated_denials_are_not_observations(fact):
@@ -912,3 +917,14 @@ def test_campaign_narration_and_copy_prefer_affirmed_topics_not_requested_denial
     denied["role"] = "活动主题：联机"
     copy = draft_copy(metadata, rows, 30)
     assert "攀爬" in copy["tags"] and "联机" not in str(copy)
+
+
+def test_no_damage_is_not_a_denial_of_the_following_gameplay():
+    from gamingcreator.application.ad_cut import _supports
+    from gamingcreator.application.showcase_topics import asserted_clause
+
+    for phrase, topic in [("无伤通关", "通关"), ("无伤击杀首领", "击杀")]:
+        assert asserted_clause(phrase, topic) == phrase
+        assert _supports(phrase, topic)
+        assert not asserted_clause("没有" + phrase, topic)
+        assert not _supports("没有" + phrase, topic)
