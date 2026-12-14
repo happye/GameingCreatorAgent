@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -26,6 +27,7 @@ from gamingcreator.application.entitlements import (
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.media import MediaAsset
 from gamingcreator.infrastructure.local_files import read_bounded
+from gamingcreator.infrastructure.local_paths import is_link
 
 SCHEMA = "entitlement-usage-v1"
 USAGE_NAME = "entitlement-usage.json"
@@ -169,26 +171,92 @@ def _empty_document() -> dict[str, object]:
     return {"schemaVersion": SCHEMA, "months": {}}
 
 
-def _load_unlocked(path: Path) -> dict[str, object]:
-    if not path.is_file():
-        return _empty_document()
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("Duplicate usage ledger field.")
+    return value
+
+
+def _seconds(value: object, *, allow_zero: bool = False) -> float:
+    if type(value) not in (int, float):
+        raise ValueError("Expected numeric seconds.")
     try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
+        seconds = float(cast(float, value))
+    except OverflowError:
+        raise ValueError("Invalid preparation duration.") from None
+    if not math.isfinite(seconds) or seconds < 0 or (not allow_zero and seconds == 0):
+        raise ValueError("Invalid preparation duration.")
+    return seconds
+
+
+def _entry_month(stamp: object) -> str:
+    if type(stamp) is not str or datetime.fromisoformat(stamp).utcoffset() != UTC.utcoffset(None):
+        raise ValueError("Expected UTC preparation timestamp.")
+    return month_key(stamp)
+
+
+def _validate_preparation(months: dict[str, object]) -> None:
+    for month, row in months.items():
+        if (
+            not re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", month)
+            or month.startswith("0000-")
+            or type(row) is not dict
+            or set(row) != {"preparationSeconds", "entries"}
+            or type(row["entries"]) is not list
+        ):
+            raise ValueError("Invalid preparation month.")
+        expected = _seconds(row["preparationSeconds"], allow_zero=True)
+        keys: set[str] = set()
+        total = 0.0
+        for entry in row["entries"]:
+            if (
+                type(entry) is not dict
+                or set(entry) != {"key", "seconds", "recordedAt"}
+                or type(entry["key"]) is not str
+                or not entry["key"].strip()
+                or entry["key"] in keys
+                or _entry_month(entry["recordedAt"]) != month
+            ):
+                raise ValueError("Invalid preparation entry.")
+            keys.add(entry["key"])
+            # v1 has always accumulated these floats in insertion order. Do
+            # not use sum() or fsum(): both may change the persisted result.
+            total += _seconds(entry["seconds"])
+        if total != expected:
+            raise ValueError("Preparation total does not match its entries.")
+
+
+def _load_unlocked(path: Path) -> dict[str, object]:
+    try:
+        if is_link(path):
+            raise ValueError("Linked ledger.")
+        if not path.exists():
+            return _empty_document()
+        if not path.is_file():
+            raise ValueError("Not a regular file.")
+        raw = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_object)
+        if (
+            type(raw) is not dict
+            or raw.get("schemaVersion") != SCHEMA
+            or raw.keys() - {"schemaVersion", "months", "analysisRuns"}
+            or type(raw.get("months")) is not dict
+        ):
+            raise ValueError("Invalid ledger format.")
+        _validate_preparation(raw["months"])
+        return raw
+    except (OSError, ValueError, RecursionError, OverflowError):
         raise AppError(
             "storage.entitlement_usage", "套餐用量账本损坏，请保留文件并检查。", ExitCode.STORAGE
         ) from None
-    if type(raw) is not dict or raw.get("schemaVersion") != SCHEMA:
-        raise AppError("storage.entitlement_usage", "套餐用量账本版本无效。", ExitCode.STORAGE)
-    months = raw.get("months")
-    if type(months) is not dict:
-        raise AppError("storage.entitlement_usage", "套餐用量账本格式无效。", ExitCode.STORAGE)
-    return raw
 
 
 def _write_unlocked(path: Path, document: dict[str, object]) -> None:
+    # Both meters share the document. Never persist over a corrupt sibling.
+    if "analysisRuns" in document:
+        _analysis_entries(document)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+    payload = json.dumps(document, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(payload, encoding="utf-8")
     os.replace(temporary, path)
@@ -201,11 +269,7 @@ def preparation_seconds_this_month(creations_root: Path, now: str | None = None)
         document = _load_unlocked(usage_path(creations_root))
         months = document["months"]
         assert isinstance(months, dict)
-        row = months.get(month)
-        if type(row) is not dict:
-            return 0.0
-        value = row.get("preparationSeconds", 0)
-        return float(value) if isinstance(value, (int, float)) and value >= 0 else 0.0
+        return float(months[month]["preparationSeconds"]) if month in months else 0.0
 
 
 def preparation_minutes_this_month(creations_root: Path, now: str | None = None) -> float:
@@ -219,13 +283,7 @@ def has_preparation_entry(creations_root: Path, key: str, now: str | None = None
         document = _load_unlocked(usage_path(creations_root))
         months = document["months"]
         assert isinstance(months, dict)
-        row = months.get(month)
-        if type(row) is not dict:
-            return False
-        entries = row.get("entries")
-        if type(entries) is not list:
-            return False
-        return any(type(item) is dict and item.get("key") == key for item in entries)
+        return month in months and any(item["key"] == key for item in months[month]["entries"])
 
 
 def record_preparation_if_new(
@@ -243,25 +301,24 @@ def record_preparation_if_new(
     count. Resume with the same key does not add.
     Returns True when a new entry was written.
     """
-    if seconds <= 0:
-        raise ValueError("preparation seconds must be positive")
-    stamp = now or datetime.now(UTC).isoformat()
-    month = month_key(stamp)
+    if type(key) is not str or not key.strip():
+        raise ValueError("Invalid preparation key.")
+    seconds = _seconds(seconds)
+    stamp = datetime.now(UTC).isoformat() if now is None else now
+    month = _entry_month(stamp)
     with _locked(creations_root):
         path = usage_path(creations_root)
         document = _load_unlocked(path)
-        months = document.setdefault("months", {})
+        months = document["months"]
         assert isinstance(months, dict)
-        row = months.get(month)
-        if type(row) is not dict:
-            row = {"preparationSeconds": 0.0, "entries": []}
-            months[month] = row
-        entries = row.setdefault("entries", [])
-        if type(entries) is not list:
-            raise AppError("storage.entitlement_usage", "套餐用量账本格式无效。", ExitCode.STORAGE)
-        if any(type(item) is dict and item.get("key") == key for item in entries):
+        row = months.setdefault(month, {"preparationSeconds": 0.0, "entries": []})
+        entries = row["entries"]
+        if any(item["key"] == key for item in entries):
             return False
-        total = float(row.get("preparationSeconds") or 0)
+        total = float(row["preparationSeconds"])
+        updated = _seconds(total + seconds)
+        if updated <= total:
+            raise ValueError("Preparation seconds too small to record.")
         require_preparation_minutes(selection, total / 60.0, seconds / 60.0)
         entries.append(
             {
@@ -270,7 +327,7 @@ def record_preparation_if_new(
                 "recordedAt": stamp,
             }
         )
-        row["preparationSeconds"] = total + float(seconds)
+        row["preparationSeconds"] = updated
         _write_unlocked(path, document)
         return True
 

@@ -1637,8 +1637,11 @@ class CreationJobs:
             "billing": "none-local-evaluation",
         }
         with self.root_writer():
+            # Materialize the response first: a broken usage ledger must not
+            # leave a plan change behind an error response.
+            result = self._entitlement_snapshot(selection, None)
             self.save(self.root / "entitlement.json", selection)
-        return self.entitlement_summary()
+            return result
 
     def _statuses(self) -> list[dict[str, Any]]:
         states = []
@@ -1666,6 +1669,11 @@ class CreationJobs:
         return states
 
     def entitlement_summary(self, project_id: str | None = None) -> dict[str, Any]:
+        return self._entitlement_snapshot(self.entitlement_selection(), project_id)
+
+    def _entitlement_snapshot(
+        self, selection: dict[str, Any] | None, project_id: str | None
+    ) -> dict[str, Any]:
         from gamingcreator.application.entitlements import month_key, renders_this_month, summary
         from gamingcreator.infrastructure.entitlement_usage import (
             analysis_usage_this_month,
@@ -1677,7 +1685,7 @@ class CreationJobs:
         used = renders_this_month(self._statuses(), now)
         preparation = preparation_minutes_this_month(self.root, now)
         result = summary(
-            self.entitlement_selection(),
+            selection,
             used,
             preparation_minutes_used=preparation,
         )

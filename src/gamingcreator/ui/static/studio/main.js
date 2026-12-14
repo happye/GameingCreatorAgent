@@ -990,7 +990,7 @@ function EntitlementPanel({project, onClose}) {
             const next = await client.api("/api/entitlement", {projectId: project || undefined}, {signal});
             if (!signal.aborted) setData(next);
         } catch (reason) {
-            if (!signal.aborted) setError(reason.message);
+            if (!signal.aborted) { setData(null); setError(`本地评估套餐 · 本次用量未知。${reason.message}`); }
         } finally {
             if (!signal.aborted) setBusy(false);
         }

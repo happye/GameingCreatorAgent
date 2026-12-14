@@ -237,3 +237,126 @@ def test_probe_duration_with_real_ffprobe(tmp_path: Path):
     )
     seconds = usage.probe_duration_seconds(repo, media)
     assert 1.5 <= seconds <= 2.5
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "null",
+        "shape",
+        "total",
+        "boolean",
+        "negative",
+        "infinite",
+        "nan",
+        "overflow",
+        "duplicate",
+        "duplicate-field",
+        "missing",
+        "stamp",
+        "wrong-month",
+        "old-month",
+        "unknown-month",
+        "invalid-json",
+        "non-utf8",
+        "key",
+        "entry-seconds",
+        "entry-boolean",
+    ],
+)
+def test_bad_preparation_never_reads_free_or_overwrites_either_meter(tmp_path, damage):
+    root = tmp_path / ".cache/workspace/creations"
+    root.mkdir(parents=True)
+    now = "2026-11-01T01:00:00+00:00"
+    path = usage.usage_path(root)
+    item = {"key": "prior", "seconds": 30.5, "recordedAt": now}
+    row = {"preparationSeconds": 30.5, "entries": [item]}
+    months = {"2026-11": row}
+    totals = {
+        "total": 0,
+        "boolean": True,
+        "negative": -1,
+        "infinite": float("inf"),
+        "nan": float("nan"),
+        "overflow": 10**400,
+    }
+    if damage in totals:
+        row["preparationSeconds"] = totals[damage]
+    if damage == "null":
+        months["2026-11"] = None
+    if damage == "shape":
+        row["entries"] = {}
+    if damage == "duplicate":
+        row.update(preparationSeconds=61.0, entries=[item, item])
+    if damage == "missing":
+        row.pop("entries")
+    if damage == "stamp":
+        item["recordedAt"] = "2026-11-01"
+    if damage == "wrong-month":
+        item["recordedAt"] = "2026-12-01T00:00:00Z"
+    if damage in ("old-month", "unknown-month"):
+        months["2026-10" if damage == "old-month" else "2026-13"] = None
+    if damage == "key":
+        item["key"] = " "
+    if damage in ("entry-seconds", "entry-boolean"):
+        item["seconds"] = row["preparationSeconds"] = True if damage == "entry-boolean" else 0
+    encoded = json.dumps({"schemaVersion": usage.SCHEMA, "months": months}).encode()
+    if damage == "duplicate-field":
+        encoded = encoded.replace(b'"months":', b'"months": {}, "months":')
+    path.write_bytes({"invalid-json": b"{", "non-utf8": b"\xff"}.get(damage, encoded))
+    original = path.read_bytes()
+    asset = MediaAsset(
+        "fixture",
+        tmp_path / "clip.mp4",
+        "a" * 64,
+        (MediaStream(0, "video", Fraction(1, 30), 0, 30),),
+        Fraction(0),
+        1000000,
+        "test",
+    )
+    for operation in (
+        lambda: usage.preparation_seconds_this_month(root, now),
+        lambda: usage.has_preparation_entry(root, "prior", now),
+        lambda: usage.record_preparation_if_new(root, key="next", seconds=5, now=now),
+        lambda: usage.admit_workspace_analysis(tmp_path, tmp_path / "p", "run", asset),
+    ):
+        with pytest.raises(AppError) as error:
+            operation()
+        assert error.value.code == "storage.entitlement_usage"
+        assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("seconds", [True, 0, -1, "1", float("nan"), float("inf"), 10**400])
+def test_invalid_preparation_inputs_do_not_create_ledger(tmp_path, seconds):
+    with pytest.raises(ValueError):
+        usage.record_preparation_if_new(tmp_path, key="new", seconds=seconds)
+    assert not usage.usage_path(tmp_path).exists()
+
+
+def test_legacy_bom_and_float_accumulation_without_analysis_rows(tmp_path):
+    now = "2026-11-01T01:00:00+00:00"
+    path = usage.usage_path(tmp_path)
+    entries = [{"key": str(i), "seconds": 0.1, "recordedAt": now} for i in range(10)]
+    row = {"entries": entries, "preparationSeconds": 0.9999999999999999}
+    document = {"schemaVersion": usage.SCHEMA, "months": {"2026-11": row}}
+    path.write_text(json.dumps(document), encoding="utf-8-sig")
+    assert usage.preparation_seconds_this_month(tmp_path, now) == row["preparationSeconds"]
+    assert not usage.record_preparation_if_new(tmp_path, key="0", seconds=0.1, now=now)
+    assert usage.preparation_seconds_this_month(tmp_path, "2026-12-01T00:00:00Z") == 0.0
+    assert usage.record_preparation_if_new(tmp_path, key="new", seconds=1, now=now)
+    assert usage.preparation_seconds_this_month(tmp_path, now) == 2
+    with pytest.raises(ValueError):
+        usage.record_preparation_if_new(tmp_path, key=" ", seconds=1, now=now)
+
+
+def test_malformed_other_meter_remains_unavailable_and_not_rewritten(tmp_path):
+    from gamingcreator.ui.creation_jobs import CreationJobs
+
+    service = CreationJobs(tmp_path)
+    path = usage.usage_path(service.root)
+    path.write_text(json.dumps({"schemaVersion": usage.SCHEMA, "months": {}, "analysisRuns": None}))
+    before = path.read_bytes()
+    assert service.entitlement_summary()["analysisQuotaUnavailable"]
+    with pytest.raises(AppError, match="分析用量账本损坏"):
+        usage.record_preparation_if_new(service.root, key="new", seconds=90)
+    assert path.read_bytes() == before
