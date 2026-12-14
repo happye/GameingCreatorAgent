@@ -105,10 +105,40 @@
         if (!owners.has(query)) owners.set(query, query.sourceId ? draft.sources.find(source => source.id === query.sourceId) || null : null);
         return owners.get(query);
     }
+    function showEvidence(box, path) {
+        const notes = evidence?.[path]?.notes;
+        box.replaceChildren();
+        box.hidden = !Array.isArray(notes) || !notes.length;
+        if (box.hidden) return;
+        add(box, "strong", "盘点证据（仅供参考）");
+        const list = add(box, "ul");
+        for (const note of notes) if (typeof note === "string") add(list, "li", note);
+    }
+    function changePath(fields, row, value) {
+        if (value === row.path) return;
+        const reset = row.path || row.recordingGroup || row.partition || row.modelResultsViewed !== null;
+        row.path = value;
+        showEvidence(fields.closest(".source-row").querySelector(".evidence"), value);
+        if (!reset) return edited();
+        // Keep the questions but never treat a replacement video as the observed source.
+        const owned = draft.queries.filter(query => ownerOf(query) === row);
+        Object.assign(row, {recordingGroup: null, partition: "", modelResultsViewed: null});
+        for (const key of ["recordingGroup", "partition", "modelResultsViewed"]) {
+            fields.querySelector(`[data-field="${key}"]`).value = "";
+        }
+        for (const query of owned) {
+            query.sourceId = "";
+            owners.delete(query);
+        }
+        if (owned.length) updateSourceOptions();
+        edited();
+        notify("录像路径已改，请重新核对录制组、用途、是否看过模型结果及对应查询。");
+    }
     function field(parent, label, row, key, placeholder = "") {
         const node = add(add(parent, "label", label), "input"); node.type = "text";
         node.dataset.field = key; node.value = row[key] || ""; node.placeholder = placeholder;
         node.addEventListener("input", () => {
+            if (key === "path") return changePath(parent, row, node.value);
             const renamed = key === "id" && draft.sources.includes(row);
             const owned = renamed ? draft.queries.filter(query => ownerOf(query) === row) : [];
             row[key] = key === "recordingGroup" ? node.value.trim() || null : node.value;
@@ -144,13 +174,8 @@
             field(fields, "来自哪次录制（未知可留空）", row, "recordingGroup");
             choice(fields, "用途", row, "partition", [["", "请选择用途"], ["development", "开发／调试"], ["test", "独立测试"]]);
             choice(fields, "是否看过模型结果", row, "modelResultsViewed", [["", "尚未确认"], ["no", "没有看过"], ["yes", "已经看过"]], value => value === "" ? null : value === "yes");
-            const notes = evidence?.[row.path]?.notes;
-            if (Array.isArray(notes) && notes.length) {
-                const box = add(card, "div"); box.className = "evidence";
-                add(box, "strong", "盘点证据（仅供参考）");
-                const list = add(box, "ul");
-                for (const note of notes) if (typeof note === "string") add(list, "li", note);
-            }
+            const box = add(card, "div"); box.className = "evidence";
+            showEvidence(box, row.path);
             const remove = add(card, "button", "删除这段录像"); remove.type = "button";
             remove.addEventListener("click", () => {
                 if (row.id && draft.queries.some(query => query.sourceId === row.id)) return notify("这段录像还有关联查询，请先删除或调整对应查询。");
@@ -193,6 +218,10 @@
     byId("export-plan").addEventListener("click", () => {
         try { download(makePlan(), "事前验收计划.json"); notify("待核对计划已下载；接下来原片标注和冻结，验收尚未通过。"); } catch (error) { notify(error.message); }
     });
+    function snapshot(value) {
+        return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+            ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+    }
     byId("load-draft").addEventListener("change", async () => {
         const file = byId("load-draft").files[0], expectedRevision = revision;
         if (!file) return;
@@ -200,8 +229,14 @@
             if (file.size > 1048576) fail("草稿超过1MiB。");
             const proposed = validate(strictJson((await file.text()).replace(/^\uFEFF/, "")));
             if (revision !== expectedRevision || byId("load-draft").files[0] !== file) return notify("载入期间登记已变化，保留当前编辑；请重新选择草稿。");
+            if ((draft.datasetId || draft.sources.length || draft.queries.length)
+                && snapshot(draft) !== snapshot(proposed)
+                && !confirm("载入会替换当前计划、录像声明和事前查询，继续吗？")) {
+                return notify("已取消载入，保留当前登记。");
+            }
             draft = proposed; revision += 1; render(); notify("登记草稿已载入，未知项仍待填写。");
         } catch (error) { notify(`${error.message} 当前登记保持。`); }
+        finally { if (byId("load-draft").files[0] === file) byId("load-draft").value = ""; }
     });
     byId("evidence-note").hidden = !evidence;
     render();

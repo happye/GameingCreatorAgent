@@ -72,13 +72,19 @@ def test_plan_form_unknown_save_reload_binding_protection_and_existing_plan_expo
             assert plan.document == draft_to_plan(decode_draft(complete)).document
             assert plan.document["humanReferences"]["confirmed"] is False
             assert all(not query["referenceEvents"] for query in plan.document["queries"])
-            page.locator("#load-draft").set_input_files(
-                {"name": "partial.json", "mimeType": "application/json", "buffer": partial}
-            )
+            upload = {"name": "partial.json", "mimeType": "application/json", "buffer": partial}
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.locator("#load-draft").set_input_files(upload)
+            playwright.expect(page.locator("#status")).to_contain_text("取消载入")
+            assert download("#save-draft") == complete
+            playwright.expect(page.locator("#load-draft")).to_have_value("")
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#load-draft").set_input_files(upload)
             playwright.expect(page.locator("#status")).to_contain_text("草稿已载入")
             playwright.expect(
                 page.locator(".source-row").first.locator("[data-field='modelResultsViewed']")
             ).to_have_value("")
+            page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#load-draft").set_input_files(
                 {"name": "complete.json", "mimeType": "application/json", "buffer": complete}
             )
@@ -139,3 +145,76 @@ def test_renaming_a_source_through_another_sources_id_keeps_each_query(tmp_path)
             assert [query["sourceId"] for query in draft["queries"]] == ["source-1", "source-11"]
         finally:
             browser.close()
+
+
+def test_changed_source_path_invalidates_only_its_declarations_and_query_links(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    draft = empty_draft()
+    draft["datasetId"] = "合成样例，不是真人登记"
+    draft["sources"] = [
+        {
+            "id": letter,
+            "path": f"G:/fixture/{letter}.mp4",
+            "recordingGroup": letter,
+            "partition": "test",
+            "modelResultsViewed": False,
+        }
+        for letter in "AB"
+    ]
+    draft["queries"] = [
+        {
+            "id": f"q{letter}",
+            "sourceId": letter,
+            "text": f"查询 {letter}",
+            "family": letter,
+            "kind": "main",
+        }
+        for letter in "AB"
+    ]
+    evidence = {
+        "schemaVersion": "benchmark-plan-evidence-v1",
+        "sources": {f"G:/fixture/{letter}.mp4": {"notes": [f"证据 {letter}"]} for letter in "ABC"},
+    }
+    path = tmp_path / "plan.html"
+    path.write_text(render_plan_editor(draft, evidence), encoding="utf-8")
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(path.as_uri())
+        first = page.locator(".source-row").first
+        path_input = first.locator("[data-field=path]")
+        path_input.dispatch_event("input")
+        assert first.locator("[data-field=modelResultsViewed]").input_value() == "no"
+        assert first.locator(".evidence").inner_text().endswith("证据 A")
+        # Loading an equivalent JSON with a different property order needs no overwrite.
+        page.locator("#load-draft").set_input_files(
+            {
+                "name": "same.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(draft).encode(),
+            }
+        )
+        playwright.expect(page.locator("#status")).to_contain_text("已载入")
+        first.locator("[data-field=id]").fill("renamed")
+        path_input.fill("G:/fixture/C.mp4")
+        assert first.locator(".evidence").inner_text().endswith("证据 C")
+        assert "证据 A" not in first.inner_text()
+        for field in ("recordingGroup", "partition", "modelResultsViewed"):
+            assert first.locator(f"[data-field={field}]").input_value() == ""
+        assert page.locator(".query-row [data-field=sourceId]").first.input_value() == ""
+        page.locator("#export-plan").click()
+        playwright.expect(page.locator("#status")).to_contain_text("明确选择")
+        with page.expect_download() as pending:
+            page.locator("#save-draft").click()
+        saved = decode_draft(Path(pending.value.path()).read_bytes())
+        assert saved["sources"][0] == {
+            "id": "renamed",
+            "path": "G:/fixture/C.mp4",
+            "recordingGroup": None,
+            "partition": "",
+            "modelResultsViewed": None,
+        }
+        assert saved["queries"][0] == {**draft["queries"][0], "sourceId": ""}
+        for key in ("sources", "queries"):
+            assert saved[key][1] == draft[key][1]
+        browser.close()

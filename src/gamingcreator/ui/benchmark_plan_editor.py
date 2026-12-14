@@ -36,7 +36,7 @@ def render_plan_editor(draft: dict[str, object], evidence: dict[str, object] | N
 <button id="save-draft" type="button">保存登记草稿</button>
 <button id="export-plan" type="button">导出待核对计划</button>
 <p id="status" role="status" aria-live="polite">还没有修改登记资料。</p></header>
-<section><h2>原录像</h2><p>同一次录制的PV、剪辑或不同版本保持相同录制组；不知道时先留空。用途和是否看过模型结果请明确选择。</p>
+<section><h2>原录像</h2><p>同一次录制的PV、剪辑或不同版本保持相同录制组；不知道时先留空。用途和是否看过模型结果请明确选择。改动已填路径会清空这段录像的组别、用途及声明；关联的查询保留文字，但须重选录像。</p>
 <p id="evidence-note" class="notice" hidden>本表由素材盘点报告开始：只填了录像编号和路径。每段录像下方的“盘点证据”只供参考，不会代填录制组、用途或声明，也不会保存进草稿或计划。</p>
 <p id="tally" role="status"></p>
 <button id="add-source" type="button">增加一段录像</button><div id="source-list"></div></section>
