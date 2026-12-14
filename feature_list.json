@@ -838,8 +838,9 @@
             "group": "C",
             "name": "视频结构模板（攻略／功能展示／广告／实况）",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-14 · 七类本机推荐模板、显式高分开场、广告演示与实况原序已走通，详见 docs/exec-plans/studio-feature-connection.md#explicit-hook 与 tests/test_material_scoring.py。",
                 "2026-11-01: offline structure templates for feature showcase / guide / campaign (roles, duration weights, ~1.5s per shot cap) recommended first; generic plans byte-identical; 200 related tests; gc-reviewer PASS; ad/live templates and model-based structure not done"
             ],
             "quality_status": "not_separately_assessed",

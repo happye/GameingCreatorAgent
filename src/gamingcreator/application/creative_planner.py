@@ -632,17 +632,16 @@ def plan_creation(
         value = scores[(clip.event.run_id, clip.event.event_id)]["total"]
         return float(value) if value is not None else 0.0
 
+    def generic_total(clip: CreationClip) -> float:
+        return float(generic_scores[(clip.event.run_id, clip.event.event_id)]["total"] or 0.0)
+
     # Across sources retain the explicit input run order; within each source use source time.
     picked = sample_clips(
-        eligible,
-        max(3, brief.target_duration // GENERIC_SHOT_SECONDS),
-        lambda clip: float(
-            generic_scores[(clip.event.run_id, clip.event.event_id)]["total"] or 0.0
-        ),
+        eligible, max(3, brief.target_duration // GENERIC_SHOT_SECONDS), generic_total
     )
     generic: list[PlanTemplate] = [
         ("chronological", "按来源顺序展开", picked, None, None),
-        _hook_template(picked, total, template == "hook-first" and not highlight_candidates),
+        _hook_template(picked, generic_total, template == "hook-first"),
         ("reverse", "倒序逐条回顾", list(reversed(picked)), None, None),
     ]
     habits = {

@@ -126,6 +126,22 @@ def test_visual_score_can_change_the_showcase_opening():
     assert ranked["scoring"]["version"] == "material-score-v2"
 
 
+def test_explicit_highlight_hook_uses_highest_generic_score_without_reordering_other_styles():
+    clips = (clip(0, ["普通"]), clip(1, ["关键战斗", "跳跃", "闪避"]), clip(2, ["场景"]))
+    highlight = replace(brief(("关键战斗", "转场（含对白）"), 6), content_type="highlight")
+
+    def preview(template):
+        (plan,) = plan_creation(highlight, clips, 30, template=template)["plans"]
+        return [s["eventId"] for s in plan["segments"]]
+
+    assert preview("hook-first") == ["e1", "e0", "e2"]
+    assert preview("chronological") == ["e0", "e1", "e2"]
+    assert preview("recommended") == ["e0", "e2", "e1"]
+    legacy = plan_creation(highlight, clips, 30)["plans"]
+    hook = next(plan for plan in legacy if plan["id"] == "hook-first")
+    assert [s["eventId"] for s in hook["segments"]] == ["e2", "e0", "e1"]
+
+
 def test_highlight_generic_plan_does_not_score_a_frame_trimmed_by_overlap():
     lead = clip(0, ["开场"], seconds=6)
     overlap = clip(1, ["接续"], seconds=5)
