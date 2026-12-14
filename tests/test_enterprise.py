@@ -163,10 +163,12 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
             {"packageJobId": good, "actor": "审核员", "action": "approve", "comment": "ok"},
         )
         assert approved["state"] == "approved"
-        assert (
-            post("/api/creation/publish", {"packageJobId": good, "target": "sandbox"})["state"]
-            == "submitted"
-        )
+        submit = {"packageJobId": good, "target": "sandbox"}
+        first = post("/api/creation/publish", submit)
+        assert first["state"] == "submitted"
+        assert post("/api/creation/publish", submit) == first
+        with urllib.request.urlopen(f"{base}/api/creation/publish?packageJobId={good}") as response:
+            assert json.loads(response.read())["records"] == [first]
         with urllib.request.urlopen(
             f"{base}/api/enterprise/review?packageJobId={good}"
         ) as response:

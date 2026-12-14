@@ -11,11 +11,15 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any
 from uuid import uuid4
 
 from gamingcreator.infrastructure.local_paths import is_link
 
+# HTTP writers already hold CreationJobs.root_writer across review + package
+# verification. Serialize direct in-process adapter calls as well.
+_WRITE = RLock()
 STATES = ("submitted", "processing", "published")
 REAL_TARGETS = {"bilibili", "douyin", "kuaishou", "xiaohongshu"}
 
@@ -33,7 +37,58 @@ class SandboxPublisher:
     def _path(self, publish_id: str) -> Path:
         if re.fullmatch(r"[0-9a-f]{32}", publish_id) is None:
             raise ValueError("无效发布记录编号。")
-        return self._directory() / f"{publish_id}.json"
+        path = self._directory() / f"{publish_id}.json"
+        if is_link(path):
+            raise ValueError("发布记录不能使用链接。")
+        return path
+
+    @staticmethod
+    def _identifier(package_job_id: str) -> str:
+        if re.fullmatch(r"[0-9a-f]{32}", package_job_id) is None:
+            raise ValueError("无效平台包编号。")
+        return hashlib.sha256(f"sandbox:v2:{package_job_id}".encode()).hexdigest()[:32]
+
+    @staticmethod
+    def _save(path: Path, record: dict[str, Any]) -> None:
+        temporary = path.with_suffix(f".{uuid4().hex}.partial")
+        try:
+            with temporary.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _read(self, publish_id: str) -> dict[str, Any]:
+        path = self._path(publish_id)
+        record: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or not isinstance(record.get("packageJobId"), str):
+            raise ValueError("发布记录与编号不符。")
+        package_id = record["packageJobId"]
+        expected = self._identifier(package_id)
+        events = record.get("events")
+        state = record.get("state")
+        if (
+            record.get("publishId") != publish_id
+            or record.get("simulation") is not True
+            or record.get("target") != "sandbox"
+            or not isinstance(record.get("platform"), str)
+            or record["platform"] not in REAL_TARGETS
+            or record.get("schemaVersion") not in ("sandbox-publish-v1", "sandbox-publish-v2")
+            or (record["schemaVersion"] == "sandbox-publish-v2" and expected != publish_id)
+            or record.get("remoteId")
+            != "sandbox-" + hashlib.sha256(f"{package_id}:{publish_id}".encode()).hexdigest()[:12]
+            or state not in STATES
+            or not isinstance(events, list)
+            or len(events) != STATES.index(state) + 1
+            or any(
+                not isinstance(event, dict)
+                or event.get("state") != STATES[i]
+                or not isinstance(event.get("at"), str)
+                for i, event in enumerate(events)
+            )
+        ):
+            raise ValueError("发布记录与编号不符。")
+        return record
 
     def submit(self, package_job_id: str, package: dict[str, Any], target: str) -> dict[str, Any]:
         if target in REAL_TARGETS:
@@ -46,13 +101,43 @@ class SandboxPublisher:
             raise ValueError("发布包的本地检查未通过，不能发布。")
         if package.get("publicationEligibility") == "blocked":
             raise ValueError("发布包被标记为不可发布（例如素材仅供测试），不能发布。")
+        platform = package.get("profile", {}).get("Platform")
+        if platform not in REAL_TARGETS:
+            raise ValueError("无效的平台包来源。")
+        publish_id = self._identifier(package_job_id)
+        digest = package.get("artifacts", {}).get("package.zip", {}).get("sha256")
+        previous: dict[str, Any] | None
+        with _WRITE:
+            path = self._path(publish_id)
+            if path.exists():
+                previous = self._read(publish_id)
+            else:
+                # Pre-v2 records used random IDs. Never duplicate or rewrite them.
+                history = self.history(package_job_id)
+                previous = history[-1] if history else None
+            if previous:
+                if (
+                    previous["platform"] != platform
+                    or previous["packageJobId"] != package_job_id
+                    or (
+                        previous["schemaVersion"] == "sandbox-publish-v2"
+                        and previous.get("archiveSha256") != digest
+                    )
+                ):
+                    raise ValueError("原模拟发布记录与当前平台包不符。")
+                return previous
+            return self._create(package_job_id, publish_id, platform, digest)
+
+    def _create(
+        self, package_job_id: str, publish_id: str, platform: str, digest: str | None
+    ) -> dict[str, Any]:
         now = datetime.now(UTC).isoformat()
-        publish_id = uuid4().hex
         record = {
-            "schemaVersion": "sandbox-publish-v1",
+            "schemaVersion": "sandbox-publish-v2",
+            "archiveSha256": digest,
             "publishId": publish_id,
             "packageJobId": package_job_id,
-            "platform": package.get("profile", {}).get("Platform"),
+            "platform": platform,
             "target": "sandbox",
             "remoteId": "sandbox-"
             + hashlib.sha256(f"{package_job_id}:{publish_id}".encode()).hexdigest()[:12],
@@ -61,33 +146,31 @@ class SandboxPublisher:
             "simulation": True,
             "note": "本机模拟：未上传任何文件，未连接任何平台。",
         }
-        with self._path(publish_id).open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+        self._save(self._path(publish_id), record)
         return record
 
     def status(self, publish_id: str) -> dict[str, Any]:
         """Each status check advances the simulation by one step until published."""
-        path = self._path(publish_id)
-        record: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        if record.get("publishId") != publish_id or record.get("simulation") is not True:
-            raise ValueError("发布记录与编号不符。")
-        if record["state"] != "published":
-            record["state"] = STATES[STATES.index(record["state"]) + 1]
-            record["events"].append({"state": record["state"], "at": datetime.now(UTC).isoformat()})
-            temporary = path.with_suffix(".partial")
-            temporary.write_text(
-                json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-            )
-            temporary.replace(path)
-        return record
+        with _WRITE:
+            record = self._read(publish_id)
+            if record["state"] != "published":
+                record["state"] = STATES[STATES.index(record["state"]) + 1]
+                record["events"].append(
+                    {"state": record["state"], "at": datetime.now(UTC).isoformat()}
+                )
+                self._save(self._path(publish_id), record)
+            return record
 
     def history(self, package_job_id: str) -> list[dict[str, Any]]:
+        expected = self._identifier(package_job_id)
         records = []
         for path in sorted(self._directory().glob("*.json")):
             try:
-                record = json.loads(path.read_text(encoding="utf-8"))
+                record = self._read(path.stem)
             except (OSError, ValueError):
+                if path.stem == expected:
+                    raise ValueError("当前平台包的模拟记录损坏，不能重建。") from None
                 continue
-            if record.get("packageJobId") == package_job_id:
+            if record["packageJobId"] == package_job_id:
                 records.append(record)
         return sorted(records, key=lambda r: r["events"][0]["at"])

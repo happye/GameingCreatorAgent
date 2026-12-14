@@ -200,8 +200,18 @@ function ReviewEditor({project, pkg}) {
         await load(signal);
     });
     const simulate = () => run(async signal => {
-        const record = await api("/api/creation/publish", {}, {signal, body: {packageJobId, target: "sandbox"}});
-        if (!signal.aborted) setSandbox(record);
+        try {
+            const record = await api("/api/creation/publish", {}, {signal, body: {packageJobId, target: "sandbox"}});
+            if (!signal.aborted) setSandbox(record);
+        } catch (failure) {
+            if (signal.aborted || failure.status) throw failure;
+            // A lost acknowledgement is not a refusal. Reconcile without another POST.
+            const {records} = await api("/api/creation/publish", {packageJobId}, {signal});
+            const saved = records.findLast(row => row.packageJobId === packageJobId
+                && row.target === "sandbox" && row.simulation === true);
+            if (!saved) throw Error("未收到模拟发布结果。请先刷新审核状态；重试会复用同一平台包的模拟记录。");
+            if (!signal.aborted) setSandbox(saved);
+        }
     });
     const check = () => run(async signal => {
         const record = await api(`/api/creation/publish/${encodeURIComponent(sandbox.publishId)}`, {}, {signal});
