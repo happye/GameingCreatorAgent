@@ -765,3 +765,12 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 非 Windows 服务读取音色返回 503 `narration.windows_required`，明确需要在 Windows 启动工作台，仅换浏览器无效。已有服务但无可用免费音色时另提示安装 SAPI 语音，读失败可重试。均不自动切换为付费音色。没有可用画面分析时，说明本机计时后仍可手选，以及去「素材 → 分析素材」先审查费用与发送范围。
 - Linux 真工作台四段预览、425 字符定稿：初次、重试和重开三次均显示缺 Windows SAPI，4 段可手选、0 段自动；正文保留、未发 POST。模拟仅付费列表后重试出现免费音色，锁定按钮恢复。这里只修复阻塞诊断，并未在 Linux 合成旁白或生成成片。
 - 两次定向合计 22 项通过；Windows 专用 `test_real_process_cancellation_and_timeout` 在 Linux 被上述宿主检查拒绝，未能验 PowerShell 进程取消与超时；真实中文 SAPI 合成未跑。不能视为 Windows 验收。
+
+<a id="premiere-levels"></a>
+
+### 2026-12-15：P033 Premiere XML 交接各分轨静态音量
+
+- 已保存的版本在「下载 Premiere XML」按每段音频写入 Audio Levels，按 [Apple XMEML 说明](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Topics/Topics.html) 将分贝换成线性增益，参数结构参考 [Blender Studio 实测](https://studio.blender.org/blog/opentimelineio-in-blender/)。0 dB 不加滤镜；参考混音包只有已混好的音轨，不再叠加增益。
+- Chromium 实际下载并解析：三段原声 −4.25 dB、旁白 −6 dB、循环配乐 −12.5 dB 分别为 0.613056、0.501187、0.237137，配乐尾段 30 帧与前两段 120 帧相同增益。另测不含配乐、仅原声、自动压低与包络并存、参考包 WAV 与原件逐字节相同。
+- 仅静态增益，动态压低和包络仍需参照混音与附表核听。没有运行 Premiere 做导入、重连或回导，不代表商业编辑器验收。
+- 分轨、参考包、已保存版本 HTTP 及工作台下载定向 41 项通过。

@@ -506,7 +506,24 @@ def _validate_narration(narration: ExportNarration, fps: int, total: int) -> Non
         raise ValueError("Unsupported narration sample width.")
 
 
-def _xmeml_narration(narration: ExportNarration, fps: int, total: int, rate: str) -> str:
+def _xmeml_volume(db: float) -> str:
+    """FCP 7 Audio Levels is linear amplitude, not dB. Omit unity for legacy files."""
+    if not db:
+        return ""
+    level = format(10 ** (db / 20), ".15g")
+    return (
+        "<filter><effect><name>Audio Levels</name><effectid>audiolevels</effectid>"
+        "<effectcategory>audiolevels</effectcategory><effecttype>audiolevels</effecttype>"
+        "<mediatype>audio</mediatype><pproBypass>false</pproBypass>"
+        '<parameter authoringApp="PremierePro"><parameterid>level</parameterid>'
+        "<name>Level</name><valuemin>0</valuemin><valuemax>3.98109</valuemax>"
+        f"<value>{level}</value></parameter></effect></filter>"
+    )
+
+
+def _xmeml_narration(
+    narration: ExportNarration, fps: int, total: int, rate: str, gain_db: float
+) -> str:
     _validate_narration(narration, fps, total)
     frames = -(-narration.sample_count * fps // narration.sample_rate)
     return (
@@ -520,7 +537,7 @@ def _xmeml_narration(narration: ExportNarration, fps: int, total: int, rate: str
         f"<depth>{narration.sample_width * 8}</depth><samplerate>{narration.sample_rate}</samplerate>"
         f"</samplecharacteristics><channelcount>{narration.channels}</channelcount>"
         "</audio></media></file><sourcetrack><mediatype>audio</mediatype>"
-        "<trackindex>1</trackindex></sourcetrack></clipitem></track>"
+        f"<trackindex>1</trackindex></sourcetrack>{_xmeml_volume(gain_db)}</clipitem></track>"
     )
 
 
@@ -538,7 +555,7 @@ def _music_source_frames(music: ExportMusic, fps: int, total: int) -> int:
     return source_frames
 
 
-def _xmeml_music(music: ExportMusic, fps: int, total: int, rate: str) -> str:
+def _xmeml_music(music: ExportMusic, fps: int, total: int, rate: str, gain_db: float) -> str:
     source_frames = _music_source_frames(music, fps, total)
     depth = music.sample_depth_bits
     depth_xml = f"<depth>{depth}</depth>" if depth is not None else ""
@@ -551,6 +568,7 @@ def _xmeml_music(music: ExportMusic, fps: int, total: int, rate: str) -> str:
         f"<channelcount>{music.channels}</channelcount></audio></media></file>"
     )
     clips = []
+    volume = _xmeml_volume(gain_db)
     for index, start in enumerate(range(0, total, source_frames), 1):
         end = min(start + source_frames, total)
         span = end - start
@@ -559,7 +577,7 @@ def _xmeml_music(music: ExportMusic, fps: int, total: int, rate: str) -> str:
             f'<clipitem id="music-{index}"><name>{title}</name>{rate}'
             f"<start>{start}</start><end>{end}</end><in>0</in><out>{span}</out>"
             f"<duration>{span}</duration>{file_xml}<sourcetrack><mediatype>audio</mediatype>"
-            "<trackindex>1</trackindex></sourcetrack></clipitem>"
+            f"<trackindex>1</trackindex></sourcetrack>{volume}</clipitem>"
         )
     return "<track>" + "".join(clips) + "</track>"
 
@@ -574,6 +592,7 @@ def to_xmeml(
     layers: Sequence[ExportLayer] = (),
     reference_mix: ExportReferenceMix | None = None,
     canvas: tuple[int, int] | None = None,
+    gains: ExportGains = _UNITY,
 ) -> str:
     """Final Cut Pro 7 XML (xmeml v4), which Premiere Pro often imports.
 
@@ -627,26 +646,22 @@ def to_xmeml(
     total = sum(item["frames"] for item in placed)
     audio_items: list[str] = []
     if include_audio_track:
-        declared_audio: set[str] = set()
+        volume = _xmeml_volume(gains.source_db)
         for index, item in enumerate(placed, 1):
             row = item["row"]
             source = row["sourcePath"]
             file_id = f"file-{sources.index(source) + 1}"
             source_in = int(item["sourceStart"] * fps)
             span = int(item["frames"] * item["speed"])
-            if file_id in declared_audio:
-                file_xml = f'<file id="{file_id}"/>'
-            else:
-                declared_audio.add(file_id)
-                # File already fully declared on the video track; reference by id only.
-                file_xml = f'<file id="{file_id}"/>'
+            # File already declared on the video track; reference by id only.
+            file_xml = f'<file id="{file_id}"/>'
             audio_items.append(
                 f'        <clipitem id="audio-{index}"><name>{escape(Path(source).name)}</name>{rate}'
                 f"<start>{item['offset']}</start><end>{item['offset'] + item['frames']}</end>"
                 f"<in>{source_in}</in><out>{source_in + span}</out>"
                 f"<duration>{item['frames']}</duration>{file_xml}"
                 "<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>"
-                "</clipitem>"
+                f"{volume}</clipitem>"
             )
     markers = []
     for caption in _normalize_captions(captions, total):
@@ -662,7 +677,7 @@ def to_xmeml(
         if include_audio_track
         else ""
     )
-    extra_tracks = _xmeml_extra_audio(narration, music, reference_mix, fps, total, rate)
+    extra_tracks = _xmeml_extra_audio(narration, music, reference_mix, fps, total, rate, gains)
     if extra_tracks:
         tracks_xml = "".join(extra_tracks)
         audio_xml = (
@@ -710,14 +725,15 @@ def _xmeml_extra_audio(
     fps: int,
     total: int,
     rate: str,
+    gains: ExportGains,
 ) -> list[str]:
     if reference_mix is not None:
         return [_xmeml_reference(reference_mix, total, rate)]
     tracks = []
     if narration is not None:
-        tracks.append(_xmeml_narration(narration, fps, total, rate))
+        tracks.append(_xmeml_narration(narration, fps, total, rate, gains.narration_db))
     if music is not None:
-        tracks.append(_xmeml_music(music, fps, total, rate))
+        tracks.append(_xmeml_music(music, fps, total, rate, gains.music_db))
     return tracks
 
 

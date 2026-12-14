@@ -1155,6 +1155,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: Premiere XML 写入原声、旁白和配乐各段静态线性音量，兼容短尾循环，参考混音不重复调音。未验 Premiere 导入。docs/exec-plans/studio-feature-connection.md#premiere-levels",
                 "2026-12-14: Mix handoff now carries exact output-frame source envelope offsets and identified sidechain recipes in a versioned companion, linked to the verified WAV. No synthetic ducking intervals or native automation claims. See docs/exec-plans/studio-feature-connection.md#timeline-mix-automation",
                 "2026-12-14: New burns archive the exact subtitle-only ASS consumed by FFmpeg. The matching reference-mix ZIP checks and delivers those bytes with the original canvas and cue count. No reconstruction from SRT, no bundled fonts or claim of native NLE styling. See docs/exec-plans/studio-feature-connection.md#timeline-ass",
                 "2026-12-14: Saved static gain carried into FCPXML 1.9 per-clip adjust-volume and OTIO per-track handoff metadata. No extra gain on the reference mix. docs/exec-plans/studio-feature-connection.md#timeline-static-gains",
@@ -1175,7 +1176,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Native editor automation, ducking, Premiere volume and caption styling (portable settings and independent ASS are not native effects); Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+            "remaining": "Native editor automation, ducking and caption styling (portable settings and independent ASS are not native effects); Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
             "batches": [
                 "5"
             ]

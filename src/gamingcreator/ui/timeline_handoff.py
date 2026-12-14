@@ -158,6 +158,7 @@ def _documents(
             layers=layers,
             reference_mix=reference_mix,
             canvas=canvas,
+            gains=gains,
         ).encode("utf-8")
     return documents
 

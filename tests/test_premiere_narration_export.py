@@ -42,6 +42,8 @@ def test_saved_narration_http_read_only(narrated, monkeypatch):  # noqa: F811
         assert len(tracks) == 2
         clip = tracks[1].find("clipitem")
         assert [clip.findtext(k) for k in ("start", "end", "in", "out")] == ["7", "11", "0", "4"]
+        level = clip.findtext("./filter/effect[effectid='audiolevels']/parameter/value")
+        assert float(level) == pytest.approx(0.5011872336)  # saved -6 dB, not a dB literal
         file = clip.find("file")
         assert file.findtext("./media/audio/samplecharacteristics/samplerate") == "22050"
         assert file.findtext("./media/audio/samplecharacteristics/depth") == "16"

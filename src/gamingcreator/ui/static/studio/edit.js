@@ -994,7 +994,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 <p class="hint">导出成片时用这个名字标记作品，并作为下载文件名。</p>
                 <div class="field"><div class="k">专业时间线</div>
                     <p class="hint">三种格式均可交接镜头、源音和已保存的旁白与配乐。配乐按整帧循环。Premiere XML 中的字幕是定位标记，可同时下载 SRT 交接字幕轨。剪辑软件中的导入和混音需复核。</p>
-                    <p class="hint">FCPXML 分轨写入静态音量；OTIO 只在元数据记录分贝值。动态音量、自动压低与限幅请对照参考混音核听。</p>
+                    <p class="hint">FCPXML 与 Premiere XML 分轨写入静态音量；OTIO 只在元数据记录分贝值。动态音量、自动压低与限幅请对照参考混音核听。</p>
                     ${hasTimelineMusic ? html`<label class="check"><input type="checkbox" checked=${includeTimelineMusic} disabled=${!!timelineReason || timelineBusy} onChange=${(event) => setTimelineWithoutMusic(event.currentTarget.checked ? "" : timelineSelection)} />包含已保存的配乐</label>` : null}
                     <div class="actions-row">${[["fcpxml", "下载 FCPXML"], ["otio", "下载 OTIO"], ["xmeml", "下载 Premiere XML"], ["srt", "下载字幕 SRT"]].map(([format, label]) => html`<button class="btn ghost" disabled=${!!timelineReason || timelineBusy} title=${timelineReason || "下载已保存版本"} onClick=${() => downloadTimeline(format)}>${label}</button>`)}</div>
                     ${hasTimelineLayers ? html`<button class="btn ghost" disabled=${!!timelineReason || timelineBusy} onClick=${() => downloadTimeline("layers")}>下载图层交接包</button>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import xml.etree.ElementTree as ElementTree
 from fractions import Fraction
 from pathlib import Path
@@ -417,6 +418,37 @@ def test_static_gains_are_per_clip_in_fcpxml_and_track_metadata_only_in_otio() -
     assert all("gainDb" not in json.dumps(t["children"]) for t in audio)
 
 
+def test_xmeml_linear_levels_follow_each_source_voice_and_last_short_loop() -> None:
+    narration = ExportNarration("voice.wav", 75, 22_050, 1, 2, 22_051)
+    music = ExportMusic("music.wav", "Tune", Fraction(2), 48_000, 2)
+    root = ElementTree.fromstring(
+        to_xmeml(
+            EDL,
+            "分轨静态音量",
+            include_audio_track=True,
+            narration=narration,
+            music=music,
+            gains=ExportGains(-4.25, -6, -60),
+        )
+    )
+    tracks = root.findall("./sequence/media/audio/track")
+    assert [len(track.findall("clipitem")) for track in tracks] == [3, 1, 3]
+    assert tracks[2].findall("clipitem")[-1].findtext("out") == "17"
+    for track, db in zip(tracks, (-4.25, -6, -60), strict=True):
+        for clip in track.findall("clipitem"):
+            (effect,) = clip.findall("filter/effect")
+            assert effect.findtext("name") == "Audio Levels"
+            assert effect.findtext("effectid") == "audiolevels"
+            assert effect.findtext("mediatype") == "audio"
+            assert effect.findtext("pproBypass") == "false"
+            (param,) = effect.findall("parameter")
+            assert param.findtext("parameterid") == "level"
+            assert param.findtext("name") == "Level"
+            assert 20 * math.log10(float(param.findtext("value") or "nan")) == pytest.approx(db)
+            assert not param.findall("keyframe")
+    assert not root.findall("./sequence/media/video//effect[effectid='audiolevels']")
+
+
 def test_reference_mix_and_unity_do_not_get_extra_volume() -> None:
     original = ElementTree.fromstring(to_fcpxml(EDL, "原声", include_audio_track=True))
     assert not original.findall(".//adjust-volume")
@@ -430,6 +462,11 @@ def test_reference_mix_and_unity_do_not_get_extra_volume() -> None:
         EDL, "参考混音", include_audio_track=True, reference_mix=mix, gains=gains
     )
     assert "adjust-volume" not in to_fcpxml(EDL, "静音轨未交接", gains=gains)
+    assert "audiolevels" not in to_xmeml(EDL, "原声", include_audio_track=True)
+    assert "audiolevels" not in to_xmeml(EDL, "无原声", gains=gains)
+    assert "audiolevels" not in to_xmeml(
+        EDL, "参考混音", include_audio_track=True, reference_mix=mix, gains=gains
+    )
 
 
 @pytest.mark.parametrize("value", [1, -61, float("nan"), float("-inf"), True, "-3dB"])
