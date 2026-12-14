@@ -8,9 +8,9 @@ from typing import Any
 
 from gamingcreator.application.ad_cut import AD_ACTIONS, retained_ad_topics
 from gamingcreator.application.creation_modes import MODE_LABELS, commentary_role
+from gamingcreator.application.highlight_cut import retained_highlight_topics
 from gamingcreator.application.showcase_topics import (
     asserted_clause,
-    retained_source_topics,
     supported_phrase,
     supported_step,
 )
@@ -310,7 +310,7 @@ def draft_copy(
     scene_topics = (
         retained_ad_topics
         if is_ad
-        else retained_source_topics
+        else retained_highlight_topics
         if source_bound
         else _commentary_topics
     )

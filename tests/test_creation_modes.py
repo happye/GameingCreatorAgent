@@ -928,3 +928,50 @@ def test_no_damage_is_not_a_denial_of_the_following_gameplay():
         assert _supports(phrase, topic)
         assert not asserted_clause("没有" + phrase, topic)
         assert not _supports("没有" + phrase, topic)
+
+
+@pytest.mark.parametrize(
+    ("topic", "kind", "quote", "retained"),
+    [
+        ("击杀", "fact", "击杀仅为预告", False),
+        ("击杀", "fact", "击杀只在预告片出现", False),
+        ("击杀", "fact", "击杀均为零次", False),
+        ("击杀", "fact", "击杀仅为预告，随后击毙敌人", True),
+        ("击杀", "tag", "kill", True),
+        ("击杀", "tag", "multi-kill", False),
+        ("击杀", "other", "击杀", False),
+        ("Boss 攻击", "fact", "Boss 跃起并扑向玩家", True),
+        ("Boss 攻击", "tag", "boss攻击", True),
+        ("极限操作", "fact", "玩家丝血存活", True),
+    ],
+)
+def test_highlight_draft_rechecks_saved_evidence_not_legacy_labels(topic, kind, quote, retained):
+    from copy import deepcopy
+
+    from gamingcreator.ui.publication_jobs import draft_copy
+
+    brief = {"game": "测试", "contentType": "highlight", "mandatoryTopics": [topic]}
+    row = {
+        "role": f"高光 · {topic}",
+        "scriptDraft": topic,
+        "startUs": 0,
+        "endUs": 2000000,
+        "outputFrames": 60,
+        "topicUses": [
+            {
+                "topic": topic,
+                "evidenceKind": kind,
+                "observationQuote": quote,
+                "sourceStartUs": 0,
+                "sourceEndUs": 2000000,
+            }
+        ],
+    }
+    original = deepcopy(row)
+    copy = draft_copy(brief, [row], 30, evidenced_highlight=True)
+    assert (topic in copy["tags"]) == retained
+    assert (topic in copy["title"]) == retained
+    assert (f"00:00 {topic}" in copy["description"]) == retained
+    assert row == original
+    trimmed = draft_copy(brief, [dict(row, startUs=1000000)], 30, evidenced_highlight=True)
+    assert topic not in trimmed["tags"] and topic not in trimmed["description"]

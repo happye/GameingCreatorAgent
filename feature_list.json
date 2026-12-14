@@ -1492,6 +1492,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 旧高光成片新建发布稿时按原始证据和边界复核标签、标题、章节，不改历史正文。docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-15: 预告不算高光，保留随后发生的同名事件。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 明确否定、零次和失败不作高光依据，保持正例与原始引文；F06 实导复验。docs/exec-plans/studio-feature-connection.md#highlight-denials",
                 "2026-11-01: highlight mode template (top-scored clips in recording order, best last as climax) real instance -> 445-frame MP4 -> Bilibili package; scores are description proxies, not visual understanding",

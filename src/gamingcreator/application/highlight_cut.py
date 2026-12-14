@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from gamingcreator.application.creation_modes import StructureAllocation
 from gamingcreator.application.observation_assertions import clauses, denied
-from gamingcreator.application.showcase_topics import asserted_clause
+from gamingcreator.application.showcase_topics import asserted_clause, retained_source_uses
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.time import SourceRange
 
@@ -53,21 +53,41 @@ class HighlightCut:
     hints: dict[tuple[str, str], Highlight]
 
 
+def _affirmed(fact: str, pattern: re.Pattern[str]) -> bool:
+    return any(
+        not denied(clause, *hit.span())
+        for clause in clauses(fact)
+        if not _AMBIGUOUS.search(clause)
+        for hit in pattern.finditer(clause)
+    )
+
+
+def retained_highlight_topics(row: dict[str, Any]) -> list[str]:
+    """Recheck saved quotes, not their generated labels or the editable script."""
+    topics = []
+    for use in retained_source_uses(row):
+        quote = use.get("observationQuote")
+        if not isinstance(quote, str):
+            continue
+        for label, fact, tag in _RULES:
+            if label != use.get("topic"):
+                continue
+            if (use.get("evidenceKind") == "fact" and _affirmed(quote, fact)) or (
+                use.get("evidenceKind") == "tag" and tag.fullmatch(quote.strip())
+            ):
+                topics.append(label)
+    return topics
+
+
 def _matches(clip: "CreationClip") -> Highlight | None:
     event = clip.event
-    parts = [
-        (fact, clause)
-        for fact in event.observable_facts
-        for clause in clauses(fact)
-        if clause.strip() and not _AMBIGUOUS.search(clause)
-    ]
     for priority, (label, fact_pattern, tag_pattern) in enumerate(_RULES):
         if event.modality == "audio" and label not in ("主播反应", "搞笑事件"):
             continue
         if fact_pattern.search(event.uncertainty or ""):
             continue
-        for fact, clause in parts:
-            if any(not denied(clause, *hit.span()) for hit in fact_pattern.finditer(clause)):
+        for fact in event.observable_facts:
+            if _affirmed(fact, fact_pattern):
                 return Highlight(label, "fact", fact, priority)
         # If this kind was mentioned but never affirmed, its fallback tag is
         # not independent evidence. Other kinds and positive clauses still qualify.

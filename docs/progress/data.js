@@ -1649,6 +1649,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 旧高光成片新建发布稿时按原始证据和边界复核标签、标题、章节，不改历史正文。docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-15: 预告不算高光，保留随后发生的同名事件。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 明确否定、零次和失败不作高光依据，保持正例与原始引文；F06 实导复验。docs/exec-plans/studio-feature-connection.md#highlight-denials",
     "2026-11-01: highlight mode template (top-scored clips in recording order, best last as climax) real instance -> 445-frame MP4 -> Bilibili package; scores are description proxies, not visual understanding",
@@ -3070,7 +3071,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按用户要求依次推进 B 至 G。B 组 P015 单段更正与重开已测，待人评；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P029 已验真模型混合词句烧录，准确率与P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 手选与非手选版唯一窗口等时换中镜，手选限全部已分析。P033 含 Premiere XML 分轨音量、压低设置及原烧录 ASS。",
+  "按用户要求依次推进 B 至 G。B 组 P015 单段更正与重开已测，待人评；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P029 已验真模型混合词句烧录，准确率与P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 手选与非手选版唯一窗口等时换中镜，手选限全部已分析。P033 含 Premiere XML 分轨音量、压低设置及原烧录 ASS。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P052 批次可重开，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 可恢复百镜草稿，提示缺音色和画面分析。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
