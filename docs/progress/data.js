@@ -1558,15 +1558,16 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 历史条款只提示差异，不再悄悄改选平台。合成素材 B站本机 180 帧 ZIP、重新勾选及清空重开均通过。docs/exec-plans/studio-feature-connection.md#explicit-package-platform",
     "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
     "2026-11-01: campaign mode (opening, mandatory-topic clips in topic order, highlights, closing; missing topic stays a gap) real instance with topic 贝多芬 -> MP4 390 frames -> Bilibili package passing configured checks; activity rule parsing (P020) not done",
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: sample campaign rules and original Comic Stars footage reached a checked 720x1280 Douyin package with its required hashtag. See sprint-campaign-submission."
    ],
-   "done": "有已存活动规则的作品，按各平台导出画幅、实际选段帧数和独立标签预估，出包后显示实测；无效设置不误判。备忘仍需人工核对。",
+   "done": "有已存活动规则的作品，按各平台导出画幅、实际选段帧数和独立标签预估，出包后显示实测；无效设置不误判。明确选择及手动清空优先于历史平台条款，冲突有提示；备忘仍需人工核对。",
    "todo": "当前活动规则、创意质量、投稿资格和正式投稿待核验。",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-campaign-submission",
     "sprint-content-modes",
@@ -3140,7 +3141,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音、进度与转场回收、P030 试音已验，P029 已测语种、混排与 SRT 重叠定位，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入名条和证据章卡。P033 三格式核直切无声原片，实导待验。",
+  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音、进度与转场回收、P030 试音已验，P029 已测语种、混排与 SRT 重叠定位，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验否定过滤、实况跨镜整句、高光保全及余帧回收；P044 历史条款不替换指定平台；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入名条和证据章卡。P033 三格式核直切无声原片，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "P009 识字、P026 配音各设英文检查。多帧联查、跨集合检索回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "P008 批量核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 整片粗剪可选文字线索与配乐，首版可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

@@ -482,6 +482,15 @@ function PlatformAccounts({platforms}) {
     </details>`;
 }
 
+// Saved user intent (including no selection) outranks historical campaign
+// advice. Only an unspecified platform may use the legacy rule-based default.
+export function initialPlatformSelection(available, requested, allowed, saved) {
+    const explicit = saved ?? (requested.length ? requested : null);
+    if (explicit) return [...new Set(explicit)].filter(id => available.includes(id));
+    const fallback = allowed.length ? allowed.find(id => available.includes(id)) : available[0];
+    return fallback ? [fallback] : [];
+}
+
 export function PublishWorkspace({project, workId, works, open, leave, onWorksChanged, layout, active = true, filterControls = null, onDirtyChange = () => {}, onOpenReference = () => {}}) {
     const renders = works.filter((j) => j.kind === "render" && j.status === "completed");
     const savedPublications = workId ? works.filter(job => job.kind === "publication" && job.status === "completed") : [];
@@ -523,6 +532,9 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const draftKey = publicationDraftKey(project, pub);
     const selectionKey = draftKey || (project && pub ? JSON.stringify([project, pub.renderJobId]) : "");
     const selectionReady = !!selectionKey && defaultedRender.current === selectionKey;
+    const campaignPlatforms = pub?.campaignRules?.fields?.platforms?.map(item => item.value) || [];
+    const campaignPlatformConflict = selectionReady && campaignPlatforms.length > 0
+        && selected.some(id => !campaignPlatforms.includes(id));
 
     useEffect(() => {
         let active = true;
@@ -538,15 +550,8 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         if (!selectionKey || selectionReady || !profiles.length) return;
         defaultedRender.current = selectionKey;
         const available = profiles.map(p => p.Platform);
-        const allowed = pub.campaignRules?.fields.platforms?.map(item => item.value) || [];
         const requested = pub.targetPlatforms?.length ? pub.targetPlatforms : [pub.campaignPlatform].filter(Boolean);
-        const picked = [...new Set(requested)].filter(key => available.includes(key) && (!allowed.length || allowed.includes(key)));
-        if (!picked.length) {
-            const fallback = allowed.length ? allowed.find(key => available.includes(key))
-                : requested.length ? undefined : available[0];
-            if (fallback) picked.push(fallback);
-        }
-        const selection = draftSelection.current?.filter(id => available.includes(id) && (!allowed.length || allowed.includes(id))) ?? picked;
+        const selection = initialPlatformSelection(available, requested, campaignPlatforms, draftSelection.current);
         if (draftSelection.current) draftSelection.current = selection;
         setSelected(selection);
     }, [selectionKey, selectionReady, profiles, pub]);
@@ -954,6 +959,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${profileError && html`<span role="alert">本机平台预设暂不可用，已生成的包仍可查看。
                             <button type="button" class="btn ghost" onClick=${() => setProfileTry(n => n + 1)}>重新加载平台预设</button></span>`}
                     </div>
+                    ${campaignPlatformConflict && html`<p class="hint warn" role="status" aria-label="活动平台差异">所选平台与已保存的活动条款不同。不会替你改选；本机打包不代表符合活动资格或已投稿。</p>`}
                     ${saved && selectionReady && chosen.map(profile => {
                         const id = profile.Platform;
                         return html`<${PlatformSpecEditor} key=${draftKey + id} name=${PLATFORMS[id]}
