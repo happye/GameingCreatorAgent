@@ -9,6 +9,12 @@ on:
       - 'scripts/test-desktop-runtime.ps1'
       - 'scripts/build-desktop.ps1'
       - 'scripts/app-smoke.ps1'
+      - 'scripts/test-desktop-host.ps1'
+      - 'scripts/setup-env.ps1'
+      - 'scripts/env.ps1'
+      - 'scripts/toolchain.ps1'
+      - 'docs/references/webview2-sdk.json'
+      - 'uv.lock'
       - 'toolchain.json'
 permissions:
   contents: read
@@ -24,3 +30,14 @@ jobs:
       - name: Compile and test pinned runtime selection
         shell: powershell
         run: .\scripts\test-desktop-runtime.ps1
+  studio-loopback:
+    name: Windows desktop host and Studio loopback
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the real desktop host and check /studio
+        shell: pwsh
+        run: .\scripts\test-desktop-host.ps1
