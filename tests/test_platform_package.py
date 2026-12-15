@@ -58,7 +58,11 @@ def test_platform_package_real(rendered, monkeypatch, index):  # noqa: F811
         )
     assert jobs.submit("package", req)["jobId"] == job
     restarted = CreationJobs(jobs.repository)
-    assert restarted.package(job) == package
+    detail = restarted.package(job)
+    assert detail.pop("douyinSingleFile", None) == (
+        "single" if profile["Platform"] == "douyin" else None
+    )
+    assert detail == package
     assert not restarted.threads
     profile["Fields"]["limits"]["maxBytes"] = 1
     req["requestId"] = uuid4().hex
@@ -601,6 +605,110 @@ def test_joined_package_keeps_full_last_frame_and_parent_rate(tmp_path, num, den
         )
     )["streams"][0]
     assert stream["duration_ts"] * Fraction(stream["time_base"]) == 123 / fps
+
+
+@pytest.mark.parametrize(("num", "den"), [(30, 1), (30_000, 1001)])
+def test_offset_package_keeps_both_selected_endpoint_frames(tmp_path, num, den):
+    import asyncio
+    import subprocess
+    from fractions import Fraction
+
+    from gamingcreator.infrastructure.publication_assets import extract_cover
+    from gamingcreator.infrastructure.publication_package import encode
+
+    ffmpeg = str(ROOT / ".tools/ffmpeg/bin/ffmpeg.exe")
+    ffprobe = str(ROOT / ".tools/ffmpeg/bin/ffprobe.exe")
+    fps = Fraction(num, den)
+    source, cover, target = (tmp_path / name for name in ("source.mp4", "cover.png", "output"))
+    target.mkdir()
+    # Color both selected endpoints and their immediate outside neighbors.
+    dots = ",".join(
+        f"drawbox=x=0:y=0:w=iw:h=ih:color={color}:t=fill:enable='eq(n,{frame})'"
+        for frame, color in ((6, "red"), (7, "lime"), (78, "blue"), (79, "yellow"))
+    )
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=black:s=64x48:r={fps}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=f=880:r=48000:d={float(137 / fps):.12f}",
+            "-frames:v",
+            "137",
+            "-vf",
+            dots,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movie_timescale",
+            "48000",
+            str(source),
+        ],
+        check=True,
+    )
+    initial_source = hash_file(source)
+    asyncio.run(extract_cover(ROOT, source, cover, 0, 64, 48))
+    profile = package_jobs.profiles()["profiles"][1]
+    for kind in ("video", "cover"):
+        profile["Fields"][kind].update(width=64, height=48, fit="pad")
+    profile["Fields"]["variant"] = {"startFrame": 7, "durationFrames": 72}
+    facts = asyncio.run(
+        encode(ROOT, source, cover, target, profile, duration=72 / fps, output_clock=(72, fps))
+    )
+    encoded = target / "video.mp4"
+    assert facts["frames"] == 72
+    assert facts["fps"] == {"numerator": num, "denominator": den}
+    assert facts["codec"] == "h264" and facts["audioCodecs"] == ["aac"]
+    (stream,) = json.loads(
+        subprocess.check_output(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=duration_ts,time_base",
+                "-of",
+                "json",
+                str(encoded),
+            ]
+        )
+    )["streams"]
+    assert stream["duration_ts"] * Fraction(stream["time_base"]) == 72 / fps
+    pixels = subprocess.check_output(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(encoded),
+            "-map",
+            "0:v:0",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ]
+    )
+    stride = 64 * 48 * 3
+    center = (64 * 24 + 32) * 3
+    assert len(pixels) == stride * 72
+    colors = [pixels[i + center : i + center + 3] for i in range(0, len(pixels), stride)]
+    assert colors[0][1] > 230 and max(colors[0][0], colors[0][2]) < 20
+    assert colors[-1][2] > 230 and max(colors[-1][0], colors[-1][1]) < 20
+    assert all(max(pixel) < 10 for pixel in colors[1:-1])
+    assert hash_file(source) == initial_source
 
 
 @pytest.mark.parametrize("tracks", [[], ["mp3"], ["aac", "aac"], None, "aac"])
