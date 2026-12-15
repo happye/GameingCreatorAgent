@@ -8,7 +8,7 @@ from typing import cast
 
 from gamingcreator.application.project_detail_query import STATUSES, SavedMatcher
 from gamingcreator.application.retrieval import candidate_sources, load_searchable_timeline
-from gamingcreator.application.storage import TimelineStore
+from gamingcreator.application.storage import StoredTimeline, TimelineStore
 from gamingcreator.domain.actor_details import QueryConstraint, canonical_constraint_json
 from gamingcreator.domain.errors import AppError, ExitCode
 
@@ -64,22 +64,10 @@ def search_run_ids(document: dict[str, object]) -> tuple[str, ...]:
         ) from None
 
 
-async def match_search_details(
-    store: TimelineStore,
-    document: dict[str, object],
-    expected_search_sha256: str,
-    constraint: QueryConstraint,
-    profile: str,
-    matcher: SavedMatcher,
-) -> dict[str, object]:
-    if (
-        profile not in {"v1", "v2", "v3", "v4", "v5"}
-        or type(expected_search_sha256) is not str
-        or not re.fullmatch(r"[a-f0-9]{64}", expected_search_sha256)
-    ):
-        raise AppError(
-            "input.search_detail_query", "请选择明确的条件版本与原搜索摘要。", ExitCode.INPUT
-        )
+async def verified_search_timelines(
+    store: TimelineStore, document: dict[str, object], expected_search_sha256: str
+) -> dict[str, StoredTimeline]:
+    """Bind a saved ranking to its original, integrity-checked recordings and events."""
     digest = search_snapshot_sha256(document)
     if digest != expected_search_sha256:
         raise AppError(
@@ -149,6 +137,27 @@ async def match_search_details(
         raise AppError(
             "retrieval.search_source", "保存候选与实际素材、排名或证据不一致。", ExitCode.STORAGE
         ) from None
+    return timelines
+
+
+async def match_search_details(
+    store: TimelineStore,
+    document: dict[str, object],
+    expected_search_sha256: str,
+    constraint: QueryConstraint,
+    profile: str,
+    matcher: SavedMatcher,
+) -> dict[str, object]:
+    if (
+        profile not in {"v1", "v2", "v3", "v4", "v5"}
+        or type(expected_search_sha256) is not str
+        or not re.fullmatch(r"[a-f0-9]{64}", expected_search_sha256)
+    ):
+        raise AppError(
+            "input.search_detail_query", "请选择明确的条件版本与原搜索摘要。", ExitCode.INPUT
+        )
+    timelines = await verified_search_timelines(store, document, expected_search_sha256)
+    candidates = cast(list[dict[str, object]], document["candidates"])
     query_json = canonical_constraint_json(constraint)
     matches: list[dict[str, object]] = []
     counts = dict.fromkeys(STATUSES, 0)
@@ -183,7 +192,7 @@ async def match_search_details(
         )
     response: dict[str, object] = {
         "schemaVersion": VERSION,
-        "searchSha256": digest,
+        "searchSha256": expected_search_sha256,
         "search": document,
         "constraintJson": query_json,
         "refinementProfile": profile,

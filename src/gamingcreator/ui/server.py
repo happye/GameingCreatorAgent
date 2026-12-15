@@ -156,6 +156,10 @@ ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/planning.js": ("studio/planning.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/script_visual.js": (
+        "studio/script_visual.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/script-first.js": ("studio/script-first.js", "text/javascript; charset=utf-8"),
     "/assets/studio/script_assembly.js": (
         "studio/script_assembly.js",
@@ -870,6 +874,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/match-details",
                     "/api/draft-detail-query",
                     "/api/search-project",
+                    "/api/script-visual-review",
                     "/api/match-project-details",
                     "/api/match-search-details",
                     "/api/prepare-media-batch",
@@ -1471,6 +1476,23 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 ):
                     raise ValueError("Expected exact cancellation identity.")
                 self._json(200, self.preparation_jobs.cancel(value["project"], value["job"]))
+                return
+            if path == "/api/script-visual-review":
+                from gamingcreator.infrastructure.script_visual import review_candidate
+
+                if (
+                    not isinstance(value, dict)
+                    or set(value) != {"project", "searchId", "searchSha256", "candidateId"}
+                    or not all(isinstance(item, str) and item for item in value.values())
+                ):
+                    raise ValueError("Expected a saved ranking and one candidate.")
+                project = resolve_project(self.repository, value["project"])
+                review = asyncio.run(
+                    review_candidate(
+                        project, value["searchId"], value["searchSha256"], value["candidateId"]
+                    )
+                )
+                self._json(200, review)
                 return
             if path == "/api/search-project":
                 allowed = {

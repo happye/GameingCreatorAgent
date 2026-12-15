@@ -28,7 +28,7 @@ def script_first(crosscut_media, request):
     root, runs, views, image = crosscut_media
     scenario = getattr(request, "param", "")
     prepared = scenario == "prepared"
-    action = scenario in {"action-gap", "action-observed", "action-tags"}
+    action = scenario in {"action-gap", "action-observed", "action-tags", "visual"}
     if prepared:
         runs = tuple(
             dict(
@@ -76,6 +76,15 @@ def script_first(crosscut_media, request):
         request = route.request
         url = urlsplit(request.url)
         params = parse_qs(url.query)
+        if scenario == "visual" and url.path in {
+            "/api/runs",
+            "/api/inspect",
+            "/api/evidence",
+            "/api/search-project",
+            "/api/script-visual-review",
+        }:
+            route.continue_()
+            return
         if request.method == "POST":
             posts.append((url.path, request.post_data_json))
             if url.path == NARRATIONS:

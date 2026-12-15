@@ -13,6 +13,7 @@ import {preferLocal, readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {SourcePreview} from "./proposal.js";
+import {ScriptVisual} from "./script_visual.js";
 import {groupRecordings} from "./recordings.js";
 
 const html = htm.bind(h);
@@ -345,7 +346,7 @@ function ManualPicker({runs, rows, index, busy, update, onClose}) {
     </div>`;
 }
 
-function ScriptShot({runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
+function ScriptShot({project, sources, guarded, runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
     const manual = picking === index;
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
@@ -363,6 +364,8 @@ function ScriptShot({runs, rows, row, index, update, find, busy, automatic, pick
         ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
             onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
+        ${automatic && !manual && !hit && html`<${ScriptVisual} project=${project} sources=${sources}
+            rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`}
         ${automatic && !manual && html`<div class="actions-row script-query">
             <input class="input" aria-label=${`第 ${number} 段画面关键词`} placeholder="换个关键词，留空按原文匹配"
                 disabled=${busy} value=${row.keyword} onInput=${e => update({...row, keyword: e.currentTarget.value, choice: null})} />
@@ -412,7 +415,7 @@ function useScriptTask(slot, warning) {
         active.current?.abort();
         active.current = null;
         setBusy("");
-        setNote("已停止等待，保留当前稿件。已提交的本机录音可能仍在完成。");
+        setNote("已停止等待，保留当前稿件。已提交的本机录音或看图核对可能仍在完成。");
     };
     // The slot is mutable. Capture the exact project/work draft at the click,
     // then recheck after asynchronous work, immediately before each side effect.
@@ -681,7 +684,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         if (result.fromVersion || result.tailSeconds) await recheckSpeech(project, workId, text, source, result, signal);
         await commit(result, signal, check);
     });
-    return {busy, stop, note, text, assembly, setText: value => remember(value), result, voices, voice, setVoice,
+    return {busy, stop, note, text, guarded, assembly, setText: value => remember(value), result, voices, voice, setVoice,
         voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, tail, find, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
@@ -748,7 +751,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
             <${ScriptTail} result=${result} fps=${fps} disabled=${!!busy || blocked || picking !== null} onSet=${state.tail} />
             ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
                 disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}
-            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
+            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
                 picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>
