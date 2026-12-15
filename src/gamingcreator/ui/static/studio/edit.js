@@ -171,12 +171,23 @@ export function renderRate(jobs = []) {
     return rates.length ? rates[Math.floor((rates.length - 1) / 2)] : null; // lower median
 }
 
+function renderStage(job) {
+    if (job.kind !== "render" || job.status !== "running") return "";
+    const {stage, completedClips:n, totalClips:total} = job.renderProgress || {};
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(total) || total <= 0 || n < 0 || n > total) return "";
+    if (stage === "clips") return `已处理镜头 ${n}/${total}，`;
+    if (n !== total) return "";
+    if (stage === "encoding") return `镜头 ${n}/${total}，正在合成与编码，`;
+    if (stage === "verifying") return "正在核验成片音画和来源，";
+    return "";
+}
+
 function renderWaiting(job, rate = null, outputSeconds = 0) {
     const seconds = Math.max(0, Math.round((Date.now() - Date.parse(job.createdAt)) / 1000));
     const used = Number.isFinite(seconds) ? seconds : 0;
     const estimate = rate && outputSeconds > 0 ? Math.max(5, Math.round(rate * outputSeconds)) : null;
     const hint = estimate == null ? "" : used > estimate * 2 ? "，比平时慢，仍在处理" : `，按本机以往约需 ${estimate} 秒`;
-    return `正在生成成片（已用 ${used} 秒${hint}），可以先去别处，回来会接着显示。`;
+    return `正在生成成片（${renderStage(job)}已用 ${used} 秒${hint}），可以先去别处，回来会接着显示。`;
 }
 
 function lastJob(project, value) {
@@ -756,7 +767,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         let source = {planJobId: planJob.jobId, planId: plan.id};
         if (editable && dirty) { const id = await saveVersion(); if (!id) return; source = {revisionJobId: id}; }
         else if (editable && editing.base?.kind === "revision") source = {revisionJobId: editing.base.jobId};
-        setBusy("render"); setMessage("正在生成成片，60 秒的视频大约需要一分钟…"); player.stop();
+        setBusy("render"); setMessage("正在提交成片任务…"); player.stop();
         try {
             const accepted = await client.submit("render", {
                 ...source, width, height, subtitleMode: subtitles,

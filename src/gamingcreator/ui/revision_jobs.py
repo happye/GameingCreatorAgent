@@ -48,7 +48,6 @@ from gamingcreator.domain.creation_presentation import PresentationOptions
 from gamingcreator.domain.creation_subtitles import SubtitleCue
 from gamingcreator.infrastructure.creation_files import write_creation
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
-from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.overlay_assets import OverlayAsset, OverlayAssetLibrary
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -698,7 +697,7 @@ async def render_revision(
         }
     if chain.overlays.items:
         narration_kwargs["overlays"] = chain.overlays
-    await FfmpegCreationRenderer(jobs.repository).render(
+    await jobs.render_engine(directory).render(
         chain.plan,
         directory / "result",
         (project, directory / "selection", *(clip.asset.source_path for clip in chain.plan.clips)),

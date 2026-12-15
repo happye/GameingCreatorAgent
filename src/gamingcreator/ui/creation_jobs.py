@@ -150,6 +150,8 @@ class CreationJobs:
         ] = {}
         self.narration_cancel_requests: set[str] = set()
         self.narration_lock = threading.Lock()
+        self._render_lock = threading.Lock()
+        self._render_progress: dict[str, dict[str, str | int]] = {}
         self.cache = VerifiedMediaCache()
         from gamingcreator.ui.ad_batches import AdBatches
         from gamingcreator.ui.package_batches import PackageBatches
@@ -976,6 +978,28 @@ class CreationJobs:
         state["resultReceiptSha256"] = digest
         return state
 
+    def render_engine(self, directory: Path) -> FfmpegCreationRenderer:
+        # Ephemeral only: a poll on another server, or after a restart, has no
+        # observer. The OS writer lock and normal receipt checks remain authoritative.
+        def report(stage: str, completed: int, total: int) -> None:
+            if (
+                stage not in ("clips", "encoding", "verifying")
+                or type(completed) is not int
+                or type(total) is not int
+                or not 0 <= completed <= total
+                or total == 0
+                or (stage != "clips" and completed != total)
+            ):
+                return
+            with self._render_lock:
+                self._render_progress[directory.name] = {
+                    "stage": stage,
+                    "completedClips": completed,
+                    "totalClips": total,
+                }
+
+        return FfmpegCreationRenderer(self.repository, progress=report)
+
     def execute(
         self,
         directory: Path,
@@ -1094,7 +1118,7 @@ class CreationJobs:
                         project,
                         directory / "selection",
                         directory / "result",
-                        FfmpegCreationRenderer(self.repository),
+                        self.render_engine(directory),
                         request["width"],
                         request["height"],
                         subtitle_mode=request.get("subtitleMode", "none"),
@@ -1155,6 +1179,8 @@ class CreationJobs:
                 else:
                     self.save(directory / "status.json", state)
             finally:
+                with self._render_lock:
+                    self._render_progress.pop(directory.name, None)
                 owner.close()
 
     def get(self, job_id: str, *, include_receipt: bool = False) -> dict[str, Any]:
@@ -1205,6 +1231,12 @@ class CreationJobs:
                 state.pop("package", None)
                 state.pop("publication", None)
                 state.pop("publicationArtifacts", None)
+        state.pop("renderProgress", None)
+        if state["status"] == "running" and state["kind"] == "render" and state["jobId"] == job_id:
+            with self._render_lock:
+                progress = self._render_progress.get(job_id)
+                if progress is not None:
+                    state["renderProgress"] = progress.copy()
         if state["status"] == "completed" and (
             include_receipt or (state["kind"] == "plan" and state["brief"]["contentType"] == "ad")
         ):

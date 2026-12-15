@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from collections.abc import Iterator, Sequence
+import logging
+from collections.abc import Callable, Iterator, Sequence
 from fractions import Fraction
 from pathlib import Path
 
@@ -325,8 +326,20 @@ def _verify_output_audio(
 
 
 class FfmpegCreationRenderer:
-    def __init__(self, repository: Path) -> None:
+    def __init__(
+        self, repository: Path, *, progress: Callable[[str, int, int], None] | None = None
+    ) -> None:
         self.bin = repository.resolve() / ".tools/ffmpeg/bin"
+        self._progress = progress
+
+    def _report(self, stage: str, completed: int, total: int) -> None:
+        if self._progress is not None:
+            try:
+                self._progress(stage, completed, total)
+            except Exception:
+                # Observation must never change the FFmpeg outcome or its receipt.
+                self._progress = None
+                logging.getLogger(__name__).warning("Render progress observer unavailable.")
 
     async def render(
         self,
@@ -475,6 +488,7 @@ class FfmpegCreationRenderer:
         ffmpeg = str(self.bin / "ffmpeg.exe")
         parts: list[Path] = []
         try:
+            self._report("clips", 0, len(plan.clips))
             for index, clip in enumerate(plan.clips):
                 part = target / f"part-{index:06d}.nut"
                 part_limit = render_output_limit(part, clip.output_frames, plan.fps, width, height)
@@ -509,6 +523,8 @@ class FfmpegCreationRenderer:
                     output_limit=part_limit,
                 )
                 parts.append(part)
+                self._report("clips", len(parts), len(plan.clips))
+            self._report("encoding", len(parts), len(plan.clips))
             manifest = target / "parts.txt"
             manifest.write_text(
                 "".join(
@@ -625,6 +641,7 @@ class FfmpegCreationRenderer:
                     context,
                     output_limit=final_limit,
                 )
+                self._report("verifying", len(parts), len(plan.clips))
                 probed = await run_media_process(
                     [
                         str(self.bin / "ffprobe.exe"),
