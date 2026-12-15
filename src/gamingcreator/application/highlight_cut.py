@@ -164,49 +164,75 @@ def _context(
     )
 
 
-def highlight_cut(
+def _reserve_highlights(
     brief: CreativeBrief, candidates: Sequence["CreationClip"], fps: int, score: "Score"
-) -> HighlightCut | None:
+) -> tuple[list["CreationClip"], dict[tuple[str, str], Highlight], list["CreationClip"], int]:
     matches = []
+    neighbors = []
     for clip in candidates:
+        hint = _matches(clip)
+        if hint is None:
+            neighbors.append(clip)
+            continue
         observation = clip.event.source_range
         if (
             clip.framing.start_us <= observation.start_us
             and clip.framing.end_us >= observation.end_us
         ):
-            hint = _matches(clip)
-            if hint is not None:
-                matches.append((replace(clip, source_range=None), hint))
+            text = "；".join((hint.label, *clip.event.observable_facts))
+            topics = frozenset(
+                topic for topic in brief.mandatory_topics if asserted_clause(text, topic)
+            )
+            matches.append((replace(clip, source_range=None), hint, topics))
 
-    def rank(item: tuple["CreationClip", Highlight]) -> tuple[int, int, bool, float]:
-        clip, hint = item
-        text = "；".join((hint.label, *clip.event.observable_facts))
-        covered = sum(bool(asserted_clause(text, topic)) for topic in brief.mandatory_topics)
-        return covered, -hint.priority, hint.kind == "fact", score(clip)
+    def rank(
+        item: tuple["CreationClip", Highlight, frozenset[str]],
+    ) -> tuple[int, int, bool, float]:
+        clip, hint, topics = item
+        return len(topics), -hint.priority, hint.kind == "fact", score(clip)
 
     remaining = brief.target_duration * fps
     selected: list[CreationClip] = []
-    roles: dict[int, str] = {}
     hints: dict[tuple[str, str], Highlight] = {}
-    for center, hint in sorted(matches, key=rank, reverse=True):
-        frames = _frames(center, fps)
-        if not 0 < frames <= remaining or _overlaps(center, selected):
-            continue
-        selected.append(center)
+    # Cover distinct requested topics first. Fill remaining slots with other complete
+    # highlights before any neighbor can consume their time or overlap their proof.
+    covered: set[str] = set()
+    ranked = sorted(matches, key=rank, reverse=True)
+    for requested_only in (True, False):
+        for center, hint, topics in ranked:
+            if requested_only and not topics.difference(covered):
+                continue
+            frames = _frames(center, fps)
+            key = (center.event.run_id, center.event.event_id)
+            if key in hints or not 0 < frames <= remaining or _overlaps(center, selected):
+                continue
+            selected.append(center)
+            hints[key] = hint
+            remaining -= frames
+            covered.update(topics)
+    return selected, hints, neighbors, remaining
+
+
+def highlight_cut(
+    brief: CreativeBrief, candidates: Sequence["CreationClip"], fps: int, score: "Score"
+) -> HighlightCut | None:
+    centers, hints, neighbors, remaining = _reserve_highlights(brief, candidates, fps, score)
+    if not centers:
+        return None
+    selected = list(centers)
+    roles: dict[int, str] = {}
+    for center in centers:
+        hint = hints[(center.event.run_id, center.event.event_id)]
         roles[id(center)] = f"高光 · {hint.label}"
-        hints[(center.event.run_id, center.event.event_id)] = hint
-        remaining -= frames
         for before, role in ((True, "铺垫"), (False, "后续画面")):
             allowance = (remaining + 1) // 2 if before else remaining
             neighbor = _context(
-                center, candidates, selected, before, min(_CONTEXT_SECONDS * fps, allowance), fps
+                center, neighbors, selected, before, min(_CONTEXT_SECONDS * fps, allowance), fps
             )
             if neighbor is not None:
                 selected.append(neighbor)
                 roles[id(neighbor)] = role
                 remaining -= _frames(neighbor, fps)
-    if not selected:
-        return None
     order = {
         run: index for index, run in enumerate(dict.fromkeys(c.event.run_id for c in candidates))
     }
