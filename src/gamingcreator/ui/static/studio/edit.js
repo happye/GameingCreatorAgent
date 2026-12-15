@@ -1187,6 +1187,24 @@ export function gapTopics(plan, mandatoryTopics = []) {
 }
 const canCompleteDuration = (plan) => plan?.ready && plan.id.startsWith("dynamic-") && plan.actualFrames < plan.targetFrames;
 
+function AssemblyHistory({plan, fps}) {
+    const origin = plan.scriptOrigin;
+    if (!origin || origin.schemaVersion !== "script-first-origin-v1"
+        || origin.verification !== "registered-intervals-and-narration-clock-v1") return null;
+    const labels = {matched:"按词命中", filename:"文件名线索", inferred:"排除法推测", duration:"仅按时长"};
+    const counts = Object.entries(labels).map(([method, label]) =>
+        label + " " + origin.methods.filter(m => m === method).length + " 镜").join(" · ");
+    return html`<details class="group">
+        <summary>首版取景记录 · 按稿自动粗剪</summary>
+        <p class="hint">工作台申报：${counts}。仅记录初始方案，后续修订可能不同。</p>
+        <p class="hint">服务端核对原片区间与本机旁白逐句时钟，未复算取景算法或验证画面含义。
+            共 ${origin.outputFrames} 帧，含无旁白收尾 ${origin.tailFrames} 帧。${origin.methods.includes("inferred") ? "排除法推测可能不符，请回看原片。" : ""}</p>
+        <ol>${plan.segments.map((item,i) => html`<li key=${i}>${timecode(item.outputStartFrame / fps * 1e6)} ·
+            ${labels[origin.methods[i]]} · 原片 ${item.sourceSha256.slice(0,10)} ·
+            ${(item.startUs/1e6).toFixed(3)}–${(item.endUs/1e6).toFixed(3)} 秒</li>`)}</ol>
+    </details>`;
+}
+
 function PlanCard({plan, mandatoryTopics, fps, active, thumb, recommended, onPick, onFind, onComplete, durationBlocked, durationMessage}) {
     const items = timeline(plan.segments || [], fps), groups = shots(items);
     const topics = gapTopics(plan, mandatoryTopics);
@@ -1198,7 +1216,7 @@ function PlanCard({plan, mandatoryTopics, fps, active, thumb, recommended, onPic
         <span class="plan-meta">${secondsText(total)}${short ? ` · 目标 ${(plan.targetFrames / fps).toFixed(1)} 秒` : ""} · ${groups.length} 个镜头${groups.length !== items.length ? `（${items.length} 段）` : ""} · 平均 ${(total / 1e6 / Math.max(1, groups.length)).toFixed(1)} 秒</span>
         <span class="strip">${groups.slice(0, 8).map((g) => { const src = thumb(g.items[0]); return html`<span style=${{backgroundImage: src ? `url("${src}")` : "none"}}></span>`; })}</span>
         ${!plan.ready && html`<span class="plan-gap">缺口：${(plan.gaps || []).join("；")}</span>`}
-    </button>${short || durationMessage ? html`<div class="plan-duration">
+    </button><${AssemblyHistory} plan=${plan} fps=${fps} />${short || durationMessage ? html`<div class="plan-duration">
         ${short && html`<button type="button" class="btn ghost" data-duration-complete
             aria-label=${`${title} · 补时后使用`} title="用已保存的本地候选补时" disabled=${durationBlocked} onClick=${onComplete}>补时后使用</button>`}
         <div role="status">${durationMessage && html`<p class="hint">${durationMessage}</p>`}</div>
@@ -1234,5 +1252,6 @@ function PlanInspector({plan, groups, count, totalUs, shot}) {
         ${shot ? html`<div class="field"><div class="k">选中镜头 · 成片 ${timecode(shot.outStartUs)} 起 ${(shot.outDurUs / 1e6).toFixed(1)} 秒</div>
             <ul class="facts">${shot.items.map((i) => html`<li>${i.role ? `【${i.role}】` : ""}原片 ${(i.startUs / 1e6).toFixed(1)} 秒：${i.scriptDraft || "无描述"}</li>`)}</ul></div>`
         : html`<p class="note">点下方时间轴上的镜头，查看它取自原片哪里、描述是什么。</p>`}
-        <p class="note">${plan.id === "manual" ? "这些是你选的原片区间。导出前可在时间轴上预览和调整。" : "方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。"}</p>`;
+        <p class="note">${plan.scriptOrigin ? "此方案来自整片粗剪流程，原片区间与初始旁白逐句时长已核对，画面含义请自行回看。"
+            : plan.id === "manual" ? "此方案使用已登记的原片区间，未记录选段方式。导出前可在时间轴上预览和调整。" : "方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。"}</p>`;
 }

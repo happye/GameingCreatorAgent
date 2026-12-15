@@ -32,6 +32,26 @@ def open_assembly(dialog, seconds):
     return box
 
 
+def check_history(page, base, revision, saved):
+    parent = revision.value.request.post_data_json["parentJobId"]
+    state = http_json(base, "/api/creation/jobs/" + parent)
+    plan = state["plans"][0]
+    assert state["sourceMode"] == "manual" and state["brief"]["targetDuration"] == 3
+    origin = plan["scriptOrigin"]
+    assert origin["verification"] == "registered-intervals-and-narration-clock-v1"
+    assert origin["methods"] == ["filename"] * 4
+    assert (origin["tailFrames"], origin["outputFrames"]) == (24, 90)
+    assert (
+        origin["narrationAssetJobId"]
+        == revision.value.request.post_data_json["narration"]["assetJobId"]
+    )
+    page.goto(f"{base}/studio?project=artifacts%2Fproject&job={saved}")
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.get_by_text("首版取景记录 · 按稿自动粗剪", exact=True).click()
+    expect(page.get_by_text("工作台申报：", exact=False)).to_contain_text("文件名线索 4 镜")
+    expect(page.get_by_text("服务端核对原片区间", exact=False)).to_contain_text("未复算取景算法")
+
+
 def test_entire_script_with_generated_score_and_automatic_tail(tmp_path, monkeypatch, engine):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
@@ -70,6 +90,7 @@ def test_entire_script_with_generated_score_and_automatic_tail(tmp_path, monkeyp
                 review.get_by_role("button", name="采用自动粗剪并生成首版").click()
             saved = revision.value.json()["jobId"]
             expect(dialog).not_to_be_visible(timeout=20000)
+            check_history(page, base, revision, saved)
             page.get_by_role("tab", name="导出", exact=True).click()
             page.locator(".subtitle-choice").select_option("sidecar")
             with page.expect_response("**/api/creation/renders") as response:

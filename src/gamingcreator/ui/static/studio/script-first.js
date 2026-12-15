@@ -223,9 +223,9 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix}, signal, check) {
+async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
-    const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips};
+    const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips, ...(scriptOrigin ? {scriptOrigin} : {})};
     const scope = "script-first:" + await payloadHash([asset.assetJobId, payload]);
     check();
     const accepted = await client.submit("manual-plan", payload, scope);
@@ -515,7 +515,14 @@ function assemblyActions(context, guarded, commit) {
         if (fresh.hash !== proposal.hash) throw Error("画面或配音与预览不一致，请重新预览。");
         check();
         const audioMix = proposal.song ? await assemblyMusic(proposal, signal, check) : null;
-        const next = {...context.result, rows:fresh.rows, audioMix};
+        const scriptOrigin = {
+            schemaVersion:"script-first-origin-v1", selectionClaim:"whole-recording-v1",
+            narrationAssetJobId:context.result.asset.assetJobId,
+            narrationReceiptSha256:context.result.asset.receiptSha256,
+            methods:fresh.rows.map(({choice}) => choice.term ? "matched" :
+                choice.inferred ? "inferred" : choice.chapter ? "filename" : "duration"),
+        };
+        const next = {...context.result, rows:fresh.rows, audioMix, scriptOrigin};
         try { await commit(next, signal, check); }
         catch (reason) { throw Error((audioMix ? "试音配乐已在本机曲库。" : "") + reason.message); }
     });

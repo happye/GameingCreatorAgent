@@ -50,7 +50,13 @@ from gamingcreator.infrastructure.local_reports import require_unchanged_source
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
-from gamingcreator.ui import narration_jobs, package_jobs, package_reviews, publication_jobs
+from gamingcreator.ui import (
+    narration_jobs,
+    package_jobs,
+    package_reviews,
+    publication_jobs,
+    script_origin,
+)
 from gamingcreator.ui.creation_work_catalog import jobs_in_work, recovery_targets
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
 from gamingcreator.ui.revision_jobs import (
@@ -203,7 +209,7 @@ class CreationJobs:
         return project
 
     def submit_manual_plan(self, value: object) -> dict[str, object]:
-        if not isinstance(value, dict) or set(value) - {"workId"} != {
+        if not isinstance(value, dict) or set(value) - {"workId", "scriptOrigin"} != {
             "requestId",
             "projectId",
             "clips",
@@ -215,12 +221,19 @@ class CreationJobs:
             raise ValueError("项目名称须为 1 至 100 个字符。")
         clips = normalize_manual_clips(value["clips"])
         duration = sum(clip["endUs"] - clip["startUs"] for clip in clips)
+        seconds = (duration + 999_999) // 1_000_000
+        origin = {}
+        if "scriptOrigin" in value:
+            record = script_origin.describe(self, value["projectId"], clips, value["scriptOrigin"])
+            seconds = record["outputFrames"] // MANUAL_FPS
+            origin = {"scriptOrigin": value["scriptOrigin"]}
         return self.submit(
             "plan",
             {
                 "requestId": value["requestId"],
                 "projectId": value["projectId"],
                 "manualClips": clips,
+                **origin,
                 **({"workId": value["workId"]} if "workId" in value else {}),
                 "runIds": list(dict.fromkeys(clip["runId"] for clip in clips)),
                 "fps": MANUAL_FPS,
@@ -228,8 +241,8 @@ class CreationJobs:
                     "game": game.strip(),
                     "contentType": "feature_showcase",
                     "platforms": ["bilibili"],
-                    "targetDuration": (duration + 999_999) // 1_000_000,
-                    "objective": "按手动选段顺序剪辑",
+                    "targetDuration": seconds,
+                    "objective": script_origin.TITLE if origin else "按手动选段顺序剪辑",
                     "audience": "玩家",
                     "tone": "自然",
                     "mandatoryTopics": [],
@@ -255,7 +268,7 @@ class CreationJobs:
         if manual:
             if kind != "plan":
                 raise ValueError("手动选段只能创建剪辑方案。")
-            expected |= {"manualClips"}
+            expected |= {"manualClips"} | ({"scriptOrigin"} & request.keys())
         if kind == "narration":
             expected = {"requestId", "projectId", "text", "voiceId"}
         if kind == "revision":
@@ -730,6 +743,7 @@ class CreationJobs:
                     asset, context, "原片位置或内容已变动，请重新添加素材。"
                 )
                 checked.add(key)
+        script_origin.bind(self, request, report, creating=True)
         write_creation(directory / "result", {"plans.json": report}, (project,))
 
     def plan_report(self, directory: Path) -> dict[str, Any]:
@@ -782,6 +796,7 @@ class CreationJobs:
                 raise ValueError("Result source mode differs from the persisted request")
             if "manualClips" in request:
                 self._verify_manual_segments(report, request)
+                script_origin.bind(self, request, report)
                 state["sourceMode"] = "manual"
             if "localCompletion" in request:
                 from gamingcreator.ui.plan_reasoning_jobs import verified_completion
