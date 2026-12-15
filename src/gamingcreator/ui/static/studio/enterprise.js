@@ -187,6 +187,7 @@ function ReviewEditor({project, pkg}) {
     const [comment, setComment] = useState("");
     const load = async signal => {
         setSnapshot(null);
+        setSandbox(null);
         // Keep the local trace visible even if the package or approval can no longer be verified.
         const {records} = await api("/api/creation/publish", {packageJobId}, {signal});
         if (!signal.aborted) setSandbox(records.at(-1) || null);

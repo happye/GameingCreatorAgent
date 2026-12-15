@@ -164,3 +164,76 @@ def test_empty_history_is_read_only_and_changed_archives_do_not_advance(tmp_path
     with pytest.raises(ValueError):
         publisher.advance(publish_id, "b" * 32, "submitted", PACKAGE)
     assert path.read_bytes() == original and publisher.status(publish_id) == record
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "duplicate",
+        "nested",
+        "oversized",
+        "deeply_nested",
+        "invalid_utf8",
+        "nan",
+        "missing_digest",
+        "uppercase",
+        "wrong_length",
+        "nonstring",
+        "downgrade",
+    ],
+)
+def test_unverifiable_sandbox_receipt_is_never_advanced_or_recreated(tmp_path, damage):
+    publisher = SandboxPublisher(tmp_path)
+    job = "a" * 32
+    record = publisher.submit(job, PACKAGE, "sandbox")
+    publish_id = record["publishId"]
+    path = publisher.root / f"{publish_id}.json"
+    good = path.read_bytes()
+    body = {
+        "duplicate": good.replace(b"{", rb'{"\u0073imulation":false,', 1),
+        "nested": good.replace(
+            b'"events": [\n    {', b'"events": [\n    {"state":"processing",', 1
+        ),
+        "oversized": good + b" " * (1024**2),
+        "deeply_nested": good.replace(b"{", b'{"other":' + b"[" * 2000 + b"]" * 2000 + b",", 1),
+        "invalid_utf8": good + b"\xff",
+        "nan": good.replace(b"{", b'{"other":NaN,', 1),
+        "missing_digest": json.dumps(
+            {k: v for k, v in record.items() if k != "archiveSha256"}
+        ).encode(),
+        "uppercase": good.replace(b"c" * 64, b"C" * 64),
+        "wrong_length": good.replace(b"c" * 64, b"c" * 63),
+        "nonstring": good.replace(b'"' + b"c" * 64 + b'"', b"42"),
+        "downgrade": good.replace(b"sandbox-publish-v2", b"sandbox-publish-v1"),
+    }[damage]
+    path.write_bytes(body)
+    for action in (
+        lambda: publisher.status(publish_id),
+        lambda: publisher.history(job),
+        lambda: publisher.submit(job, PACKAGE, "sandbox"),
+        lambda: publisher.advance(publish_id, job, "submitted", PACKAGE),
+    ):
+        with pytest.raises(ValueError):
+            action()
+        assert path.read_bytes() == body
+        assert list(publisher.root.iterdir()) == [path]
+    assert publisher.history("b" * 32) == []
+    path.write_bytes(good)
+    assert publisher.advance(publish_id, job, "submitted", PACKAGE)["state"] == "processing"
+
+
+def test_advancing_a_full_receipt_cannot_make_it_unreadable(tmp_path):
+    from gamingcreator.infrastructure.local_files import MAX_JSON_BYTES
+
+    publisher = SandboxPublisher(tmp_path)
+    job = "a" * 32
+    record = publisher.submit(job, PACKAGE, "sandbox")
+    publish_id = record["publishId"]
+    path = publisher.root / f"{publish_id}.json"
+    body = path.read_bytes()
+    full = body.replace(b'"note": "', b'"note": "' + b"a" * (MAX_JSON_BYTES - len(body)))
+    path.write_bytes(full)
+    assert publisher.status(publish_id)["state"] == "submitted"
+    with pytest.raises(ValueError, match="容量上限"):
+        publisher.advance(publish_id, job, "submitted", PACKAGE)
+    assert path.read_bytes() == full

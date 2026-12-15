@@ -15,6 +15,7 @@ from threading import RLock
 from typing import Any
 from uuid import uuid4
 
+from gamingcreator.infrastructure.local_files import MAX_JSON_BYTES, read_bounded
 from gamingcreator.infrastructure.local_paths import is_link
 
 # HTTP writers already hold CreationJobs.root_writer across review + package
@@ -22,6 +23,34 @@ from gamingcreator.infrastructure.local_paths import is_link
 _WRITE = RLock()
 STATES = ("submitted", "processing", "published")
 REAL_TARGETS = {"bilibili", "douyin", "kuaishou", "xiaohongshu"}
+_RECORD_FIELDS = {
+    "schemaVersion",
+    "publishId",
+    "packageJobId",
+    "platform",
+    "target",
+    "remoteId",
+    "state",
+    "events",
+    "simulation",
+    "note",
+    "archiveSha256",
+}
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("模拟发布记录含重复字段。")
+    return result
+
+
+def _invalid_number(value: str) -> object:
+    raise ValueError("模拟发布记录含无效数字。")
+
+
+def _archive_digest(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
 
 
 class SandboxPublisher:
@@ -49,18 +78,28 @@ class SandboxPublisher:
 
     @staticmethod
     def _save(path: Path, record: dict[str, Any]) -> None:
+        body = (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        if len(body) > MAX_JSON_BYTES:
+            raise ValueError("模拟发布记录超出容量上限，原文件未改动。")
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(f".{uuid4().hex}.partial")
         try:
-            with temporary.open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+            with temporary.open("xb") as stream:
+                stream.write(body)
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
 
     def _read(self, publish_id: str) -> dict[str, Any]:
         path = self._path(publish_id)
-        record: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            record: dict[str, Any] = json.loads(
+                read_bounded(path).decode("utf-8"),
+                object_pairs_hook=_unique_fields,
+                parse_constant=_invalid_number,
+            )
+        except (ValueError, RecursionError) as error:
+            raise ValueError("模拟发布记录无法核对，原文件未改动。") from error
         if not isinstance(record, dict) or not isinstance(record.get("packageJobId"), str):
             raise ValueError("发布记录与编号不符。")
         package_id = record["packageJobId"]
@@ -68,13 +107,22 @@ class SandboxPublisher:
         events = record.get("events")
         state = record.get("state")
         if (
-            record.get("publishId") != publish_id
+            record.keys() - _RECORD_FIELDS
+            or not isinstance(record.get("note", ""), str)
+            or record.get("publishId") != publish_id
             or record.get("simulation") is not True
             or record.get("target") != "sandbox"
             or not isinstance(record.get("platform"), str)
             or record["platform"] not in REAL_TARGETS
             or record.get("schemaVersion") not in ("sandbox-publish-v1", "sandbox-publish-v2")
-            or (record["schemaVersion"] == "sandbox-publish-v2" and expected != publish_id)
+            or (
+                record["schemaVersion"] == "sandbox-publish-v2"
+                and (expected != publish_id or not _archive_digest(record.get("archiveSha256")))
+            )
+            or (
+                record["schemaVersion"] == "sandbox-publish-v1"
+                and (expected == publish_id or "archiveSha256" in record)
+            )
             or record.get("remoteId")
             != "sandbox-" + hashlib.sha256(f"{package_id}:{publish_id}".encode()).hexdigest()[:12]
             or state not in STATES
@@ -82,6 +130,7 @@ class SandboxPublisher:
             or len(events) != STATES.index(state) + 1
             or any(
                 not isinstance(event, dict)
+                or set(event) != {"at", "state"}
                 or event.get("state") != STATES[i]
                 or not isinstance(event.get("at"), str)
                 for i, event in enumerate(events)
@@ -106,7 +155,7 @@ class SandboxPublisher:
         if platform not in REAL_TARGETS:
             raise ValueError("无效的平台包来源。")
         digest = package.get("artifacts", {}).get("package.zip", {}).get("sha256")
-        if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+        if not _archive_digest(digest):
             raise ValueError("缺少有效的平台包归档摘要。")
         return platform, digest
 

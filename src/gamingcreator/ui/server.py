@@ -1984,7 +1984,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         self._json(200, publisher.status(path.rsplit("/", 1)[1]))
                 except (OSError, ValueError) as error:
                     raise AppError(
-                        "publish.status", "找不到这条发布记录。", ExitCode.INPUT
+                        "publish.status",
+                        "无法核对这条本机模拟发布记录。原记录未改动。",
+                        ExitCode.INPUT,
                     ) from error
                 return
             if path == "/api/enterprise/team":

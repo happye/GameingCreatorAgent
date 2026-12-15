@@ -233,3 +233,55 @@ def test_package_versions_downloads_refresh_retry_and_stale(width):
             assert not errors
         finally:
             browser.close()
+
+
+@pytest.mark.browser
+def test_studio_refresh_drops_unverifiable_sandbox_success(tmp_path):
+    from test_inspection_http import workspace
+    from test_sandbox_publish import PACKAGE
+
+    from gamingcreator.infrastructure.sandbox_publisher import SandboxPublisher
+
+    pw = pytest.importorskip("playwright.sync_api")
+    publisher = SandboxPublisher(tmp_path)
+    row = publisher.submit(PUB, PACKAGE, "sandbox")
+    for state in ("submitted", "processing"):
+        publisher.advance(row["publishId"], PUB, state, PACKAGE)
+    path = publisher.root / (row["publishId"] + ".json")
+    good = path.read_bytes()
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.route("**/api/enterprise/review?*", lambda r: r.fulfill(json={"blockers": []}))
+            page.goto(base + "/studio")
+            page.evaluate(
+                """async jobId => {
+                const {h,render}=await import('/assets/vendor/preact.module.js');
+                const {PackageReview}=await import('/assets/studio/enterprise.js');
+                const host=document.createElement("section");document.body.prepend(host);
+                render(h(PackageReview,{project:"artifacts/project",pkg:{jobId,localChecks:"pass"}}),
+                    host);
+            }""",
+                PUB,
+            )
+            box = page.get_by_label("发布包审核", exact=True)
+            box.locator("summary").click()
+            success = box.get_by_text("本机模拟 · 已完成", exact=True)
+            pw.expect(success).to_be_visible()
+            damaged = good.replace(b"{", b'{"simulation":false,', 1)
+            path.write_bytes(damaged)
+            refresh = box.get_by_role("button", name="刷新审核状态")
+            refresh.click()
+            pw.expect(box.get_by_role("alert")).to_contain_text(
+                "无法核对这条本机模拟发布记录。原记录未改动。"
+            )
+            pw.expect(success).to_have_count(0)
+            pw.expect(box.get_by_role("button", name="模拟发布（本机）")).to_be_disabled()
+            assert path.read_bytes() == damaged
+            path.write_bytes(good)
+            refresh.click()
+            pw.expect(success).to_be_visible()
+            assert path.read_bytes() == good
+        finally:
+            browser.close()
