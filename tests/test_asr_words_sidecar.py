@@ -4,6 +4,7 @@ import hashlib
 import json
 import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
@@ -202,27 +203,51 @@ def test_failed_publish_leaves_no_visible_partial(tmp_path):
 def test_concurrent_same_output_does_not_overwrite(tmp_path):
     asset, clock = _source_and_clock(tmp_path)
     project = tmp_path / "project"
-    succeeded: list[Path] = []
-    errors: list[AppError] = []
+    from gamingcreator.infrastructure import asr_words_sidecar as sidecar
 
-    def worker() -> None:
+    live = threading.Event()
+    release = threading.Event()
+    writes: list[Path] = []
+    real_write = sidecar._write_published_file
+
+    def pause_after_words(path, payload):
+        real_write(path, payload)
+        writes.append(path)
+        if len(writes) == 1:
+            live.set()
+            assert release.wait(10), "test did not release the publisher"
+
+    root = _asr_words_root(project)
+    with (
+        patch.object(sidecar, "_write_published_file", pause_after_words),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        owner = pool.submit(_publish, project, asset, clock)
         try:
-            succeeded.append(_publish(project, asset, clock))
-        except AppError as error:
-            errors.append(error)
+            assert live.wait(10), "publisher did not reach its staging directory"
+            [stage] = root.glob(".tmp-*")
+            assert writes == [stage / "words.json"]
+            assert not (stage / "receipt.json").exists()
+            with pytest.raises(AppError) as error:
+                _publish(project, asset, clock)
+            assert error.value.code == "storage.writer_busy"
+            assert [d for d in root.iterdir() if d.is_dir()] == [stage]
+        finally:
+            release.set()
+        result = owner.result(timeout=10)
+        assert [d for d in root.iterdir() if d.is_dir()] == [result]
+        paths = (result / "words.json", result / "receipt.json")
+        original = tuple(path.read_bytes() for path in paths)
+        receipt = json.loads(original[1])
+        assert receipt["wordsSha256"] == hashlib.sha256(original[0]).hexdigest() == result.name
+        assert receipt["execution"]["elapsedMs"] == 12
 
-    threads = [threading.Thread(target=worker) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert len(succeeded) == 1
-    assert len(errors) == 1
-    assert errors[0].code in {"asr.words_exists", "storage.writer_busy"}
-    words = succeeded[0] / "words.json"
-    receipt = json.loads((succeeded[0] / "receipt.json").read_text(encoding="utf-8"))
-    assert receipt["wordsSha256"] == hashlib.sha256(words.read_bytes()).hexdigest()
-    assert (succeeded[0] / "receipt.json").is_file()
+        # A later caller has the same content but no new execution record.
+        # It must reuse the sealed pair, never replace the first receipt.
+        assert _publish(project, asset, clock, metadata=None) == result
+        assert writes == [stage / "words.json", stage / "receipt.json"]
+        assert tuple(path.read_bytes() for path in paths) == original
+        assert [d for d in root.iterdir() if d.is_dir()] == [result]
 
 
 def _load(project, asset, clock, result_hash, **extra):
