@@ -296,9 +296,7 @@ class BenchmarkWorkflows:
         )
         return self._verified_file(identifier, row, name)
 
-    def _verified_file(
-        self, identifier: str, row: dict[str, object] | None, name: str
-    ) -> bytes:
+    def _verified_file(self, identifier: str, row: dict[str, object] | None, name: str) -> bytes:
         if (
             row is None
             or row["status"] != "finished"
@@ -453,7 +451,9 @@ class BenchmarkWorkflows:
                 attempts = self._attempts(identifier)
                 latest = attempts[-1]["attemptId"] if attempts else ""
                 if document.get("expectedLastAttempt", "") != latest:
-                    raise _invalid("验收进度已变化，本次未执行。请重新读取进度，核对资料并重选文件后再提交。")
+                    raise _invalid(
+                        "验收进度已变化，本次未执行。请重新读取进度，核对资料并重选文件后再提交。"
+                    )
                 rows = self._successful(identifier)
                 index = STEPS.index(action)
                 required = {
