@@ -1274,6 +1274,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 抖音整文件两阶段离线契约已绑定实测的派生视频、审核、文案和模拟身份摘要；不能查询公开状态，没有账号、发送器或真实回执。docs/exec-plans/studio-feature-connection.md#douyin-offline",
                 "2026-12-15: 审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。docs/exec-plans/studio-feature-connection.md#review-binding",
                 "2026-12-15: 本机模拟拒绝重复字段、无效摘要与超限记录，保留原件；刷新失败不再沿用旧的完成状态。未连接实际平台。docs/exec-plans/studio-feature-connection.md#sandbox-integrity",
                 "2026-12-15: 沙箱状态和历史只读，显式单步复验套餐、审核和归档，同一预期的重试不重复推进。未接真实账户。docs/exec-plans/studio-feature-connection.md#sandbox-step",

@@ -1315,13 +1315,14 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 抖音整文件两阶段离线契约已绑定实测的派生视频、审核、文案和模拟身份摘要；不能查询公开状态，没有账号、发送器或真实回执。docs/exec-plans/studio-feature-connection.md#douyin-offline",
     "2026-12-15: 审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。docs/exec-plans/studio-feature-connection.md#review-binding",
     "2026-12-15: 本机模拟拒绝重复字段、无效摘要与超限记录，保留原件；刷新失败不再沿用旧的完成状态。未连接实际平台。docs/exec-plans/studio-feature-connection.md#sandbox-integrity",
     "2026-12-15: 沙箱状态和历史只读，显式单步复验套餐、审核和归档，同一预期的重试不重复推进。未接真实账户。docs/exec-plans/studio-feature-connection.md#sandbox-step",
     "2026-12-14: One local simulation per immutable package, read-only recovery on lost acknowledgement, restart and concurrent replay checked; real accounts not connected. See docs/exec-plans/studio-feature-connection.md#sandbox-replay",
     "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
    ],
-   "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性；坏记录拒绝重写，刷新不沿用旧成功。审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。",
+   "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性；坏记录拒绝重写，刷新不沿用旧成功。审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。抖音包可做内部离线协议核对，不连接平台，不能查询公开状态。",
    "todo": "未接真实平台；官方接口、账号授权和你的单独同意均不可省略",
    "updated": "2026-12-15",
    "sprints": [
@@ -3096,7 +3097,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 修复压低丢尾音，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常任务回原版；链接核对前不展示旧剪辑或发布页。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 保开头旁白，按词换中镜并缩短或等长；选中、预览断点重开须重核。P033 另含直切 FCPXML 原声关键帧，实导待验。",
+  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 修复压低丢尾音，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 保开头旁白，按词换中镜并缩短或等长；选中、预览断点重开须重核。P033 另含直切 FCPXML 原声关键帧，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "P050 用量坏账不覆盖。P052 批次可重开，已验按精确金额确认，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复、同作品原录音复用、跨页冲突止步；Linux 试点仅内部试听。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

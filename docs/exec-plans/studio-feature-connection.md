@@ -1026,3 +1026,12 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 对照：用双源三镜已保存版本暂缓第一次预览请求。旧版已核验采样帧但没有记录，请求失败后重开会丢选镜；新版已在浏览器同源存下画面词、镜号、缩时与候选核对摘要。可点「暂停并保留候选」，或在网络中断后直接点「重新核对换镜预览」。不把口播、画面描述、文件路径或同意状态写入断点。
 - 手动重核时重读同一作品、父版、回执和候选，重验以往选中的那一帧，不能悄悄改用备用。只有原断点未变化且只读预览通过，才把「已选」变为「已预览」。在其他页已放弃或刷新记录、存储失败时不强行覆盖。旧版无阶段记录仍可复核。无可用存储时仍明确提示仅当前页面有效。
 - Linux Chromium 上合成双源实测：预览请求返回 503 后同页接续、重开接续均可用，不会自动发送；核对后要重新勾选才可应用，撤销前后原项目文件哈希不变。这里只覆盖指定中镜操作，不是跨设备运行、任意导演或自动补采。
+
+<a id="douyin-offline"></a>
+
+### 2026-12-15：P038 抖音整文件两阶段离线核对（内部接口，不能发稿）
+
+- 新增 `ui/douyin_preview.py` 与 `application/douyin_contract.py`。不提供 HTTP 路由、上传器、真实账号、令牌或远程状态写入。开发验证用 `package_binding` 从团队已审、当前版本、本机检查通过的抖音包读取实际派生 MP4 大小与哈希，绑定包回执、ZIP、文案文件摘要及审批版本。应用和账户只用合成摘要，必须单独指定可见范围。通过检查也不等于平台资格或素材授权。
+- [官方上传约束](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/video-management/douyin/create-video/upload-video)和[创建说明](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/video-management/douyin/create-video/video-create)：两步均需 video.create.bind。按帧数和帧率比对 15 分钟；本机保守按十进制 MB，比对的是 MP4 而非 ZIP。大于 50 MB 提醒建议分片，超过 300 MB 停止，未实现分片。仅描述字段，不拼接可发请求。
+- 严格核验模拟响应原始字节。先核对本机保存的尝试上下文，同一尝试才可用晚到结果澄清未知；平台不会回传这些本机绑定。响应非 200、失联、重复字段、错误码矛盾或标识不全均记未知。上传文件标识不能当作投稿；创建得到 item_id 仅表明提交，不表示已公开。[查询另需 posting.behavior](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/video-management/posting-task/video-basic-info)，[旧状态字段已下线](https://developer.open-douyin.com/forum/bulletin/post/6736c38048f043667b75f70a)。查询不可用，不自动重试或推进。
+- 定向测试 57 项通过。独立合成视频重新出包实测 MP4 58,353 字节、ZIP 52,407 字节，旧包音轨未知拒绝；审核、身份及文件变化拦截，115 个作业文件哈希未变。仅本机内存核对，未实现持久投递、网络幂等、真实平台适配或审核查询。实发仍须平台资格、账号授权、权利核实和逐次明确同意。
