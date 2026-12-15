@@ -190,7 +190,9 @@ async function inspections(project, runs, signal) {
 function matchingTerms(row) {
     if (row.keyword.trim()) return [row.keyword.trim()];
     const phrases = row.text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[ \t]+[\p{L}\p{N}]+)*/gu) || [];
-    return [...new Set(phrases)].filter(term => term.length >= 2).sort((a, b) => b.length - a.length);
+    // Each measured span has one shot. Evidence for a later clause cannot
+    // establish the action at the start of that shot.
+    return phrases.filter(term => term.length >= 2).slice(0, 1);
 }
 
 function scriptCandidates(project, run, view, row, term, duration) {
@@ -350,6 +352,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
     const manual = picking === index;
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
+    const opening = !row.keyword.trim() && matchingTerms(row)[0];
     return html`<li data-script-shot=${number}>
         <strong>第 ${number} 段 · ${(row.frames / fps).toFixed(2)} 秒</strong>
         <p>${row.text}</p>
@@ -360,7 +363,9 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
             <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.sequential ? "顺序填空（非语义）" : hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
-        : html`<p class="note">待补画面。${automatic ? "没有找到有画面依据的完整短语，可以另填关键词或手选。" : "请从原片手动选择，不需要分析。"}</p>`}
+        : html`<p class="note">待补画面。${automatic
+            ? opening ? `未找到能核对「${opening}」的画面。可另填关键词或手选。` : "没有找到有画面依据的完整短语，可以另填关键词或手选。"
+            : "请从原片手动选择，不需要分析。"}</p>`}
         ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
             onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
