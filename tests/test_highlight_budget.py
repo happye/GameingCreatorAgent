@@ -76,3 +76,40 @@ def test_overlapping_or_cropped_observations_do_not_gain_evidence():
     )
     assert [r["topic"] for r in selected["topicCoverage"]] == ["反杀"]
     assert [r["eventId"] for r in selected["segments"]] == ["e0"]
+
+
+@pytest.mark.parametrize("fps", [24, 25, 30, 60])
+def test_missing_trailing_context_returns_its_unused_frames_to_existing_lead_in(fps):
+    source = material([["走向对手"], ["完成反杀"], ["完成连杀"], ["结束"]])
+    clips = tuple(
+        replace(
+            clip,
+            event=replace(
+                clip.event,
+                source_range=SourceRange(i * 2_000_000, (i + 1) * 2_000_000, ASSET.duration_us),
+            ),
+        )
+        for i, clip in enumerate(source)
+    )
+    selected = plan(plan_creation(brief("highlight", 3), clips, fps), "highlight-evidence")
+    assert [
+        (s["role"], s["startUs"], s["endUs"], s["outputFrames"]) for s in selected["segments"]
+    ] == [
+        ("铺垫", 1_000_000, 2_000_000, fps),
+        ("高光 · 反杀", 2_000_000, 4_000_000, 2 * fps),
+    ]
+    assert all("短于目标时长" not in note for note in selected["advisories"])
+    # When both exterior sides are usable, do not take two seconds on the first
+    # one at the expense of the other.
+    full = plan(plan_creation(brief("highlight", 6), clips, fps), "highlight-evidence")
+    assert [s["outputFrames"] for s in full["segments"]] == [fps, 2 * fps, 2 * fps, fps]
+
+
+def test_no_extra_lead_in_beyond_context_cap_or_original_framing():
+    first, center = material([["前景"], ["完成反杀"]])
+    selected = plan(plan_creation(brief("highlight", 8), (first, center), 30), "highlight-evidence")
+    assert [r["outputFrames"] for r in selected["segments"]] == [60, 120]
+    first = replace(first, source_range=SourceRange(3_500_000, 4_000_000, ASSET.duration_us))
+    short = plan(plan_creation(brief("highlight", 5), (first, center), 30), "highlight-evidence")
+    assert [r["outputFrames"] for r in short["segments"]] == [15, 120]
+    assert any("短于目标时长" in note for note in short["advisories"])

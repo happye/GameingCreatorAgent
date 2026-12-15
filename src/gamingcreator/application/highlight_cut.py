@@ -141,12 +141,12 @@ def _context(
     before: bool,
     frames: int,
     fps: int,
-) -> "CreationClip | None":
+) -> tuple["CreationClip", "CreationClip"] | None:
     if not frames:
         return None
     edge = center.framing.start_us if before else center.framing.end_us
     options = [
-        bounded
+        (clip, bounded)
         for clip in candidates
         if clip.event.run_id == center.event.run_id
         and clip.event.event_id != center.event.event_id
@@ -156,9 +156,9 @@ def _context(
     ]
     return max(
         options,
-        key=lambda clip: (
-            clip.framing.end_us if before else -clip.framing.start_us,
-            _frames(clip, fps),
+        key=lambda pair: (
+            pair[1].framing.end_us if before else -pair[1].framing.start_us,
+            _frames(pair[1], fps),
         ),
         default=None,
     )
@@ -221,18 +221,38 @@ def highlight_cut(
         return None
     selected = list(centers)
     roles: dict[int, str] = {}
+    lead_ins: list[tuple[int, CreationClip]] = []
     for center in centers:
         hint = hints[(center.event.run_id, center.event.event_id)]
         roles[id(center)] = f"高光 · {hint.label}"
         for before, role in ((True, "铺垫"), (False, "后续画面")):
             allowance = (remaining + 1) // 2 if before else remaining
-            neighbor = _context(
+            context = _context(
                 center, neighbors, selected, before, min(_CONTEXT_SECONDS * fps, allowance), fps
             )
-            if neighbor is not None:
+            if context is not None:
+                original, neighbor = context
+                if before:
+                    lead_ins.append((len(selected), original))
                 selected.append(neighbor)
                 roles[id(neighbor)] = role
                 remaining -= _frames(neighbor, fps)
+    # A missing or very short trailing shot may have left its share unused. Let
+    # every center get its turn first, then extend only the same existing lead-in.
+    for index, original in lead_ins:
+        if not remaining:
+            break
+        prior = selected[index]
+        old_frames = _frames(prior, fps)
+        limit = min(_CONTEXT_SECONDS * fps, old_frames + remaining)
+        if limit <= old_frames:
+            continue
+        extended = _fit_context(original, prior.framing.end_us, True, limit, fps)
+        if extended is None or _overlaps(extended, selected[:index] + selected[index + 1 :]):
+            continue
+        remaining -= _frames(extended, fps) - old_frames
+        selected[index] = extended
+        roles[id(extended)] = roles.pop(id(prior))
     order = {
         run: index for index, run in enumerate(dict.fromkeys(c.event.run_id for c in candidates))
     }
