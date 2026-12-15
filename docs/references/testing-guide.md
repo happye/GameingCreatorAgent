@@ -32,7 +32,8 @@ Affected selection uses `-m "not browser and not local_data"` unless UI files ch
 
 - For a documented, known defect use `@pytest.mark.xfail(strict=False, reason="TDxxx")` and a tech-debt row. Remove the marker with the fix. Diagnose a new failure before considering isolation.
 - Use `./scripts/quiet.ps1 retry .cache/test-logs/<run>-failed.txt` with the actual path from the summary. The file contains complete IDs, including spaces. Keep large parameter values out of node names with `pytest.param(..., id="short-name")` on Windows. If no usable file exists, select the failing function from the failure excerpt.
-- `quiet.ps1 pytest` disables the cache provider. Full verification uses a per-run cache. Only use `--lf --last-failed-no-failures=none` with pytest's cache provider enabled and the original failure cache. Never infer it from an unrelated run.
+- Keep the original filename. For `verify-*-failed.txt`, retry preserves `-W error` and uses a separate cache. This checks only the listed nodes. Reproduce any other relevant environment or custom options separately before closing the repair.
+- Ordinary `quiet.ps1 pytest` disables the cache provider. Full verification uses a per-run cache. Only use `--lf --last-failed-no-failures=none` with pytest's cache provider enabled and the original failure cache. Never infer it from an unrelated run.
 - Do not create new `.cache/<name>` basetemp or JUnit folders per run. `verify.ps1` deletes its run folder when the run passes; a failing run keeps its folder and prints the path, and leftovers older than a day are pruned. Set `GC_KEEP_TEST_MEDIA=1` to keep media.
 - Tests assert behavior: inputs, source-time bounds, persistence, errors. A passing compile is not feature evidence; attach test evidence to the feature's sprint or commit.
 
@@ -47,3 +48,5 @@ Affected selection uses `-m "not browser and not local_data"` unless UI files ch
 ## Retrieval benchmark
 
 The quality gate is in [phase-0-benchmark](phase-0-benchmark.md). Top-10 Useful Rate always uses ten slots; missing and duplicate events score zero; independent human-judged usable events must reach ≥70%. Main, sparse-positive and negative queries are frozen before results are viewed. Keep raw footage outside Git.
+
+[October 2026 test records](../archive/history/testing-guide-2026-10.md) are for historical reference only.

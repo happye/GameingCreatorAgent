@@ -35,4 +35,4 @@
 
 ## 开发与交接
 
-本轮仅调整[开发规则](AGENTS.md)和失败复跑。全量与 Release 仅按用户明确指令运行。上次完整检查中止，定向结果见[排查记录](docs/references/harness-review-2026-12-16.md)。日常查看[开发总览](docs/progress/index.html)，接手见 [HANDOFF](HANDOFF.md)。
+本轮已复核[开发规则](AGENTS.md)与文档入口，补回批次起点、验收责任和严格警告复测。全量与 Release 仅按用户明确指令运行。上次完整检查中止，定向结果见[排查记录](docs/references/harness-review-2026-12-16.md)。日常查看[开发总览](docs/progress/index.html)，接手见 [HANDOFF](HANDOFF.md)。

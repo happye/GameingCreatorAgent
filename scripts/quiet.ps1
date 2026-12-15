@@ -13,11 +13,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$strictRetry = $false
 if ($Name -eq 'retry') {
   # pytest reads one node per line. An empty argument file would run the entire suite.
   if ($Rest.Count -ne 1 -or [string]::IsNullOrWhiteSpace((Get-Content -LiteralPath $Rest[0] -Encoding utf8 -Raw))) {
     throw 'Pass a nonempty failed-ID file from quiet.ps1.'
   }
+  $strictRetry = (Split-Path -Leaf $Rest[0]) -like 'verify-*-failed.txt'
   $Rest = @('@' + (Resolve-Path -LiteralPath $Rest[0]).Path)
   $Name = 'pytest'
 }
@@ -26,13 +28,16 @@ New-Item -ItemType Directory -Path $logs -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $logs ($Name + '-' + $stamp + '.log')
 $err = Join-Path $logs ($Name + '-' + $stamp + '.err.log')
-$failedFile = Join-Path $logs ($Name + '-' + $stamp + '-failed.txt')
+$failureSource = if ($strictRetry) { 'verify-retry' } else { $Name }
+$failedFile = Join-Path $logs ($failureSource + '-' + $stamp + '-failed.txt')
 # Single quotes: Start-Process does not escape double quotes, so Windows argument parsing would
 # strip them and split "a or b" into separate arguments.
 $quoted = @($Rest | Where-Object { $_ } | ForEach-Object { if ($_ -match '^@|[\s''"]') { "'" + ($_ -replace "'", "''") + "'" } else { $_ } })
 if ($Name -eq 'pytest') {
   if (-not $quoted) { throw 'Specify pytest nodes or use retry with a failed-ID file.' }
-  $command = '. ./scripts/env.ps1; python -B -m pytest -p no:cacheprovider -rfE ' + ($quoted -join ' ')
+  # Preserve verify's warning policy on subsequent retries without touching its cache.
+  $pytestOptions = if ($strictRetry) { '-W error -o cache_dir=.cache/pytest-retry-cache' } else { '-p no:cacheprovider' }
+  $command = '. ./scripts/env.ps1; python -B -m pytest ' + $pytestOptions + ' -rfE ' + ($quoted -join ' ')
 } else {
   $script = Join-Path $PSScriptRoot ($Name + '.ps1')
   if (-not (Test-Path -LiteralPath $script)) { throw "No script scripts/$Name.ps1" }

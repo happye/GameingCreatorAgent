@@ -7,12 +7,12 @@
 - 用用户能观察到的结果确定范围和验收。目标和权限清楚就直接做，普通实现细节选可逆方案。只有缺少会改变结果的决定、授权或不可替代的输入时才问。继续其余已授权工作。
 - 先接通一条可用路径，复用现有实现。新增校验、重试、兼容层或抽象应能对应具体需求、可达的失败场景或受保护边界。内部已验证的同一份数据沿用结果。来源、版本、内容或信任边界改变时重新核对。
 - 达到本次目标且已有相称证据就交付。只有出现新失败、相关改动或证据缺口才扩大检查。审查意见先核实影响，顺手优化和假设性的坏输入不延长本轮。实际遗留风险按需记技术债。
-- [ADR-003](docs/design-docs/adr-003-full-product-delivery.md) 允许全部规划项开发。人评、外部联调和发行条件只限制相应结论与操作。实现、质量、发行分开记录，桩、模拟和工具就绪不能冒充交付。Harness 工作不改产品状态或 `passes`。
+- [ADR-003](docs/design-docs/adr-003-full-product-delivery.md) 允许全部规划项开发。人评、外部联调和发行条件只限制相应结论与操作。实现、质量、发行分开记录，桩、模拟和工具就绪不能冒充交付。只有集成负责人凭对应验收证据将 `passes` 置为 true，未验收保持 false。Harness 工作不改产品状态或 `passes`。
 
 ## Testing
 
 1. 选能判断结果的最小检查。文档查链接和受影响的约束。修复复现原问题，功能沿真实入口看结果。优先指定 pytest 节点或文件。小功能可合批，以 `./scripts/test-affected.ps1 -Base <起点> -ListOnly` 看选集，有必要再跑，已覆盖的行为不重跑。
-2. 长检查用 `./scripts/quiet.ps1 pytest <节点>` 或 `./scripts/quiet.ps1 test-affected`。一棵树只跑一个 pytest。只看摘要和相关失败，保留通过证据。用 `./scripts/quiet.ps1 retry <失败清单>` 复测失败项，另测确实受影响处。空选集不算验证。用 `--lf` 须指定原失败缓存并带 `--last-failed-no-failures=none`，细节见[测试指南](docs/references/testing-guide.md)。
+2. 长检查用 `./scripts/quiet.ps1 pytest <节点>` 或 `./scripts/quiet.ps1 test-affected -Base <同一起点>`。一棵树只跑一个 pytest。只看摘要和相关失败，保留通过证据。用 `./scripts/quiet.ps1 retry <失败清单>` 按原失败条件复测，另测确实受影响处。空选集不算验证。用 `--lf` 须指定原失败缓存并带 `--last-failed-no-failures=none`，细节见[测试指南](docs/references/testing-guide.md)。
 3. 仅用户明确要求才跑全量 `./scripts/verify.ps1` 或 `-Release`。分发前必须通过 Release。里程碑、合入、修复、恢复会话均不触发全量。同批再跑须另有明确指令，才可用 `-AllowRerun`。保留脚本门禁，不用新提交绕过。
 4. 定向复验通过即可结束对应修复。分别报告定向、全量失败或中断，沿用原记录。既有失败隔离和验收口径见测试指南。
 
