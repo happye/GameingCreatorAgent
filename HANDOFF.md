@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-15）· main
 
-日常打开 [开发总览](docs/progress/index.html)。开发顺序与批次验收只看 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md)。[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)：自动取景剔除弱子串；粗剪可选择避让一处已标黑场。真实素材仍缺动作观察。
+日常打开 [开发总览](docs/progress/index.html)。开发顺序与批次验收只看 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md)。[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)：剔除弱子串；粗剪可避让一处已标黑场，可另加定稿游戏名条。真实素材仍缺动作观察。
 
 ## 当前优先项
 

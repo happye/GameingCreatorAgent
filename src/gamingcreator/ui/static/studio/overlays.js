@@ -3,6 +3,8 @@ import {h} from "../vendor/preact.module.js";
 import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import {ChapterCards} from "./chapter_cards.js";
+import {declaredGameNames} from "./script_assembly.js";
+import {measuredRows} from "./script-first.js";
 import {api, sameOrigin} from "./api.js";
 
 const html = htm.bind(h);
@@ -312,11 +314,45 @@ function BrandVisualEditor({editing, items, assets, totalFrames, width, height, 
     </div>`;
 }
 
-export function OverlayPanel({editing, referenceRender, onCards, timeline = [], fps, totalFrames, onBusy, disabled, canvasWidth, canvasHeight}) {
+function alignedScript(plan, editing, timeline, totalFrames) {
+    const origin = plan?.scriptOrigin, recording = editing.editor?.narrationAsset;
+    const selected = editing.audio?.narration;
+    if (origin?.verification !== "registered-intervals-and-narration-clock-v1"
+        || editing.base?.kind !== "revision" || editing.status !== "ready" || editing.dirty
+        || !recording || selected?.startFrame !== 0 || origin.outputFrames !== totalFrames
+        || [recording, selected].some(item => item.assetJobId !== origin.narrationAssetJobId
+            || item.receiptSha256 !== origin.narrationReceiptSha256)
+        || plan.segments?.length !== timeline.length) return null;
+    if (!timeline.every((clip, index) => {
+        const before = plan.segments[index];
+        return clip.rate === 1 && !clip.transitionFrames && clip.outFrames === before.outputFrames
+            && clip.outStartFrame === before.outputStartFrame && ["runId", "sourceSha256", "startUs", "endUs"]
+                .every(key => clip[key] === before[key]);
+    })) return null;
+    return recording;
+}
+
+async function draftGameNameplates(project, recording, plan, timeline, runs, fps, totalFrames) {
+    const timing = await api(`/api/creation/jobs/${recording.assetJobId}/narration-timing`,
+        {project, receipt:recording.receiptSha256});
+    const rows = measuredRows(timing, recording, project);
+    if (rows.length !== timeline.length - (plan.scriptOrigin.tailFrames ? 1 : 0)
+        || rows.some((row, i) => row.startFrame !== timeline[i].outStartFrame || row.frames !== timeline[i].outFrames)) {
+        throw Error("逐句旁白时钟已变化，未生成名条。");
+    }
+    return declaredGameNames(rows, timeline, runs, plan.scriptOrigin.methods).flatMap(item => {
+        const span = gameInterval(timeline, item.clipId, totalFrames);
+        return !span || textProblem(item.title) || [...item.title].length > 32 ? []
+            : [{...item, startFrame:span.startFrame, endFrame:Math.min(span.endFrame, span.startFrame + 2 * fps)}];
+    });
+}
+
+export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], onCards, timeline = [], fps, totalFrames, onBusy, disabled, canvasWidth, canvasHeight}) {
     const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
     const [showTemplate, setShowTemplate] = useState(false);
     const [checking, setChecking] = useState(false);
     const [chapterIds, setChapterIds] = useState([]);
+    const [names, setNames] = useState(null);
     const latest = useRef(editing), pending = useRef(false), alive = useRef(true);
     latest.current = editing;
     useEffect(() => () => { alive.current = false; onBusy?.(false); }, []);
@@ -350,6 +386,41 @@ export function OverlayPanel({editing, referenceRender, onCards, timeline = [], 
         finally { pending.current = false; if (alive.current) { setBusy(false); onBusy?.(false); } }
     }
     const problem = overlayProblem(items, assets, totalFrames, canvasWidth, canvasHeight);
+    const recording = alignedScript(scriptPlan, editing, timeline, totalFrames);
+    const nameKey = recording && JSON.stringify([editing.editEpoch, editing.overlayEpoch, canvasWidth, canvasHeight,
+        runs.map(({id, sourceName, sourceSha256, removed}) => [id, sourceName, sourceSha256, removed])]);
+    const nameScope = useRef(nameKey);
+    nameScope.current = nameKey;
+    const suggestions = nameKey && names?.key === nameKey ? names.rows : null;
+    const occupied = suggestions?.some(row => items.some(item => row.startFrame < item.endFrame && row.endFrame > item.startFrame));
+    const addNameplates = async (attach) => {
+        if (!recording || pending.current || disabled || problem
+            || (attach && (!suggestions?.length || occupied || items.length + suggestions.length > 16))) return;
+        const stillCurrent = () => alive.current && nameScope.current === nameKey;
+        pending.current = true; setBusy(true); onBusy?.(true); setError("");
+        try {
+            if (!attach) {
+                const rows = await draftGameNameplates(editing.project, recording, scriptPlan, timeline, runs, fps, totalFrames);
+                if (stillCurrent()) setNames({key:nameKey, rows});
+                return;
+            }
+            const sprites = [];
+            for (const {title} of suggestions) {
+                const asset = await api("/api/creation/overlay-assets", {}, {body:{kind:"text", preset:"game", text:title}});
+                if (!stillCurrent()) return;
+                if (asset.kind !== "text" || asset.preset !== "game" || asset.text !== title) throw Error("名条登记回执不符。");
+                sprites.push(asset);
+            }
+            const added = suggestions.map((card, i) => newItem(sprites[i], totalFrames, canvasWidth, canvasHeight, fps, {startFrame:card.startFrame, endFrame:card.endFrame}));
+            const next = [...items, ...added], nextAssets = retainAssets(next, [...assets, ...sprites]);
+            const reason = overlayProblem(next, nextAssets, totalFrames, canvasWidth, canvasHeight);
+            if (reason) throw Error(reason);
+            editing.ops.overlays(next, nextAssets, editing.overlayEpoch, editing.editEpoch);
+            setNames(null);
+            onCards(added[0].startFrame + added[0].fadeInFrames);
+        } catch (err) { if (stillCurrent()) setError(err.message || "未添加游戏名条。"); }
+        finally { pending.current = false; if (alive.current) { setBusy(false); onBusy?.(false); } }
+    };
     const eligible = ["guide-evidence","commentary-evidence"].includes(editing.base?.planId);
     const query = eligible && referenceRender && !disabled && !editing.dirty && !problem && {
         projectId:editing.project, parentJobId:editing.base.jobId, planId:editing.base.planId,
@@ -375,6 +446,15 @@ export function OverlayPanel({editing, referenceRender, onCards, timeline = [], 
                 ? html`<p role="status">已将 ${chapterIds.length} 张章卡加入草稿，可一起撤销。尚未保存。</p>`
                 : html`<p class="hint">打开成片且没有未保存的修改时，可查看有原画面依据的章卡。</p>`)}
         <fieldset disabled=${disabled || busy || checking || editing.status !== "ready"}>
+            ${recording && html`<div aria-label="定稿游戏名条">
+                <button type="button" disabled=${!!problem} onClick=${() => addNameplates(false)}>预览定稿游戏名条</button>
+                ${suggestions && html`<p class="hint">只用定稿里明确写出的游戏名和文件名直命中，不采用排除法推测。普通名条，不是画面证据章卡。</p>
+                    ${suggestions.length ? html`<ol>${suggestions.map(row => html`<li key=${row.clipId}>${row.title} · 第 ${row.index + 1} 镜 · 第 ${row.startFrame + 1}–${row.endFrame} 帧</li>`)}</ol>
+                        ${occupied && html`<p class="hint">已有图层占用名条时段，请先检查图层。</p>`}
+                        <button type="button" disabled=${occupied || items.length + suggestions.length > 16}
+                            onClick=${() => addNameplates(true)}>添加整组游戏名条</button>`
+                        : html`<p role="status">没有文件名直命中的定稿游戏名。</p>`}`}
+            </div>`}
             <label>文字<input aria-label="叠加文字" value=${text} onInput=${(e) => setText(e.currentTarget.value)} /></label>
             <button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register({kind: "text", text})}>添加文字</button>
             <div class="actions-row">

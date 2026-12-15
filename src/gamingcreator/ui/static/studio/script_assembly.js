@@ -47,6 +47,24 @@ function chapterIndex(titles, runs, complete) {
     return {matched, inferred:infer ? unused : null};
 }
 
+// Names announced in the locked narration, not a chapter inferred from filenames.
+export function declaredGameNames(rows, timeline, runs, methods) {
+    const titles = rows.map(row => {
+        const labels = [...row.text.matchAll(/《([^《》]+)》/gu)];
+        return labels.length === 1 ? labels[0][1].trim() : "";
+    });
+    const known = runs.filter(run => !run.removed && timeline.some(clip =>
+        clip.runId === run.id && clip.sourceSha256 === run.sourceSha256));
+    const {matched} = chapterIndex(new Set(titles.filter(Boolean).map(normal)), known, false);
+    const shown = new Set();
+    return titles.flatMap((title, index) => {
+        const key = normal(title), item = timeline[index];
+        if (!title || shown.has(key) || methods[index] === "inferred" || !matched.get(key)?.includes(item.runId)) return [];
+        shown.add(key);
+        return [{title, clipId:item.clipId, index}];
+    });
+}
+
 function chapters(rows, runs, complete) {
     let current = "";
     const sections = rows.map(row => {

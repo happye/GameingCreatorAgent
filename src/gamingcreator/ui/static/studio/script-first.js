@@ -24,7 +24,7 @@ const noSources = "请先添加至少一段可预览的原片。";
 const timingHash = timing => payloadHash([timing.sampleRate, timing.sampleCount,
     timing.spans.map(span => [span.startSample, span.endSample, span.text])]);
 
-function measuredRows(timing, asset, project) {
+export function measuredRows(timing, asset, project) {
     const {sampleRate, sampleCount, spans} = timing;
     if (timing.projectId !== project || timing.assetJobId !== asset.assetJobId
         || timing.receiptSha256 !== asset.receiptSha256 || sampleRate !== asset.sampleRate
