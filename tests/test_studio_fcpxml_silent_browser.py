@@ -1,0 +1,222 @@
+"""Only already-registered audio streams are described in Studio's FCPXML."""
+
+import asyncio
+import hashlib
+import json
+import shutil
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+from uuid import uuid4
+from zipfile import ZipFile
+
+import pytest
+from f_mixed_sources import (
+    FFMPEG,
+    FFPROBE,
+    http_json,
+    probe_media,
+    run_ffmpeg,
+)
+from test_inspection_http import workspace
+from test_music_library import register
+from test_narration_jobs import VOICE, choice
+from test_narration_jobs import engine as engine
+from test_sqlite_store import CONFIG, HASH
+from test_studio_render_progress_browser import done
+
+from gamingcreator.application.media import SamplingParameters
+from gamingcreator.application.providers import CancellationContext
+from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
+from gamingcreator.infrastructure.music_library import MusicLibrary
+from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+
+pw = pytest.importorskip("playwright.sync_api")
+pytestmark = [pytest.mark.browser, pytest.mark.ffmpeg]
+PROJECT = "artifacts/project"
+
+
+def seed(root):
+    tools = root / ".tools/ffmpeg/bin"
+    tools.mkdir(parents=True)
+    for executable in (FFMPEG, FFPROBE):
+        if not executable.is_file():
+            pytest.skip("本机未准备项目内的 FFmpeg 和 FFprobe")
+        try:
+            (tools / executable.name).hardlink_to(executable)
+        except OSError:
+            shutil.copy2(executable, tools / executable.name)
+    footage = root / "footage"
+    footage.mkdir()
+    sources = []
+    for color in ("red", "green"):
+        target = footage / (color + ".mp4")
+        tone = (
+            ["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "2"]
+            if color == "red"
+            else []
+        )
+        run_ffmpeg(
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=160x90:r=30:d=2",
+                *tone,
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(target),
+            ]
+        )
+        assert any(s["codec_type"] == "audio" for s in probe_media(target)["streams"]) == bool(tone)
+        sources.append({"path": target, "name": target.name, "facts": ("游戏画面",)})
+    music = footage / "独立配乐.wav"
+    run_ffmpeg(["-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=1", str(music)])
+    track = register(MusicLibrary(root), music)
+    return asyncio.run(register_sources(root, sources)), track
+
+
+async def register_sources(root, sources):
+    project = root / PROJECT
+    store = await SqliteTimelineStore.open(project)
+    try:
+        clips = []
+        for source in sources:
+            run = uuid4().hex
+            bundle = await FfmpegMediaProcessor(root).preprocess(
+                source["path"],
+                project / "runs" / run / "media",
+                SamplingParameters(interval_seconds=Fraction(1), max_width=160, max_frames=5),
+                CancellationContext(run, 45),
+            )
+            await store.create_run(run, bundle.asset, CONFIG)
+            await store.begin_stage(run, "media", HASH)
+            await store.persist_media_bundle(run, bundle)
+            clips.append(
+                {
+                    "runId": run,
+                    "sourceSha256": bundle.asset.sha256,
+                    "startUs": 0,
+                    "endUs": 2_000_000,
+                }
+            )
+        return clips
+    finally:
+        await store.close()
+
+
+def create_revision(base, sources, track, *, silent_only=False):
+    runs = sources[1:] if silent_only else sources
+    plan = done(base, "manual-plans", projectId=PROJECT, clips=runs, game="project")["jobId"]
+    editor = http_json(base, f"/api/creation/jobs/{plan}/edit?planId=manual")
+    clips = [
+        {
+            **{key: c[key] for key in ("clipId", "startUs", "endUs")},
+            "speed": {"numerator": 1, "denominator": 1},
+            "transitionIn": {"type": "cut", "frames": 0},
+        }
+        for c in editor["clips"]
+    ]
+    assert len(clips) == len(runs)
+    voice = done(base, "narrations", projectId=PROJECT, text="开头旁白。", voiceId=VOICE.voice_id)
+    return done(
+        base,
+        "revisions",
+        parentJobId=plan,
+        planId="manual",
+        clips=clips,
+        expectedParentReceiptSha256=editor["expectedParentReceiptSha256"],
+        revisionGuard="new",
+        narration=choice(voice, duck="off"),
+        subtitleOverrides=[{"clipId": clips[-1]["clipId"], "text": "这段录像没有原声"}],
+        audioMix={
+            "sourceGainDb": -6,
+            "ducking": "off",
+            "sourceEnvelope": [{"frame": 6, "gainDb": -2}, {"frame": 30, "gainDb": -4}],
+            "bgm": {
+                "trackId": track.track_id,
+                "trackReceiptSha256": track.receipt_sha256,
+                "gainDb": -16,
+            },
+        },
+    )["jobId"]
+
+
+def read_ui(page, base, revision):
+    page.set_default_timeout(12000)
+    page.goto(f"{base}/studio?project=artifacts%2Fproject&job={revision}")
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.get_by_role("tab", name="导出", exact=True).click()
+    with page.expect_download() as event:
+        page.get_by_role("button", name="下载 FCPXML", exact=True).click()
+    direct = event.value.path().read_bytes()
+    page.locator(".subtitle-choice").select_option("sidecar")
+    page.locator(".export-movie").click()
+    pw.expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=45000)
+    with page.expect_download(timeout=30000) as event:
+        page.get_by_role("button", name="下载成片混音交接包", exact=True).click()
+    return direct, event.value.path()
+
+
+def assert_bundle(files, direct, *, silent_only):
+    assert files.testzip() is None
+    manifest = json.loads(files.read("manifest.json"))
+    automation = json.loads(files.read("mix-automation.json"))
+    assert automation["nativeAutomationExported"] is (not silent_only)
+    assert ("nativeSourceEnvelope" in automation) is (not silent_only)
+    assert manifest["audioAutomation"]["importVerified"] is False
+    assert (
+        manifest["referenceMix"]["sha256"]
+        == hashlib.sha256(files.read("mix-reference.wav")).hexdigest()
+    )
+    assert "这段录像没有原声" in files.read("subtitles.srt").decode("utf-8")
+    documents = (direct, files.read("timeline.fcpxml"), files.read("timeline-mix.fcpxml"))
+    digests = [hashlib.sha256(data).hexdigest() for data in documents]
+    assert len(set(digests)) == 3
+    roots = [ET.fromstring(data) for data in documents]
+    for index, root in enumerate(roots):
+        dry = index < 2
+        assets = {a.get("name"): a for a in root.findall("./resources/asset")}
+        assert assets["green.mp4"].get("hasAudio") == "0"
+        if not silent_only:
+            assert assets["red.mp4"].get("hasAudio") == "1"
+        assert ("Narration (dry)" in assets) is dry
+        assert ("测试音调" in assets) is dry
+        assert root.find(".//sequence").get("duration") == ("2s" if silent_only else "4s")
+        clips = {c.get("ref"): c for c in root.findall(".//spine/asset-clip")}
+        silent = clips[assets["green.mp4"].get("id")]
+        assert silent.get("srcEnable") == "video"
+        assert silent.find("adjust-volume") is None and silent.find("audio-channel-source") is None
+        assert "这段录像没有原声" in "".join(root.itertext())
+        if not silent_only:
+            voiced = clips[assets["red.mp4"].get("id")]
+            assert (voiced.find("audio-channel-source") is not None) is dry
+            keys = [(key.get("time"), key.get("value")) for key in voiced.findall(".//keyframe")]
+            assert keys == (
+                [("0s", "-8dB"), ("1/5s", "-8dB"), ("1s", "-10dB"), ("2s", "-10dB")] if dry else []
+            )
+        assert bool(root.findall(".//asset-clip[@ref='dry-mix']")) is not dry
+    print("FCPXML SHA256 (direct / dry / mix)", *digests)
+
+
+@pytest.mark.parametrize("silent_only", [False, True])
+def test_fcpxml_workbench_handoff_does_not_invent_source_audio(tmp_path, engine, silent_only):
+    runs, track = seed(tmp_path)
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        revision = create_revision(base, runs, track, silent_only=silent_only)
+        protected = [
+            *(tmp_path / "footage").iterdir(),
+            tmp_path / PROJECT / "timeline.sqlite3",
+            tmp_path / ".cache/workspace/creations/jobs" / revision / "result/receipt.json",
+        ]
+        before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected]
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            direct, bundle = read_ui(browser.new_page(accept_downloads=True), base, revision)
+            with ZipFile(bundle) as archive:
+                assert_bundle(archive, direct, silent_only=silent_only)
+        finally:
+            browser.close()
+        assert [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected] == before
+        assert engine.synthesized == 1

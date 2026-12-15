@@ -99,6 +99,14 @@ def _dry_source_envelope(chain: Chain) -> tuple[GainPoint, ...]:
     return mix.source_envelope
 
 
+def _known_silent_sources(chain: Chain) -> frozenset[tuple[str, str]]:
+    return frozenset(
+        (str(clip.asset.source_path), clip.asset.sha256)
+        for clip in chain.plan.clips
+        if not any(stream.kind == "audio" for stream in clip.asset.streams)
+    )
+
+
 def _documents(
     jobs: CreationJobs,
     chain: Chain,
@@ -150,6 +158,7 @@ def _documents(
             reference_mix=reference_mix,
             gains=gains,
             source_envelope=_dry_source_envelope(chain) if reference_mix is None else (),
+            known_silent_sources=_known_silent_sources(chain),
         ).encode("utf-8")
     if "otio" in formats:
         documents["otio"] = to_otio(
@@ -342,7 +351,12 @@ def _automation_document(
     )
     if record is None:
         return b""
-    if fcpxml_source_curve(chain.edl, _dry_source_envelope(chain), chain.audio_mix.source_gain_db):
+    has_source_audio = any(
+        stream.kind == "audio" for clip in chain.plan.clips for stream in clip.asset.streams
+    )
+    if has_source_audio and fcpxml_source_curve(
+        chain.edl, _dry_source_envelope(chain), chain.audio_mix.source_gain_db
+    ):
         record["nativeAutomationExported"] = True
         record["nativeSourceEnvelope"] = {
             "file": "timeline.fcpxml",

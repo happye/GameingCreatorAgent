@@ -76,6 +76,31 @@ def test_fcpxml_is_well_formed_with_assets_transitions_and_time_maps():
     assert root.find(".//media-rep").get("src").startswith("file:///")
 
 
+def test_fcpxml_keeps_legacy_audio_when_track_identity_is_missing_or_conflicting():
+    path = "C:/footage/a.mp4"
+    shared = [segment(0, 30), segment(2_000_000, 30)]
+    shared[-1]["sourceSha256"] = "b" * 64
+    edl = {"fpsNumerator": 30, "segments": shared}
+    legacy = to_fcpxml(edl, "对照", include_audio_track=True)
+    assert 'hasAudio="1"' in legacy
+    tagged = to_fcpxml(
+        edl, "对照", include_audio_track=True, known_silent_sources=frozenset({(path, "a" * 64)})
+    )
+    assert tagged == legacy  # Both rows point to the same shared resource ID.
+    both = frozenset({(path, "a" * 64), (path, "b" * 64)})
+    assert to_fcpxml(edl, "对照", include_audio_track=True, known_silent_sources=both) == legacy
+    shared[-1].pop("sourceSha256")
+    assert (
+        to_fcpxml(
+            edl,
+            "对照",
+            include_audio_track=True,
+            known_silent_sources=frozenset({(path, "a" * 64)}),
+        )
+        == legacy
+    )
+
+
 def test_otio_track_duration_matches_render():
     timeline = json.loads(to_otio(EDL, "测试"))
     track = timeline["tracks"]["children"][0]
@@ -261,21 +286,13 @@ def test_mix_bundle_binds_saved_automation_and_burn_input(
             }
             assert automation["sourceEnvelope"]["points"] == edit["audioMix"]["sourceEnvelope"]
             assert automation["staticGainsDb"]["source"] == -5.25
-            assert automation["nativeAutomationExported"] is True
-            assert automation["nativeSourceEnvelope"] == {
-                "file": "timeline.fcpxml",
-                "target": "dry-source",
-                "includesStaticGain": True,
-                "importVerified": False,
-            }
+            # This saved test fixture has no original audio stream. Keep its
+            # editable source curve as a record, not an imaginary native effect.
+            assert automation["nativeAutomationExported"] is False
+            assert "nativeSourceEnvelope" not in automation
             dry = ElementTree.fromstring(archive.read("timeline.fcpxml"))
-            keys = dry.findall(".//spine/asset-clip/adjust-volume/param/keyframeAnimation/keyframe")
-            assert [key.get("value") for key in keys][:4] == [
-                "-11.25dB",
-                "-11.25dB",
-                "-5.5dB",
-                "-5.5dB",
-            ]
+            assert dry.find("./resources/asset").get("hasAudio") == "0"
+            assert not dry.findall(".//spine/asset-clip/adjust-volume")
             reference = ElementTree.fromstring(archive.read("timeline-mix.fcpxml"))
             assert not reference.findall(".//adjust-volume")
             assert automation["referenceMix"] == {
