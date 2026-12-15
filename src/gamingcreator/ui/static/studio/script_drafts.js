@@ -31,10 +31,11 @@ export function storeDraft(slot, text, result) {
         const asset = result?.asset;
         const locked = asset && {
             ...(result.fromVersion ? {fromVersion:result.fromVersion} : {}),
-            id: asset.assetJobId, receipt: asset.receiptSha256, voice: asset.voice.voiceId,
+            id: asset.assetJobId, receipt: asset.receiptSha256, voice: asset.voice.voiceId, clockHash:result.clockHash,
             rows: result.rows.map(({keyword, startFrame, frames, choice}) => ({
                 keyword, startFrame, frames,
                 pick: choice && {clip: choice.clip, manual: !!choice.manual,
+                    ...(choice.manual && choice.sequential ? {sequential:true} : {}),
                     term: choice.term, eventId: choice.eventId, frameUs: choice.frameUs},
             })),
         };

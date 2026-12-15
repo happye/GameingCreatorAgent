@@ -157,6 +157,7 @@ ASSETS = {
     ),
     "/assets/studio/planning.js": ("studio/planning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/script-first.js": ("studio/script-first.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/script_fill.js": ("studio/script_fill.js", "text/javascript; charset=utf-8"),
     "/assets/studio/script_drafts.js": (
         "studio/script_drafts.js",
         "text/javascript; charset=utf-8",

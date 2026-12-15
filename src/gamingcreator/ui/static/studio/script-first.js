@@ -5,6 +5,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {openDraft, storeDraft, checkedRecording, checkedClip, savedRecordingSource, assertCurrentDraft} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
+import {orderedFill, ScriptFill} from "./script_fill.js";
 import {readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
@@ -15,6 +16,10 @@ const html = htm.bind(h);
 const fps = 30;
 const seconds = value => (value / 1e6).toFixed(3);
 const noSources = "请先添加至少一段可预览的原片。";
+
+// Adjacent sample boundaries can move while every rounded frame stays the same.
+const timingHash = timing => payloadHash([timing.sampleRate, timing.sampleCount,
+    timing.spans.map(span => [span.startSample, span.endSample, span.text])]);
 
 function measuredRows(timing, asset, project) {
     const {sampleRate, sampleCount, spans} = timing;
@@ -63,7 +68,7 @@ async function measure(project, text, voiceId, signal, check) {
     }
     const timing = await client.api(`/api/creation/jobs/${asset.assetJobId}/narration-timing`,
         {project, receipt: asset.receiptSha256}, {signal});
-    return {asset, rows: measuredRows(timing, asset, project)};
+    return {asset, rows: measuredRows(timing, asset, project), clockHash:await timingHash(timing)};
 }
 
 // Rebind the selection against current evidence rather than trusting cached facts or media paths.
@@ -73,7 +78,7 @@ async function recoverChoice(project, pick, row, runs, sources, occupied, signal
     const {run, clip} = checked;
     if (pick.manual === true) {
         return {clip, name: run.sourceName, clock: run.sourceClock, url: run.videoUrl,
-            manual: true, eventId: JSON.stringify(clip)};
+            manual: true, sequential:pick.sequential === true, eventId: JSON.stringify(clip)};
     }
     const view = sources.find(source => source.run.id === run.id)?.view;
     if (!view || !matchingTerms(row.text, row.keyword, [{view}]).includes(pick.term)) return null;
@@ -92,7 +97,7 @@ async function readRecording(project, text, saved, signal) {
     const asset = checkedRecording(saved, await client.job(saved.id, signal), project, text);
     const timing = await client.api(`/api/creation/jobs/${saved.id}/narration-timing`,
         {project, receipt: saved.receipt}, {signal});
-    return {asset, timing, rows: measuredRows(timing, asset, project)};
+    return {asset, timing, rows: measuredRows(timing, asset, project), clockHash:await timingHash(timing)};
 }
 
 export async function reuseRecording(project, workId, text, source, signal, expected = null) {
@@ -108,7 +113,7 @@ export async function reuseRecording(project, workId, text, source, signal, expe
     if (await payloadHash(savedRecordingSource(edit)) !== await payloadHash(source)) {
         throw Error("原版本或旁白绑定已变化，请重新打开版本。");
     }
-    const {asset, timing, rows} = await readRecording(project, text, {
+    const {asset, timing, rows, clockHash} = await readRecording(project, text, {
         id: source.asset.assetJobId, receipt: source.asset.receiptSha256, voice: source.asset.voice.voiceId,
     }, signal);
     // Rounding the first boundary up to a frame can disguise a one-sample sentence.
@@ -122,7 +127,7 @@ export async function reuseRecording(project, workId, text, source, signal, expe
     const fromVersion = await payloadHash([project, workId, source, timing]);
     if (expected !== null && fromVersion !== expected) throw Error("原版本或逐句时长已变化，请重新核对录音。");
     signal.throwIfAborted();
-    return {asset, rows, fromVersion};
+    return {asset, rows, fromVersion, clockHash};
 }
 
 async function recoverScript(project, workId, text, saved, runs, source, signal) {
@@ -134,10 +139,11 @@ async function recoverScript(project, workId, text, saved, runs, source, signal)
         || saved.voice !== source.asset.voice.voiceId || typeof saved.fromVersion !== "string")) {
         throw Error("请先打开复用录音时的原版本，草稿未覆盖。");
     }
-    const {asset, rows, fromVersion} = reused
+    const {asset, rows, fromVersion, clockHash} = reused
         ? await reuseRecording(project, workId, text, source, signal, saved.fromVersion)
         : await readRecording(project, text.trim(), saved, signal);
-    if (rows.length !== saved.rows.length || rows.some((row, i) =>
+    if ((saved.clockHash !== undefined && saved.clockHash !== clockHash)
+        || rows.length !== saved.rows.length || rows.some((row, i) =>
         row.startFrame !== saved.rows[i]?.startFrame || row.frames !== saved.rows[i]?.frames
         || typeof saved.rows[i]?.keyword !== "string")) throw Error("逐句时长已变化，仅保留正文。");
     const sources = await inspections(project, runs, signal);
@@ -152,7 +158,7 @@ async function recoverScript(project, workId, text, saved, runs, source, signal)
         if (row.choice) occupied.push(row.choice.clip);
         else missing++;
     }
-    return {asset, sources, rows, missing, fromVersion};
+    return {asset, sources, rows, missing, fromVersion, clockHash};
 }
 
 async function inspections(project, runs, signal) {
@@ -340,7 +346,7 @@ function ScriptShot({runs, rows, row, index, update, find, busy, automatic, pick
             ${hit.thumb && html`<img width="100" src=${hit.thumb} alt="匹配采样帧" />`}
             <button class="btn ghost" onClick=${() => setPreview(true)}>回看第 ${number} 段</button>
             ${automatic && !manual && html`<button class="btn ghost" disabled=${busy} onClick=${() => find(true)}>换一段画面</button>`}</div>
-            <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
+            <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.sequential ? "顺序填空（非语义）" : hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
         : html`<p class="note">待补画面。${automatic ? "改用画面里的动作或物品搜索，也可直接手选。" : "请从原片手动选择，不需要分析。"}</p>`}
@@ -412,6 +418,38 @@ function useScriptTask(slot, warning) {
     return {busy, note, setNote, perform, guarded, stop};
 }
 
+async function recheckFill(project, workId, text, source, result, selected, preview, signal) {
+    const fresh = await client.runs(project, signal);
+    const {asset, fromVersion, rows} = result;
+    const recorded = fromVersion
+        ? await reuseRecording(project, workId, text, source, signal, fromVersion)
+        : await readRecording(project, text.trim(), {
+            id:asset.assetJobId, receipt:asset.receiptSha256, voice:asset.voice.voiceId,
+        }, signal);
+    if (result.clockHash !== recorded.clockHash || recorded.asset.sampleCount !== asset.sampleCount || recorded.asset.sampleRate !== asset.sampleRate
+        || rows.length !== recorded.rows.length || rows.some(({frames,startFrame,text},i) => {
+            const checked = recorded.rows[i];
+            return frames !== checked.frames || startFrame !== checked.startFrame || text !== checked.text;
+        })) throw Error("录音或逐句时钟已变化，请重新核对。");
+    if (!Array.isArray(fresh.runs) || new Set(fresh.runs.map(run => run.id)).size !== fresh.runs.length
+        || orderedFill(rows, fresh.runs, selected, fps).identity !== preview.identity) {
+        throw Error("来源或可用区间已变化，请刷新后重新预览。");
+    }
+}
+
+function slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote}) {
+    const fill = (selected, preview) => guarded("正在核对顺序填空与原录音…", async (signal, check) => {
+        await recheckFill(project, workId, text, source, result, selected, preview, signal);
+        check();
+        const next = {...result, rows:preview.rows};
+        const problem = storeDraft(slot, text, next);
+        if (problem) throw Error(problem);
+        setResult(next);
+        setNote(`仅在草稿中按时长补入 ${preview.additions.length} 镜。未判断画面内容，请逐镜回看。`);
+    });
+    return {fill};
+}
+
 function useScriptSearch(project, workId, runs, game, source, onOpen) {
     const [slot] = useState(() => openDraft(project, workId));
     const [text, changeText] = useState(slot.draft?.text || "");
@@ -468,6 +506,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         remember(text, {...recorded, sources, rows});
     });
     const update = (index, row) => remember(text, {...result, rows: result.rows.with(index, row)});
+    const {fill} = slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote});
     const find = (index, alternate) => guarded("正在核对本段采样帧…", async (signal, check) => {
         const row = result.rows[index];
         const occupied = result.rows.map((r, i) => i === index && !alternate ? null : r.choice);
@@ -485,7 +524,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         onOpen(done);
     });
     return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,
-        voiceProblem, loadVoices, loadFile, lock, reuse, update, find, save, warning, pending, restore,
+        voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, find, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
 
@@ -521,7 +560,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${!result && state.pending && html`<button class="btn ghost" disabled=${!!busy || !runs.length}
             onClick=${state.restore}>恢复并核对已选画面</button>`}
         ${!runs.length && html`<p class="note">${noSources}</p>`}
-        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面。要自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
+        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面，或按时长顺序填空。要自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
         ${!result && html`<label class="field">导入定稿 · TXT / MD / PDF / DOCX
             <input type="file" accept=".txt,.md,.pdf,.docx" disabled=${!!busy} onChange=${e => {
                 const file = e.currentTarget.files[0]; e.currentTarget.value = ""; if (file) state.loadFile(file);
@@ -546,6 +585,8 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${result && html`<p>已锁定 · 旁白 ${(result.asset.sampleCount / result.asset.sampleRate).toFixed(2)} 秒 · ${result.rows.length} 镜 · 待补 ${gaps} 镜</p>
             <div class="actions-row"><audio controls src=${audio} aria-label="试听定稿旁白"></audio>
             <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${state.unlock}>解锁并修改稿件</button></div>
+            ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
+                disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}
             <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length} row=${row} index=${index}
                 picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}

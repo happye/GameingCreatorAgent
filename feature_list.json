@@ -1667,6 +1667,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 未分析录像可按勾选顺序和原片范围补齐实测旁白空镜，不改已有选择；显式采用前核对时钟、源和草稿，见 docs/exec-plans/studio-feature-connection.md#script-ordered-fill",
                 "2026-12-15: 隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。docs/exec-plans/studio-feature-connection.md#internal-piper",
                 "2026-12-15 · 同站同作品另一标签修改草稿时，锁定、恢复与保存前复核；已发任务保留，停止下一步且不清新版。docs/exec-plans/studio-feature-connection.md#script-draft-fences",
                 "2026-12-15: 同一作品已保存版本的本机旁白可按原稿复用，预览、恢复和建版前复核归属、回执、音色、逐句采样。实际工作台保存 39+36 帧独立首版，不重合成。见 docs/exec-plans/studio-feature-connection.md#reuse-narration",

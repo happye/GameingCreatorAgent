@@ -722,3 +722,179 @@ def test_changed_script_after_submission_keeps_new_draft_and_stops_next_effect(s
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("button", name="按稿找画面", exact=True).click()
     playwright.expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value("更新后的正文")
+
+
+def _fill_box(dialog):
+    box = dialog.locator(".script-fill")
+    box.locator("summary").click()
+    return box
+
+
+@pytest.mark.parametrize("script_first", ["prepared"], indirect=True)
+def test_fill_preview_uses_checked_order_is_draft_only_and_reopens(script_first):
+    page, runs, posts, reads = script_first
+    expect = playwright.expect
+    dialog = _lock_script(page)
+    box = _fill_box(dialog)
+    box.get_by_role("checkbox").nth(1).check()
+    box.get_by_role("checkbox").first.check()
+    box.get_by_label("来源 1 入点秒").fill("3.125001")
+    box.get_by_label("来源 1 截止秒").fill("4.125001")
+    box.get_by_label("来源 2 入点秒").fill("11.5")
+    box.get_by_role("button", name="预览顺序填空").click()
+    preview = box.get_by_label("顺序填空预览")
+    expect(preview).to_contain_text("拟填 2 镜")
+    expect(preview).to_contain_text("3.125001–4.125001")
+    expect(preview).to_contain_text("11.5–13")
+    shots = dialog.locator("[data-script-shot]")
+    expect(shots.filter(has_text="待补画面")).to_have_count(2)
+    box.get_by_label("来源 2 入点秒").fill("11.500001")
+    expect(preview).to_have_count(0)
+    box.get_by_role("button", name="预览顺序填空").click()
+    expect(preview).to_contain_text("仍缺 1 镜")
+    box.get_by_label("来源 2 入点秒").fill("11.5")
+    box.get_by_role("button", name="预览顺序填空").click()
+    preview.get_by_role("button", name="采用顺序填空").click()
+    expect(shots.filter(has_text="顺序填空（非语义）")).to_have_count(2)
+    assert [p for p, _ in posts] == [NARRATIONS]
+    assert "/api/inspect" not in reads
+    dialog = _reopen_script(page)
+    dialog.get_by_role("button", name="恢复并核对已选画面").click()
+    shots = dialog.locator("[data-script-shot]")
+    expect(shots.filter(has_text="顺序填空（非语义）")).to_have_count(2)
+    expect(shots.first).to_contain_text(runs[1]["sourceName"])
+    expect(shots.last).to_contain_text(runs[0]["sourceName"])
+    with page.expect_response(f"**{MANUAL_PLAN}") as saved:
+        dialog.get_by_role("button", name="生成带旁白首版").click()
+    clips = saved.value.request.post_data_json["clips"]
+    assert [(c["runId"], c["startUs"], c["endUs"]) for c in clips] == [
+        (runs[1]["id"], 3_125_001, 4_125_001),
+        (runs[0]["id"], 11_500_000, 13_000_000),
+    ]
+    assert [p for p, _ in posts] == [NARRATIONS, MANUAL_PLAN]
+    assert "/api/inspect" not in reads
+
+
+@pytest.mark.parametrize("script_first", ["prepared"], indirect=True)
+def test_later_manual_choice_survives_an_earlier_gap_and_cancel(script_first):
+    page, runs, posts, reads = script_first
+    dialog = _lock_script(page)
+    shots = dialog.locator("[data-script-shot]")
+    shots.last.get_by_role("button", name="手动选画面").click()
+    page.get_by_label("第 2 段来源录像").select_option(runs[0]["id"])
+    page.get_by_label("第 2 段入点秒").fill("0.5")
+    page.get_by_role("button", name="采用这段原片").click()
+    box = _fill_box(dialog)
+    box.get_by_role("checkbox").first.check()
+    box.get_by_role("button", name="预览顺序填空").click()
+    playwright.expect(box.get_by_label("顺序填空预览")).to_contain_text("2–3 秒")
+    box.get_by_role("button", name="取消填空").click()
+    playwright.expect(box.get_by_role("button", name="采用顺序填空")).to_have_count(0)
+    playwright.expect(shots.first).to_contain_text("待补画面")
+    box.get_by_role("checkbox").first.check()
+    box.get_by_role("button", name="预览顺序填空").click()
+    box.get_by_role("button", name="采用顺序填空").click()
+    playwright.expect(shots.first).to_contain_text("2.000–3.000 秒 · 顺序填空")
+    playwright.expect(shots.last).to_contain_text("0.500–2.000 秒 · 手动选段")
+    assert [p for p, _ in posts] == [NARRATIONS]
+    assert "/api/inspect" not in reads
+
+
+@pytest.mark.parametrize("script_first", ["prepared"], indirect=True)
+@pytest.mark.parametrize(
+    "change", ["other_tab", "source", "timing", "one_sample", "duration", "media"]
+)
+def test_recheck_before_filling_preserves_prior_draft(script_first, change):
+    page, runs, posts, _ = script_first
+    dialog = _lock_script(page)
+    box = _fill_box(dialog)
+    box.get_by_role("checkbox").first.check()
+    box.get_by_role("button", name="预览顺序填空").click()
+    if change == "source":
+        page.route(
+            "**/api/runs?*",
+            lambda route: route.fulfill(json={"runs": [dict(runs[0], removed=True), runs[1]]}),
+        )
+    elif change in ("duration", "media"):
+        changed = dict(runs[0])
+        if change == "duration":
+            changed["durationUs"] -= 1
+        else:
+            changed["mediaId"] = "x" * 64
+        page.route("**/api/runs?*", lambda route: route.fulfill(json={"runs": [changed, runs[1]]}))
+    elif change == "one_sample":
+        page.route(
+            f"**{TIMING_PATH}?*",
+            lambda route: route.fulfill(
+                json={
+                    "assetJobId": ASSET_JOB,
+                    "receiptSha256": RECEIPT,
+                    "projectId": PROJECT,
+                    "sampleRate": 24000,
+                    "sampleCount": 60000,
+                    "spans": [
+                        {"text": "攻击。\n", "startSample": 0, "endSample": 23999},
+                        {"text": "采集。", "startSample": 23999, "endSample": 60000},
+                    ],
+                }
+            ),
+        )
+    elif change == "timing":
+        page.route(
+            f"**{TIMING_PATH}?*", lambda route: route.fulfill(json={"sampleRate": 1, "spans": []})
+        )
+    else:
+        other = page.context.new_page()
+        other.goto(page.url.split("/studio")[0] + "/assets/studio/script_drafts.js")
+        other.evaluate("""() => {
+            const key = Object.keys(localStorage).find(k=>k.startsWith('studio-script-first-v1:'));
+            localStorage.setItem(key,JSON.stringify({key,text:"另一窗口的定稿"}));
+        }""")
+    snapshot = "() => JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('studio-script-first-v1:')))"
+    original = page.evaluate(snapshot)
+    box.get_by_role("button", name="采用顺序填空").click()
+    playwright.expect(dialog.locator(".script-status")).to_contain_text(
+        {
+            "source": "来源已变化",
+            "timing": "无法核对",
+            "other_tab": "草稿已变化",
+            "one_sample": "逐句时钟已变化",
+            "duration": "来源已变化",
+            "media": "来源或可用区间已变化",
+        }[change]
+    )
+    playwright.expect(
+        dialog.locator("[data-script-shot]").filter(has_text="待补画面")
+    ).to_have_count(2)
+    assert original == page.evaluate(snapshot)
+    assert [p for p, _ in posts] == [NARRATIONS]
+
+
+def test_fill_exact_microseconds_same_source_across_runs_and_skips_unfillable(script_first):
+    page, runs, posts, _ = script_first
+    result = page.evaluate(
+        """async runs=>{
+        const {orderedFill}=await import('/assets/studio/script_fill.js');
+        const [a,b]=runs, other={...a,id:'f'.repeat(32)};
+        const pick={clip:{runId:other.id,sourceSha256:a.sourceSha256,startUs:0,endUs:1000000},fact:"保留原观察"};
+        const rows=[{startFrame:0,frames:1},{startFrame:1,frames:30,choice:pick},
+            {startFrame:31,frames:2},{startFrame:33,frames:1}];
+        const select={id:a.id,start:"0",end:"1.1"};
+        const plan=orderedFill(rows,[a,b,other],[select],30);
+        const out=[plan.gaps,plan.additions.map(r=>[r.clip.startUs,r.clip.endUs]),plan.rows[1].choice===pick];
+        const exact=orderedFill(rows,[a,b,other],[{...select,end:"1.100001"}],30);
+        out.push(exact.additions.map(r=>r.clip.endUs));
+        try {orderedFill(rows,[a,b,other],[select,{...select,id:other.id}],30);}
+        catch(error){out.push(error.message);}
+        return out;
+    }""",
+        runs,
+    )
+    assert result[:4] == [
+        [3],
+        [[1_000_000, 1_033_334], [1_033_334, 1_066_668]],
+        True,
+        [1_033_334, 1_100_001],
+    ]
+    assert "同一原片" in result[4]
+    assert not posts
