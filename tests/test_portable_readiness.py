@@ -240,7 +240,7 @@ def test_untrusted_runtime_directory_is_not_a_file_lookup(app, override, monkeyp
         "home = //server/share/" + RUNTIME + "\n",
         "home = C:/" + RUNTIME + "\nHOME = D:/" + RUNTIME + "\n",
         "home = C:/" + RUNTIME + "\nversion_info = 3.13.8\n",
-        "home = C:/" + RUNTIME + "\n" + "x" * 65536,
+        pytest.param("home = C:/" + RUNTIME + "\n" + "x" * 65536, id="oversized-config"),
     ],
 )
 def test_invalid_config_is_not_disclosed_or_repaired(app, config):
