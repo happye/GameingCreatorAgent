@@ -250,12 +250,12 @@ dialog::backdrop, .project-dialog::backdrop { background: #05060acc; backdrop-fi
 dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); }
 .project-dialog > p { margin: 0 0 var(--s-3); color: var(--ink-2); }
 .project-dialog:has(.script-shots) { width: min(680px, calc(100vw - 32px)); }
-.script-fill { margin-block: var(--s-3); padding: var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-2); overflow-wrap: anywhere; }
-.script-fill summary { cursor: pointer; font-weight: 600; }
-.script-fill .actions-row { flex-wrap: wrap; margin-top: var(--s-2); }
-.script-fill .actions-row strong { flex-basis: 100%; }
-.script-fill .input { width: 9rem; max-width: 100%; }
-.script-fill ol { max-height: 12rem; overflow: auto; margin-block: var(--s-2); }
+:is(.script-fill, .script-assembly) { margin-block: var(--s-3); padding: var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-2); overflow-wrap: anywhere; }
+:is(.script-fill, .script-assembly) summary { cursor: pointer; font-weight: 600; }
+:is(.script-fill, .script-assembly) .actions-row { flex-wrap: wrap; margin-top: var(--s-2); }
+:is(.script-fill, .script-assembly) .actions-row strong { flex-basis: 100%; }
+:is(.script-fill, .script-assembly) .input { width: 9rem; max-width: 100%; }
+:is(.script-fill, .script-assembly) ol { max-height: 12rem; overflow: auto; margin-block: var(--s-2); }
 .script-shots { padding: 0; margin: var(--s-3) 0; list-style: none; }
 .script-shots li { padding: var(--s-3) 0; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
 .script-shots strong { color: var(--accent-2); }

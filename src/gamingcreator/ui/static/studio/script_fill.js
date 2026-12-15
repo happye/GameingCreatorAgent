@@ -12,7 +12,7 @@ const microseconds = text => {
     return Number(whole) * 1e6 + Number(fraction.padEnd(6, "0"));
 };
 
-function sourceIdentity(run) {
+export function sourceIdentity(run) {
     const clock = SourceClock.clockCandidates({sourceClock:run?.sourceClock})[0];
     if (!clock || !/^[0-9a-f]{32}$/.test(run.id) || !/^[0-9a-f]{64}$/.test(run.sourceSha256)
         || run.durationUs !== clock.durationUs || run.removed || !(run.completedEligible || run.preparedPreview)) {

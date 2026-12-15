@@ -6,6 +6,8 @@ import * as client from "./api.js";
 import {openDraft, storeDraft, checkedRecording, checkedClip, savedRecordingSource, assertCurrentDraft} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
 import {orderedFill, ScriptFill, endingRow, ScriptTail} from "./script_fill.js";
+import {assemblyRows, assemblySources, ScriptAssembly} from "./script_assembly.js";
+import {prepareSketch, registeredSketch, registerSketch, scoreForSpeech} from "./music_sketches.js";
 import {preferLocal, readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
@@ -72,7 +74,7 @@ async function measure(project, text, voiceId, signal, check) {
 }
 
 // Rebind the selection against current evidence rather than trusting cached facts or media paths.
-async function recoverChoice(project, pick, row, runs, sources, occupied, signal) {
+async function recoverChoice(project, pick, row, runs, sources, occupied, signal, fingerprint = false) {
     const checked = checkedClip(pick, row, runs, occupied, fps);
     if (!checked) return null;
     const {run, clip} = checked;
@@ -84,9 +86,10 @@ async function recoverChoice(project, pick, row, runs, sources, occupied, signal
     if (!view || !matchingTerms(row.text, row.keyword, [{view}]).includes(pick.term)) return null;
     for (const hit of candidates(project, run, view, pick.term, clip.endUs - clip.startUs, null, "")) {
         if (hit.eventId !== pick.eventId || hit.frameUs !== pick.frameUs || hit.clip.startUs !== clip.startUs) continue;
-        try { await verifyFrame(hit, signal); }
-        catch { signal.throwIfAborted(); return null; }
-        return {...hit, url: view.media.videoUrl, clock: run.sourceClock};
+        try {
+            const imageHash = await verifyFrame(hit, signal, fingerprint);
+            return {...hit, imageHash, url: view.media.videoUrl, clock: run.sourceClock};
+        } catch { signal.throwIfAborted(); return null; }
     }
     return null;
 }
@@ -220,7 +223,7 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-async function createVersion(project, workId, game, {rows, asset, fromVersion}, signal, check) {
+async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
     const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips};
     const scope = "script-first:" + await payloadHash([asset.assetJobId, payload]);
@@ -246,7 +249,7 @@ async function createVersion(project, workId, game, {rows, asset, fromVersion}, 
     signal.throwIfAborted();
     const narration = {assetJobId: asset.assetJobId, receiptSha256: asset.receiptSha256,
         startFrame: 0, gainDb: 0, ducking: "narration-v1"};
-    const revision = {revisionGuard: "new",
+    const revision = {revisionGuard: "new", ...(audioMix ? {audioMix} : {}),
         parentJobId: job.jobId, planId: "manual", expectedParentReceiptSha256: editor.expectedParentReceiptSha256,
         clips: editor.clips.map(({clipId, startUs, endUs}) => ({clipId, startUs, endUs,
             speed: {numerator: 1, denominator: 1}, transitionIn: {type: "cut", frames: 0}})), narration,
@@ -263,6 +266,8 @@ async function createVersion(project, workId, game, {rows, asset, fromVersion}, 
     const child = await client.api(`/api/creation/jobs/${done.jobId}/edit`, {planId: "manual"}, {signal});
     if (child.parentJobId !== done.jobId || child.planId !== "manual" || child.fps !== fps
         || Object.keys(narration).some(key => child.narration?.[key] !== narration[key])
+        || (audioMix && (audioMix.sourceGainDb !== child.audioMix?.sourceGainDb || audioMix.ducking !== child.audioMix?.ducking
+            || Object.keys(audioMix.bgm).some(key => child.audioMix?.bgm?.[key] !== audioMix.bgm[key])))
         || child.clips.length !== rows.length || child.clips.some((clip, i) =>
             clip.outputFrames !== rows[i].frames || clip.outputStartFrame !== rows[i].startFrame
             || Object.keys(clips[i]).some(key => clips[i][key] !== clip[key]))) {
@@ -454,6 +459,69 @@ async function recheckFill(project, workId, text, source, result, selected, prev
     }
 }
 
+async function checkedAssembly(context, options, signal) {
+    const {project, workId, text, result, source, runs} = context;
+    const {ids, target} = options;
+    const {identity} = assemblySources(runs, ids);
+    const fresh = await client.runs(project, signal);
+    const bound = assemblySources(fresh.runs, ids);
+    if (identity !== bound.identity) throw Error("整片来源或时钟已变化，请刷新后重新选择。");
+    await recheckSpeech(project, workId, text, source, result, signal);
+    const hashes = new Set(bound.selected.map(run => run.sourceSha256));
+    const complete = ids.length === runs.length && !fresh.runs.some(run => !run.removed
+        && (run.completedEligible || run.preparedPreview) && !hashes.has(run.sourceSha256));
+    const rows = assemblyRows(result.rows, bound.selected, target, fps, complete);
+    const matched = bound.selected.filter(run => rows.some(row => row.choice.term && row.choice.clip.runId === run.id));
+    const sources = await inspections(project, matched, signal);
+    const witnesses = [];
+    for (const row of rows) {
+        const pick = row.choice;
+        if (!pick.term) continue;
+        const hit = await recoverChoice(project, pick, row, bound.selected, sources, [], signal, true);
+        if (!hit || pick.fact !== hit.fact || (pick.frameId && pick.frameId !== hit.frameId)) {
+            throw Error("已有画面证据无法核对，未改用按时长取景。");
+        }
+        witnesses.push([hit.term, hit.eventId, hit.frameId, hit.frameUs, hit.fact, hit.imageHash]);
+    }
+    const hash = await payloadHash([identity, rows.map(row => row.choice.clip), witnesses, result.clockHash]);
+    return {rows, hash};
+}
+
+async function assemblyMusic(preview, signal, check) {
+    const {song, sketch} = preview;
+    const {tracks} = await client.api("/api/creation/music", {}, {signal});
+    const existing = registeredSketch(tracks, sketch);
+    const track = existing || await registerSketch(song, sketch, readBase64, check);
+    check("试音配乐已登记，未保存版本。");
+    if (!existing && typeof BroadcastChannel === "function") {
+        const updates = new BroadcastChannel("studio-music-catalog");
+        updates.postMessage("updated");
+        updates.close();
+    }
+    return {sourceGainDb:-18, ducking:"off",
+        bgm:{trackId:track.trackId, trackReceiptSha256:track.trackReceiptSha256, gainDb:-12}};
+}
+
+function assemblyActions(context, guarded, commit) {
+    const preview = (options, show) => guarded("正在核对整片来源与配音…", async (signal, check) => {
+        const checked = await checkedAssembly(context, options, signal);
+        const song = options.score ? scoreForSpeech(context.result.asset) : null;
+        const sketch = song && await prepareSketch(song, () => !signal.aborted);
+        check();
+        show({...options, ...checked, song, sketch});
+    });
+    const approve = proposal => guarded("正在登记整片粗剪与本机声音…", async (signal, check) => {
+        const fresh = await checkedAssembly(context, proposal, signal);
+        if (fresh.hash !== proposal.hash) throw Error("画面或配音与预览不一致，请重新预览。");
+        check();
+        const audioMix = proposal.song ? await assemblyMusic(proposal, signal, check) : null;
+        const next = {...context.result, rows:fresh.rows, audioMix};
+        try { await commit(next, signal, check); }
+        catch (reason) { throw Error((audioMix ? "试音配乐已在本机曲库。" : "") + reason.message); }
+    });
+    return {preview, approve};
+}
+
 function slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote}) {
     const fill = (selected, preview) => guarded("正在核对顺序填空与原录音…", async (signal, check) => {
         await recheckFill(project, workId, text, source, result, selected, preview, signal);
@@ -545,15 +613,19 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         if (!choice && alternate) setNote("没有找到其他不重叠的候选，已保留原画面。");
         else update(index, {...row, choice});
     });
-    const save = () => guarded("正在登记镜头并附加本机录音…", async (signal, check) => {
-        if (result.fromVersion || result.tailSeconds) await recheckSpeech(project, workId, text, source, result, signal);
-        const done = await createVersion(project, workId, game, result, signal, check);
+    const commit = async (next, signal, check) => {
+        const done = await createVersion(project, workId, game, next, signal, check);
         check("带旁白首版已生成，未自动打开。");
         const problem = storeDraft(slot, "");
         if (problem) throw Error("带旁白首版已生成，未自动打开。" + problem);
         onOpen(done);
+    };
+    const assembly = assemblyActions({project, workId, text, source, result, runs}, guarded, commit);
+    const save = () => guarded("正在登记镜头并附加本机录音…", async (signal, check) => {
+        if (result.fromVersion || result.tailSeconds) await recheckSpeech(project, workId, text, source, result, signal);
+        await commit(result, signal, check);
     });
-    return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,
+    return {busy, stop, note, text, assembly, setText: value => remember(value), result, voices, voice, setVoice,
         voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, tail, find, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
@@ -590,7 +662,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${!result && state.pending && html`<button class="btn ghost" disabled=${!!busy || !runs.length}
             onClick=${state.restore}>恢复并核对已选画面</button>`}
         ${!runs.length && html`<p class="note">${noSources}</p>`}
-        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面，或按时长顺序填空。要自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
+        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面，或用整片自动粗剪按时长补画面。要按画面描述自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
         ${!result && html`<label class="field">导入定稿 · TXT / MD / PDF / DOCX
             <input type="file" accept=".txt,.md,.pdf,.docx" disabled=${!!busy} onChange=${e => {
                 const file = e.currentTarget.files[0]; e.currentTarget.value = ""; if (file) state.loadFile(file);
@@ -615,6 +687,8 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${result && html`<p>已锁定 · 旁白 ${(result.asset.sampleCount / result.asset.sampleRate).toFixed(2)} 秒 · ${result.rows.length} 镜 · 待补 ${gaps} 镜</p>
             <div class="actions-row"><audio controls src=${audio} aria-label="试听定稿旁白"></audio>
             <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${state.unlock}>解锁并修改稿件</button></div>
+            <${ScriptAssembly} runs=${runs} result=${result} disabled=${!!busy || blocked || picking !== null}
+                onPreview=${state.assembly.preview} onApprove=${state.assembly.approve} />
             <${ScriptTail} result=${result} fps=${fps} disabled=${!!busy || blocked || picking !== null} onSet=${state.tail} />
             ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
                 disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}

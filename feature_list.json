@@ -1670,6 +1670,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 选整部原片与目标秒数，按已核命中、章节文件名线索与空余时间自动粗剪，支持确认整版后加入本机合成配乐；不代表理解画面，见 docs/exec-plans/studio-feature-connection.md#script-assembly",
                 "2026-12-15: 按稿首版可明确追加一镜无旁白原片补至指定整数秒，保留逐句时钟、已有画面和字幕，见 docs/exec-plans/studio-feature-connection.md#script-ending",
                 "2026-12-15: 未分析录像可按勾选顺序和原片范围补齐实测旁白空镜，不改已有选择；显式采用前核对时钟、源和草稿，见 docs/exec-plans/studio-feature-connection.md#script-ordered-fill",
                 "2026-12-15: 隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。docs/exec-plans/studio-feature-connection.md#internal-piper",

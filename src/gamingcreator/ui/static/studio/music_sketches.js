@@ -101,7 +101,36 @@ async function compose({bpm, chords}, current) {
     return wav(mix);
 }
 
-function useAudition(enabled) {
+export function scoreForSpeech(asset) {
+    const letters = [...asset.text.replace(/[^\p{L}\p{N}]/gu, "")].length;
+    // A dense script gets the less busy bed. This is only a pacing heuristic.
+    return SKETCHES[letters * asset.sampleRate / asset.sampleCount >= 4 ? 0 : 1];
+}
+
+export async function prepareSketch(song, current) {
+    const bytes = await compose(song, current);
+    if (!bytes || !current()) return null;
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return {bytes, sha: [...hash].map(n => n.toString(16).padStart(2, "0")).join("")};
+}
+
+export function registeredSketch(tracks, preview) {
+    return preview && tracks.find(row => row.mediaSha256 === preview.sha && row.licenseStatus === "unknown");
+}
+
+export async function registerSketch(song, preview, readBase64, check) {
+    const dataBase64 = await readBase64(new Blob([preview.bytes], {type: "audio/wav"}));
+    check();
+    const track = await api("/api/creation/music", {}, {body: {
+        fileName: `studio-synth-v1-${song.bpm}.wav`, title: song.title, dataBase64, licenseStatus: "unknown",
+    }});
+    if (track.mediaSha256 !== preview.sha || track.licenseStatus !== "unknown") {
+        throw new Error("曲库回执与试听内容不一致，请核对曲库。");
+    }
+    return track;
+}
+
+export function useAudition(enabled) {
     const active = useRef(null);
     const [phase, setPhase] = useState("");
     const [preview, setPreview] = useState(null);
@@ -119,7 +148,7 @@ function useAudition(enabled) {
         document.addEventListener("visibilitychange", hide);
         return () => { document.removeEventListener("visibilitychange", hide); close(); };
     }, [enabled]);
-    const listen = async (song) => {
+    const listen = async (song, prepared = null) => {
         if (!enabled || active.current) return;
         setError("");
         setPhase("合成中…");
@@ -130,16 +159,15 @@ function useAudition(enabled) {
             active.current = ctx;
             await ctx.resume();
             if (!current()) return;
-            const bytes = preview?.bytes || await compose(song, current);
-            if (!bytes || !current()) return;
-            const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+            const rendered = prepared || preview || await prepareSketch(song, current);
+            if (!rendered || !current()) return;
             const source = ctx.createBufferSource();
-            source.buffer = await ctx.decodeAudioData(bytes.slice(0));
+            source.buffer = await ctx.decodeAudioData(rendered.bytes.slice(0));
             if (!current()) return;
             source.connect(ctx.destination);
             source.onended = () => { if (current()) stop(); };
             source.start();
-            setPreview({bytes, sha: [...hash].map(n => n.toString(16).padStart(2, "0")).join("")});
+            setPreview(rendered);
             setPhase("正在试听");
         } catch (reason) {
             if (!ctx || current()) {
@@ -158,8 +186,7 @@ export function MusicSketches({music, disabled, readBase64}) {
     const [error, setError] = useState("");
     const pending = useRef(false);
     const {phase, preview, error: audioError, listen, stop, reset} = useAudition(open && !disabled);
-    const existing = preview && music.tracks.find(row => row.mediaSha256 === preview.sha
-        && row.licenseStatus === "unknown");
+    const existing = registeredSketch(music.tracks, preview);
     const blocked = !preview || !!existing || disabled || saving || music.refreshing || !!music.error;
     const add = async () => {
         if (blocked || pending.current) return;
@@ -168,13 +195,7 @@ export function MusicSketches({music, disabled, readBase64}) {
         setSaving(true);
         setError("");
         try {
-            const dataBase64 = await readBase64(new Blob([preview.bytes], {type: "audio/wav"}));
-            const track = await api("/api/creation/music", {}, {body: {
-                fileName: `studio-synth-v1-${song.bpm}.wav`, title: song.title, dataBase64, licenseStatus: "unknown",
-            }});
-            if (track.mediaSha256 !== preview.sha || track.licenseStatus !== "unknown") {
-                throw new Error("曲库回执与试听内容不一致，请核对曲库。");
-            }
+            const track = await registerSketch(song, preview, readBase64, () => {});
             await music.reload(track);
         } catch (reason) {
             setError(`登记未确认：${reason.message}`);
