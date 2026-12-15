@@ -575,12 +575,16 @@ export function savedTrimCommand(text) {
 // This is a bounded local visual lookup, not a free-form editing instruction.
 export function savedMatchCommand(text) {
     if (/\d\s+\d/.test(text)) return null;
-    const match = /^(?:请|帮我)?保留开头旁白[，,、]?(?:把|将)?第([0-9一二三四五六七八九十百]+)(?:镜|个?镜头)换成([\p{Script=Han}a-zA-Z0-9]{1,24})(?:（等长）|\(等长\)|[，,]?等长|[，,]?并缩短([一二两12])秒)[。！!]?$/u.exec(text.replace(/\s+/g, ""));
-    if (!match || /首|最后|最早|最晚|开头|结尾|末|第|唯一|所有|全部|候选|不|未|没|无|并非|排除|可能|疑似|再|另|然后|并|和|或|换成|删除|缩短|旁白|配乐|字幕|秒|等长/.test(match[2])) return null;
-    const ordinal = shotOrdinal(match[1]);
-    if (ordinal === null) return null;
-    const command = {ordinal, term:match[2], keepVoice:true};
-    if (match[3]) command.trim = "一1".includes(match[3]) ? 1 : 2;
+    const match = /^(?:请|帮我)?保留开头旁白[，,、]?(?:(?:把|将)?第([0-9一二三四五六七八九十百]+)(?:镜|个?镜头)|(?:把|将)([\p{Script=Han}a-zA-Z0-9]{1,24}?)的?画面)换成([\p{Script=Han}a-zA-Z0-9]{1,24})(?:（等长）|\(等长\)|[，,]?等长|[，,]?并缩短([一二两12])秒)[。！!]?$/u.exec(text.replace(/\s+/g, ""));
+    if (!match) return null;
+    const [,number,sourceTerm,term,trim] = match;
+    const ambiguous = /首|最后|最早|最晚|开头|结尾|末|第|唯一|所有|全部|候选|不|未|没|无|并非|排除|可能|疑似|再|另|然后|并|和|或|换成|删除|缩短|旁白|配乐|字幕|秒|等长/;
+    if (ambiguous.test(term) || (sourceTerm && (ambiguous.test(sourceTerm)
+        || /画面|镜头|中间|^的|^把|^将|^\d+$/.test(sourceTerm) || sourceTerm.toLowerCase() === term.toLowerCase()))) return null;
+    const position = sourceTerm ? {sourceTerm} : {ordinal:shotOrdinal(number)};
+    if (position.ordinal === null) return null;
+    const command = {...position, term, keepVoice:true};
+    if (trim) command.trim = "一1".includes(trim) ? 1 : 2;
     return command;
 }
 
@@ -685,7 +689,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 if (!trialScope || !trial.active) throw Error("请先打开已保存的 A/B/A 三镜或长版方案。");
                 return void checkMiddle(false, command);
             }
-            if (/保留开头旁白/.test(text)) throw Error("请指定 A/B/A 中镜，例如“保留开头旁白，第4镜缩短1秒”或“保留开头旁白，把第2镜换成采集并缩短1秒”。内容换镜只支持一个画面词，不支持首末次。");
+            if (/保留开头旁白/.test(text)) throw Error("请指定 A/B/A 中镜，例如“保留开头旁白，第4镜缩短1秒”或“保留开头旁白，把第2镜换成采集并缩短1秒”。双源还可用「背包画面」代替镜号。新旧画面各限一词，不支持首末次。");
             if (manual && /候选\s*\d/.test(text)) throw Error("按内容换镜头需要使用已分析素材生成方案。");
             const data = await commandPreview(text.trim(), editing, follow);
             if (draft.active.current !== scope) return;
@@ -750,7 +754,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。只按原词匹配成片中唯一一镜的肯定描述，不猜同义词。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
     </form>`;
 }
 

@@ -1157,7 +1157,7 @@ def test_saved_match_requires_absolute_target_single_positive_term_and_explicit_
     assert not state["posts"]
 
 
-def _match_fixture(page, crosscut_media):
+def _match_fixture(page, crosscut_media, *, multiple=False):
     _, runs, raw, _ = crosscut_media
     views = deepcopy(raw)
     entries = []
@@ -1181,6 +1181,27 @@ def _match_fixture(page, crosscut_media):
                 candidateId=str(len(entries) + 1) * 64,
             )
         )
+    if multiple:
+        event_id = entries[0]["eventId"][:-6] + "000004"
+        frame_id = entries[0]["evidenceIds"][0][:-6] + "000004"
+        last = dict(
+            views[RUN_A]["timeline"][0],
+            eventId=event_id,
+            startUs=10_000_000,
+            endUs=13_000_000,
+            displayFacts=["到达村庄"],
+            evidenceIds=[frame_id],
+        )
+        views[RUN_A]["timeline"].append(last)
+        views[RUN_A]["evidence"].append({"id": frame_id, "kind": "image", "startUs": 11_000_000})
+        page.route(
+            "**/api/evidence?*000004",
+            lambda route: route.fulfill(body=crosscut_media[3], content_type="image/png"),
+        )
+        entries.append(
+            dict(last, runId=RUN_A, sourceSha256=entries[0]["sourceSha256"], candidateId="7" * 64)
+        )
+        entries[5]["displayFacts"] = views[RUN_B]["timeline"][3]["displayFacts"] = ["角色打开背包"]
     manifest = {
         "candidates": entries,
         "sourceRunIds": [RUN_A, RUN_B],
@@ -1209,7 +1230,8 @@ def _match_fixture(page, crosscut_media):
         """async ([runs,entries]) => {
         const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
         const {trialMatch} = await import('/assets/studio/crosscut_bridge.js');
-        const clips = entries.slice(0,3).map((row,i)=>({...row,clipId:"c"+i,outputStartFrame:i*90,outputFrames:90,
+        const order = entries.length === 7 ? [0,1,2,5,6] : [0,1,2];
+        const clips = order.map((key,i)=>({...entries[key],clipId:"c"+i,outputStartFrame:i*90,outputFrames:90,
             speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}}));
         const narration = {assetJobId:"asset",receiptSha256:"f".repeat(64),startFrame:15,gainDb:-6};
         const asset = {...narration,sampleCount:32000,sampleRate:16000};
@@ -1218,20 +1240,21 @@ def _match_fixture(page, crosscut_media):
             editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"e".repeat(64),fps:30},
             audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[],bounds};
         const context = {active:true,game:"a",planGame:"a",workId:"work",planJobId:"parent",runs};
-        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）",picked) => {
-            const command = savedMatchCommand("保留开头旁白，把第2镜换成采集"+timing);
+        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）",picked,key="第2镜",locks={}) => {
+            const command = savedMatchCommand("保留开头旁白，把"+key+"换成采集"+timing);
             const fields = ({clips,candidateManifestSha256,replacements}) => {
-                const target = entries.find(e=>e.candidateId===replacements.c1);
-                const clip = {...target,clipId:"c1",speed:clips[1].speed,transitionIn:clips[1].transitionIn,
-                    startUs:clips[1].startUs,endUs:clips[1].endUs};
-                const request = {clips:clips.with(1,clip),narration,narrationAsset:asset,candidateManifestSha256,
-                    replacements:[{targetClipId:"c1",candidateId:target.candidateId}],
-                    bounds:{...bounds,c1:{startUs:target.startUs,endUs:target.endUs}}};
+                const [id] = Object.keys(replacements), i=Number(id.slice(1));
+                const target = entries.find(e=>e.candidateId===replacements[id]);
+                const clip = {...target,clipId:id,speed:clips[i].speed,transitionIn:clips[i].transitionIn,
+                    startUs:clips[i].startUs,endUs:clips[i].endUs};
+                const request = {clips:clips.with(i,clip),narration,narrationAsset:asset,candidateManifestSha256,
+                    replacements:[{targetClipId:id,candidateId:target.candidateId}],
+                    bounds:{...bounds,[id]:{startUs:target.startUs,endUs:target.endUs}}};
                 const copy = structuredClone(request);
                 mutate(copy);
                 return copy;
             };
-            try {return await trialMatch(editing,context,{},fields,new AbortController().signal,command,expected,picked);}
+            try {return await trialMatch(editing,context,locks,fields,new AbortController().signal,command,expected,picked);}
             catch (error) {return error.message;}
         };
     }""",
@@ -1494,3 +1517,65 @@ def test_legacy_preview_and_invalid_checkpoint_phases(crosscut, crosscut_media):
         return results;
     }""")
     assert values == [["采集", True], None, None, None] and not state["posts"]
+
+
+def test_original_visual_phrase_targets_only_one_saved_shot_and_binds_both_facts(
+    crosscut, crosscut_media
+):
+    page, _, state = crosscut
+    calls, views, _ = _match_fixture(page, crosscut_media, multiple=True)
+    saved = page.evaluate("""async () => {
+        const {openMatch, updateMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const result = await checkMatch(null,undefined,"并缩短1秒",null,"背包的画面");
+        const slot = await openMatch("named");
+        let raw;
+        await updateMatch(slot,result.trial,()=>true,saved=>raw=saved.raw,"picked");
+        return {result, raw};
+    }""")
+    result = saved["result"]
+    assert result["trial"]["index"] == 3
+    assert "原镜头描述：角色打开背包" in result["detail"]
+    assert "15.000 → 14.000" in result["detail"]
+    assert [clip["startUs"] for clip in result["clips"]] == [
+        0,
+        3_000_000,
+        5_000_000,
+        6_500_000,
+        10_000_000,
+    ]
+    assert "背包" in saved["raw"] and "角色打开" not in saved["raw"] and RUN_B not in saved["raw"]
+    assert calls == [[{"targetClipId": "c3", "candidateId": "5" * 64}]]
+    page.reload()
+    calls, views, _ = _match_fixture(page, crosscut_media, multiple=True)
+    page.evaluate("""async () => {
+        const {openMatch,readMatch}=await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand}=await import('/assets/studio/clipedit.js');
+        const {command,expected}=await readMatch(await openMatch("named"),savedMatchCommand);
+        window.recheckName = (key=command.sourceTerm,lock={}) =>
+            checkMatch(expected,undefined,"并缩短1秒",null,key+"画面",lock);
+    }""")
+    assert not calls
+    assert page.evaluate("recheckName()") == result
+    assert "受保护" in page.evaluate('recheckName("背包",{"clip:c3":true})')
+    assert "没有肯定" in page.evaluate('recheckName("草药")')  # Only the replacement contains it.
+    views[RUN_B]["timeline"][0]["displayFacts"] = ["检查背包"]
+    assert "多个镜头" in page.evaluate('recheckName("背包",{"clip:c1":true})')
+    views[RUN_B]["timeline"][0]["displayFacts"] = ["没有打开背包"]
+    views[RUN_B]["timeline"][3]["displayFacts"] = ["再次查看背包"]
+    assert "重新预览" in page.evaluate("recheckName()")
+    views[RUN_B]["timeline"][3].update(displayFacts=["未打开背包"], mechanicTags=["背包"])
+    assert "没有肯定" in page.evaluate("recheckName()")
+    views[RUN_B]["timeline"][3].update(displayFacts=["角色打开背包"], uncertainty="模糊")
+    assert "不确定" in page.evaluate("recheckName()")
+    assert len(calls) == 1 and not state["posts"]
+
+
+def test_original_phrase_rejects_ambiguous_queries(crosscut):
+    page, _, state = crosscut
+    rejected = page.evaluate("""async () => {
+        const {savedMatchCommand:parse}=await import('/assets/studio/clipedit.js');
+        return ["未打开背包","最后一次背包","背包和攻击","背包或爬山","第2镜背包","2","采集","中间",""]
+            .map(term=>parse("保留开头旁白，把"+term+"画面换成采集（等长）"));
+    }""")
+    assert rejected == [None] * 9
+    assert not state["posts"]

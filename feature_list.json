@@ -1625,6 +1625,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 双源已保存五镜中按原画面唯一肯定描述定位中镜，预览前和采用前复核原镜及新候选；支持等长或缩时，见 docs/exec-plans/studio-feature-connection.md#saved-visual-target",
                 "2026-12-15: 已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。docs/exec-plans/studio-feature-connection.md#saved-match-picked",
                 "2026-12-15: 按词换镜在同一浏览器同源保留待核对记录。重开只提示，明确复核、重新确认后才应用。不是跨设备或服务端持久运行。docs/exec-plans/studio-feature-connection.md#saved-match-resume",
                 "2026-12-15: 无需先建试剪草稿，非手选全分析 A/B/A 可按成片镜号、单个画面词等长换中镜并保留开头旁白。仅本机预览与手动确认，非开放式导演。docs/exec-plans/studio-feature-connection.md#saved-match",
@@ -1643,7 +1644,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。多窗口自动消歧、开放式跨版本多步修正与新证据补采待做。",
+            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位唯一命中；多命中自动消歧、开放式跨版本多步修正与新证据补采待做。",
             "batches": [
                 "1.3",
                 "2",

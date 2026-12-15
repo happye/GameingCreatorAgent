@@ -2,6 +2,7 @@
 import * as client from "./api.js";
 import {candidates, FrameDecodeError, recheckTrial, verifyFrame} from "./crosscut.js";
 import {payloadHash} from "./clip_drafts.js";
+import {supportedFact} from "./time-location.js";
 import {editTimeline} from "./preview.js";
 import {checkTrial, identity} from "./crosscut_drafts.js";
 
@@ -225,6 +226,47 @@ function savedCandidate(clip, manifest) {
     return selected[0];
 }
 
+async function inspectOnce(project, run, views, signal) {
+    if (!views.has(run.id)) {
+        const inspection = await client.inspect(project, run.id, signal, false);
+        if (!client.matchesInspection(inspection, project, run)) throw Error("原片身份已变化。");
+        views.set(run.id, inspection);
+    }
+    return views.get(run.id);
+}
+
+// Establish uniqueness on the saved timeline *before* filtering by locks,
+// replayability, transitions, length or replacement availability. A tag or
+// an unused candidate is never evidence of what the user meant to remove.
+async function locateSavedFact(editing, context, views, signal, term) {
+    const runs = new Set(editing.clips.map(clip => clip.runId));
+    if (runs.size !== 2) throw Error("按原画面定位只支持两段录像的已保存方案，请指定镜号。");
+    const events = new Map();
+    for (const id of runs) {
+        const run = context.runs.find(item => item.id === id);
+        const view = await inspectOnce(editing.project, run, views, signal);
+        const index = new Map(view.timeline.map(event => [event.eventId, event]));
+        if (index.size !== view.timeline.length) throw Error("原片事件身份重复，请先核对素材。");
+        events.set(id, index);
+    }
+    const hits = [];
+    for (const [index, clip] of editing.clips.entries()) {
+        const event = events.get(clip.runId).get(clip.eventId);
+        if (!event || event.startUs > clip.startUs || event.endUs < clip.endUs) {
+            throw Error("原镜头的事件或取材区间不完整，不能按画面定位。");
+        }
+        if (event.modality === "audio") continue;
+        const fact = supportedFact({...event, mechanicTags:[]}, term);
+        if (!fact) continue;
+        if (event.uncertainty) throw Error("原画面的描述不确定，请按成片镜号指定。");
+        const {runId, sourceSha256, eventId, startUs, endUs} = clip;
+        hits.push({ordinal:index + 1, fact, runId, sourceSha256, eventId, startUs, endUs});
+    }
+    if (!hits.length) throw Error("当前成片中没有肯定描述该画面的镜头，请核对原片或指定镜号。");
+    if (hits.length !== 1) throw Error("当前成片中有多个镜头符合原画面描述，请按成片镜号指定。");
+    return hits[0];
+}
+
 async function windowEvidence(editing, context, index, manifest, signal, views) {
     const proof = [];
     for (const clip of editing.clips.slice(index - 1, index + 2)) {
@@ -234,12 +276,7 @@ async function windowEvidence(editing, context, index, manifest, signal, views) 
             throw Error("这组试剪需要完整分析，并且原片区间可回放。");
         }
         const candidate = savedCandidate(clip, manifest);
-        if (!views.has(run.id)) {
-            const inspection = await client.inspect(editing.project, run.id, signal, false);
-            if (!client.matchesInspection(inspection, editing.project, run)) throw Error("原片身份已变化。");
-            views.set(run.id, inspection);
-        }
-        const view = views.get(run.id);
+        const view = await inspectOnce(editing.project, run, views, signal);
         const event = view.timeline.find(item => item.eventId === candidate.eventId);
         if (!event || event.modality === "audio" || event.startUs !== candidate.startUs || event.endUs !== candidate.endUs) {
             throw Error("事件与候选原区间不一致。");
@@ -329,20 +366,26 @@ async function savedWindow(editing, context, locks, signal, command) {
         context.runs.some(run => run.id === clip.runId && run.sourceSha256 === clip.sourceSha256 && run.completedEligible)))) {
         throw Error("按描述换镜需要全程已分析的非手选方案。");
     }
-    const index = savedTrialIndex(clips, command.ordinal);
+    const views = new Map();
+    if (command.sourceTerm) await checkSavedWork(editing, context, signal);
+    const original = command.sourceTerm
+        ? await locateSavedFact(editing, context, views, signal, command.sourceTerm) : null;
+    const index = savedTrialIndex(clips, original?.ordinal ?? command.ordinal);
     if (second && index !== 1) throw Error("试剪中镜不是成片第二镜，请明确说“中间缩短”。");
     requireWindow(editing, locks, index);
     const before = editTimeline(clips, editor.fps);
     const voice = preserveIntro(editing, index, keepVoice, before);
-    await checkSavedWork(editing, context, signal);
+    if (!original) await checkSavedWork(editing, context, signal);
     const manifest = await client.api("/api/creation/jobs/" + encodeURIComponent(base.jobId) + "/candidates",
         {planId: base.planId}, {signal});
     const hash = manifest.candidateManifestSha256;
     if (!digest(hash) || (editor.candidateManifestSha256 && editor.candidateManifestSha256 !== hash)
         || !clips.every(clip => manifest.sourceRunIds.includes(clip.runId))) throw Error("候选清单与当前方案不符。");
-    const views = new Map();
+    if (original && savedCandidate(clips[index], manifest).uncertainty) {
+        throw Error("原画面候选尚不确定，请先回看。");
+    }
     const proof = await windowEvidence(editing, context, index, manifest, signal, views);
-    return {index, before, voice, manifest, hash, proof, views};
+    return {index, before, voice, manifest, hash, proof, views, original};
 }
 
 export async function trialTrim(editing, context, locks, revisionFields, signal, command, expected) {
@@ -408,14 +451,14 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
 }
 
 export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected, onPicked) {
-    const {index, before, voice, manifest, hash, proof, views} = await savedWindow(editing, context, locks, signal, command);
+    const {index, before, voice, manifest, hash, proof, views, original} = await savedWindow(editing, context, locks, signal, command);
     const {clips, editor, base} = editing, old = clips[index];
     const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
     const {shot, candidate, attempts} = await matchingShot(editing, run, views.get(run.id), manifest,
         old, command, signal, expected);
     const shots = proof.map((item, i) => i === 1 ? shot : {...item, clip:clips[index + i - 1]});
     if (middleCandidate(clips, shots, manifest, false, command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
-    const trial = {command, index, proof, attempts, fact:shot.fact, manifest:hash, candidate:candidate.candidateId,
+    const trial = {command, index, proof, attempts, ...(original ? {original} : {}), fact:shot.fact, manifest:hash, candidate:candidate.candidateId,
         parent:base.jobId, receipt:editor.expectedParentReceiptSha256, plan:base.planId, work:context.workId};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial, expected))) {
         throw Error("版本、候选或采样帧已变化，请重新预览。");
@@ -443,6 +486,7 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     }
     return {clips:proposal.clips, proposal, trial, detail:
         `将会：只替换第 ${index + 1} 镜（${shot.name}，${span(old)} → ${span(shot.clip)}），${timing}`
+        + (original ? `原镜头描述：${original.fact}。核对原帧 ${seconds(proof[1].frameUs)} 秒。` : "")
         + `已有描述：${shot.fact}。核对采样帧 ${seconds(shot.frameUs)} 秒。`
         + (attempts.length > 1 ? "首帧核对失败，已改用备用帧。" : "")
         + voice + "请回看新镜头的原声与画面。"};
