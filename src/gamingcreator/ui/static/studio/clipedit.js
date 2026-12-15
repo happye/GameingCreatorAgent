@@ -575,10 +575,13 @@ export function savedTrimCommand(text) {
 // This is a bounded local visual lookup, not a free-form editing instruction.
 export function savedMatchCommand(text) {
     if (/\d\s+\d/.test(text)) return null;
-    const match = /^(?:请|帮我)?保留开头旁白[，,、]?(?:把|将)?第([0-9一二三四五六七八九十百]+)(?:镜|个?镜头)换成([\p{Script=Han}a-zA-Z0-9]{1,24})(?:（等长）|\(等长\)|[，,]?等长)[。！!]?$/u.exec(text.replace(/\s+/g, ""));
+    const match = /^(?:请|帮我)?保留开头旁白[，,、]?(?:把|将)?第([0-9一二三四五六七八九十百]+)(?:镜|个?镜头)换成([\p{Script=Han}a-zA-Z0-9]{1,24})(?:（等长）|\(等长\)|[，,]?等长|[，,]?并缩短([一二两12])秒)[。！!]?$/u.exec(text.replace(/\s+/g, ""));
     if (!match || /首|最后|最早|最晚|开头|结尾|末|第|唯一|所有|全部|候选|不|未|没|无|并非|排除|可能|疑似|再|另|然后|并|和|或|换成|删除|缩短|旁白|配乐|字幕|秒|等长/.test(match[2])) return null;
     const ordinal = shotOrdinal(match[1]);
-    return ordinal === null ? null : {ordinal, term:match[2], keepVoice:true};
+    if (ordinal === null) return null;
+    const command = {ordinal, term:match[2], keepVoice:true};
+    if (match[3]) command.trim = "一1".includes(match[3]) ? 1 : 2;
+    return command;
 }
 
 function usePendingMatch(editing, trial, manual) {
@@ -664,7 +667,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 if (!trialScope || !trial.active) throw Error("请先打开已保存的 A/B/A 三镜或长版方案。");
                 return void checkMiddle(false, command);
             }
-            if (/保留开头旁白/.test(text)) throw Error("请指定 A/B/A 中镜，例如“保留开头旁白，第4镜缩短1秒”或“保留开头旁白，把第2镜换成采集（等长）”。内容换镜只支持一个画面词，不支持首末次。");
+            if (/保留开头旁白/.test(text)) throw Error("请指定 A/B/A 中镜，例如“保留开头旁白，第4镜缩短1秒”或“保留开头旁白，把第2镜换成采集并缩短1秒”。内容换镜只支持一个画面词，不支持首末次。");
             if (manual && /候选\s*\d/.test(text)) throw Error("按内容换镜头需要使用已分析素材生成方案。");
             const data = await commandPreview(text.trim(), editing, follow);
             if (draft.active.current !== scope) return;
@@ -707,7 +710,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             title=${trialScope ? "已保存的 A/B/A 可输入：保留开头旁白，中间缩短1秒（或2秒）。多组请按成片编号指定，例如“保留开头旁白，第4镜缩短1秒”。" : ""}
             placeholder=${ready ? "一句话修改，例如：删掉第3个镜头、第2个镜头慢放、前5秒太慢" : "选中方案后可以用一句话修改镜头"} aria-label="一句话修改镜头" />
         ${pendingTrial && html`<label class="check"><input type="checkbox" disabled=${checking} checked=${confirmed}
-            onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command?.trim ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
+            onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command?.trim && pendingTrial.command?.term ? "已核对替换镜头和缩短时长" : pendingTrial.command?.trim ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
         ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" disabled=${checking && !!pendingTrial?.command?.term} onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
@@ -720,7 +723,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
     </form>`;
 }
 

@@ -135,9 +135,10 @@ export async function readMatch(slot, parse) {
         if (JSON.stringify(record) !== slot.raw || sha256 !== await payloadHash(payload)
             || payload.key !== slot.key || !hash(payload.signature) || !Array.isArray(payload.attempts)
             || ![1,2].includes(payload.attempts.length) || !payload.attempts.every(hash)) throw Error();
-        const {ordinal, term, signature, attempts} = payload;
-        const command = parse(`保留开头旁白，把第${ordinal}镜换成${term}（等长）`);
-        if (!command || command.ordinal !== ordinal || command.term !== term) throw Error();
+        const {ordinal, term, trim, signature, attempts} = payload;
+        const timing = trim === undefined ? "（等长）" : `并缩短${trim}秒`;
+        const command = parse(`保留开头旁白，把第${ordinal}镜换成${term}${timing}`);
+        if (!command || command.ordinal !== ordinal || command.term !== term || command.trim !== trim) throw Error();
         return {command, expected:{signature, attempts}};
     } catch {
         throw Error("待核对换镜记录不完整或已损坏。可放弃记录后重新预览。");
@@ -145,8 +146,8 @@ export async function readMatch(slot, parse) {
 }
 
 async function encodeMatch(slot, trial) {
-    const {ordinal, term} = trial.command;
-    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, term,
+    const {ordinal, term, trim} = trial.command;
+    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, term, trim,
         attempts:await Promise.all(trial.attempts.map(pick => payloadHash(pick))),
         signature:await payloadHash(trial)};
     return JSON.stringify({payload, sha256:await payloadHash(payload)});

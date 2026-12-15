@@ -61,7 +61,8 @@ export function requireWindow(editing, locks, index) {
 }
 
 // Never use a lock or a preferred position to break a tie between matching windows.
-export function trialWindow(clips, shots, manual = false) {
+export function trialWindow(clips, shots, manual = false, trim = 0) {
+    if (![0,1,2].includes(trim) || (manual && trim)) throw Error("当前试剪不支持该缩短时长。");
     const middle = shots[1], indices = [];
     let endpoints = false;
     for (let i = 1; i + 1 < clips.length; i++) {
@@ -72,16 +73,16 @@ export function trialWindow(clips, shots, manual = false) {
             : current.eventId && current.eventId !== middle.eventId;
         if (sameSource(current, middle.clip) && different
             && (!manual || current.endUs <= middle.clip.startUs || middle.clip.endUs <= current.startUs)
-            && current.endUs - current.startUs === middle.clip.endUs - middle.clip.startUs) indices.push(i);
+            && current.endUs - current.startUs - trim * 1e6 === middle.clip.endUs - middle.clip.startUs) indices.push(i);
     }
     if (!endpoints) throw Error("试剪首尾镜头和当前版本的录像、事件或区间不一致。");
-    if (!indices.length) throw Error("中间镜头须为同一录像中另一事件，且时长不变。");
+    if (!indices.length) throw Error(trim ? "中间镜头的事件或缩短时长不符。" : "中间镜头须为同一录像中另一事件，且时长不变。");
     if (indices.length !== 1) throw Error("存在多个符合条件的试剪位置，不能唯一确定要替换的镜头。");
     return indices[0];
 }
 
-export function middleCandidate(clips, shots, manifest, manual = false) {
-    const index = trialWindow(clips, shots, manual);
+export function middleCandidate(clips, shots, manifest, manual = false, trim = 0) {
+    const index = trialWindow(clips, shots, manual, trim);
     const middle = shots[1];
     if (!digest(manifest.candidateManifestSha256)
         || !clips.every(row => manifest.sourceRunIds.includes(row.runId))) {
@@ -255,11 +256,16 @@ async function windowEvidence(editing, context, index, manifest, signal, views) 
     return proof;
 }
 
-export function retainedRange(clip, frameUs, trim, fps) {
+function trimmedLength(clip, trim, fps) {
     const length = clip.endUs - clip.startUs - trim * 1000000;
     if (![1,2].includes(trim) || !Number.isSafeInteger(fps) || fps < 1 || length < 500000) {
         throw Error("缩短后不足半秒，请改用较短的裁切时长。");
     }
+    return length;
+}
+
+export function retainedRange(clip, frameUs, trim, fps) {
+    const length = trimmedLength(clip, trim, fps);
     // Prefer a simple tail cut. If it drops the only verified frame, move the
     // kept range in whole frames, still entirely within the saved shot.
     const lastShift = trim * fps;
@@ -301,10 +307,14 @@ export function checkTrimProjection(editing, request, proposal, index, trim) {
         || !proposal.clips.every((row,i) => equal(row, {...clips[i], ...request.clips[i]}))) {
         throw Error("核对时发现来源、原版时钟、字幕、旁白、混音或图层改变，未应用。");
     }
+    checkDurationDelta(clips, proposal.clips, editor.fps, index, trim);
+}
+
+function checkDurationDelta(clips, proposed, fps, index, trim) {
     // The restore endpoint returns parent clocks, not the newly rendered
     // clock. Recompute exactly as the preview player will, then check the delta.
-    const after = editTimeline(proposal.clips, editor.fps);
-    const frames = trim * editor.fps;
+    const after = editTimeline(proposed, fps);
+    const frames = trim * fps;
     if (!after.every((row, i) => row.outStartFrame === clips[i].outputStartFrame - (i > index ? frames : 0)
         && row.outFrames === clips[i].outputFrames - (i === index ? frames : 0))) {
         throw Error("输出时钟与期望的缩短时长不一致，未应用。");
@@ -317,7 +327,7 @@ async function savedWindow(editing, context, locks, signal, command) {
     const {keepVoice, second} = command;
     if (command.term && (base.planId === "manual" || !clips.every(clip => clip.eventId &&
         context.runs.some(run => run.id === clip.runId && run.sourceSha256 === clip.sourceSha256 && run.completedEligible)))) {
-        throw Error("按描述等长换镜需要全程已分析的非手选方案。");
+        throw Error("按描述换镜需要全程已分析的非手选方案。");
     }
     const index = savedTrialIndex(clips, command.ordinal);
     if (second && index !== 1) throw Error("试剪中镜不是成片第二镜，请明确说“中间缩短”。");
@@ -362,8 +372,9 @@ export async function trialTrim(editing, context, locks, revisionFields, signal,
 
 // A decoded-file failure may use one alternative during preview only. At confirmation
 // re-read the same pair of identities and decode only the exact selected frame.
-async function matchingShot(editing, run, view, manifest, old, term, signal, expected) {
-    const length = old.endUs - old.startUs;
+async function matchingShot(editing, run, view, manifest, old, command, signal, expected) {
+    const {term, trim} = command;
+    const length = trim === undefined ? old.endUs - old.startUs : trimmedLength(old, trim, editing.editor.fps);
     const rows = new Map(manifest.candidates.filter(row => sameSource(row, old)).map(row => [row.eventId, row]));
     const used = editing.clips.filter(clip => clip.sourceSha256 === old.sourceSha256);
     const timeline = view.timeline.filter(event => {
@@ -393,17 +404,17 @@ async function matchingShot(editing, run, view, manifest, old, term, signal, exp
     }
     if (expected) throw Error("原候选或采样帧已变化，请重新预览。");
     if (attempts.length) throw Error("匹配的画面采样帧不可用，未找到可核对的备用帧。");
-    throw Error("该录像中没有未使用、等长且有采样帧的匹配画面。请换一个画面词或手动选镜。");
+    throw Error("该录像中没有未使用、时长足够且有采样帧的匹配画面。请换一个画面词或手动选镜。");
 }
 
 export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected) {
-    const {index, voice, manifest, hash, proof, views} = await savedWindow(editing, context, locks, signal, command);
+    const {index, before, voice, manifest, hash, proof, views} = await savedWindow(editing, context, locks, signal, command);
     const {clips, editor, base} = editing, old = clips[index];
     const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
     const {shot, candidate, attempts} = await matchingShot(editing, run, views.get(run.id), manifest,
-        old, command.term, signal, expected);
+        old, command, signal, expected);
     const shots = proof.map((item, i) => i === 1 ? shot : {...item, clip:clips[index + i - 1]});
-    if (middleCandidate(clips, shots, manifest) !== candidate) throw Error("无法核对目标镜头与候选。");
+    if (middleCandidate(clips, shots, manifest, false, command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
     const trial = {command, index, proof, attempts, fact:shot.fact, manifest:hash, candidate:candidate.candidateId,
         parent:base.jobId, receipt:editor.expectedParentReceiptSha256, plan:base.planId, work:context.workId};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial, expected))) {
@@ -418,8 +429,15 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
         throw Error("核对时发现来源、取材范围或旁白发生额外变化，未应用。");
     }
     const span = clip => `${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒`;
+    let timing = "总时长不变。";
+    if (command.trim) {
+        checkDurationDelta(clips, proposal.clips, editor.fps, index, command.trim);
+        const last = before.at(-1), duration = (last.outStartFrame + last.outFrames) / editor.fps;
+        timing = `并缩短 ${command.trim} 秒，成片 ${duration.toFixed(3)} → ${(duration-command.trim).toFixed(3)} 秒。`
+            + "后续镜头与原声提前，配乐不移位。";
+    }
     return {clips:proposal.clips, proposal, trial, detail:
-        `将会：只替换第 ${index + 1} 镜（${shot.name}，${span(old)} → ${span(shot.clip)}），总时长不变。`
+        `将会：只替换第 ${index + 1} 镜（${shot.name}，${span(old)} → ${span(shot.clip)}），${timing}`
         + `已有描述：${shot.fact}。核对采样帧 ${seconds(shot.frameUs)} 秒。`
         + (attempts.length > 1 ? "首帧核对失败，已改用备用帧。" : "")
         + voice + "请回看新镜头的原声与画面。"};

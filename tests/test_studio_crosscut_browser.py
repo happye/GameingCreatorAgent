@@ -1132,22 +1132,28 @@ def test_invalid_sample_explains_failure_and_preserves_cancellation(crosscut):
     assert not state["posts"]
 
 
-def test_saved_match_requires_absolute_target_single_positive_term_and_equal_length(crosscut):
+def test_saved_match_requires_absolute_target_single_positive_term_and_explicit_timing(crosscut):
     page, _, state = crosscut
     result = page.evaluate("""async () => {
         const {savedMatchCommand:parse} = await import('/assets/studio/clipedit.js');
         const request = term => "保留开头旁白，把第2镜换成" + term + "（等长）";
         return [parse(request("采集")), parse("请保留开头旁白，第四个镜头换成攀爬(等长)。"),
+            parse("保留开头旁白，把第2镜换成采集并缩短1秒"),parse("保留开头旁白，把第四个镜头换成攀爬，并缩短两秒。"),
             ...["首次采集","最后一次采集","最早采集","可能采集","不采集","换成攻击","采集和攻击",
                 "采集然后删第3镜","候选3","采集，取消旁白",""].map(term=>parse(request(term))),
             ...["第2镜换成采集（等长）","保留开头旁白，把第2镜换成采集","保留开头旁白，换成采集（等长）",
-                request("采集")+"，再删除第一镜"].map(parse)];
+                request("采集")+"，再删除第一镜",
+                ...["首次采集并缩短1秒","采集和攻击并缩短1秒","采集并缩短3秒","采集并缩短0秒",
+                    "采集（等长）并缩短1秒","采集并缩短1秒再删第3镜"].map(end=>"保留开头旁白，把第2镜换成"+end)
+            ].map(parse)];
     }""")
-    assert result[:2] == [
+    assert result[:4] == [
         {"ordinal": 2, "keepVoice": True, "term": "采集"},
         {"ordinal": 4, "keepVoice": True, "term": "攀爬"},
+        {"ordinal": 2, "keepVoice": True, "term": "采集", "trim": 1},
+        {"ordinal": 4, "keepVoice": True, "term": "攀爬", "trim": 2},
     ]
-    assert result[2:] == [None] * 15
+    assert result[4:] == [None] * 21
     assert not state["posts"]
 
 
@@ -1212,14 +1218,15 @@ def _match_fixture(page, crosscut_media):
             editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"e".repeat(64),fps:30},
             audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[],bounds};
         const context = {active:true,game:"a",planGame:"a",workId:"work",planJobId:"parent",runs};
-        const command = savedMatchCommand("保留开头旁白，把第2镜换成采集（等长）");
-        window.checkMatch = async (expected,mutate=()=>{}) => {
+        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）") => {
+            const command = savedMatchCommand("保留开头旁白，把第2镜换成采集"+timing);
             const fields = ({clips,candidateManifestSha256,replacements}) => {
                 const target = entries.find(e=>e.candidateId===replacements.c1);
-                const clip = {...target,clipId:"c1",speed:clips[1].speed,transitionIn:clips[1].transitionIn};
+                const clip = {...target,clipId:"c1",speed:clips[1].speed,transitionIn:clips[1].transitionIn,
+                    startUs:clips[1].startUs,endUs:clips[1].endUs};
                 const request = {clips:clips.with(1,clip),narration,narrationAsset:asset,candidateManifestSha256,
                     replacements:[{targetClipId:"c1",candidateId:target.candidateId}],
-                    bounds:{...bounds,c1:{startUs:clip.startUs,endUs:clip.endUs}}};
+                    bounds:{...bounds,c1:{startUs:target.startUs,endUs:target.endUs}}};
                 const copy = structuredClone(request);
                 mutate(copy);
                 return copy;
@@ -1374,3 +1381,39 @@ def test_visual_match_storage_unavailable_keeps_current_page_only(crosscut, cros
         return [result, !slot.warning && slot.raw !== null && localStorage.getItem(slot.key)===slot.raw];
     }""")
     assert "刷新后不能接续" in message[0] and message[1] and not state["posts"]
+
+
+@pytest.mark.parametrize("trim", [1, 2])
+def test_visual_swap_and_trim_make_one_proposal_and_restore_only_exact_timing(
+    crosscut, crosscut_media, trim
+):
+    page, _, state = crosscut
+    calls, _, _ = _match_fixture(page, crosscut_media)
+    outcome = page.evaluate(
+        """async trim => {
+        const {openMatch,updateMatch,readMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const timing = "并缩短" + trim + "秒";
+        const original = await checkMatch(null,undefined,timing);
+        const slot = await openMatch("combined");
+        await updateMatch(slot,original.trial,()=>true,()=>{});
+        const resumed = await readMatch(await openMatch("combined"),savedMatchCommand);
+        const wrong = await checkMatch(resumed.expected,undefined,"（等长）");
+        const checked = await checkMatch(resumed.expected,undefined,timing);
+        const altered = await checkMatch(checked.trial,r=>r.clips[1].endUs++,timing);
+        return {original,checked,wrong,altered,command:resumed.command};
+    }""",
+        trim,
+    )
+    assert outcome["command"] == {"ordinal": 2, "term": "采集", "keepVoice": True, "trim": trim}
+    assert outcome["original"] == outcome["checked"]
+    proposed = outcome["checked"]
+    assert f"9.000 → {9 - trim}.000 秒" in proposed["detail"]
+    assert "0.500–2.500 秒" in proposed["detail"]
+    middle = proposed["clips"][1]
+    assert middle["startUs"] == 6_000_000 + trim * 500_000
+    assert middle["endUs"] == 9_000_000 - trim * 500_000
+    assert middle["startUs"] <= 7_000_000 < middle["endUs"]
+    assert "重新预览" in outcome["wrong"] and "未应用" in outcome["altered"]
+    assert calls == [[{"targetClipId": "c1", "candidateId": "5" * 64}]] * 3
+    assert not state["posts"]
