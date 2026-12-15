@@ -1035,3 +1035,10 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - [官方上传约束](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/video-management/douyin/create-video/upload-video)和[创建说明](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/video-management/douyin/create-video/video-create)：两步均需 video.create.bind。按帧数和帧率比对 15 分钟；本机保守按十进制 MB，比对的是 MP4 而非 ZIP。大于 50 MB 提醒建议分片，超过 300 MB 停止，未实现分片。仅描述字段，不拼接可发请求。
 - 严格核验模拟响应原始字节。先核对本机保存的尝试上下文，同一尝试才可用晚到结果澄清未知；平台不会回传这些本机绑定。响应非 200、失联、重复字段、错误码矛盾或标识不全均记未知。上传文件标识不能当作投稿；创建得到 item_id 仅表明提交，不表示已公开。[查询另需 posting.behavior](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/video-management/posting-task/video-basic-info)，[旧状态字段已下线](https://developer.open-douyin.com/forum/bulletin/post/6736c38048f043667b75f70a)。查询不可用，不自动重试或推进。
 - 定向测试 57 项通过。独立合成视频重新出包实测 MP4 58,353 字节、ZIP 52,407 字节，旧包音轨未知拒绝；审核、身份及文件变化拦截，115 个作业文件哈希未变。仅本机内存核对，未实现持久投递、网络幂等、真实平台适配或审核查询。实发仍须平台资格、账号授权、权利核实和逐次明确同意。
+
+<a id="reuse-response-order"></a>
+
+### 2026-12-15：P008 缓存指针丢失后按视觉原响应顺序复核
+
+- 同一窗口内两个事件有相同起点时，按时间、ID 排序可能颠倒视觉响应中的顺序，使核对摘要不符。SQLite 回查改为读原写入顺序；不放宽素材、配置、窗口、调用与内容摘要的校验，也不改时间线展示顺序。
+- 离线 SQLite 对照：删除三窗缓存指针，旧实现整组摘要从有效变成空。修复后 `GET /api/analyze-reuse` 核对三窗可用，摘要与删除前相同。中断再恢复后目标六事件均绑定新采样帧，原分析来源可查，目标视觉请求为零。源响应是本地模拟，未实测部分命中补发。定向回归 38 项通过。

@@ -159,7 +159,11 @@ async def reuse_plan(store: SqliteTimelineStore, project: Path, run_id: str) -> 
                 target.configuration
             ):
                 sources[source_id] = await store.load_timeline(source_id, require_completed=False)
-                saved[source_id] = await store.vision_stage_event_ids(source_id)
+                # A vision checkpoint hashes the original sequence, not the
+                # chronological presentation order (same-start IDs can sort backwards).
+                saved[source_id] = await store.vision_stage_event_ids(
+                    source_id, in_response_order=True
+                )
     for index, window in enumerate(windows):
         stage = f"vision-{index:06d}"
         checkpoint = stages.get(stage)

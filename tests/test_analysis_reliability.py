@@ -11,6 +11,7 @@ import pytest
 from test_analyze import RUN_ID, ScriptedAsr, asr_metadata, asr_result
 from test_analyze_v2 import CONFIG, WindowMedia, window_bundle
 from test_deepseek_vision import response_fixture
+from test_inspection_http import get, workspace
 
 from gamingcreator.application.analysis import (
     AnalysisPorts,
@@ -89,17 +90,18 @@ def test_cli_policy_is_explicit_resume_only(tmp_path, resume, retry, policy, acc
         assert refused.value.code == "input.window_failure_policy"
 
 
-def response(*, reject=False, usage=True, end=4):
+def response(*, reject=False, usage=True, end=4, simultaneous=False):
     return response_fixture(
         events=[
             {
                 "startFrameId": "f0",
                 "endFrameId": "f0" if reject else f"f{end}",
-                "observableFacts": ["角色移动"],
+                "observableFacts": [fact],
                 "mechanicTags": [],
                 "evidenceIds": ["f0", f"f{end}"],
                 "uncertainty": None,
             }
+            for fact in (("角色移动", "镜头旋转") if simultaneous else ("角色移动",))
         ],
         usage={
             "prompt_tokens": 10,
@@ -112,7 +114,8 @@ def response(*, reject=False, usage=True, end=4):
     )
 
 
-def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_path):
+@pytest.mark.parametrize("simultaneous", [False, True], ids=["ordinary", "same-start"])
+def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_path, simultaneous):
     async def scenario():
         source_bundle, project, source = window_bundle(tmp_path)
         config = replace(
@@ -150,7 +153,10 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_pat
 
         store = await SqliteTimelineStore.open(project)
         cache = WindowSegmentCache(project)
-        source_transport, target_transport = Transport([response()] * 3), Transport([])
+        source_transport, target_transport = (
+            Transport([response(simultaneous=simultaneous)] * 3),
+            Transport([]),
+        )
         try:
             for run_id, bundle, transport in (
                 (RUN_ID, source_bundle, source_transport),
@@ -185,10 +191,29 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_pat
                     )
                     plan = await reuse_plan(store, project, target_id)
                     assert plan.quote_sha256 is not None and len(plan.origins) == 3
+                    ordered = await store.vision_stage_event_ids(RUN_ID, in_response_order=True)
+                    if simultaneous:
+                        # Same start time, content-derived IDs. The prior chronological fallback
+                        # silently reordered at least one pair, invalidating the stage digest.
+                        assert ordered != await store.vision_stage_event_ids(RUN_ID)
                     for pointer in cache.root.glob("*.json"):
                         pointer.unlink()
                     saved_plan = await reuse_plan(store, project, target_id)
                     assert saved_plan.quote_sha256 == plan.quote_sha256
+                    assert saved_plan.origins == plan.origins
+                    with workspace(tmp_path) as base:
+                        status, _, data = get(
+                            base, f"/api/analyze-reuse?project=project&run={target_id}"
+                        )
+                    assert status == 200
+                    quote = json.loads(data)
+                    assert quote["eligible"] and quote["windows"] == 3
+                    assert quote["quoteSha256"] == plan.quote_sha256
+                    assert all(
+                        saved_plan.origins[key].source_event_ids == ids
+                        for key, ids in ordered.items()
+                        if key.startswith("vision-")
+                    )
                     local = replace(asr_metadata(), provider="faster-whisper-local")
                     ports = replace(
                         ports,
@@ -219,7 +244,7 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_pat
                     )
             assert source_transport.calls == 3 and target_transport.calls == 0
             target = await store.load_completed_timeline(target_id)
-            assert len(target.events) == 3
+            assert len(target.events) == (6 if simultaneous else 3)
             assert all(event.event_id.startswith(target_id) for event in target.events)
             assert all(
                 evidence.startswith(target_id)
@@ -234,7 +259,7 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_pat
             )
             view = await inspect_run(project, target_id, "", tmp_path)
             assert view["visionWindowReuse"] == [{"sourceRunId": RUN_ID, "windows": 3}]
-            assert len(view["timeline"]) == 3
+            assert len(view["timeline"]) == len(target.events)
         finally:
             await store.close()
 

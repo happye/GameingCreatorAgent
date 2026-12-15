@@ -536,6 +536,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 无缓存指针按原视觉响应顺序回查 SQLite。三窗同起点多事件保持整组核对摘要，目标视觉调用为零。docs/exec-plans/studio-feature-connection.md#reuse-response-order",
                 "src/gamingcreator/infrastructure/render_limits.py",
                 "scripts/cache-maintenance.py",
                 "docs/exec-plans/sprint-cache-reclamation.md",
