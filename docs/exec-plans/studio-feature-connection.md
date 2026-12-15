@@ -1232,3 +1232,8 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 
 - 下一步 FFmpeg 合成成功退出后才尝试回收上一步的转场中间文件，保留每镜源片段。遇临时占用记录警告并留待收尾重试，失败和取消仍报告原错误；最终交付前仍要求清理暂存文件。
 - [同参数对照](../../tests/test_crossfade_rolling_scratch.py)：8 镜、246 帧、8.2 秒。每步结束时对输出目录文件总量采样，保留全部与滚动回收两次的峰值分别为 15,680,508 与 7,997,259 字节（清单路径长度可略影响读数），约降 49%。所有帧 PTS、解码 PCM 及 MP4、ASS、SRT 的 SHA-256 均一致。仅此夹具的转场暂存量，不代表纯直切加速或 Windows 实机结果。
+
+### 2026-12-15 · P009 独立英文引擎检查
+
+- [Windows Server 检查](../../.github/workflows/windows-ocr-engine.yml)只取预装 Python 3.13 与系统绘图组件，本机绘制 840 × 160 的英文 PNG，调用[生产 OCR 适配器](../../scripts/check_windows_ocr.py)。无 en-US、缺工具、识别失败或未整行读到 SUPPLY OBJECTIVE 都以非零状态退出。没有安装语言包、字体或 Python 依赖，不取用户录像。
+- [拒绝条件](../../tests/test_windows_ocr_check.py)已在 Linux 验证。仅实际 Windows 任务成功才能确认这一英文样例；不等同于中文、Windows 11、整段视频或新入口的实机验收。
