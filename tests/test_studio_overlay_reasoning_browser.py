@@ -215,7 +215,9 @@ def test_overlay_hook_protocol_without_backend():
         page = browser.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", lambda route: _harness_route(route, editor, saved))
-        page.goto("http://studio.test/harness")
+        # Match Studio's loopback secure context: saving hashes the revision with Web Crypto.
+        page.goto("http://127.0.0.1/harness")
+        assert page.evaluate("isSecureContext && !!crypto.subtle")
         image = page.locator("img[data-overlay-id]")
         pw.expect(image).to_have_css("opacity", "0")
         page.get_by_label("创作对话需求").fill("多留一会，然后淡出")
