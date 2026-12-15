@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-15）· main
 
-日常打开 [开发总览](docs/progress/index.html)。开发顺序与批次验收只看 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md)。接手先做[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)的关键句取景与小范围复验。
+日常打开 [开发总览](docs/progress/index.html)。开发顺序与批次验收只看 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md)。[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)：已核座舱错配，自动取景剔除弱子串；真实素材仍缺观察。
 
 ## 当前优先项
 

@@ -11,6 +11,8 @@ from test_studio_crosscut_browser import crosscut_media as crosscut_media
 pytestmark = pytest.mark.browser
 
 SCRIPT_TEXT = "攻击。\n采集。"
+ACTION = "离开驾驶舱，又能在舰船和空间站里探索，或下地徒步作战。"
+ACTION_SCRIPT = "攻击。\n" + ACTION
 NARRATIONS = "/api/creation/narrations"
 VOICES = "/api/creation/voices"
 ASSET_JOB = "c" * 32
@@ -24,7 +26,9 @@ SAVE_ERROR = "测试模拟首版保存失败"
 @pytest.fixture
 def script_first(crosscut_media, request):
     root, runs, views, image = crosscut_media
-    prepared = getattr(request, "param", "") == "prepared"
+    scenario = getattr(request, "param", "")
+    prepared = scenario == "prepared"
+    action = scenario in {"action-gap", "action-observed", "action-tags"}
     if prepared:
         runs = tuple(
             dict(
@@ -45,7 +49,7 @@ def script_first(crosscut_media, request):
         "sampleRate": 24_000,
         "spans": [
             {"startSample": 0, "endSample": 24_000, "text": "攻击。\n"},
-            {"startSample": 24_000, "endSample": 60_000, "text": "采集。"},
+            {"startSample": 24_000, "endSample": 60_000, "text": ACTION if action else "采集。"},
         ],
     }
     job = {
@@ -61,7 +65,7 @@ def script_first(crosscut_media, request):
             "sampleRate": timing["sampleRate"],
             "durationSeconds": 2.5,
             "captionCueCount": len(timing["spans"]),
-            "text": SCRIPT_TEXT,
+            "text": ACTION_SCRIPT if action else SCRIPT_TEXT,
             "audioUrl": f"{JOB_PATH}/narration-files/narration.wav",
             "textUrl": f"{JOB_PATH}/narration-files/narration.txt",
             "licenseStatus": "unknown",
@@ -100,10 +104,30 @@ def script_first(crosscut_media, request):
                 # The best literal match for the second line denies the action.
                 negative = dict(
                     view["timeline"][1],
-                    displayFacts=["画面未显示采集或其他动作。"],
-                    mechanicTags=["采集"],
+                    displayFacts=["飞行员一直坐在驾驶舱。"]
+                    if action
+                    else ["画面未显示采集或其他动作。"],
+                    mechanicTags=["驾驶舱"] if action else ["采集"],
                 )
                 view = dict(view, timeline=[view["timeline"][0], negative])
+            elif action:
+                row = view["timeline"][0]
+                facts = (
+                    ["角色离开驾驶舱。"]
+                    if scenario == "action-observed"
+                    else ["座舱内指示灯闪烁。"]
+                )
+                view = dict(
+                    view,
+                    timeline=[
+                        dict(
+                            row,
+                            displayFacts=facts,
+                            observableFacts=facts,
+                            mechanicTags=["离开驾驶舱"] if scenario == "action-tags" else [],
+                        ),
+                    ],
+                )
             route.fulfill(json=view)
         elif url.path == "/api/evidence":
             assert params["project"] == [PROJECT]
@@ -123,6 +147,41 @@ def script_first(crosscut_media, request):
             yield page, runs, posts, reads
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("script_first", ["action-gap", "action-tags"], indirect=True)
+def test_script_first_does_not_substitute_a_shared_noun_or_tag_for_an_action(script_first):
+    page, _runs, posts, _reads = script_first
+    expect = playwright.expect
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面", exact=True)
+    dialog.get_by_role("textbox", name="定稿正文", exact=True).fill(ACTION_SCRIPT)
+    dialog.get_by_role("button", name="锁定稿件并找画面", exact=True).click()
+    shots = dialog.locator("[data-script-shot]")
+    expect(shots.first).to_contain_text("匹配「攻击」")
+    expect(shots.nth(1)).to_contain_text("待补画面")
+    expect(dialog.get_by_role("button", name="生成带旁白首版", exact=True)).to_be_disabled()
+    assert [url for url, _ in posts] == [NARRATIONS]
+    # An explicit object keyword still lets the user review that object's frame.
+    shots.nth(1).get_by_role("textbox", name="第 2 段画面关键词").fill("驾驶舱")
+    shots.nth(1).get_by_role("button", name="重找第 2 段", exact=True).click()
+    expect(shots.nth(1)).to_contain_text("匹配「驾驶舱」")
+
+
+@pytest.mark.parametrize("script_first", ["action-observed"], indirect=True)
+def test_script_first_prefers_a_complete_phrase_confirmed_by_a_frame(script_first):
+    page, runs, posts, _reads = script_first
+    expect = playwright.expect
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面", exact=True)
+    dialog.get_by_role("textbox", name="定稿正文", exact=True).fill(ACTION_SCRIPT)
+    dialog.get_by_role("button", name="锁定稿件并找画面", exact=True).click()
+    shot = dialog.locator("[data-script-shot='2']")
+    expect(shot).to_contain_text("匹配「离开驾驶舱」")
+    expect(shot).to_contain_text(runs[1]["sourceName"])
+    expect(shot.get_by_role("img", name="匹配采样帧")).to_be_visible()
+    expect(dialog.get_by_role("button", name="生成带旁白首版", exact=True)).to_be_enabled()
+    assert [url for url, _ in posts] == [NARRATIONS]
 
 
 def test_script_first_confirms_timed_footage_only_after_review(script_first):

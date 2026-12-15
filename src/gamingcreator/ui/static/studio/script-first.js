@@ -83,8 +83,8 @@ async function recoverChoice(project, pick, row, runs, sources, occupied, signal
             manual: true, sequential:pick.sequential === true, eventId: JSON.stringify(clip)};
     }
     const view = sources.find(source => source.run.id === run.id)?.view;
-    if (!view || !matchingTerms(row.text, row.keyword, [{view}]).includes(pick.term)) return null;
-    for (const hit of candidates(project, run, view, pick.term, clip.endUs - clip.startUs, null, "")) {
+    if (!view || !matchingTerms(row).includes(pick.term)) return null;
+    for (const hit of scriptCandidates(project, run, view, row, pick.term, clip.endUs - clip.startUs)) {
         if (hit.eventId !== pick.eventId || hit.frameUs !== pick.frameUs || hit.clip.startUs !== clip.startUs) continue;
         try {
             const imageHash = await verifyFrame(hit, signal, fingerprint);
@@ -183,26 +183,23 @@ async function inspections(project, runs, signal) {
     return sources;
 }
 
-// Exact keywords override the automatic common-phrase search, never the locked narration.
-function matchingTerms(text, keyword, sources) {
-    if (keyword.trim()) return [keyword.trim()];
-    const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-    const terms = new Set();
-    for (const word of words) {
-        for (let n = Math.min(8, word.length); n >= 2; n--) {
-            for (let i = 0; i + n <= word.length; i++) terms.add(word.slice(i, i + n));
-        }
-    }
-    const corpus = sources.map(({view}) => view.timeline.flatMap(row =>
-        [...(row.displayFacts || row.observableFacts || []), ...(row.mechanicTags || [])]).join("\n")).join("\n").toLowerCase();
-    return [...terms].filter(term => corpus.includes(term)).sort((a, b) => b.length - a.length);
+// Keep whole phrases from the locked speech; a shared noun isn't evidence
+// for the action in a longer phrase. Explicit object searches still work.
+function matchingTerms(row) {
+    if (row.keyword.trim()) return [row.keyword.trim()];
+    const phrases = row.text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[ \t]+[\p{L}\p{N}]+)*/gu) || [];
+    return [...new Set(phrases)].filter(term => term.length >= 2).sort((a, b) => b.length - a.length);
+}
+
+function scriptCandidates(project, run, view, row, term, duration) {
+    return candidates(project, run, view, term, duration, null, "", {requireConsistent: !row.keyword.trim()});
 }
 
 async function matchRow(project, sources, row, occupied, signal) {
     const duration = Math.ceil(row.frames * 1e6 / fps);
-    for (const term of matchingTerms(row.text, row.keyword, sources)) {
+    for (const term of matchingTerms(row)) {
         for (const {view, run} of sources) {
-            for (const hit of candidates(project, run, view, term, duration, null, "")) {
+            for (const hit of scriptCandidates(project, run, view, row, term, duration)) {
                 if (occupied.some(other => other && other.clip.sourceSha256 === hit.clip.sourceSha256
                     && other.clip.startUs < hit.clip.endUs && other.clip.endUs > hit.clip.startUs)) continue;
                 try { await verifyFrame(hit, signal); }
@@ -361,7 +358,7 @@ function ScriptShot({runs, rows, row, index, update, find, busy, automatic, pick
             <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.sequential ? "顺序填空（非语义）" : hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
-        : html`<p class="note">待补画面。${automatic ? "改用画面里的动作或物品搜索，也可直接手选。" : "请从原片手动选择，不需要分析。"}</p>`}
+        : html`<p class="note">待补画面。${automatic ? "没有找到有画面依据的完整短语，可以另填关键词或手选。" : "请从原片手动选择，不需要分析。"}</p>`}
         ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
             onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}

@@ -577,7 +577,7 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
     }).map(event => ({...event, mechanicTags:[]}));
     const attempts = [];
     let skipped;
-    for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, "", true)) {
+    for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, "", {allWitnesses: true})) {
         const candidate = rows.get(shot.eventId);
         if (!candidate.evidenceIds?.includes(shot.frameId)
             || used.some(clip => clip.startUs < shot.clip.endUs && shot.clip.startUs < clip.endUs)) continue;
