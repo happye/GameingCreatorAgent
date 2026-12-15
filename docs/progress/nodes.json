@@ -195,8 +195,8 @@
   },
   "P026": {
    "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致",
-   "todo": "当前环境只用离线测试音，Windows 安装体验、真实音色和创作听感待人评",
-   "updated": "2026-12-14",
+   "todo": "Windows 英文 SAPI 另有两句独立检查。中文实机、安装体验、真实音色和创作听感待验",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",

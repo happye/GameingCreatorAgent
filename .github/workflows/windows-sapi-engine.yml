@@ -1,0 +1,35 @@
+name: Windows SAPI voice
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-sapi-engine.yml'
+      - 'scripts/check_windows_sapi.py'
+      - 'scripts/sapi-narration.ps1'
+      - 'src/gamingcreator/infrastructure/sapi_narration.py'
+      - 'src/gamingcreator/infrastructure/windows_job.py'
+      - 'src/gamingcreator/infrastructure/media_process.py'
+      - 'src/gamingcreator/application/narration.py'
+permissions:
+  contents: read
+jobs:
+  english-sapi:
+    name: Synthesize two sentences with the installed English SAPI voice
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check two timed, non-silent WAV segments without installing voices
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cache = Join-Path $env:RUNNER_TOOL_CACHE 'Python'
+          $installed = Get-ChildItem -LiteralPath $cache -Directory |
+            Where-Object { $_.Name -match '^3\.13\.\d+$' -and (Test-Path (Join-Path $_.FullName 'x64/python.exe')) } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (-not $installed) { throw 'UNVERIFIED: no preinstalled x64 Python 3.13.' }
+          $python = Join-Path $installed.FullName 'x64/python.exe'
+          & $python -I -S -B .\scripts\check_windows_sapi.py
+          if ($LASTEXITCODE -ne 0) { throw 'UNVERIFIED: no confirmed en-US SAPI audio and timing.' }

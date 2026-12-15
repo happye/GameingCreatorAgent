@@ -834,6 +834,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 增加独立 Windows en-US SAPI 检查，要求生产合成器逐句生成有声 PCM、时间连续且回执回读一致，缺语言时明确未验证。检查本身不代表已运行或中文效果达标。",
     "2026-12-14 · 仅默认选可用本机音色，缺失提示安装并可重查；恢复草稿不自动选择付费声音。关闭背景压低也可按镜头出片，见 docs/exec-plans/studio-feature-connection.md#narration-voices。",
     "2026-10-31 R2-I: local Windows SAPI narration asset jobs, preview, output-frame attachment with gain/ducking, inherit/remove/ancestor restore, three-way mix render; 165 targeted tests (.cache/narration-main.xml), real Huihui 5.688s voice located at 3.000s in a 360-frame MP4 (.cache/narration-real-render.json), Bilibili seven-file package from the narrated render; code-quality-guard PASS; voice license unknown",
     "docs/exec-plans/sprint-studio-narration-revision.md",
@@ -842,8 +843,8 @@ window.PROGRESS_DATA = {
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
    "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致",
-   "todo": "当前环境只用离线测试音，Windows 安装体验、真实音色和创作听感待人评",
-   "updated": "2026-12-14",
+   "todo": "Windows 英文 SAPI 另有两句独立检查。中文实机、安装体验、真实音色和创作听感待验",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",
@@ -3137,7 +3138,7 @@ window.PROGRESS_DATA = {
  "now": [
   "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音、进度与转场回收、P030 试音已验，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入名条和证据章卡。P033 三格式核直切无声原片，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
-  "P009 已准备可识字（替身），英文引擎另查。多帧联查、跨集合检索实机回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
+  "P009 识字、P026 配音各设英文检查。多帧联查、跨集合检索回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "P008 批量核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 整片粗剪可选文字线索与配乐，首版可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [

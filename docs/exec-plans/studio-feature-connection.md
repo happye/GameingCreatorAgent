@@ -1237,3 +1237,8 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 
 - [Windows Server 检查](../../.github/workflows/windows-ocr-engine.yml)只取预装 Python 3.13 与系统绘图组件，本机绘制 840 × 160 的英文 PNG，调用[生产 OCR 适配器](../../scripts/check_windows_ocr.py)。无 en-US、缺工具、识别失败或未整行读到 SUPPLY OBJECTIVE 都以非零状态退出。没有安装语言包、字体或 Python 依赖，不取用户录像。
 - [拒绝条件](../../tests/test_windows_ocr_check.py)已在 Linux 验证。仅实际 Windows 任务成功才能确认这一英文样例；不等同于中文、Windows 11、整段视频或新入口的实机验收。
+
+### 2026-12-15 · P026 独立英文 SAPI 检查
+
+- [Windows Server 检查](../../.github/workflows/windows-sapi-engine.yml)只使用预装 en-US SAPI 音色，在临时目录用[生产合成器](../../scripts/check_windows_sapi.py)合成两句公开测试词。要求 22,050 Hz 单声道 16 位，两句都非静音、覆盖整份 WAV，且文本、音色、回执回读一致，保留授权未知。缺环境、音色或计时均不判通过。
+- [检查脚本测试](../../tests/test_windows_sapi_check.py)在 Linux 用替身验过单句静音拒绝、不认近似语言编号和非 SAPI 声音。真实中文合成与 PowerShell 取消测试依赖 Windows，不计入本次本机验证。英文任务即使通过也不代表中文、听感或发布授权达标。
