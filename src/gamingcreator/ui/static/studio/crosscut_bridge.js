@@ -274,6 +274,7 @@ async function locateSavedFact(editing, context, views, signal, term) {
         if (event.modality === "audio") continue;
         const fact = supportedFact({...event, mechanicTags:[]}, term);
         if (!fact) continue;
+        if (supportedFact(event, term, true) !== fact) throw Error("原画面描述相互矛盾，请按成片镜号指定。");
         if (event.uncertainty) throw Error("原画面的描述不确定，请按成片镜号指定。");
         const {runId, sourceSha256, eventId, startUs, endUs} = clip;
         hits.push({ordinal:index + 1, fact, runId, sourceSha256, eventId, startUs, endUs});
@@ -305,10 +306,10 @@ async function verifySavedClip(editing, context, clip, manifest, signal, views, 
         frameId:frame.id, frameUs:frame.startUs, ...(frameSha256 ? {frameSha256} : {})};
 }
 
-async function windowEvidence(editing, context, index, manifest, signal, views, verified) {
+async function windowEvidence(editing, context, index, manifest, signal, views, verified, fingerprint) {
     const proof = [];
     for (const clip of editing.clips.slice(index - 1, index + 2)) {
-        proof.push(verified.get(clip) ?? await verifySavedClip(editing, context, clip, manifest, signal, views, verified.size > 0));
+        proof.push(verified.get(clip) ?? await verifySavedClip(editing, context, clip, manifest, signal, views, fingerprint));
     }
     if (proof[0].eventId === proof[2].eventId) throw Error("首尾不能使用同一事件。");
     return proof;
@@ -468,7 +469,7 @@ async function savedWindow(editing, context, locks, signal, command) {
     if (original && savedCandidate(clips[index], manifest).uncertainty) {
         throw Error("原画面候选尚不确定，请先回看。");
     }
-    const proof = await windowEvidence(editing, context, index, manifest, signal, views, verified);
+    const proof = await windowEvidence(editing, context, index, manifest, signal, views, verified, !!command.term);
     return {index, before, voice, manifest, hash, proof, views, original};
 }
 
@@ -533,7 +534,7 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
             if (attempts.length < expected.attempts.length) continue;
         }
         try {
-            const frameSha256 = await verifyFrame(shot, signal, !!command.choice || !!command.secondTerm);
+            const frameSha256 = await verifyFrame(shot, signal, true);
             return {shot, candidate, attempts, frameSha256, skipped};
         } catch (error) {
             signal.throwIfAborted();
@@ -546,10 +547,10 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
     throw Error("该录像中没有未使用、时长足够且有采样帧的匹配画面。请换一个画面词或手动选镜。");
 }
 
-// Both windows share one neighbour and the same candidate list. Bind the
-// evidence for the seven events and any discarded conflict, not only their server IDs.
+// Bind every original and replacement observation, not just its server ID.
 // Only the digest is included in the trial; the checkpoint stores no facts.
-async function pairState(manifest, views, proof, picks, locks, editor, skipped) {
+async function swapEvidence(manifest, views, proof, picks, locks, editor, skipped) {
+    const subject = picks.length === 2 ? "双镜" : "换镜";
     const witnesses = proof.concat(picks.map(p => ({candidate:p.candidate.candidateId,
         frameId:p.shots[1].frameId, term:p.shots[1].term, fact:p.shots[1].fact})));
     if (skipped) witnesses.push({candidate:skipped.candidate.candidateId, frameId:skipped.shot.frameId,
@@ -562,11 +563,11 @@ async function pairState(manifest, views, proof, picks, locks, editor, skipped) 
         if (found.length !== 1 || events?.length !== 1 || frames?.length !== 1
             || !candidate.sourceClock || !equal(candidate.sourceClock, view.media.sourceClock)
             || candidate.uncertainty || events[0].uncertainty) {
-            throw Error("双镜候选、时钟或原画面不确定，无法核对。");
+            throw Error(subject + "候选、时钟或原画面不确定，无法核对。");
         }
         const event = events[0];
         if (term && supportedFact(event, term, true) !== fact) {
-            throw Error("双镜候选有相互矛盾的画面描述，请核对原片。");
+            throw Error(subject + "候选有相互矛盾的画面描述，请核对原片。");
         }
         return [candidate, event.startUs, event.endUs, event.modality, event.uncertainty,
             event.displayFacts, event.observableFacts, event.evidenceIds, frames[0]];
@@ -620,7 +621,7 @@ async function trialPair(editing, context, locks, revisionFields, signal, comman
     }
     const trial = {command, index:1, proof, attempts, manifest:hash, receipt:editor.expectedParentReceiptSha256,
         parent:base.jobId, plan:base.planId, work:context.workId,
-        evidence:await pairState(manifest, views, proof, picks, locks, editor, skipped),
+        evidence:await swapEvidence(manifest, views, proof, picks, locks, editor, skipped),
         ...(skipped ? {collision:[identity(skipped.shot),skipped.frameSha256]} : {}),
         picks:picks.map(p => [p.candidate.candidateId,p.frameSha256,p.shots[1].fact])};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial,expected))) {
@@ -652,11 +653,14 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
         old, command, signal, expected);
     const shots = proof.map((item, i) => i === 1 ? shot : {...item, clip:clips[index + i - 1]});
     if (middleCandidate(clips, shots, manifest, false, command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
-    const trial = {command, index, proof, attempts, ...(original ? {original} : {}), ...(frameSha256 ? {frameSha256} : {}),
+    const trial = {command, index, proof, attempts, ...(original ? {original} : {}), frameSha256,
+        evidence:await swapEvidence(manifest, views, proof, [{candidate, shots}], locks, editor),
         fact:shot.fact, manifest:hash, candidate:candidate.candidateId,
         parent:base.jobId, receipt:editor.expectedParentReceiptSha256, plan:base.planId, work:context.workId};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial, expected))) {
-        throw Error("版本、候选或采样帧已变化，请重新预览。");
+        throw Error(expected.signature
+            ? "原记录缺少完整核验或画面已变化。请放弃换镜记录后重新预览。"
+            : "版本、候选或采样帧已变化，请重新预览。");
     }
     // All target and fallback identities are known; persist before the next
     // network round-trip. A reload must not choose a new frame or spend a retry.

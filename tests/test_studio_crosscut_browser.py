@@ -1202,6 +1202,8 @@ def _match_fixture(page, crosscut_media, *, multiple=False):
             dict(last, runId=RUN_A, sourceSha256=entries[0]["sourceSha256"], candidateId="7" * 64)
         )
         entries[5]["displayFacts"] = views[RUN_B]["timeline"][3]["displayFacts"] = ["角色打开背包"]
+    for candidate in entries:
+        candidate["sourceClock"] = deepcopy(views[candidate["runId"]]["media"]["sourceClock"])
     manifest = {
         "candidates": entries,
         "sourceRunIds": [RUN_A, RUN_B],
@@ -1292,6 +1294,59 @@ def test_saved_match_needs_no_trial_and_rechecks_exact_approved_frame(crosscut, 
     manifest["candidates"][-1]["uncertainty"] = "低清"
     assert "没有未使用" in page.evaluate("checkMatch()")
     assert len(calls) == 7 and _crosscut_draft(page) == [None, None] and not state["posts"]
+
+
+def test_single_swap_binds_four_frames_observations_and_clock(crosscut, crosscut_media):
+    page, _, state = crosscut
+    calls, views, manifest = _match_fixture(page, crosscut_media)
+    trial = page.evaluate("checkMatch()")["trial"]
+    assert all(len(item["frameSha256"]) == 64 for item in [*trial["proof"], trial])
+    assert len(trial["evidence"]) == 64
+    for item in [*trial["proof"], trial["attempts"][-1]]:
+        match = "**/api/evidence?*" + urlencode({"id": item["frameId"]})
+        page.route(
+            match,
+            lambda route: route.fulfill(body=crosscut_media[3] + b"x", content_type="image/png"),
+        )
+        try:
+            assert "重新预览" in page.evaluate("t => checkMatch(t)", trial)
+        finally:
+            page.unroute(match)
+    event = views[RUN_B]["timeline"][2]
+    event["displayFacts"].append("实际未采集")
+    assert "相互矛盾" in page.evaluate("t => checkMatch(t)", trial)
+    assert "相互矛盾" in page.evaluate("checkMatch()")
+    event["displayFacts"].pop()
+    event["observableFacts"] = ["采集尚未开放"]
+    assert "相互矛盾" in page.evaluate("t => checkMatch(t)", trial)
+    del event["observableFacts"]
+    row = manifest["candidates"][4]
+    row["evidenceIds"] = [*row["evidenceIds"], "added-after-preview"]
+    assert "重新预览" in page.evaluate("t => checkMatch(t)", trial)
+    row["evidenceIds"].pop()
+    row["sourceClock"]["videoStartUs"] += 1
+    assert "时钟" in page.evaluate("t => checkMatch(t)", trial)
+    assert len(calls) == 1 and not state["posts"]
+
+
+def test_legacy_visual_swap_is_readable_but_requires_a_new_preview(crosscut, crosscut_media):
+    page, _, state = crosscut
+    calls, _, _ = _match_fixture(page, crosscut_media)
+    result = page.evaluate("""async () => {
+        const {openMatch,readMatch,updateMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const {trial} = await checkMatch();
+        delete trial.evidence;
+        delete trial.frameSha256;
+        for (const row of trial.proof) delete row.frameSha256;
+        let slot = await openMatch("old-single");
+        await updateMatch(slot,trial,()=>true,next=>slot=next);
+        const {command, expected} = await readMatch(slot,savedMatchCommand);
+        const message = await checkMatch(expected);
+        return [command.term, message, localStorage.getItem(slot.key) === slot.raw];
+    }""")
+    assert result[0] == "采集" and "重新预览" in result[1] and result[2]
+    assert len(calls) == 1 and not state["posts"]
 
 
 def test_saved_match_only_retries_once_on_preview_decode_failure(crosscut, crosscut_media):
