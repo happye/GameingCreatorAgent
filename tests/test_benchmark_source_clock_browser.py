@@ -14,6 +14,7 @@ import importlib.util
 import json
 import struct
 import subprocess
+import sys
 import zlib
 from dataclasses import dataclass
 from fractions import Fraction
@@ -158,7 +159,10 @@ def synthesize(path: Path, kind: str) -> None:
         command += ["-shortest"]
     command += [str(path)]
     subprocess.run(
-        command, check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW
+        command,
+        check=True,
+        capture_output=True,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
 
 
@@ -186,7 +190,7 @@ def video_frame_sources(path: Path, asset: MediaAsset) -> tuple[int, ...]:
         ],
         check=True,
         capture_output=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     moments = sorted(
         Fraction(line.strip().strip(","))
