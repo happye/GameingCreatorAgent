@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+REQUEST = "cpython-3.13.16-windows-x86_64-none"
+RUNTIME = ".tools/python/" + REQUEST
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/portable-readiness.py"
 SPEC = importlib.util.spec_from_file_location("portable_readiness", SCRIPT)
 reader = importlib.util.module_from_spec(SPEC)
@@ -34,6 +36,21 @@ def app(tmp_path):
         bytes=123,
     )
     write(tmp_path, reader.APP, marker)
+    write(
+        tmp_path,
+        "toolchain.json",
+        dict(
+            schemaVersion=1,
+            platform="windows-x86_64",
+            python={"version": "3.13.16", "request": REQUEST},
+        ),
+    )
+    write(tmp_path, RUNTIME + "/python.exe", b"not executable")
+    write(
+        tmp_path,
+        ".venv/pyvenv.cfg",
+        f"home = {tmp_path / RUNTIME}\ninclude-system-site-packages = false\nversion_info = 3.13.16\n".encode(),
+    )
     write(tmp_path, "licenses/THIRD-PARTY-NOTICES.md", b"# Test")
     write(tmp_path, "licenses/gaps.json", [])
     for path in reader.PROGRAM:
@@ -159,3 +176,109 @@ def test_invalid_model_identity_and_undecodable_notices_do_not_pass(app):
         write(root, path, {**json.loads(path.read_bytes()), **patch})
     write(root, "licenses/THIRD-PARTY-NOTICES.md", bytes([255]))
     assert reader.inspect(root)["issues"] == 3
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "toolchain.json",
+        ".venv/pyvenv.cfg",
+        RUNTIME + "/python.exe",
+        ".venv/Lib/site-packages/gamingcreator/ui/__main__.py",
+        ".venv/Lib/site-packages/gamingcreator/ui/server.py",
+        ".venv/Lib/site-packages/gamingcreator/ui/static/studio.html",
+        ".venv/Lib/site-packages/gamingcreator/ui/static/studio.css",
+        ".venv/Lib/site-packages/gamingcreator/ui/static/studio/main.js",
+    ],
+)
+def test_missing_or_empty_launch_input_invalidates_smoke(app, name):
+    root, _ = app
+    file = root / name
+    for remove in (False, True):
+        if remove:
+            file.unlink()
+        else:
+            file.write_bytes(b"")
+        report = reader.inspect(root)
+        assert report["issues"] == 1
+        assert [row["check"] for row in report["checks"] if not row["ok"]] == [name]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"schemaVersion": True},
+        {"platform": "linux-x86_64"},
+        {"python": {"version": "3.13.15", "request": REQUEST}},
+        {"python": {"version": "3.12.9", "request": "cpython-3.12.9-windows-x86_64-none"}},
+        {"python": {"version": "3.13.16", "request": "../outside"}},
+        {"python": {"version": "3.13.16", "request": r"Z:\PRIVATE"}},
+    ],
+)
+def test_untrusted_runtime_directory_is_not_a_file_lookup(app, override, monkeypatch):
+    root, _ = app
+    marker = root / "toolchain.json"
+    write(root, marker, dict(json.loads(marker.read_bytes()), **override))
+    original = reader._file
+
+    def check(base, item, *args):
+        assert ".." not in item and "PRIVATE" not in item and not item.startswith(".tools/python/")
+        return original(base, item, *args)
+
+    monkeypatch.setattr(reader, "_file", check)
+    assert reader.inspect(root)["issues"] == 1
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "home=relative\n",
+        "home=C:\\PRIVATE\n",
+        "home = \x00\n",
+        "home = \n",
+        "home = C:/../" + RUNTIME + "\n",
+        "home = //server/share/" + RUNTIME + "\n",
+        "home = C:/" + RUNTIME + "\nHOME = D:/" + RUNTIME + "\n",
+        "home = C:/" + RUNTIME + "\nversion_info = 3.13.8\n",
+        "home = C:/" + RUNTIME + "\n" + "x" * 65536,
+    ],
+)
+def test_invalid_config_is_not_disclosed_or_repaired(app, config):
+    root, _ = app
+    body = (config + "include-system-site-packages = false\n").encode()
+    path = write(root, reader.VENV, body)
+    report = reader.inspect(root)
+    assert report["issues"] == 1
+    assert "PRIVATE" not in str(report) and path.read_bytes() == body
+
+
+def test_relocation_warning_does_not_probe_or_reveal_old_interpreter(app, monkeypatch):
+    root, _ = app
+    body = f"home = Z:/PRIVATE/{RUNTIME}\ninclude-system-site-packages = false\n".encode()
+    path = write(root, reader.VENV, body)
+    original = Path.stat
+
+    def local_only(self, *args, **kwargs):
+        assert "PRIVATE" not in str(self)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", local_only)
+    report = reader.inspect(root)
+    assert report["issues"] == 0 and report["releaseStatus"] == "not_verified"
+    assert "可能继续使用" in str(report) and "PRIVATE" not in str(report)
+    assert path.read_bytes() == body
+    path.write_bytes(body.replace(b"false", b"true"))
+    assert reader.inspect(root)["issues"] == 1
+
+
+def test_bundled_runtime_cannot_link_to_another_interpreter(app):
+    root, _ = app
+    path = root / RUNTIME / "python.exe"
+    other = path.with_name("other.exe")
+    path.rename(other)
+    try:
+        path.symlink_to(other)
+    except OSError:
+        pytest.skip("No symlink capability on this host")
+    report = reader.inspect(root)
+    assert report["issues"] == 1 and "路径含链接" in str(report)

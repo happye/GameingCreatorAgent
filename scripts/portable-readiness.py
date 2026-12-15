@@ -10,14 +10,21 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 APP = ".gamingcreator-app.json"
 INSTALL = ".gamingcreator-install.json"
+VENV = ".venv/pyvenv.cfg"
+UI = ".venv/Lib/site-packages/gamingcreator/ui"
 PROGRAM = (
     "desktop/bin/GamingCreator.exe",
     ".venv/Scripts/python.exe",
+    f"{UI}/__main__.py",
+    f"{UI}/server.py",
+    f"{UI}/static/studio.html",
+    f"{UI}/static/studio.css",
+    f"{UI}/static/studio/main.js",
     ".tools/ffmpeg/bin/ffmpeg.exe",
     ".tools/ffmpeg/bin/ffprobe.exe",
 )
@@ -149,6 +156,71 @@ def _program(root: Path, item: str) -> str:
     return "SHA-256 " + _digest(_file(root, item))
 
 
+def _runtime_request(root: Path) -> str:
+    # The host locates the app by this marker. Only the builder's CPython
+    # basename is admissible, never a path or a download URL from the file.
+    manifest = _document(root, "toolchain.json")
+    if (
+        not isinstance(manifest, dict)
+        or type(manifest.get("schemaVersion")) is not int
+        or manifest["schemaVersion"] != 1
+        or manifest.get("platform") != "windows-x86_64"
+    ):
+        raise ValueError("工具链清单版本或平台不符")
+    runtime = manifest["python"]
+    version = runtime["version"]
+    if not isinstance(version, str) or not re.fullmatch(r"3\.13\.(?:0|[1-9][0-9]{0,2})", version):
+        raise ValueError("应用需要 CPython 3.13 的完整版本号")
+    request = f"cpython-{version}-windows-x86_64-none"
+    if runtime["request"] != request:
+        raise ValueError("解释器目录名与版本或平台不符")
+    return request
+
+
+def _venv(root: Path, request: str | None) -> str:
+    # Parse as text only. Never stat/resolve/test the configured home: it may
+    # point to a previous build directory, another disk, or a network share.
+    raw = _file(root, VENV, 64 << 10).read_text(encoding="utf-8")
+    values: dict[str, str] = {}
+    for line in raw.splitlines():
+        if not line.strip() or line.lstrip().startswith(("#", ";")):
+            continue
+        key, sep, value = line.partition("=")
+        field = key.strip().lower()
+        if (
+            not sep
+            or not field
+            or "\x00" in line
+            or field in values
+            or (field.startswith("home") and (field != "home" or key != key.lstrip()))
+        ):
+            raise ValueError("虚拟环境配置字段无效或重复")
+        values[field] = value.strip()
+    if values.get("implementation", "CPython") != "CPython":
+        raise ValueError("虚拟环境并非 CPython")
+    if values.get("include-system-site-packages", "").lower() != "false":
+        raise ValueError("未确认虚拟环境隔离系统包")
+    if request and any(
+        k in values and values[k] != request.split("-")[1] for k in ("version", "version_info")
+    ):
+        raise ValueError("虚拟环境版本与工具链清单不符")
+    home = PureWindowsPath(values.get("home", ""))
+    local = PureWindowsPath(str(root))
+    absolute = home.is_absolute() and re.fullmatch("[a-zA-Z]:", home.drive) is not None
+    # An offline inspection can also run against a locally assembled POSIX fixture.
+    if not home.drive and not local.drive:
+        absolute = values.get("home", "").startswith("/")
+    if not absolute or ".." in home.parts or len(home.parts) < 4:
+        raise ValueError("home 不是随包解释器的绝对目录")
+    if request and PureWindowsPath(*home.parts[-3:]) != PureWindowsPath(
+        ".tools", "python", request
+    ):
+        raise ValueError("home 与随包解释器版本不符")
+    if request and home != local / ".tools" / "python" / request:
+        return "home 与当前包位置不同，请核对迁移；旧解释器若仍存在，启动器可能继续使用。未探测旧路径。"
+    return "已核对本地配置格式；未启动解释器"
+
+
 def _model(root: Path, manifest: str) -> str:
     directory, allowed = MODELS[manifest]
     pin = _document(root, "docs/references/" + manifest)
@@ -204,7 +276,7 @@ def inspect(root: Path) -> dict[str, Any]:
     root = root.absolute()
     checks = []
 
-    def check(label: str, run: Callable[[], str]) -> None:
+    def check(label: str, run: Callable[[], str]) -> str | None:
         try:
             message = run()
         except (OSError, UnicodeError, TypeError, KeyError, OverflowError):
@@ -213,11 +285,17 @@ def inspect(root: Path) -> dict[str, Any]:
             message = str(error)
         else:
             checks.append({"check": label, "ok": True, "detail": message})
-            return
+            return message
         checks.append({"check": label, "ok": False, "detail": message})
+        return None
 
     check(APP, lambda: _receipt(root, False))
     check(INSTALL, lambda: _receipt(root, True))
+    request = check("toolchain.json", lambda: _runtime_request(root))
+    if request:
+        runtime = f".tools/python/{request}/python.exe"
+        check(runtime, partial(_program, root, runtime))
+    check(VENV, lambda: _venv(root, request))
     for item in PROGRAM:
         check(item, partial(_program, root, item))
     for manifest in MODELS:

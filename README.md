@@ -37,7 +37,7 @@
 # 加 --json 可保存机器可读报告。安装后也可将 --root 指向实际安装目录。
 ```
 
-退出码 1 表示存在待处理项，例如未执行 `-Smoke`、文件缺失或许可缺口；不阻止个人安装。0 只表示所查本机材料无异常，不证明签名、再分发资格或 J3 验收通过。详见[便携包验收步骤](docs/exec-plans/studio-feature-connection.md#portable-evidence)。
+退出码 1 表示存在待处理项，例如未执行 `-Smoke`、文件缺失或许可缺口；不阻止个人安装。0 只表示未检出阻断项。仍需核对迁移提示：若旧目录的解释器还在，启动器可能沿用旧路径。检查结果不证明签名、再分发资格或 J3 验收通过。详见[便携包验收步骤](docs/exec-plans/studio-feature-connection.md#portable-evidence)。
 
 ## 文档地图
 
