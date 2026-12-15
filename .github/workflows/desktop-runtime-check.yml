@@ -1,0 +1,26 @@
+name: desktop runtime check
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/desktop-runtime-check.yml'
+      - 'desktop/host/PortableRuntime.cs'
+      - 'desktop/host/GamingCreatorHost.cs'
+      - 'scripts/test-desktop-runtime.ps1'
+      - 'scripts/build-desktop.ps1'
+      - 'scripts/app-smoke.ps1'
+      - 'toolchain.json'
+permissions:
+  contents: read
+jobs:
+  framework-runtime:
+    name: Windows .NET Framework runtime relocation
+    runs-on: windows-2025
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and test pinned runtime selection
+        shell: powershell
+        run: .\scripts\test-desktop-runtime.ps1
