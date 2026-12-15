@@ -24,6 +24,7 @@ from gamingcreator.application.storage import (
     StageStatus,
     TimelineStore,
 )
+from gamingcreator.application.tasks import resume_snapshot_sha256 as resume_snapshot_sha256
 from gamingcreator.application.tasks import task_payload
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.models import EvidenceReference
@@ -40,10 +41,6 @@ async def _snapshot(store: TimelineStore, run_id: str) -> RunTaskSnapshot:
     if len(tasks) != 1 or tasks[0].run.run_id != run_id:
         raise _blocked(run_id, "无法核对保存的运行。")
     return tasks[0]
-
-
-def resume_snapshot_sha256(snapshot: RunTaskSnapshot) -> str:
-    return digest(json.loads(json.dumps(asdict(snapshot), default=str)))
 
 
 def _inventory(

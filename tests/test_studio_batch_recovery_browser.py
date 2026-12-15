@@ -154,7 +154,7 @@ def test_restored_batch_requires_explicit_inspection(tmp_path):
 
 
 def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tmp_path):
-    caps = {"a" * 32: "0.07", "b" * 32: "1.10", "c" * 32: "0x10"}
+    caps = {"a" * 32: "0.07", "b" * 32: "1.10", "c" * 32: "0x10", "d" * 32: "2.00"}
     project = "artifacts/demo"
     writes = []
 
@@ -169,12 +169,13 @@ def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tm
         run = parse_qs(url.query)["run"][0]
         task = {
             "runId": run,
-            "sourceName": run + ".mp4",
+            "sourceName": "same.mp4" if run[0] in "ab" else run + ".mp4",
             "sourceSha256": "a" * 64,
             "phase": "media_prepared",
             "nextAction": "analyze",
             "requiresRetryConfirmation": False,
             "continuationBlockers": [],
+            **({"batchQuoteSha256": run * 2} if not run.startswith("d") else {}),
             "configuration": {"maxCostCny": caps[run]},
             "progress": {"coverageFits": True, "plannedWindows": 1, "plannedUploadFrames": 2},
         }
@@ -201,15 +202,24 @@ def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tm
                 """async ([project, ids])=>{
                 const {h, render}=await import('/assets/vendor/preact.module.js');
                 const {BatchAnalysis}=await import('/assets/studio/batch-analysis.js');
-                const runs=ids.map(id=>({id,sourceName:id+'.mp4',preparedPreview:true,sourceSha256:'a'.repeat(64)}));
+                const runs=ids.map(id=>({id,sourceName:'ab'.includes(id[0])?'same.mp4':id+'.mp4',preparedPreview:true,sourceSha256:'a'.repeat(64)}));
                 render(h(BatchAnalysis,{project,runs}),document.querySelector('main'));
             }""",
                 [project, list(caps)],
             )
             dialog = page.get_by_role("dialog", name="批量分析")
             dialog.get_by_role("button", name="全选待分析").click()
-            dialog.get_by_role("button", name="核对所选素材（3）").click()
+            for initial in "ab":
+                pw.expect(
+                    dialog.get_by_role("checkbox", name="same.mp4 · 任务 " + initial * 8)
+                ).to_be_checked()
+            dialog.get_by_role("button", name="核对所选素材（4）").click()
+            for initial in "ab":
+                pw.expect(
+                    dialog.get_by_text("same.mp4 · 任务 " + initial * 8, exact=True)
+                ).to_have_attribute("title", initial * 32)
             pw.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("c" * 32)
+            pw.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("缺少有效的报价摘要")
             pw.expect(dialog.get_by_text("合计最高 ¥1.17", exact=False)).to_have_count(2)
             start = dialog.get_by_role("button", name="开始批量分析")
             pw.expect(start).to_be_disabled()
@@ -224,7 +234,8 @@ def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tm
                         "project": project,
                         "consent": True,
                         "items": [
-                            {"runId": run, "confirmedMaxCny": caps[run]} for run in list(caps)[:2]
+                            {"runId": run, "confirmedMaxCny": caps[run], "quoteSha256": run * 2}
+                            for run in list(caps)[:2]
                         ],
                     },
                 )

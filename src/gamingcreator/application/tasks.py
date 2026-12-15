@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from gamingcreator.application.analysis_reliability import (
+    digest,
     directed_gap_fill_inventory,
     load_coverage_document,
 )
@@ -75,6 +76,43 @@ def _reservation(details: str | None) -> tuple[int, Decimal] | None:
         return frames, amount
     except (ValueError, TypeError, KeyError, ArithmeticError):
         return None
+
+
+def resume_snapshot_sha256(snapshot: RunTaskSnapshot) -> str:
+    return digest(json.loads(json.dumps(asdict(snapshot), default=str)))
+
+
+def batch_quote_sha256(project: Path, snapshot: RunTaskSnapshot, task: dict[str, object]) -> str:
+    """Bind one reviewed item to its displayed terms and original task.
+
+    The task-page read is metadata-only, not an integrity check or consent.
+    File content is still checked by normal resume before provider use.
+    """
+    return digest(
+        {
+            "schemaVersion": "analysis-batch-quote-v1",
+            "project": str(project.resolve()),
+            "snapshot": resume_snapshot_sha256(snapshot),
+            "mediaId": snapshot.run.asset.media_id,
+            "terms": {
+                key: task[key]
+                for key in (
+                    "runId",
+                    "sourceSha256",
+                    "sourceName",
+                    "configHash",
+                    "configuration",
+                    "progress",
+                    "cost",
+                    "phase",
+                    "runStatus",
+                    "continuationBlockers",
+                    "nextAction",
+                    "requiresRetryConfirmation",
+                )
+            },
+        }
+    )
 
 
 def task_payload(
@@ -317,6 +355,7 @@ async def tasks_payload(
     offset: int = 0,
     run_id: str | None = None,
     include_next_command: bool = False,
+    batch_project: Path | None = None,
 ) -> dict[str, object]:
     if (
         type(limit) is not int
@@ -331,16 +370,17 @@ async def tasks_payload(
     if run_id is not None and offset != 0:
         raise AppError("input.tasks", "单项任务查看不接受分页偏移。", ExitCode.INPUT)
     page = await store.load_task_page(limit=limit, offset=offset, run_id=run_id)
+    rows = []
+    for item in page.tasks:
+        task = task_payload(
+            item, project=getattr(store, "project", None), include_next_command=include_next_command
+        )
+        if batch_project is not None and run_id is not None and item.run.run_id == run_id:
+            task["batchQuoteSha256"] = batch_quote_sha256(batch_project, item, task)
+        rows.append(task)
     return {
         "schemaVersion": TASKS_VERSION,
-        "tasks": [
-            task_payload(
-                item,
-                project=getattr(store, "project", None),
-                include_next_command=include_next_command,
-            )
-            for item in page.tasks
-        ],
+        "tasks": rows,
         "total": page.total,
         "offset": page.offset,
         "limit": page.limit,

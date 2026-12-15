@@ -168,7 +168,7 @@ def test_finished_owner_also_checks_stored_receipt(tmp_path, monkeypatch):
     monkeypatch.setattr("gamingcreator.ui.analysis_jobs.execute_analyze", offline)
     owner = AnalysisJobs(tmp_path)
     try:
-        batch = owner.submit_batch(batch_request("5"))
+        batch = owner.submit_batch(batch_request(tmp_path, "5"))
         wait_for_terminal(owner, batch["batchId"])
         (receipt,) = receipt_paths(project)
         view = json.loads(receipt.read_bytes())["view"]
@@ -202,7 +202,7 @@ def test_v1_reopens_after_cancellation_and_pre_worker_failure(tmp_path, monkeypa
     if mode == "evict":
         monkeypatch.setattr(owner, "_evict", no_space)
     try:
-        batch = owner.submit_batch(batch_request("5", "5"))
+        batch = owner.submit_batch(batch_request(tmp_path, "5", "5"))
         if mode != "evict":
             assert entered.wait(5)
             if mode == "shutdown":

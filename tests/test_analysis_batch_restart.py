@@ -66,7 +66,7 @@ def crash_worker(root, mode):
             _WORKER,
             str(root.resolve()),
             mode,
-            json.dumps(batch_request("5", "5", "5", "5")),
+            json.dumps(batch_request(root, "5", "5", "5", "5")),
         ],
         env={**os.environ, "PYTHONPATH": str(source)},
         timeout=20,
@@ -126,19 +126,19 @@ def test_batch_history_cannot_cancel_another_owner_or_rebind_projects(tmp_path, 
     monkeypatch.setattr("gamingcreator.ui.analysis_jobs.execute_analyze", offline)
     owner, reader = AnalysisJobs(tmp_path), AnalysisJobs(tmp_path)
     try:
-        first = owner.submit_batch(batch_request("5", "5"))["batchId"]
+        first = owner.submit_batch(batch_request(tmp_path, "5", "5"))["batchId"]
         assert entered.wait(5)
         external = reader.get_batch_for_project(PROJECT)
         assert external["externalActive"]
         assert [row["status"] for row in external["items"]] == ["running", "queued"]
         with pytest.raises(AppError, match="另一个工作台"):
-            reader.submit_batch(batch_request("5"))
+            reader.submit_batch(batch_request(tmp_path, "5"))
         with pytest.raises(AppError):
             reader.cancel_batch(PROJECT, first)
         assert calls == ["run-000"]
         release.set()
         wait_for_terminal(owner, first)
-        second = reader.submit_batch(batch_request("5"))["batchId"]
+        second = reader.submit_batch(batch_request(tmp_path, "5"))["batchId"]
         wait_for_terminal(reader, second)
         assert owner.get_batch_for_project(PROJECT)["olderBatchId"] == first
         assert reader.get_batch(PROJECT, first)["newerBatchId"] == second
@@ -196,9 +196,9 @@ def test_storage_failure_stops_later_sends(tmp_path, monkeypatch, failed_write, 
     try:
         if failed_write == 1:
             with pytest.raises(AppError, match="写入失败"):
-                owner.submit_batch(batch_request("5", "5"))
+                owner.submit_batch(batch_request(tmp_path, "5", "5"))
         else:
-            accepted = owner.submit_batch(batch_request("5", "5"))
+            accepted = owner.submit_batch(batch_request(tmp_path, "5", "5"))
             stopped = wait_for_terminal(owner, accepted["batchId"])
             message = "最新结果未保存" if failed_write == 6 else "已停止后续发送"
             assert message in stopped["storageError"]

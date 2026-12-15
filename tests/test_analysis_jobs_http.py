@@ -354,7 +354,7 @@ def test_recovery_requires_current_quote_and_separate_confirmation(tmp_path, mon
         rejected_batch, _, batch_raw = confirm(
             {
                 "project": reference,
-                "items": [{"runId": "run-000", "confirmedMaxCny": "5"}],
+                "items": [{"runId": "run-000", "confirmedMaxCny": "5", "quoteSha256": "f" * 64}],
                 "consent": True,
             },
             "/api/analyze-batch",

@@ -537,6 +537,7 @@ async def project_tasks_payload(
             offset=offset,
             run_id=run_id,
             include_next_command=include_next_command,
+            batch_project=project if run_id is not None else None,
         )
         payload["project"] = project_reference if project_reference is not None else str(project)
         return payload

@@ -1,5 +1,6 @@
 """A new Studio project prepares real tasks and resumes only on a user action."""
 
+import os
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -27,6 +28,11 @@ def check_analysis_handoff(page, saved_batch, project, run):
         "limit": ["1"],
         "handoff": ["1"],
     }
+    if os.name != "nt":
+        # POSIX absolute paths cannot be offered as runnable Windows commands.
+        playwright.expect(row.get_by_role("alert")).to_contain_text("冻结的分析命令无法核对")
+        playwright.expect(command).to_have_count(0)
+        return
     row.get_by_text("命令行备用方式", exact=True).click()
     playwright.expect(command).to_be_visible()
     lines = command.input_value().splitlines()
@@ -308,7 +314,13 @@ def check_batch_analysis_recovery(page, project, runs):
     detail.get_by_role("button", name="返回批量分析").click()
     playwright.expect(dialog.get_by_role("button", name="查看结果")).to_be_visible()
     assert len(requests) == 1 and requests[0][0] == "/api/analyze-batch"
-    assert {item["runId"] for item in requests[0][1]["items"]} == {failed, completed}
+    submitted = requests[0][1]["items"]
+    assert {item["runId"] for item in submitted} == {failed, completed}
+    assert len({item["quoteSha256"] for item in submitted}) == 2
+    assert (
+        next(item["quoteSha256"] for item in submitted if item["runId"] == failed)
+        == source["batchQuoteSha256"]
+    )
     dialog.get_by_role("button", name="关闭", exact=True).click()
     page.unroute("**/api/tasks?*", tasks)
     page.unroute("**/api/analyze*", respond)

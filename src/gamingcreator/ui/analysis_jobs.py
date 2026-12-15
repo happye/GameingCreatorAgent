@@ -22,7 +22,7 @@ from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE,
 from gamingcreator.application.analysis_reuse import blocker_text
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.storage import RunTaskSnapshot
-from gamingcreator.application.tasks import task_payload, tasks_payload
+from gamingcreator.application.tasks import batch_quote_sha256, task_payload, tasks_payload
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.analysis_batch_files import (
     BatchJournal,
@@ -107,7 +107,7 @@ def _blocker_sentence(task: dict[str, object]) -> str | None:
     return None
 
 
-def _batch_request(document: object) -> tuple[str, list[tuple[str, str]]]:
+def _batch_request(document: object) -> tuple[str, list[tuple[str, str, str]]]:
     if (
         type(document) is not dict
         or set(document) != {"project", "items", "consent"}
@@ -118,11 +118,26 @@ def _batch_request(document: object) -> tuple[str, list[tuple[str, str]]]:
         raise _input(f"请选择 1 至 {BATCH_LIMIT} 段素材并确认费用，批量分析尚未开始。")
     items = []
     for item in document["items"]:
-        if type(item) is not dict or set(item) != {"runId", "confirmedMaxCny"}:
-            raise _input("批量分析需要逐段确认素材和费用。")
-        project, run_id, cap = _request({"project": document["project"], **item, "consent": True})
-        items.append((run_id, cap))
-    if len({run_id for run_id, _ in items}) != len(items):
+        if (
+            type(item) is not dict
+            or set(item) != {"runId", "confirmedMaxCny", "quoteSha256"}
+            or type(item["quoteSha256"]) is not str
+            or not re.fullmatch(r"[a-f0-9]{64}", item["quoteSha256"])
+        ):
+            raise _input(
+                "缺少有效的逐段报价摘要，请刷新工作台并重新核对素材和费用。",
+                "analysis.batch_quote_invalid",
+            )
+        project, run_id, cap = _request(
+            {
+                "project": document["project"],
+                "runId": item["runId"],
+                "confirmedMaxCny": item["confirmedMaxCny"],
+                "consent": True,
+            }
+        )
+        items.append((run_id, cap, item["quoteSha256"]))
+    if len({run_id for run_id, _, _ in items}) != len(items):
         raise _input("同一段素材只能选一次，批量分析尚未开始。")
     return project, items
 
@@ -174,11 +189,21 @@ def _identity(snapshot: RunTaskSnapshot) -> str:
     return digest([run.run_id, run.asset.media_id, run.asset.sha256, run.config_hash])
 
 
-async def _prepare_item(project: Path, run_id: str, confirmed: str) -> tuple[PreparedAnalyze, str]:
+async def _prepare_item(
+    project: Path, run_id: str, confirmed: str, *, quote: str | None = None
+) -> tuple[PreparedAnalyze, str]:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
-        (snapshot,) = (await store.load_task_page(limit=1, run_id=run_id)).tasks
-        _require_ready(task_payload(snapshot, project=project), run_id, confirmed)
+        rows = (await store.load_task_page(limit=1, run_id=run_id)).tasks
+        if len(rows) != 1:
+            raise _input("找不到原任务，请重新核对。", "storage.run_missing")
+        snapshot = rows[0]
+        task = task_payload(snapshot, project=project)
+        _require_ready(task, run_id, confirmed)
+        if quote is not None and quote != batch_quote_sha256(project, snapshot, task):
+            raise _input(
+                "素材、配置或费用记录已变化，请重新核对后再确认。", "analysis.batch_quote_changed"
+            )
     finally:
         await store.close()
     prepared = PreparedAnalyze(
@@ -236,14 +261,24 @@ async def _read_gap(
         await store.close()
 
 
-async def _prepare_batch(project: Path, items: list[tuple[str, str]]) -> list[_Job]:
+async def _prepare_batch(project: Path, items: list[tuple[str, str, str]]) -> list[_Job]:
     jobs = []
-    for run_id, cap in items:
+    for run_id, cap, quote in items:
         try:
-            prepared, identity = await _prepare_item(project, run_id, cap)
+            prepared, identity = await _prepare_item(project, run_id, cap, quote=quote)
         except AppError as error:
             raise AppError(error.code, error.message, error.exit_code, run_id) from error
-        jobs.append(_Job(uuid4().hex, project, run_id, cap, prepared, identity=identity))
+        jobs.append(
+            _Job(
+                uuid4().hex,
+                project,
+                run_id,
+                cap,
+                prepared,
+                identity=identity,
+                batch_quote_sha256=quote,
+            )
+        )
     return jobs
 
 
@@ -305,6 +340,7 @@ class _Job:
     started_at: str = field(default_factory=_clock)
     updated_at: str = field(default_factory=_clock)
     identity: str | None = None
+    batch_quote_sha256: str | None = None
 
 
 @dataclass
@@ -927,8 +963,14 @@ class AnalysisJobs:
 
     def _run(self, job: _Job, *, recheck: bool = False) -> None:
         async def execute() -> AnalyzeOutcome:
-            if recheck and await _prepare(job.project, job.run_id, job.confirmed) != job.prepared:
-                raise _input("保存的分析素材已变更，该项没有发送。")
+            if recheck:
+                if not job.batch_quote_sha256:
+                    raise _input("缺少批次确认，请重新核对。", "analysis.batch_quote_invalid")
+                current = await _prepare_item(
+                    job.project, job.run_id, job.confirmed, quote=job.batch_quote_sha256
+                )
+                if current != (job.prepared, job.identity):
+                    raise _input("保存的分析素材已变更，该项没有发送。")
             with self._lock:
                 job.loop = asyncio.get_running_loop()
                 if job.gap is not None:
