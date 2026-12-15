@@ -1646,6 +1646,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
                 "2026-12-15: 单镜换词预览绑定三镜原帧和替代帧摘要、观察、候选和时钟；旧记录需重新预览。见 docs/exec-plans/studio-feature-connection.md#single-witnesses",
                 "2026-12-15: 五镜双替时第 4 镜首选与第 2 镜重复或重叠，可核对一次备选，连同跳过的候选重核，见 docs/exec-plans/studio-feature-connection.md#pair-avoidance",
                 "2026-12-15: 已存全分析非手选 A/B/A/B/A 的第 2、4 镜可按两个不同原词同时等长替换，七帧重核，同一预览和草稿，见 docs/exec-plans/studio-feature-connection.md#paired-swap",
@@ -1669,7 +1670,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜仅限五镜直切第 2、4 镜等长。开放式跨版本多步修正与新证据补采待做。",
+            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长和开头旁白保护。开放式跨版本多步修正与新证据补采待做。",
             "batches": [
                 "1.3",
                 "2",

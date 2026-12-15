@@ -143,16 +143,19 @@ export async function readMatch(slot, parse) {
             || ![undefined,"picked","preview"].includes(payload.phase)
             || payload.key !== slot.key || !hash(payload.signature) || !Array.isArray(payload.attempts)
             || ![1,2].includes(payload.attempts.length) || !payload.attempts.every(hash)) throw Error();
-        const {ordinal, sourceTerm, term, secondTerm, trim, signature, attempts, choice} = payload;
+        const {ordinal, sourceTerm, term, secondTerm, secondOrdinal, trim, signature, attempts, choice} = payload;
         const timing = trim === undefined ? "（等长）" : `并缩短${trim}秒`;
         const target = sourceTerm === undefined ? `第${ordinal}镜` : `${sourceTerm}画面`;
         const pair = secondTerm !== undefined;
-        if (pair && (attempts.length !== 2 || ordinal !== 2 || sourceTerm !== undefined
+        if (pair && (attempts.length !== 2 || (!Number.isSafeInteger(secondOrdinal)
+            && !(secondOrdinal === undefined && ordinal === 2)) || sourceTerm !== undefined
             || trim !== undefined || choice !== undefined)) throw Error();
-        const command = parse(pair ? `保留开头旁白，第2镜换成${term}，第4镜换成${secondTerm}（等长）`
+        if (!pair && secondOrdinal !== undefined) throw Error();
+        const command = parse(pair ? `保留开头旁白，第${ordinal}镜换成${term}，第${secondOrdinal ?? 4}镜换成${secondTerm}（等长）`
             : `保留开头旁白，把${target}换成${term}${timing}`);
         if (!command || command.ordinal !== ordinal || command.sourceTerm !== sourceTerm
-            || command.term !== term || command.trim !== trim || command.secondTerm !== secondTerm) throw Error();
+            || command.term !== term || command.trim !== trim || command.secondTerm !== secondTerm
+            || command.secondOrdinal !== secondOrdinal) throw Error();
         if (choice !== undefined) {
             if (!sourceTerm || !Number.isSafeInteger(choice?.ordinal) || choice.ordinal < 2
                 || !hash(choice.fingerprint) || Object.keys(choice).length !== 2) throw Error();
@@ -165,8 +168,8 @@ export async function readMatch(slot, parse) {
 }
 
 async function encodeMatch(slot, trial, phase) {
-    const {ordinal, sourceTerm, term, secondTerm, trim, choice} = trial.command;
-    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, sourceTerm, term, secondTerm, trim, choice, phase,
+    const {ordinal, sourceTerm, term, secondTerm, secondOrdinal, trim, choice} = trial.command;
+    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, sourceTerm, term, secondTerm, secondOrdinal, trim, choice, phase,
         attempts:await Promise.all(trial.attempts.map(pick => payloadHash(pick))),
         signature:await payloadHash(trial)};
     return JSON.stringify({payload, sha256:await payloadHash(payload)});
@@ -192,7 +195,7 @@ export async function previewMatch(slot, trial, active, commit) {
     const {payload, sha256} = JSON.parse(slot.raw);
     if (payload.key !== slot.key || sha256 !== await payloadHash(payload)
         || payload.signature !== await payloadHash(trial)
-        || !["ordinal","sourceTerm","term","secondTerm","trim"].every(key => payload[key] === trial.command[key])
+        || !["ordinal","sourceTerm","term","secondTerm","secondOrdinal","trim"].every(key => payload[key] === trial.command[key])
         || JSON.stringify(payload.choice) !== JSON.stringify(trial.command.choice)
         || JSON.stringify(payload.attempts) !== JSON.stringify(await Promise.all(trial.attempts.map(pick => payloadHash(pick))))) {
         throw Error("待核对候选已变化，请重新核对。");
