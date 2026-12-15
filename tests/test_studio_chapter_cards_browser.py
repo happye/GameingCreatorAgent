@@ -7,7 +7,9 @@ from uuid import uuid4
 
 import f_mixed_sources as mixed
 import pytest
+from test_studio_render_progress_browser import done
 
+from gamingcreator.infrastructure.ffmpeg_media import hash_file
 from gamingcreator.ui.creation_jobs import CreationJobs
 
 PROJECT = "artifacts/project"
@@ -38,7 +40,7 @@ def movies(tmp_path, monkeypatch):
             assert state["status"] == "completed", state
             return state["jobId"]
 
-        def make(mode):
+        def make(mode, topics=TOPICS):
             plan_id = mode + "-evidence"
             plan = submit(
                 "plans",
@@ -54,7 +56,7 @@ def movies(tmp_path, monkeypatch):
                         "objective": "依次介绍",
                         "audience": "新手",
                         "tone": "清楚",
-                        "mandatoryTopics": TOPICS,
+                        "mandatoryTopics": topics,
                         "exclude": [],
                     },
                 },
@@ -206,3 +208,106 @@ def test_commentary_evidence_is_required_even_after_a_completed_render(movies):
 
     with pytest.raises(ValueError):
         chapter_cards(jobs, render, query)
+
+
+@pytest.mark.browser
+def test_fresh_guide_copy_uses_only_witnesses_inside_the_rendered_clips(movies):
+    pw = pytest.importorskip("playwright.sync_api")
+    base, jobs, make = movies
+    original, query = make("guide", TOPICS[:3])
+    original_draft = jobs.publication(original)
+    assert "旋转" in original_draft["title"] and "旋转" in original_draft["tags"]
+    manual_title = "我的手写攻略：旋转"
+    old_publication = done(
+        base,
+        "publications",
+        **{
+            key: original_draft[key]
+            for key in (
+                "renderJobId",
+                "expectedRenderReceiptSha256",
+                "coverFrame",
+                "description",
+                "tags",
+            )
+        },
+        title=manual_title,
+    )["jobId"]
+    protected = [
+        *(jobs.directory(old_publication) / "result").iterdir(),
+        jobs.directory(original) / "result/receipt.json",
+        jobs.directory(query["parentJobId"]) / "result/plans.json",
+    ]
+    preserved = {path: hash_file(path) for path in protected}
+    plan_id = "guide-evidence"
+
+    def cut_and_render(parent, start_us, end_us):
+        editor = mixed.http_json(base, f"/api/creation/jobs/{parent}/edit?planId={plan_id}")
+        clips = [
+            {
+                **{k: row[k] for k in ("clipId", "startUs", "endUs")},
+                "speed": row.get("speed", {"numerator": 1, "denominator": 1}),
+                "transitionIn": row.get("transitionIn", {"type": "cut", "frames": 0}),
+            }
+            for row in editor["clips"]
+        ]
+        motion = [
+            index for index, row in enumerate(editor["clips"]) if row.get("guideStep") == "旋转"
+        ]
+        (index,) = motion
+        clips[index].update(startUs=start_us, endUs=end_us)
+        revision = done(
+            base,
+            "revisions",
+            parentJobId=parent,
+            planId=plan_id,
+            clips=clips,
+            expectedParentReceiptSha256=editor["expectedParentReceiptSha256"],
+            revisionGuard="new",
+        )["jobId"]
+        return done(
+            base,
+            "renders",
+            revisionJobId=revision,
+            width=320,
+            height=180,
+        )["jobId"], revision
+
+    retained, parent = cut_and_render(query["parentJobId"], 0, 1_500_000)
+    lost, _ = cut_and_render(parent, 500_000, 1_500_000)
+    jobs.set_name(retained, "本机测试：保留依据")
+    jobs.set_name(lost, "本机测试：裁掉依据")
+    with pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 980})
+            page.goto(base + "/studio?" + urlencode({"project": PROJECT}))
+            page.get_by_role("tab", name="发布", exact=True).click()
+            for render_job, name, motion_retained, chapters in (
+                (
+                    retained,
+                    "本机测试：保留依据",
+                    True,
+                    ["00:00 第1步 开门", "00:02 第2步 旋转", "00:03 第3步 拾取道具"],
+                ),
+                (lost, "本机测试：裁掉依据", False, ["00:00 第1步 开门", "00:03 第2步 拾取道具"]),
+            ):
+                choice = page.get_by_role("complementary", name="成片列表").get_by_role(
+                    "button", name=f"{name} 成片"
+                )
+                choice.click()
+                pw.expect(choice).to_have_attribute("aria-current", "true")
+                copy = mixed.http_json(base, f"/api/creation/jobs/{render_job}/publication")
+                pw.expect(page.get_by_label("发布预览", exact=True)).to_have_attribute(
+                    "src", copy["videoUrl"]
+                )
+                title = page.locator(".publication-title")
+                pw.expect(title).to_have_value(copy["title"])
+                assert ("旋转" in title.input_value()) is motion_retained
+                assert ("旋转" in copy["tags"]) is motion_retained
+                assert ("旋转" in copy["description"]) is motion_retained
+                assert copy["description"].partition("本期内容：\n")[2].splitlines() == chapters
+        finally:
+            browser.close()
+    assert jobs.publication(old_publication)["title"] == manual_title
+    assert {path: hash_file(path) for path in protected} == preserved

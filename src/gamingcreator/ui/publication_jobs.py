@@ -94,9 +94,21 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         raise ValueError("Render selection changed")
     brief = report["brief"]
     fps = receipt["fpsNumerator"] / receipt["fpsDenominator"]
+    guide = edl.get("selectedPlan") == "guide-evidence"
+    segments = edl.get("segments") or []
+    if guide:
+        shots = asyncio.run(
+            content_shots(jobs.project(state["projectId"]), edl, require_image=True)
+        )
+        supported = {shot["startFrame"] for shot in shots}
+        # Rechecks a fresh template after trimming; don't rewrite the edit or a saved publication.
+        segments = [
+            row if row["outputStartFrame"] in supported else {**row, "guideStep": ""}
+            for row in segments
+        ]
     copy = draft_copy(
         brief,
-        edl.get("segments") or [],
+        segments,
         fps,
         evidenced_showcase=edl.get("selectedPlan") == "showcase"
         and any(
@@ -104,7 +116,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
             for plan in report["plans"]
         ),
         sequential_plan=edl.get("selectedPlan", ""),
-        evidenced_guide=edl.get("selectedPlan") == "guide-evidence",
+        evidenced_guide=guide,
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
         evidenced_highlight=brief.get("contentType") == "highlight",
         ad_plan=edl.get("selectedPlan", ""),
@@ -186,7 +198,9 @@ def recommend_shots(jobs: Any, request: Any) -> dict[str, Any]:
     }
 
 
-async def content_shots(project: Path, edl: dict[str, Any]) -> list[dict[str, Any]]:
+async def content_shots(
+    project: Path, edl: dict[str, Any], *, require_image: bool = False
+) -> list[dict[str, Any]]:
     """Project only descriptions whose evidence still lies inside the rendered shot."""
     if edl.get("sourceMode") == "manual":
         return []
@@ -199,7 +213,7 @@ async def content_shots(project: Path, edl: dict[str, Any]) -> list[dict[str, An
         ]
     finally:
         await store.close()
-    evidence = {item.evidence_id: item.source_time for t in timelines for item in t.evidence}
+    evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
     shots = []
     for row in rows:
@@ -208,8 +222,12 @@ async def content_shots(project: Path, edl: dict[str, Any]) -> list[dict[str, An
             event is None
             or not event.evidence_ids
             or not all(
-                key in evidence and _within(evidence[key], row["startUs"], row["endUs"])
+                key in evidence and _within(evidence[key].source_time, row["startUs"], row["endUs"])
                 for key in event.evidence_ids
+            )
+            or (
+                require_image
+                and not any(evidence[key].kind == "image" for key in event.evidence_ids)
             )
         ):
             continue
