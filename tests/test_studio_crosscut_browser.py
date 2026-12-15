@@ -939,6 +939,132 @@ def test_saved_trim_preserves_verified_frame_and_refuses_ambiguous_windows(cross
     assert not state["posts"]
 
 
+def test_saved_trim_selects_only_the_requested_absolute_shot(crosscut):
+    page, _, state = crosscut
+    result = page.evaluate("""async () => {
+        const {savedTrimCommand} = await import('/assets/studio/clipedit.js');
+        const {savedTrialIndex, trialTrim} = await import('/assets/studio/crosscut_bridge.js');
+        const clips = [..."ababa"].map((runId,i)=>({
+            runId, sourceSha256:runId.repeat(64), clipId:"clip"+i,
+            startUs:i*3000000, endUs:(i+1)*3000000, outputStartFrame:i*90, outputFrames:90,
+            speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}
+        }));
+        const parse = (target) => savedTrimCommand("保留开头旁白，第"+target+"缩短一秒");
+        const choose = (n, rows=clips) => {
+            try {return savedTrialIndex(rows,n);} catch {return null;}
+        };
+        const command = savedTrimCommand("帮我保留开头旁白，把第四个镜头缩短两秒。");
+        const context = {active:true,game:"a",planGame:"a"};
+        const editing = {status:"ready",base:{jobId:"parent",planId:"plan"},clips,
+            editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"f".repeat(64),fps:30},
+            audio:{mix:{}},overlays:[],subtitleOverrides:[]};
+        const errors = [];
+        for (const mutate of [
+            x=>x.editor.versionProtection=["clip:clip3"], x=>x.subtitleOverrides=[{clipId:"clip3",text:""}],
+            x=>x.audio.mix.sourceEnvelope=[{frame:270}], x=>x.overlays=[{endFrame:271}],
+        ]) {
+            const next=structuredClone(editing); mutate(next);
+            try {await trialTrim(next,context,{},null,null,command); errors.push("accepted");}
+            catch (error) {errors.push(error.message);}
+        }
+        return {command,errors,
+            ordinals:["2镜","三镜头","4镜","十镜","二十一镜","九十九镜","一百镜"].map(x=>parse(x)?.ordinal),
+            malformed:["0镜","04镜","1 2镜","二三镜","一十镜","十十镜","四段","四镜再把第2镜"].map(parse),
+            plain:savedTrimCommand("第4镜缩短1秒"),
+            indices:[2,3,4].map(n=>choose(n)),
+            blocked:[...[undefined,0,1,5,6,null,"4",3.5].map(n=>choose(n)),
+                choose(4,clips.with(4,{...clips[4],sourceSha256:"c".repeat(64)})),
+                choose(4,clips.with(3,{...clips[3],sourceSha256:clips[2].sourceSha256})),
+                choose(4,clips.with(4,{...clips[4],startUs:8999999}))],
+            earlierUnordered:choose(4,clips.with(0,{...clips[0],endUs:8000000}))};
+    }""")
+    assert result["command"] == {"keepVoice": True, "ordinal": 4, "trim": 2}
+    assert result["ordinals"] == [2, 3, 4, 10, 21, 99, 100]
+    assert result["malformed"] == [None] * 8
+    assert result["plain"] is None
+    assert result["indices"] == [1, 2, 3]
+    assert result["blocked"] == [None] * 11
+    assert result["earlierUnordered"] == 3
+    terms = ["第 4 镜受保护", "第 4 镜有手写", "关键帧", "图层"]
+    assert all(term in message for term, message in zip(terms, result["errors"], strict=True))
+    assert not state["posts"]
+
+
+def test_numbered_trim_rechecks_the_same_window_before_confirmation(crosscut, crosscut_media):
+    page, _, state = crosscut
+    _, runs, raw, _ = crosscut_media
+    views = deepcopy(raw)
+    candidates = []
+    for run, index in [(RUN_A, 0), (RUN_B, 0), (RUN_A, 1)]:
+        event = views[run]["timeline"][index]
+        event["endUs"] = event["startUs"] + 3_000_000
+        candidates.append(
+            {
+                **event,
+                "runId": run,
+                "sourceSha256": views[run]["media"]["sha256"],
+                "candidateId": str(len(candidates) + 1) * 64,
+            }
+        )
+    manifest = {
+        "candidates": candidates,
+        "sourceRunIds": [RUN_A, RUN_B],
+        "candidateManifestSha256": "a" * 64,
+    }
+    page.route(
+        "**/api/inspect?*",
+        lambda route: route.fulfill(
+            json=views[parse_qs(urlsplit(route.request.url).query)["run"][0]]
+        ),
+    )
+    page.route("**/api/creation/work-scope?*", lambda route: route.fulfill(json={"workId": "work"}))
+    page.route(
+        "**/api/creation/jobs/parent/candidates?*", lambda route: route.fulfill(json=manifest)
+    )
+    previews = []
+
+    def preview(route):
+        body = route.request.post_data_json
+        previews.append(body)
+        route.fulfill(json=body)
+
+    page.route("**/api/creation/draft-restore-preview", preview)
+    result = page.evaluate(
+        """async ([runs,candidates]) => {
+        const {savedTrimCommand} = await import('/assets/studio/clipedit.js');
+        const {trialTrim} = await import('/assets/studio/crosscut_bridge.js');
+        const {editTimeline} = await import('/assets/studio/preview.js');
+        const clips = [candidates[0],candidates[1],...candidates].map((row,i)=>({
+            ...row, clipId:"clip"+i,outputStartFrame:i*90,outputFrames:90,
+            speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}
+        }));
+        const narration = {assetJobId:"asset",receiptSha256:"f".repeat(64),startFrame:21,gainDb:-6};
+        const asset = {...narration,sampleCount:40000,sampleRate:16000};
+        const editing = {status:"ready",base:{jobId:"parent",planId:"plan"},clips,project:"artifacts/project",
+            editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"e".repeat(64),fps:30},
+            audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[],bounds:{}};
+        const context = {active:true,game:"a",planGame:"a",workId:"work",planJobId:"parent",runs};
+        const fields = ({clips}) => ({clips,narration,narrationAsset:asset,bounds:{}});
+        const check = (text,expected) => trialTrim(editing,context,{"clip:clip1":true},fields,
+            new AbortController().signal,savedTrimCommand(text),expected);
+        const totals = [];
+        for (const text of ["保留开头旁白，第4镜缩短1秒","保留开头旁白，第四个镜头缩短两秒"]) {
+            const {trial} = await check(text);
+            const draft = await check(text,trial);
+            totals.push(editTimeline(draft.clips,30).map(c=>c.outFrames));
+            try {await check(text,{...trial,index:1}); throw Error("stale trial accepted");}
+            catch (error) {if (!error.message.includes("重新预览")) throw error;}
+        }
+        return totals;
+    }""",
+        [runs, candidates],
+    )
+    assert result == [[90, 90, 90, 60, 90], [90, 90, 90, 30, 90]]
+    assert len(previews) == 4
+    assert all(row["narration"]["startFrame"] == 21 for row in previews)
+    assert not state["posts"]
+
+
 def test_saved_trim_rechecks_every_clip_and_voice_before_application(crosscut):
     page, _, state = crosscut
     answers = page.evaluate("""async () => {

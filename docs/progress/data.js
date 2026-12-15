@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-14",
+ "nodesUpdated": "2026-12-15",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -472,6 +472,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15 · /acceptance 按当前尝试版本提交，拒绝旧标签页误用新资料。评分须复核最近一次报告，缺失、篡改或重评失败不显示旧结论。独立人评 0/8。docs/exec-plans/studio-feature-connection.md#benchmark-current-attempt",
     "2026-12-15 · 单独更正同一动作的某段源时间，保留未登记输入；大记录可下载重开和交给后端，拒绝重复字段和填写人。独立人评 0/8。docs/exec-plans/studio-feature-connection.md#reference-interval-edit",
     "2026-12-14: Changes to registered intervals, authors or label version revoke reference declarations. Changes to candidate scores, linked events, reasons, date or reviewer revoke review. Protect unfinished work on import. No real assessment; formal acceptance is still 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-record-confirmation",
     "2026-12-14: On source path replacement clear that recording's declarations and query bindings; preserve questions and other sources. Confirm registration overwrites. Synthetic browser checks only; formal human acceptance remains 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-plan-path",
@@ -481,9 +482,9 @@ window.PROGRESS_DATA = {
     "2026-12-13 · 正式八步工具已联通，支持原片标注、冻结、版本绑定、原排名回看与评分。日常回看可下载含漏检的记录。",
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
-   "done": "正式八步和日常十槽已联通。更换录像须重选声明和查询归属，实质改动撤原确认或复核，三步覆盖异稿前需确认。原片标注换题保留输入，第二和第七步均可选本机草稿，判分可跳到下一待评项。日常回看可恢复同版同序判断与漏检，重复事件或相同原片区间只计一次。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。",
+   "done": "正式八步和日常十槽已联通。八步提交核对版本；仅最新可核查的评分报告显示质量结论。更换录像须重选声明和查询归属，实质改动撤原确认或复核，三步覆盖异稿前需确认。原片标注换题保留输入，第二和第七步均可选本机草稿，判分可跳到下一待评项。日常回看可恢复同版同序判断与漏检，重复事件或相同原片区间只计一次。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。",
    "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": []
   },
   {
@@ -1808,8 +1809,9 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "双源三镜、按原证据重启恢复、手选及非手选版唯一窗口等时换中镜和同事件备用帧已验。手选须原素材均已完成分析。另验已保存唯一 A/B/A 窗口原事件内缩时，保留开头旁白。多窗口选择、开放式多步自动局部修正与新证据补采待做。",
+   "remaining": "双源三镜、按原证据重启恢复、手选及非手选版唯一窗口等时换中镜和同事件备用帧已验。手选须原素材均已完成分析。保留开头旁白的原事件内缩时已支持按成片镜号选择 A/B/A 窗口。多窗口换镜、开放式多步自动局部修正与新证据补采待做。",
    "evidence": [
+    "2026-12-15 · 已保存多组 A/B/A 可按成片绝对镜号缩短指定中镜，保持开头录音。未指定时仍拒绝猜选。docs/exec-plans/studio-feature-connection.md#numbered-trim",
     "2026-12-15: 已保存唯一 A/B/A 可在原事件内缩短中镜并保留开头旁白，五镜实测缩短 1、2 秒各 420、390 帧，手选三镜无旁白也能确认、另存和重开。见 docs/exec-plans/studio-feature-connection.md#saved-trim",
     "2026-12-15: 已分析手选父版可在唯一 A/B/A 窗口等时换中镜并另存。三镜及五镜正反向换镜，四次实导共 1380 帧。docs/exec-plans/studio-feature-connection.md#manual-crosscut",
     "2026-12-15: 非手选长版唯一 A/B/A 窗口内换中镜。实测五镜父版第 3 镜预览、撤销、保存重开与 450 帧导出。docs/exec-plans/studio-feature-connection.md#crosscut-window",
@@ -1820,9 +1822,9 @@ window.PROGRESS_DATA = {
     "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
    ],
-   "done": "双源三镜可中止、重开重核、对匹配三镜版试换等长中镜，保护首尾和声画；新试剪遇坏图可在原事件原区间内换证据帧。",
-   "todo": "任意旧时间线、开放式多步局部修正及自动补采仍待做。",
-   "updated": "2026-12-14",
+   "done": "双源三镜可中止、重开重核；坏图可在原事件原区间内换证据帧。已存版本唯一窗口可等时换中镜；多窗口可按成片镜号缩短中镜并保留开头旁白。",
+   "todo": "多窗口等时换镜、任意旧时间线、开放式多步局部修正及自动补采仍待做。",
+   "updated": "2026-12-15",
    "sprints": []
   },
   {
@@ -1996,7 +1998,7 @@ window.PROGRESS_DATA = {
     "id": "2",
     "name": "受限导演试剪",
     "status": "active",
-    "note": "选两段已分析录像，按关键词查找并回看三镜，确认后建方案。已验 7 秒实拍导出。可回看未核验窗口，按已存证据定位首次或末次候选。第二镜支持手动替换与撤销。已接已有手选（须全部分析完成）及非手选版本的唯一 A/B/A 窗口，核验锁定与等时换中镜。可另按本机指令在原事件内缩短中镜并保留开头旁白。开放式多步自动修正未验。"
+    "note": "选两段已分析录像，按关键词查找并回看三镜，确认后建方案。已验 7 秒实拍导出。可回看未核验窗口，按已存证据定位首次或末次候选。第二镜支持手动替换与撤销。已接已有手选（须全部分析完成）及非手选版本的唯一 A/B/A 窗口，核验锁定与等时换中镜。可在原事件内缩短中镜并保留开头旁白；多组 A/B/A 须按成片镜号指定。开放式多步自动修正未验。"
    },
    {
     "id": "3",
@@ -2008,7 +2010,7 @@ window.PROGRESS_DATA = {
     "id": "4",
     "name": "检索质量与速度",
     "status": "active",
-    "note": "工作板 B 组优先。已验时间和语音定位、多帧核对、静态观察回看、检索计时与漏检记录。待独立标注、质量计分、真实模型引文与长素材规模验证。"
+    "note": "工作板 B 组优先。已验时间和语音定位、多帧核对、静态观察回看、检索计时与漏检记录，拒绝过期提交与失效评分。待独立标注、质量计分、真实模型引文与长素材规模验证。"
    },
    {
     "id": "5",
@@ -3076,7 +3078,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 单段更正与重开已测，待人评；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P028 修复压低丢尾音，P029 已验混合词句，准确率与 P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 唯一窗口等时换镜或保留旁白缩时，手选须全分析。P033 含 Premiere XML 分轨音量、压低设置及原烧录 ASS。",
+  "按 B 至 G 推进。B 组 P015 单段更正、拒绝过期提交与评分报告重核已测，独立人评 0/8；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P028 修复压低丢尾音，P029 已验混合词句，准确率与 P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 唯一窗口等时换镜，多组试剪可按成片镜号保留旁白缩时，手选须全分析。P033 含 Premiere XML 分轨音量、压低设置及原烧录 ASS。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P050 用量坏账不覆盖。P052 批次可重开，已验按精确金额确认，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复，复用同作品原录音，提示缺音色与分析。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

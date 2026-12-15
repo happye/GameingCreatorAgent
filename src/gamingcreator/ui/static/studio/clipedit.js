@@ -546,12 +546,29 @@ async function commandPreview(text, editing, follow) {
         changes: [...substitutions, ...result.changes]};
 }
 
+// Parse an absolute shot number, never an ordinal among matching windows.
+function shotOrdinal(value) {
+    if (/^[1-9]\d*$/.test(value)) return Number.isSafeInteger(Number(value)) ? Number(value) : null;
+    const digits = "零一二三四五六七八九";
+    if (value === "一百") return 100;
+    if (/^[一二三四五六七八九]$/.test(value)) return digits.indexOf(value);
+    const tens = /^([二三四五六七八九]?)十([一二三四五六七八九]?)$/.exec(value);
+    if (!tens) return null;
+    return (tens[1] ? digits.indexOf(tens[1]) : 1) * 10 + (tens[2] ? digits.indexOf(tens[2]) : 0);
+}
+
 // A bounded local edit, not a request to search for a new event or synthesize audio.
 export function savedTrimCommand(text) {
-    const match = /^(?:请|帮我)?(保留开头旁白[，,、]?)?(?:把|将)?(中间(?:的?一?[段镜]|镜头)?|第[二2](?:段|镜|个镜头))(?:缩短|短)([一二两12])秒[。！!]?$/.exec(
+    if (/\d\s+\d/.test(text)) return null;
+    const match = /^(?:请|帮我)?(保留开头旁白[，,、]?)?(?:把|将)?(中间(?:的?一?[段镜]|镜头)?|第[二2]段|第([0-9一二三四五六七八九十百]+)(?:镜|个?镜头))(?:缩短|短)([一二两12])秒[。！!]?$/.exec(
         text.replace(/\s+/g, ""));
     if (!match || (!match[1] && match[2].startsWith("第"))) return null;
-    return {trim: "一1".includes(match[3]) ? 1 : 2, keepVoice: !!match[1], second: match[2].startsWith("第")};
+    const trim = "一1".includes(match[4]) ? 1 : 2;
+    if (match[3]) {
+        const ordinal = shotOrdinal(match[3]);
+        return ordinal === null ? null : {trim, keepVoice: true, ordinal};
+    }
+    return {trim, keepVoice: !!match[1], second: match[2].startsWith("第")};
 }
 
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
@@ -607,7 +624,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 if (!trialScope || !trial.active) throw Error("请先打开已保存的 A/B/A 三镜或长版方案。");
                 return void checkMiddle(false, command);
             }
-            if (/保留开头旁白/.test(text)) throw Error("这里只能缩短已保存的 A/B/A 中镜。请先在素材页核对试剪，再输入“保留开头旁白，中间缩短1秒”。");
+            if (/保留开头旁白/.test(text)) throw Error("这里只能缩短已保存的 A/B/A 中镜。示例：“保留开头旁白，第4镜缩短1秒”。");
             if (manual && /候选\s*\d/.test(text)) throw Error("按内容换镜头需要使用已分析素材生成方案。");
             const data = await commandPreview(text.trim(), editing, follow);
             if (draft.active.current !== scope) return;
@@ -635,7 +652,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     return html`<form class="dock assistant" onSubmit=${preview}>
         <strong>创作助手</strong>
         <input class="input" value=${text} disabled=${!ready || checking || !!pendingTrial} onInput=${(e) => setText(e.currentTarget.value)}
-            title=${trialScope ? "已保存的 A/B/A 可输入：保留开头旁白，中间缩短1秒（或2秒）" : ""}
+            title=${trialScope ? "已保存的 A/B/A 可输入：保留开头旁白，中间缩短1秒（或2秒）。多组请按成片编号指定，例如“保留开头旁白，第4镜缩短1秒”。" : ""}
             placeholder=${ready ? "一句话修改，例如：删掉第3个镜头、第2个镜头慢放、前5秒太慢" : "选中方案后可以用一句话修改镜头"} aria-label="一句话修改镜头" />
         ${pendingTrial && html`<label class="check"><input type="checkbox" disabled=${checking} checked=${confirmed}
             onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}

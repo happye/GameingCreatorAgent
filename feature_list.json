@@ -671,6 +671,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15 · /acceptance 按当前尝试版本提交，拒绝旧标签页误用新资料。评分须复核最近一次报告，缺失、篡改或重评失败不显示旧结论。独立人评 0/8。docs/exec-plans/studio-feature-connection.md#benchmark-current-attempt",
                 "2026-12-15 · 单独更正同一动作的某段源时间，保留未登记输入；大记录可下载重开和交给后端，拒绝重复字段和填写人。独立人评 0/8。docs/exec-plans/studio-feature-connection.md#reference-interval-edit",
                 "2026-12-14: Changes to registered intervals, authors or label version revoke reference declarations. Changes to candidate scores, linked events, reasons, date or reviewer revoke review. Protect unfinished work on import. No real assessment; formal acceptance is still 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-record-confirmation",
                 "2026-12-14: On source path replacement clear that recording's declarations and query bindings; preserve questions and other sources. Confirm registration overwrites. Synthetic browser checks only; formal human acceptance remains 0/8. docs/exec-plans/studio-feature-connection.md#benchmark-plan-path",
@@ -1602,6 +1603,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15 · 已保存多组 A/B/A 可按成片绝对镜号缩短指定中镜，保持开头录音。未指定时仍拒绝猜选。docs/exec-plans/studio-feature-connection.md#numbered-trim",
                 "2026-12-15: 已保存唯一 A/B/A 可在原事件内缩短中镜并保留开头旁白，五镜实测缩短 1、2 秒各 420、390 帧，手选三镜无旁白也能确认、另存和重开。见 docs/exec-plans/studio-feature-connection.md#saved-trim",
                 "2026-12-15: 已分析手选父版可在唯一 A/B/A 窗口等时换中镜并另存。三镜及五镜正反向换镜，四次实导共 1380 帧。docs/exec-plans/studio-feature-connection.md#manual-crosscut",
                 "2026-12-15: 非手选长版唯一 A/B/A 窗口内换中镜。实测五镜父版第 3 镜预览、撤销、保存重开与 450 帧导出。docs/exec-plans/studio-feature-connection.md#crosscut-window",
@@ -1616,7 +1618,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源三镜、按原证据重启恢复、手选及非手选版唯一窗口等时换中镜和同事件备用帧已验。手选须原素材均已完成分析。另验已保存唯一 A/B/A 窗口原事件内缩时，保留开头旁白。多窗口选择、开放式多步自动局部修正与新证据补采待做。",
+            "remaining": "双源三镜、按原证据重启恢复、手选及非手选版唯一窗口等时换中镜和同事件备用帧已验。手选须原素材均已完成分析。保留开头旁白的原事件内缩时已支持按成片镜号选择 A/B/A 窗口。多窗口换镜、开放式多步自动局部修正与新证据补采待做。",
             "batches": [
                 "1.3",
                 "2",

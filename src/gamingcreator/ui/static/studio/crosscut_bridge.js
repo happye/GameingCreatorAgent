@@ -1,4 +1,4 @@
-// Read-only proposals for a unique A/B/A window of a saved edit.
+// Read-only proposals for one verified A/B/A window of a saved edit.
 import * as client from "./api.js";
 import {recheckTrial, verifyFrame} from "./crosscut.js";
 import {editTimeline} from "./preview.js";
@@ -189,14 +189,20 @@ export async function trialReplacement(editing, context, locks, revisionFields, 
 
 // A saved trial can outlive its original browser slot. A trim must stay on
 // the saved event, not replay a replacement or silently select a new match.
-export function savedTrialIndex(clips) {
+export function savedTrialIndex(clips, ordinal) {
     const indices = [];
     for (let i = 1; i + 1 < clips.length; i++) {
         const [a, b, c] = clips.slice(i - 1, i + 2);
         if (sameSource(a, c) && a.runId !== b.runId && a.sourceSha256 !== b.sourceSha256) indices.push(i);
     }
-    if (indices.length !== 1) throw Error("须有唯一一组来自两段不同录像的 A/B/A 镜头，不能猜测中间镜。");
-    const i = indices[0];
+    if (ordinal === undefined && indices.length !== 1) {
+        if (!indices.length) throw Error("找不到来自两段不同录像的 A/B/A 镜头。");
+        throw Error("不能唯一确定中间镜。请按成片编号指定，例如“保留开头旁白，第4镜缩短1秒”。");
+    }
+    if (ordinal !== undefined && (!Number.isSafeInteger(ordinal) || !indices.includes(ordinal - 1))) {
+        throw Error("指定镜号不是成片中的 A/B/A 中镜，请核对编号和前后录像。");
+    }
+    const i = ordinal === undefined ? indices[0] : ordinal - 1;
     if (clips[i - 1].endUs > clips[i + 1].startUs) throw Error("试剪首尾须按原片先后排列且不重叠。");
     return i;
 }
@@ -302,7 +308,7 @@ export async function trialTrim(editing, context, locks, revisionFields, signal,
     requireEditable(editing, context, locks);
     const {clips, editor, base} = editing;
     const {trim, keepVoice, second} = command;
-    const index = savedTrialIndex(clips);
+    const index = savedTrialIndex(clips, command.ordinal);
     if (second && index !== 1) throw Error("试剪中镜不是成片第二镜，请明确说“中间缩短”。");
     requireWindow(editing, locks, index);
     const before = editTimeline(clips, editor.fps);
