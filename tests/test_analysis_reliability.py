@@ -114,8 +114,68 @@ def response(*, reject=False, usage=True, end=4, simultaneous=False):
     )
 
 
-@pytest.mark.parametrize("simultaneous", [False, True], ids=["ordinary", "same-start"])
-def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_path, simultaneous):
+async def _check_mixed_preflight(root, store, target_id, project):
+    from test_analysis_jobs_http import post
+    from test_material_tasks import invocation
+
+    from gamingcreator.application.storage import InvocationStatus
+
+    url = f"/api/analyze-reuse?project=project&run={target_id}"
+    db = project / "timeline.sqlite3"
+    with workspace(root) as base:
+        before = db.read_bytes()
+        status, _, raw = get(base, url)
+        assert status == 200
+        response = json.loads(raw)
+        assert not response["eligible"] and response["quoteSha256"] is None
+        report = response["missing"]
+        assert report["readOnly"] and report["matchedWindows"] == 1
+        assert report["unknownAttempts"] == 0 and report["frameUses"] == 10
+        assert report["priceVersion"] == DEEPSEEK_FLASH_20261004.version
+        assert report["onePassReservationCny"] == "4.032768"
+        rows = report["windows"]
+        assert [
+            (row["number"], row["firstSampleUs"], row["lastSampleUs"], row["frames"])
+            for row in rows
+        ] == [(1, 0, 1_200_000, 5), (2, 1_200_000, 2_400_000, 5)]
+        assert len({row["fingerprint"] for row in rows}) == 2
+        assert json.loads(get(base, url)[2]) == response
+        denied, _, error = post(
+            base,
+            "/api/analyze-reuse",
+            {"project": "project", "runId": target_id, "quoteSha256": report["evidenceSha256"]},
+        )
+        assert denied == 400 and json.loads(error)["code"] == "analysis.reuse_unavailable"
+        assert db.read_bytes() == before
+        # A prior attempt with no successful windows is not an origin candidate.
+        # It must nevertheless withhold the reference amount.
+        source = await store.load_run(RUN_ID)
+        old_id = "c" * 32
+        await store.create_run(old_id, source.asset, source.configuration)
+        await store.begin_stage(old_id, "vision-000001", source.asset.sha256)
+        metadata = invocation().metadata
+        await store.begin_invocation("unknown-1", old_id, "vision-000001", "logical-1", metadata)
+        await store.finish_invocation(
+            "unknown-1", InvocationStatus.INTERRUPTED, metadata, "provider.timeout"
+        )
+        await store.stop_run(old_id, RunStatus.INTERRUPTED, "provider.timeout")
+        changed = db.read_bytes()
+        uncertain = json.loads(get(base, url)[2])["missing"]
+        assert uncertain["unknownAttempts"] == 1
+        assert uncertain["onePassReservationCny"] is None
+        assert uncertain["windows"] == rows
+        assert uncertain["evidenceSha256"] != report["evidenceSha256"]
+        assert db.read_bytes() == changed
+
+
+@pytest.mark.parametrize(
+    "simultaneous,mixed",
+    [(False, False), (True, False), (False, True)],
+    ids=["ordinary", "same-start", "mixed-hit"],
+)
+def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(
+    tmp_path, simultaneous, mixed
+):
     async def scenario():
         source_bundle, project, source = window_bundle(tmp_path)
         config = replace(
@@ -134,11 +194,14 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_pat
             source_frame = replace(image, sha256=hashlib.sha256(data).hexdigest())
             source_frames.append(source_frame)
             path = target_media / image.path.name
+            if mixed and index == 4:  # One shared frame invalidates two ordered windows.
+                data = data[:-3] + b"Z" + data[-2:]
             path.write_bytes(data)
             target_frames.append(
                 replace(
                     source_frame,
                     path=path,
+                    sha256=hashlib.sha256(data).hexdigest(),
                     evidence_id=image.evidence_id.replace(RUN_ID, target_id, 1),
                 )
             )
@@ -189,6 +252,10 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(tmp_pat
                         asset=bundle.asset,
                         max_image_width=512,
                     )
+                    if mixed:
+                        await _check_mixed_preflight(tmp_path, store, target_id, project)
+                        assert source_transport.calls == 3 and target_transport.calls == 0
+                        return
                     plan = await reuse_plan(store, project, target_id)
                     assert plan.quote_sha256 is not None and len(plan.origins) == 3
                     ordered = await store.vision_stage_event_ids(RUN_ID, in_response_order=True)

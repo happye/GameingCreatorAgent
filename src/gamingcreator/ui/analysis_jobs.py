@@ -39,7 +39,7 @@ from gamingcreator.infrastructure.analysis_runtime import execute_analyze
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui.analysis_gap_repair import execute_gap_repair, get_repair_state
-from gamingcreator.ui.analysis_window_reuse import execute_reuse, reuse_plan
+from gamingcreator.ui.analysis_window_reuse import execute_reuse, missing_preview, reuse_plan
 
 SCHEMA_VERSION = "analysis-job-v1"
 TERMINAL = frozenset({"finished", "failed", "cancelled"})
@@ -500,8 +500,8 @@ class AnalysisJobs:
             try:
                 plan = await reuse_plan(store, project, run_id)
                 quote = plan.quote_sha256
-                missing = len(plan.origins)
-                return {
+                matched = len(plan.origins)
+                response: dict[str, object] = {
                     "schemaVersion": "analysis-window-reuse-quote-v1",
                     "project": project_reference,
                     "runId": run_id,
@@ -511,8 +511,11 @@ class AnalysisJobs:
                     "quoteSha256": quote,
                     "message": ""
                     if quote
-                    else f"已核对 {missing}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
+                    else f"已核对 {matched}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
                 }
+                if matched and plan.missing:
+                    response["missing"] = await missing_preview(store, plan)
+                return response
             finally:
                 await store.close()
 

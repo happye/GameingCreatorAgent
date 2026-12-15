@@ -10,6 +10,7 @@ from typing import Never
 from gamingcreator.application.analysis import (
     AnalysisPorts,
     AnalyzeOutcome,
+    planned_identity,
     resume_analysis,
     vision_windows,
 )
@@ -20,12 +21,15 @@ from gamingcreator.application.analysis_reliability import (
 )
 from gamingcreator.application.analysis_reuse import stored_identity
 from gamingcreator.application.inputs import PreparedAnalyze
+from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import (
     CancellationContext,
+    CostStatus,
     ProviderCapabilities,
     VisionRequest,
 )
 from gamingcreator.application.storage import (
+    InvocationStatus,
     RunStatus,
     StageStatus,
     StoredRun,
@@ -40,8 +44,14 @@ from gamingcreator.application.window_segments import (
 )
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.models import EvidenceReference
+from gamingcreator.domain.time import SourceInstant
 from gamingcreator.infrastructure import analysis_runtime
-from gamingcreator.infrastructure.deepseek_vision import MAX_IMAGE_WIDTH_V5, MAX_IMAGES_V3
+from gamingcreator.infrastructure.deepseek_vision import (
+    MAX_IMAGE_WIDTH_V5,
+    MAX_IMAGES_V3,
+    MODEL,
+    vision_prompt_fingerprint,
+)
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.local_asr import LocalAsrProvider
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -58,6 +68,7 @@ class ReusePlan:
     snapshot_sha256: str
     total: int
     origins: dict[str, WindowReuse]
+    missing: tuple[dict[str, int | str], ...] = ()
 
     @property
     def quote_sha256(self) -> str | None:
@@ -69,6 +80,88 @@ class ReusePlan:
                 "origins": {stage: asdict(origin) for stage, origin in self.origins.items()},
             }
         )
+
+
+def _gap(
+    number: int, target: StoredRun, window: tuple[EvidenceReference, ...]
+) -> dict[str, int | str]:
+    first, last = window[0].source_time, window[-1].source_time
+    assert isinstance(first, SourceInstant) and isinstance(last, SourceInstant)
+    return {
+        "number": number,
+        "firstSampleUs": first.time_us,
+        "lastSampleUs": last.time_us,
+        "frames": len(window),
+        "fingerprint": fingerprint(reuse_window_key(target, window)),
+    }
+
+
+async def _unknown_attempts(store: SqliteTimelineStore, target: StoredRun) -> int | None:
+    # Origin candidates alone omit runs with no completed windows, precisely where
+    # a timeout may have left costs unresolved. Never promote a read failure to zero.
+    count = 0
+    config = target.configuration.analysis
+    try:
+        runs = await store.same_source_invocations(target.asset.sha256)
+        if not any(run.run_id == target.run_id for run, _ in runs):
+            return None
+        for run, attempts in runs:
+            if stored_identity(run.configuration) != stored_identity(target.configuration):
+                continue
+            for item in attempts:
+                metadata = item.metadata
+                if metadata.provider != config.provider and not item.stage_id.startswith("vision-"):
+                    continue
+                cost = metadata.usage.cost_cny
+                if (
+                    item.status in (InvocationStatus.INTERRUPTED, InvocationStatus.RUNNING)
+                    or metadata.provider != config.provider
+                    or metadata.price_version != config.price_version
+                    or cost is None
+                    or not cost.is_finite()
+                    or cost < 0
+                    or metadata.usage.cost_status == CostStatus.UNVERIFIED
+                ):
+                    count += 1
+    except (AppError, ValueError, OSError, ArithmeticError):
+        return None
+    return count
+
+
+async def missing_preview(store: SqliteTimelineStore, plan: ReusePlan) -> dict[str, object]:
+    """Read-only mixed-hit inventory, explicitly distinct from an executable quote."""
+    target = plan.target
+    config = target.configuration.analysis
+    pricing = DEEPSEEK_FLASH_20261004
+    unknown = await _unknown_attempts(store, target)
+    priced = (
+        config.model == MODEL
+        and config.price_version == pricing.version
+        and config.vision_prompt_hash == vision_prompt_fingerprint(config.vision_prompt_version)
+        and stored_identity(target.configuration) == planned_identity(config)
+    )
+    reservation = None
+    if priced and unknown == 0:
+        per_window = pricing.reservation_cny(pricing.context_limit_tokens, config.max_output_tokens)
+        reservation = str(per_window * len(plan.missing))
+    report: dict[str, object] = {
+        "schemaVersion": "analysis-window-gaps-v1",
+        "readOnly": True,
+        "matchedWindows": len(plan.origins),
+        "frameUses": sum(int(row["frames"]) for row in plan.missing),
+        "windows": list(plan.missing),
+        "unknownAttempts": unknown,
+        "priceVersion": pricing.version if priced else None,
+        "onePassReservationCny": reservation,
+    }
+    report["evidenceSha256"] = digest(
+        [
+            plan.snapshot_sha256,
+            {stage: asdict(origin) for stage, origin in plan.origins.items()},
+            report,
+        ]
+    )
+    return report
 
 
 def saved_window_origin(
@@ -151,6 +244,7 @@ async def reuse_plan(store: SqliteTimelineStore, project: Path, run_id: str) -> 
     with suppress(OSError, ValueError):
         cache = WindowSegmentCache(project, read_only=True)
     origins: dict[str, WindowReuse] = {}
+    missing = []
     sources: dict[str, StoredTimeline] = {}
     saved: dict[str, dict[str, tuple[str, ...]]] = {}
     for source_id in await store.candidate_window_origin_runs(target.asset.sha256, run_id):
@@ -178,7 +272,11 @@ async def reuse_plan(store: SqliteTimelineStore, project: Path, run_id: str) -> 
             origin = await _pick_origin(store, target, window, stage, cache, sources, saved)
         if origin is not None:
             origins[stage] = origin
-    return ReusePlan(target, resume_snapshot_sha256(snapshot), len(windows), origins)
+        else:
+            missing.append(_gap(index + 1, target, window))
+    return ReusePlan(
+        target, resume_snapshot_sha256(snapshot), len(windows), origins, tuple(missing)
+    )
 
 
 class _OfflineVision:

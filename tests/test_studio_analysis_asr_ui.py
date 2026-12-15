@@ -145,3 +145,34 @@ def test_batch_caps_sum_decimal_strings_without_float_or_rounding_each_item():
         "1.40",
     ]
     assert result["bad"] == [None] * 16
+
+
+def test_partial_window_report_cannot_be_displayed_as_an_executable_quote():
+    payload = _node(
+        f"""
+        import {{ checkedReuse }} from {json.dumps((STUDIO / "analysis.js").as_uri())};
+        const project = "project", row = {{runId:"a".repeat(32), sourceSha256:"b".repeat(64)}};
+        const priceVersion = "deepseek-flash-cny-2026-10-04";
+        const task = {{durationUs:3000000, progress:{{plannedUploadFrames:11}},
+            configuration:{{analysis:{{price_version:priceVersion}}}}}};
+        const sample = {{number:2, firstSampleUs:1000000, lastSampleUs:2000000, frames:5, fingerprint:"c".repeat(64)}};
+        const report = {{schemaVersion:"analysis-window-gaps-v1",readOnly:true,matchedWindows:2,
+            unknownAttempts:0,frameUses:5,windows:[sample],priceVersion,onePassReservationCny:"2.016384",evidenceSha256:"d".repeat(64)}};
+        const check = (changes, patch={{}}) => {{
+            const quote = {{schemaVersion:"analysis-window-reuse-quote-v1", project, ...row, windows:3, eligible:false,quoteSha256:null,
+                missing:{{...report,...changes}}, ...patch}};
+            try {{return checkedReuse(quote,project,row,3,task).eligible === false;}}
+            catch {{return false;}}
+        }};
+        const wrong = [
+            {{matchedWindows:0}}, {{readOnly:false}}, {{unknownAttempts:1}}, {{unknownAttempts:null}},
+            {{priceVersion:"other"}}, {{onePassReservationCny:"0"}}, {{frameUses:9}},
+            {{windows:[sample,sample],matchedWindows:1,frameUses:10}},
+            ...[{{number:0}},{{number:4}},{{lastSampleUs:3000000}},{{firstSampleUs:2200000}},{{frames:true}},{{fingerprint:"bad"}}]
+                .map(patch => ({{windows:[{{...sample,...patch}}]}})),
+        ].map(change=>check(change));
+        console.log(JSON.stringify({{valid:check({{}}),unknown:check({{unknownAttempts:1,onePassReservationCny:null}}),
+            eligible:check({{}},{{eligible:true,quoteSha256:"f".repeat(64)}}),wrong}}));
+        """
+    )
+    assert payload == {"valid": True, "unknown": True, "eligible": False, "wrong": [False] * 14}

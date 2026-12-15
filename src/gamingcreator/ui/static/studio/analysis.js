@@ -110,11 +110,61 @@ function checkedRecovery(quote, project, row) {
     return {cap: quote.maxCostCny, recovery: quote};
 }
 
-export function checkedReuse(quote, project, row, windows) {
+function validMissing(quote, windows, task) {
+    const report = quote.missing;
+    if (report === undefined) return true; // v1 servers without mixed-hit detail
+    const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+    const natural = value => Number.isSafeInteger(value) && value >= 0;
+    if (quote.eligible || quote.windows !== windows || report?.schemaVersion !== "analysis-window-gaps-v1"
+        || report.readOnly !== true || !sha(report.evidenceSha256)
+        || !natural(report.matchedWindows) || !report.matchedWindows || !Array.isArray(report.windows)
+        || !report.windows.length || report.windows.length + report.matchedWindows !== windows
+        || !natural(report.frameUses) || !natural(task?.durationUs)
+        || (report.unknownAttempts !== null && !natural(report.unknownAttempts))) return false;
+    const version = report.priceVersion;
+    if (version !== null && (typeof version !== "string" || !/^[a-z0-9.-]{1,100}$/.test(version)
+        || version !== task.configuration?.analysis?.price_version)) return false;
+    if (version && report.unknownAttempts === 0) {
+        if (!analysisCap(report.onePassReservationCny)) return false;
+    } else if (report.onePassReservationCny !== null) return false;
+    let previous = 0, total = 0, start = 0;
+    for (const item of report.windows) {
+        if (!natural(item?.number) || item.number <= previous || item.number > windows
+            || !natural(item.frames) || !item.frames || item.frames > 9 || !sha(item.fingerprint)
+            || !natural(item.firstSampleUs) || !natural(item.lastSampleUs)
+            || item.firstSampleUs < start || item.firstSampleUs > item.lastSampleUs
+            || item.lastSampleUs >= task.durationUs || (item.frames === 1 && item.firstSampleUs !== item.lastSampleUs)) return false;
+        previous = item.number;
+        start = item.firstSampleUs;
+        total += item.frames;
+    }
+    return total === report.frameUses && total < task.progress?.plannedUploadFrames;
+}
+
+function MissingWindows({report}) {
+    const [count, show] = useState(20);
+    const missing = report.windows.length;
+    const unknown = report.unknownAttempts;
+    return html`<div>
+        <p class="hint">可复用 ${report.matchedWindows} 窗，缺 ${missing} 窗，共 ${report.frameUses} 帧次（重叠画面重复计）。</p>
+        <p class="hint">这份清单只供核对。当前不能单独补做这些窗口，常规分析仍按整段计划确认。</p>
+        <details><summary>查看缺窗明细</summary>
+            <p class="hint">下列时间是原录像的采样点，不是剪辑范围。</p>
+            <ul>${report.windows.slice(0, count).map(item => html`<li key=${item.number}>第 ${item.number} 窗 · ${item.frames} 帧 · ${item.firstSampleUs / 1e6}${item.frames === 1 ? "" : " 至 " + item.lastSampleUs / 1e6} 秒</li>`)}</ul>
+            ${count < missing && html`<button type="button" class="btn ghost" onClick=${() => show(count + 20)}>展开更多缺窗</button>`}
+        </details>
+        ${unknown === null ? html`<p role="alert">同源同配置的历史视觉费用无法核对，不提供金额参考。请先核对原任务。</p>`
+            : unknown > 0 ? html`<p role="alert">同源同配置有 ${unknown} 次视觉调用费用未确认，不提供金额参考。请先核对原任务。</p>`
+            : report.onePassReservationCny ? html`<p class="hint">仅缺窗，每窗一次的保守预留参考：¥${report.onePassReservationCny}。按本机固定价表 ${report.priceVersion}，不含重试，不是账单或整段费用上限。</p>`
+            : html`<p class="hint">本机价表或配置不匹配，不提供金额参考。</p>`}
+    </div>`;
+}
+
+export function checkedReuse(quote, project, row, windows, task) {
     if (quote?.schemaVersion !== "analysis-window-reuse-quote-v1" || quote.project !== project
         || quote.runId !== row.runId || quote.sourceSha256 !== row.sourceSha256 || !validRun(row.runId)
         || !/^[a-f0-9]{64}$/.test(row.sourceSha256) || typeof quote.eligible !== "boolean"
-        || !Number.isSafeInteger(quote.windows) || quote.windows < 0
+        || !Number.isSafeInteger(quote.windows) || quote.windows < 0 || !validMissing(quote, windows, task)
         || (quote.message !== undefined && typeof quote.message !== "string")
         || (quote.eligible ? typeof quote.quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quote.quoteSha256)
             || quote.windows === 0 || quote.windows !== windows : quote.quoteSha256 !== null)) {
@@ -405,7 +455,7 @@ function AnalysisStatus({job, onCancel, onDone}) {
 async function loadReuse(project, row, task, signal) {
     try {
         const proposed = await client.api("/api/analyze-reuse", {project, run: row.runId}, {signal});
-        return checkedReuse(proposed, project, row, task.progress?.plannedWindows);
+        return checkedReuse(proposed, project, row, task.progress?.plannedWindows, task);
     } catch (error) {
         return {eligible: false, message: `暂时无法核对本地复用。${error.message}`};
     }
@@ -540,6 +590,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
             <p class="hint">已找到 ${state.reuse.windows} 个可复用窗口。复用在本机完成，上传 0 张画面，费用 ¥0。</p>
             <button type="button" class="btn" disabled=${!!state.busy || running} onClick=${() => start(true)}>复用已有分析</button>
         </div>` : html`<p class="hint">${state.reuse.message || "暂无可用于整段分析的本地缓存。"}</p>`)}
+        ${state.reuse?.missing && html`<${MissingWindows} key=${state.reuse.missing.evidenceSha256} report=${state.reuse.missing} />`}
         ${state.cap && !state.done && !analysisJumpRun(state.job) ? html`<div>
             ${state.recovery ? html`<p class="hint">已完成 ${state.recovery.completedStageIds.length} 窗，跳过已拒绝的 ${state.recovery.rejectedStageIds.length} 窗。接续计划包含未发送的 ${state.recovery.remainingWindows} 窗、${state.recovery.remainingFrames} 帧次。相邻窗口共用的画面会随新窗口再次上传。已有结果和账本会保留。</p>
                 <p class="hint">本运行累计上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。有缺口的素材保留部分结果，暂不会进入完成态检索。</p>` : html`

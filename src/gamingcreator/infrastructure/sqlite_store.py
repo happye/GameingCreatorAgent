@@ -1275,6 +1275,25 @@ class SqliteTimelineStore:
 
         return await self._call(load)
 
+    async def same_source_invocations(
+        self, source_sha256: str
+    ) -> tuple[tuple[StoredRun, tuple[StoredInvocation, ...]], ...]:
+        """Include interrupted, failed and in-flight runs, even without a reusable result."""
+
+        def load() -> tuple[tuple[StoredRun, tuple[StoredInvocation, ...]], ...]:
+            self._db.execute("BEGIN")
+            try:
+                rows = self._db.execute(
+                    """SELECT r.run_id FROM analysis_runs AS r JOIN media_assets AS m USING(media_id)
+                       WHERE m.content_hash=? ORDER BY r.run_id""",
+                    (source_sha256,),
+                )
+                return tuple((self._load_run(row[0]), self._invocations(row[0])) for row in rows)
+            finally:
+                self._db.execute("ROLLBACK")
+
+        return await self._call(load)
+
     async def candidate_window_origin_runs(
         self, source_sha256: str, excluded: str
     ) -> tuple[str, ...]:
