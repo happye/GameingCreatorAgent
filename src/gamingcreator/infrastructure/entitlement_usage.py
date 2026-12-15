@@ -407,7 +407,9 @@ def load_selection(creations_root: Path) -> dict[str, object] | None:
         return selection
     except (OSError, ValueError, RecursionError, OverflowError):
         raise AppError(
-            "storage.entitlement_usage", "本机套餐记录无法核对，请保留原文件并检查。", ExitCode.STORAGE
+            "storage.entitlement_usage",
+            "本机套餐记录无法核对，请保留原文件并检查。",
+            ExitCode.STORAGE,
         ) from None
 
 
