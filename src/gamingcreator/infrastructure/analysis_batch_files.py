@@ -5,12 +5,16 @@ import os
 import re
 import time
 from contextlib import suppress
+from decimal import DecimalException
 from pathlib import Path
-from typing import cast
 from uuid import uuid4
 
 from gamingcreator.application.analysis_reliability import digest
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.analysis_batch_validation import (
+    BATCH_STORAGE_MESSAGE,
+    parse_receipt,
+)
 from gamingcreator.infrastructure.file_sharing import retry_file_sharing
 from gamingcreator.infrastructure.local_files import MAX_JSON_BYTES, read_bounded
 from gamingcreator.infrastructure.local_paths import is_link
@@ -22,7 +26,7 @@ _NAME = re.compile(r"([0-9]{20})-([0-9a-f]{32})[.]json")
 def _error() -> AppError:
     return AppError(
         "storage.analysis_batch",
-        "无法读写批量分析记录，请检查项目目录、可用空间和文件完整性。可从单条录像核对原任务。",
+        BATCH_STORAGE_MESSAGE,
         ExitCode.STORAGE,
     )
 
@@ -93,17 +97,8 @@ def read_receipt(project: Path, path: Path) -> dict[str, object]:
     if not match or path.parent != _directory(project) or is_link(path):
         raise _error()
     try:
-        record = json.loads(read_bounded(path))
-        view = record["view"]
-        if (
-            view["schemaVersion"] != "analysis-batch-v1"
-            or view["batchId"] != match[2]
-            or view["project"] != str(project)
-            or digest(view) != record["sha256"]
-        ):
-            raise _error()
-        return cast(dict[str, object], view)
-    except (KeyError, ValueError, TypeError, RecursionError):
+        return parse_receipt(read_bounded(path), str(project), match[2])
+    except (KeyError, ValueError, TypeError, RecursionError, DecimalException, OverflowError):
         raise _error() from None
 
 

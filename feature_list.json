@@ -1592,6 +1592,8 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: v1 历史批次按串行顺序、身份和费用约束只读核对，未确认费用不清零；坏记录拒绝展示，不重发。docs/exec-plans/studio-feature-connection.md#analysis-batch-history",
+                "tests/test_analysis_batch_validation.py",
                 "2026-12-15: 批量确认摘要和勾选框按十进制精确合计，排除无效上限，保留逐条原文。未实际调用。docs/exec-plans/studio-feature-connection.md#analysis-batch-caps",
                 "tests/test_analysis_batch_jobs.py",
                 "tests/test_analysis_batch_restart.py",

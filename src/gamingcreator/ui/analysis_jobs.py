@@ -30,6 +30,11 @@ from gamingcreator.infrastructure.analysis_batch_files import (
     read_receipt,
     receipt_paths,
 )
+from gamingcreator.infrastructure.analysis_batch_validation import (
+    BATCH_INTERRUPTED_MESSAGE,
+    BATCH_LIMIT,
+    BATCH_SCHEMA_VERSION,
+)
 from gamingcreator.infrastructure.analysis_runtime import execute_analyze
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
@@ -37,8 +42,6 @@ from gamingcreator.ui.analysis_gap_repair import execute_gap_repair, get_repair_
 from gamingcreator.ui.analysis_window_reuse import execute_reuse, reuse_plan
 
 SCHEMA_VERSION = "analysis-job-v1"
-BATCH_SCHEMA_VERSION = "analysis-batch-v1"
-BATCH_LIMIT = 20
 TERMINAL = frozenset({"finished", "failed", "cancelled"})
 _READY = frozenset({"media_prepared", "analysis_incomplete"})
 
@@ -347,14 +350,19 @@ async def _refresh_items(project: Path, view: dict[str, object]) -> None:
             identity = row.pop("identity")
             try:
                 page = await store.load_task_page(limit=1, run_id=run_id)
-                if not page.tasks or identity != _identity(page.tasks[0]):
+                if (
+                    not page.tasks
+                    or identity != _identity(page.tasks[0])
+                    or Decimal(str(row["confirmedMaxCny"]))
+                    != page.tasks[0].run.configuration.max_cost_cny
+                ):
                     row.update(unavailable=True, result=None, cost=None)
                     continue
                 task = task_payload(page.tasks[0], project=project)
                 row["cost"] = task["cost"]
                 row["progress"] = task["progress"]
                 row["phaseLabel"] = task["phaseLabel"]
-            except (AppError, OSError):
+            except (AppError, OSError, ArithmeticError):
                 row.update(unavailable=True, result=None, cost=None)
     finally:
         await store.close()
@@ -662,6 +670,8 @@ class AnalysisJobs:
                     raise _missing()
                 view = {}
                 if batch is not None and batch.journal.path == paths[index]:
+                    if not batch.storage_error:
+                        read_receipt(project, paths[index])
                     view = self._identified_view(batch, project_reference)
                 active = None
         if index is not None:
@@ -748,7 +758,7 @@ class AnalysisJobs:
                 batch.active = None
                 if not completed:
                     batch.status = "failed"
-                    batch.storage_error = "批次意外停止，请核对原任务。后续录像没有继续发送。"
+                    batch.storage_error = BATCH_INTERRUPTED_MESSAGE
                     for job in batch.jobs:
                         if job.status == "queued":
                             job.status = "skipped"
