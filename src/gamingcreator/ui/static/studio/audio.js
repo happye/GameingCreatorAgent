@@ -600,6 +600,7 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
     const problem = !clip ? "请在时间轴上选中一个镜头。"
         : blocked ? "请先结束当前操作，再编辑镜头旁白。"
         : editing.dirty ? "请先保存当前剪辑版本。"
+        : voiceId?.startsWith("piper:") ? "Piper 只支持整篇内部试听，不能单独替换镜头旁白。"
         : voicesStatus || (!voice ? (original ? "需要原旁白的本机音色，当前音色不可用。" : "未找到已安装的本机音色。") : "");
 
     const synthesize = async () => {
@@ -1278,7 +1279,7 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     return html`<div class="field audio-panel"><div class="k">旁白</div>
         <div class="voice-availability">
             ${voicesStatus && html`<p role="status">${voicesStatus}</p>`}
-            ${!loadingVoices && !defaultLocalVoiceId && html`<p class="note">未找到可用的本机声音。请在 Windows 语音设置中安装兼容 SAPI 的中文语音包，再重新检测。不会自动切换到付费声音。</p>`}
+            ${!loadingVoices && !defaultLocalVoiceId && html`<p class="note">未找到可用的本机声音。请核对 Windows SAPI 或 Linux 本机 Piper 试听环境，再重新检测。不会自动切换到付费声音。</p>`}
             ${!loadingVoices && defaultLocalVoiceId && (revisionOpen
                 ? revisionPreference && revisionPreference !== revisionVoiceId
                 : !n && voicePreference && voicePreference !== voiceId)
@@ -1343,7 +1344,7 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
                     ${voices.filter(localVoice).map((v) => html`<option value=${v.voiceId}>${v.description}</option>`)}
                     ${voices.some((v) => v.paid) ? html`<option value="" disabled=${true}>付费音色不可用于本路径</option>` : null}
                 </select></label>
-                ${revisionVoice?.paid ? html`<p class="note warn">付费音色已禁用该新增重合成路径。</p>` : html`<p class="hint">本机 Windows 语音重合成，免费离线。</p>`}
+                ${revisionVoice?.paid ? html`<p class="note warn">付费音色已禁用该新增重合成路径。</p>` : revisionVoiceId?.startsWith("piper:") ? html`<p class="note">Piper 离线整篇重合成。音色授权未知，仅限内部试听。</p>` : html`<p class="hint">本机 Windows 语音重合成，免费离线。</p>`}
                 <div class="actions-row">
                     <button type="button" class="btn" disabled=${importing || revising || !!voicesStatus || !revisionVoice || !String(revisionText).trim()} onClick=${() => void resynthesize()}>${revising ? "正在重合成…" : "本机重新合成"}</button>
                     ${revising && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}
@@ -1387,6 +1388,7 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
                     ${!voiceId && html`<option value="">未找到本机声音，请选择声音</option>`}
                     ${voices.map((v) => html`<option value=${v.voiceId} disabled=${!usableVoice(v)}>${v.description}${!usableVoice(v) ? "（不可用）" : ""}</option>`)}</select></label>
                 ${paid ? html`<p class="hint">云端付费，约 ￥${cost.toFixed(4)}（${billedCharacters(text.trim())} 计费字符上限）。本月已用约 ￥${billing.spent.toFixed(2)} / 上限 ￥${billing.cap.toFixed(0)}；同样的文字和音色不会重复付费。</p>`
+                    : voiceId?.startsWith("piper:") ? html`<p class="note">Piper 离线整篇合成，不收取接口费用。音色授权未知，仅限内部试听，不代表获得商用或分发授权。</p>`
                     : html`<p class="hint">本机 Windows 语音，免费离线，听感偏机械。${voices.some((v) => v.paid && !v.available) ? "云端音色需在启动工作台的终端里设置 DASHSCOPE_API_KEY 后重启。" : ""}</p>`}
                 <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !!voicesStatus || !text.trim() || !selected} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button>
                     ${working === "voice" && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}</div>`

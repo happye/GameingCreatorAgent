@@ -87,7 +87,7 @@ async function recoverChoice(project, pick, row, runs, sources, occupied, signal
 }
 
 // The timing endpoint re-verifies the job, audio and receipt, and rejects
-// non-SAPI engines. Bind exact source samples, not just rounded video frames.
+// non-local engines. Bind exact source samples, not just rounded video frames.
 async function readRecording(project, text, saved, signal) {
     const asset = checkedRecording(saved, await client.job(saved.id, signal), project, text);
     const timing = await client.api(`/api/creation/jobs/${saved.id}/narration-timing`,
@@ -373,8 +373,8 @@ async function freeVoices(signal) {
         return {local, id: (local.find(v => v.voiceId === data.defaultVoiceId) || local[0]).voiceId};
     } catch (error) {
         signal.throwIfAborted();
-        return {problem: error.code === "narration.windows_required" ? error.message
-            : "无法读取免费本机音色。请检查工作台服务与 Windows SAPI 是否可用，再重新读取。"};
+        return {problem: ["narration.windows_required", "narration.piper_unavailable"].includes(error.code) ? error.message
+            : "无法读取免费本机音色。请检查工作台服务及本机语音环境是否可用，再重新读取。"};
     }
 }
 
@@ -538,6 +538,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
             onChange=${e => state.setVoice(e.currentTarget.value)}>
             ${voices.map(v => html`<option value=${v.voiceId}>${v.description}</option>`)}
         </select></label>
+        ${voice?.startsWith("piper:") && html`<p class="note">Piper 本机离线合成。音色授权未知，仅限内部试听，不代表获得商用或分发授权。</p>`}
         ${!voices.length && !busy && state.voiceProblem && html`<p class="note" role="alert">${state.voiceProblem} 暂时无法新合成旁白，不会自动改用付费音色。</p>`}
         ${!voices.length && !busy && html`<button class="btn ghost" onClick=${state.loadVoices}>重新读取本机音色</button>`}
         <button class="btn" disabled=${!!busy || !voice || !text.trim() || !runs.length} onClick=${state.lock}>锁定稿件并找画面</button>`}

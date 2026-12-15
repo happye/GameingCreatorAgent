@@ -21,13 +21,13 @@ from gamingcreator.application.narration import (
 )
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure import piper_local
 from gamingcreator.infrastructure.app_paths import scripts_directory
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.media_process import run_media_process
 
 _HELPER = scripts_directory() / "sapi-narration.ps1"
-# Local Windows voices, and the paid cloud voices whose ids start with "cosyvoice:".
-ENGINES = ("windows-sapi", "cosyvoice-v3-flash")
+ENGINES = ("windows-sapi", "cosyvoice-v3-flash", piper_local.ENGINE)
 _CAPTION_BREAK = re.compile(r"(?:[。！？!?；;\n]+|\.(?=[\s”’」』）)】]|$))[”’」』）)】]*")
 _RECEIPT_V1 = "creation-narration-receipt-v1"
 _RECEIPT_V2 = "creation-narration-receipt-v2"
@@ -61,8 +61,8 @@ async def _invoke(mode: str, request_path: Path, context: CancellationContext) -
     if sys.platform != "win32":
         raise AppError(
             "narration.windows_required",
-            "工作台服务未运行在 Windows 上。免费本机旁白需要 Windows SAPI，"
-            "请在 Windows 上启动工作台并安装可用的系统语音。仅更换浏览器无效。",
+            "工作台服务未运行在 Windows 上。本机旁白需 Windows SAPI，或已预置的 Linux 内部 Piper 试听环境。"
+            "请检查工作台所在电脑，仅更换浏览器无效。",
             ExitCode.ENVIRONMENT,
         )
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -246,6 +246,18 @@ def read_narration_artifact(
         "sampleCount": count,
         "durationSeconds": count / rate,
     }
+    if (
+        voice.engine == piper_local.ENGINE
+        or voice.voice_id.startswith("piper:")
+        or "piper" in receipt
+    ):
+        if (
+            voice != piper_local.VOICE
+            or receipt.get("piper") != piper_local.PIN
+            or (rate, channels, width) != (22050, 1, 2)
+            or "captionSpans" not in receipt
+        ):
+            raise ValueError("Invalid Piper narration identity, sample clock or model pin.")
     if receipt["audio"] != actual:
         raise ValueError("Narration WAV format differs from receipt.")
     if sparse:
@@ -258,6 +270,10 @@ def read_narration_artifact(
         if "captionSpans" in receipt
         else ()
     )
+    if voice.engine == piper_local.ENGINE and any(
+        span.text.strip() and span.end_sample == span.start_sample for span in spans
+    ):
+        raise ValueError("Piper produced an empty caption.")
     return NarrationArtifact(
         directory,
         wav_path,
@@ -308,6 +324,33 @@ async def synthesize_local_narration(
         offsets = json.loads(response.decode("utf-8-sig")).get("chunkEndBytes")
         request_path.unlink()
         return _seal(directory, request, voice, "windows-sapi", context, parts, offsets)
+    except BaseException:
+        _discard(directory)
+        raise
+
+
+async def synthesize_piper_narration(
+    repository: Path,
+    request: NarrationRequest,
+    output_directory: Path,
+    context: CancellationContext,
+) -> NarrationArtifact:
+    """Use the same exclusively owned result, measured PCM captions and cleanup as SAPI."""
+    context.check_cancelled()
+    directory = output_directory.absolute()
+    if request.voice_id != piper_local.VOICE.voice_id or any(
+        is_link(p) for p in (directory, *directory.parents)
+    ):
+        raise ValueError("Invalid local voice or output directory.")
+    directory.mkdir(parents=False, exist_ok=False)
+    parts = _caption_parts(request.text)
+    try:
+        offsets = await piper_local.synthesize(
+            repository, parts, directory / "narration.wav", context
+        )
+        return _seal(
+            directory, request, piper_local.VOICE, piper_local.ENGINE, context, parts, offsets
+        )
     except BaseException:
         _discard(directory)
         raise
@@ -552,6 +595,8 @@ def _seal(
         "wavSha256": _sha(wav_path),
         "textSha256": _sha(text_path),
     }
+    if engine == piper_local.ENGINE:
+        receipt["piper"] = piper_local.PIN
     if byte_offsets is not None and caption_parts is not None:
         block_align = channels * width
         if len(byte_offsets) != len(caption_parts) or any(

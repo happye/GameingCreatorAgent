@@ -12,12 +12,13 @@ from wave import Error as WaveError
 from gamingcreator.application.creation_companion_timing import CompanionTimingError
 from gamingcreator.application.narration import NarrationArtifact, NarrationRequest
 from gamingcreator.domain.creation_narration import NarrationSelection, validate_narration_fit
-from gamingcreator.infrastructure import cosyvoice_tts
+from gamingcreator.infrastructure import cosyvoice_tts, piper_local
 from gamingcreator.infrastructure.sapi_narration import (
     list_local_voices,
     read_narration_artifact,
     synthesize_cloud_narration,
     synthesize_local_narration,
+    synthesize_piper_narration,
 )
 from gamingcreator.ui.media import MediaResource
 
@@ -28,9 +29,14 @@ MONTHLY_CAP_YUAN = 5.0
 
 
 def voices(repository: Path) -> dict[str, Any]:
+    installed = (
+        (piper_local.VOICE,)
+        if piper_local.configured(repository)
+        else asyncio.run(list_local_voices())
+    )
     local = [
         {"voiceId": v.voice_id, "description": v.description, "language": v.language, "paid": False}
-        for v in asyncio.run(list_local_voices())
+        for v in installed
     ]
     configured = bool(os.environ.get("DASHSCOPE_API_KEY", "").strip())
     preferred = next(
@@ -98,6 +104,10 @@ def paid_gate(jobs: Any, request: dict[str, Any]) -> str | None:
     """
     confirmed = request.get("costConfirmationYuan")
     if not request["voiceId"].startswith(CLOUD):
+        if request["voiceId"].startswith("piper:"):
+            if request["voiceId"] != piper_local.VOICE.voice_id:
+                raise ValueError("这里仅支持已配置的固定 Piper 试听音色。")
+            piper_local.installation(jobs.repository)
         if "costConfirmationYuan" in request:
             raise ValueError("Local voices are free; no cost confirmation is expected.")
         return None
@@ -217,7 +227,7 @@ def timing(jobs: Any, job_id: str, project_id: str, receipt_sha256: str) -> dict
         artifact = asset(jobs, selection, project_id, read_only=True)
     except (EOFError, KeyError, TypeError, WaveError) as error:
         raise ValueError("Invalid narration asset.") from error
-    if artifact.voice.engine != "windows-sapi":
+    if artifact.voice.engine not in ("windows-sapi", piper_local.ENGINE):
         raise ValueError("Narration timing requires a local voice.")
     return {
         "assetJobId": job_id,
@@ -280,6 +290,11 @@ async def generate(jobs: Any, directory: Path, request: dict[str, Any]) -> None:
         from gamingcreator.ui.narration_segment_jobs import generate as generate_segment
 
         await generate_segment(jobs, directory, request, narration, context)
+        return
+    if narration.voice_id == piper_local.VOICE.voice_id:
+        await synthesize_piper_narration(
+            jobs.repository, narration, jobs.safe(directory / "result"), context
+        )
         return
     if not narration.voice_id.startswith(CLOUD):
         await synthesize_local_narration(narration, jobs.safe(directory / "result"), context)

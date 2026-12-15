@@ -64,6 +64,8 @@ def _shot_identity(row: dict[str, Any]) -> str:
 
 
 def resolve(jobs: Any, request: dict[str, Any]) -> NarrationSegment:
+    if request["voiceId"].startswith("piper:"):
+        raise SegmentNarrationError("Piper 只支持整篇内部试听，不能单独替换镜头旁白。")
     scope = request.get("segment")
     if (
         not isinstance(scope, dict)
