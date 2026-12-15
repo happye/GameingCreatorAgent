@@ -56,6 +56,7 @@ from gamingcreator.ui import (
     package_reviews,
     publication_jobs,
     script_origin,
+    script_text,
 )
 from gamingcreator.ui.creation_work_catalog import jobs_in_work, recovery_targets
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
@@ -225,6 +226,8 @@ class CreationJobs:
         origin = {}
         if "scriptOrigin" in value:
             record = script_origin.describe(self, value["projectId"], clips, value["scriptOrigin"])
+            if "screenText" in record:
+                asyncio.run(script_text.recheck(self, value["projectId"], record))
             seconds = record["outputFrames"] // MANUAL_FPS
             origin = {"scriptOrigin": value["scriptOrigin"]}
         return self.submit(
@@ -743,6 +746,8 @@ class CreationJobs:
                     asset, context, "原片位置或内容已变动，请重新添加素材。"
                 )
                 checked.add(key)
+        if "screenText" in request.get("scriptOrigin", {}):
+            await script_text.recheck(self, request["projectId"], request["scriptOrigin"])
         script_origin.bind(self, request, report, creating=True)
         write_creation(directory / "result", {"plans.json": report}, (project,))
 

@@ -459,6 +459,27 @@ async function recheckFill(project, workId, text, source, result, selected, prev
     }
 }
 
+async function savedText(project, selected, {rows, asset}, signal) {
+    const runs = selected.map(r => r.id).sort();
+    const narration = asset.assetJobId, receipt = asset.receiptSha256;
+    const data = await client.api("/api/script-text-clues", {project, runs:runs.join(","), narration, receipt}, {signal});
+    const sha = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+    if (data?.schemaVersion !== "script-text-clues-v1" || data.project !== project || data.narration !== narration
+        || data.receipt !== receipt || JSON.stringify(data.runIds) !== JSON.stringify(runs) || !sha(data.digest)
+        || !Number.isInteger(data.reports) || data.reports < 0 || data.reports > runs.length
+        || !Number.isInteger(data.ambiguous) || data.ambiguous < 0 || data.ambiguous > rows.length
+        || !Array.isArray(data.matches) || data.matches.length !== rows.length
+        || data.matches.some((hit,i) => hit !== null && (hit.index !== i || !runs.includes(hit.runId)
+            || !data.reports || !sha(hit.reportSha256) || !sha(hit.frameSha256)
+            || typeof hit.frameId !== "string" || !hit.frameId || !Number.isSafeInteger(hit.frameUs)
+            || typeof hit.word !== "string" || !hit.word || !rows[i].text.includes(hit.word)
+            || !selected.some(r => r.preparedPreview && r.status === "pending" && r.id === hit.runId && r.sourceSha256 === hit.sourceSha256
+                && r.sourceClock.videoStartUs <= hit.frameUs && hit.frameUs < r.sourceClock.videoEndUs)))) {
+        throw Error("识字报告与原片或定稿不一致，未采用。");
+    }
+    return data;
+}
+
 async function checkedAssembly(context, options, signal) {
     const {project, workId, text, result, source, runs} = context;
     const {ids, target} = options;
@@ -470,12 +491,20 @@ async function checkedAssembly(context, options, signal) {
     const hashes = new Set(bound.selected.map(run => run.sourceSha256));
     const complete = ids.length === runs.length && !fresh.runs.some(run => !run.removed
         && (run.completedEligible || run.preparedPreview) && !hashes.has(run.sourceSha256));
-    const rows = assemblyRows(result.rows, bound.selected, target, fps, complete);
+    const clues = options.useText ? await savedText(project, bound.selected, result, signal) : null;
+    const rows = assemblyRows(result.rows, bound.selected, target, fps, complete, clues);
     const matched = bound.selected.filter(run => rows.some(row => row.choice.term && row.choice.clip.runId === run.id));
     const sources = await inspections(project, matched, signal);
     const witnesses = [];
     for (const row of rows) {
         const pick = row.choice;
+        if (pick.screenText) {
+            const {runId, frameId, frameSha256} = pick.screenText;
+            const thumb = client.evidenceUrl(project, runId, frameId);
+            if (await verifyFrame({thumb}, signal, true) !== frameSha256) {
+                throw Error("画面文字对应的采样帧已变化，请重新预览。");
+            }
+        }
         if (!pick.term) continue;
         const hit = await recoverChoice(project, pick, row, bound.selected, sources, [], signal, true);
         if (!hit || pick.fact !== hit.fact || (pick.frameId && pick.frameId !== hit.frameId)) {
@@ -483,8 +512,8 @@ async function checkedAssembly(context, options, signal) {
         }
         witnesses.push([hit.term, hit.eventId, hit.frameId, hit.frameUs, hit.fact, hit.imageHash]);
     }
-    const hash = await payloadHash([identity, rows.map(row => row.choice.clip), witnesses, result.clockHash]);
-    return {rows, hash};
+    const hash = await payloadHash([identity, rows.map(row => row.choice.clip), witnesses, result.clockHash, clues]);
+    return {rows, hash, clues};
 }
 
 async function assemblyMusic(preview, signal, check) {
@@ -519,9 +548,14 @@ function assemblyActions(context, guarded, commit) {
             schemaVersion:"script-first-origin-v1", selectionClaim:"whole-recording-v1",
             narrationAssetJobId:context.result.asset.assetJobId,
             narrationReceiptSha256:context.result.asset.receiptSha256,
-            methods:fresh.rows.map(({choice}) => choice.term ? "matched" :
+            methods:fresh.rows.map(({choice}) => choice.term ? "matched" : choice.screenText ? "screenText" :
                 choice.inferred ? "inferred" : choice.chapter ? "filename" : "duration"),
         };
+        const witnesses = fresh.rows.map(row => row.choice.screenText).filter(Boolean);
+        if (witnesses.length) {
+            const {digest, runIds} = fresh.clues;
+            scriptOrigin.screenText = {digest, runIds, witnesses};
+        }
         const next = {...context.result, rows:fresh.rows, audioMix, scriptOrigin};
         try { await commit(next, signal, check); }
         catch (reason) { throw Error((audioMix ? "试音配乐已在本机曲库。" : "") + reason.message); }

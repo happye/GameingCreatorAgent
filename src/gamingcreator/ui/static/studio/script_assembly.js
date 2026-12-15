@@ -107,7 +107,27 @@ function place(rows, pool, groups, fps) {
     }
 }
 
-export function assemblyRows(locked, selected, target, fps, complete) {
+// Reserve an entire measured line around the unique saved instant. Never
+// displace an existing visual match or cross a chapter to get a text clue.
+function reserveText(rows, selected, groups, fps, occupied, clues) {
+    for (const [index, hit] of clues.matches.entries()) {
+        const row = rows[index];
+        if (!hit || row.choice || !groups[index].ids.has(hit.runId)) continue;
+        const run = selected.find(r => r.id === hit.runId);
+        const length = Math.ceil(row.frames * 1e6 / fps);
+        const gap = freeSpace(run, occupied).gaps.find(g => g.space >= length &&
+            g.start <= hit.frameUs && hit.frameUs < g.start + g.space);
+        if (!gap) continue;
+        const startUs = Math.max(gap.start, Math.min(hit.frameUs - Math.floor(length / 2),
+            gap.start + gap.space - length));
+        const clip = {runId:run.id, sourceSha256:run.sourceSha256, startUs, endUs:startUs + length};
+        if (!checkedClip({clip}, row, selected, occupied, fps)) throw Error("画面文字对应的原片时钟无法核对。");
+        row.choice = {clip, name:run.sourceName, chapter:groups[index].label, inferred:groups[index].inferred, screenText:hit};
+        occupied.push(clip);
+    }
+}
+
+export function assemblyRows(locked, selected, target, fps, complete, clues = null) {
     if (locked.some(row => row.tail || row.choice?.manual || row.keyword)) {
         throw Error("已有手选、收尾或关键词调整，请保留原方案或解锁后重新计时。");
     }
@@ -124,6 +144,7 @@ export function assemblyRows(locked, selected, target, fps, complete) {
         if (!checkedClip(row.choice, row, selected, occupied, fps)) throw Error("已匹配的原片时钟无法核对。");
         occupied.push(row.choice.clip);
     }
+    if (clues) reserveText(rows, selected, groups, fps, occupied, clues);
     place(rows, selected.map(run => freeSpace(run, occupied)), groups, fps);
     const used = [];
     for (const row of rows) {
@@ -134,14 +155,16 @@ export function assemblyRows(locked, selected, target, fps, complete) {
 }
 
 function AssemblyReview({preview, disabled, onApprove}) {
-    const {rows, song, sketch} = preview;
+    const {rows, song, sketch, clues} = preview;
     const sound = useAudition(!disabled && !!song);
     return html`<section aria-label="整片粗剪预览">
         <p>${rows.length} 镜 · ${preview.target} 秒 · 已有证据 ${rows.filter(r => r.choice.term).length} 镜，其余非语义。</p>
+        ${clues && html`<p>已核对 ${clues.reports} 份准备阶段的识字报告，采用画面文字线索 ${rows.filter(r => r.choice.screenText).length} 镜。
+            ${clues.ambiguous} 句匹配多个时点或来源，未按文字取景。未命中、跨章节或可用区间不足时仍按原规则粗排。</p>`}
         ${rows.some(row => row.choice.inferred) && html`<p class="note">一个标题未匹配文件名，按唯一剩余原片推测，可能与稿件不符。请核对下方来源。</p>`}
         <ol>${rows.map(({choice:c, tail}, i) => html`<li key=${i}>第 ${i+1} 镜${tail ? "（无旁白收尾）" : ""} · ${c.name} ·
             ${(c.clip.startUs / 1e6).toFixed(3)}–${(c.clip.endUs / 1e6).toFixed(3)} 秒 ·
-            ${c.term ? `已有证据：${c.fact}` : c.inferred ? `排除法推测《${c.chapter}》，可能不符` : c.chapter ? `文件名线索《${c.chapter}》，按时长取景` : "仅按时长取景"}</li>`)}</ol>
+            ${c.term ? `已有证据：${c.fact}` : c.screenText ? `画面文字「${c.screenText.word}」· ${(c.screenText.frameUs/1e6).toFixed(3)} 秒${c.inferred ? "（章节由排除法推测）" : ""}` : c.inferred ? `排除法推测《${c.chapter}》，可能不符` : c.chapter ? `文件名线索《${c.chapter}》，按时长取景` : "仅按时长取景"}</li>`)}</ol>
         ${song && html`<p>按稿件密度选用「${song.title}」，配乐 −12 dB，原声 −18 dB。旁白期间自动压低两者。</p>
             <button class="btn ghost" type="button" disabled=${disabled}
                 onClick=${sound.phase ? sound.stop : () => sound.listen(song, sketch)}>${sound.phase ? "停止试听" : "试听项目配乐"}</button>
@@ -156,6 +179,7 @@ export function ScriptAssembly({runs, result, disabled, onPreview, onApprove}) {
     const [ids, setIds] = useState([]);
     const [time, setTime] = useState("90");
     const [score, setScore] = useState(false);
+    const [useText, setUseText] = useState(false);
     const [preview, setPreview] = useState(null);
     useLayoutEffect(() => { setPreview(null); }, [result]);
     if (result.rows.some(row => row.tail || row.choice?.manual || row.keyword)) return null;
@@ -172,11 +196,15 @@ export function ScriptAssembly({runs, result, disabled, onPreview, onApprove}) {
                 ? [...ids,run.id] : ids.filter(id => id !== run.id))} />${run.sourceName} · ${run.sourceSha256.slice(0,10)}</label>`)}
         <label>自动粗剪总秒数 <input class="input" type="number" min="1" max="86400" step="1" value=${time}
             disabled=${disabled} onInput=${e => edit(setTime,e.currentTarget.value)} /></label>
+        <label class="check"><input type="checkbox" checked=${useText} disabled=${disabled}
+            onChange=${e => edit(setUseText,e.currentTarget.checked)} />使用已保存的画面文字线索</label>
+        ${useText && html`<p class="hint">仅查已准备且尚未分析的录像，在素材页手动识字后可用。按原片同一时钟重抽的画面文字整行匹配，
+            不代表理解动作，不会启动识别或付费分析。</p>`}
         <label class="check"><input type="checkbox" checked=${score} disabled=${disabled}
             onChange=${e => edit(setScore,e.currentTarget.checked)} />使用本机试音配乐</label>
         ${score && html`<p class="note">仅供内部试音，授权未知。确认整版后才加入本机共享曲库并用于本版，已登记则复用。</p>`}
         <button class="btn ghost" type="button" disabled=${disabled || !ids.length}
-            onClick=${() => { setPreview(null); onPreview({ids,target,score},setPreview); }}>预览自动粗剪</button>
+            onClick=${() => { setPreview(null); onPreview({ids,target,score,useText},setPreview); }}>预览自动粗剪</button>
         ${preview && html`<${AssemblyReview} preview=${preview} disabled=${disabled} onApprove=${onApprove} />`}
     </details>`;
 }

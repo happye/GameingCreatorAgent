@@ -5,8 +5,9 @@ from typing import Any
 
 from gamingcreator.application.creative_planner import plan_content_signature
 from gamingcreator.application.manual_selection import MANUAL_FPS
+from gamingcreator.ui import script_text
 
-_METHODS = {"matched", "filename", "inferred", "duration"}
+_METHODS = {"matched", "filename", "inferred", "duration", "screenText"}
 _FIELDS = {
     "schemaVersion",
     "selectionClaim",
@@ -18,7 +19,7 @@ TITLE = "按稿自动粗剪（非语义）"
 
 
 def _claim(value: object, count: int) -> dict[str, Any]:
-    if not isinstance(value, dict) or value.keys() != _FIELDS:
+    if not isinstance(value, dict) or value.keys() - {"screenText"} != _FIELDS:
         raise ValueError("整片粗剪来源字段无效。")
     methods = value["methods"]
     if (
@@ -88,10 +89,11 @@ def describe(jobs: Any, project: str, clips: list[dict[str, Any]], value: object
     if (
         tail not in (0, 1)
         or spoken != lengths[: len(spoken)]
-        or (tail and claim["methods"][-1] == "matched")
+        or (tail and claim["methods"][-1] in ("matched", "screenText"))
         or total % MANUAL_FPS
     ):
         raise ValueError("整片粗剪镜头与旁白逐句计时或定长收尾不一致。")
+    script_text.validate_history(claim, clips, narration)
     return {
         **claim,
         "verification": "registered-intervals-and-narration-clock-v1",

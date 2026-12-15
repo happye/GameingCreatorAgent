@@ -1192,7 +1192,7 @@ function AssemblyHistory({plan, fps}) {
     const origin = plan.scriptOrigin;
     if (!origin || origin.schemaVersion !== "script-first-origin-v1"
         || origin.verification !== "registered-intervals-and-narration-clock-v1") return null;
-    const labels = {matched:"按词命中", filename:"文件名线索", inferred:"排除法推测", duration:"仅按时长"};
+    const labels = {matched:"按词命中", screenText:"画面文字线索", filename:"文件名线索", inferred:"排除法推测", duration:"仅按时长"};
     const counts = Object.entries(labels).map(([method, label]) =>
         label + " " + origin.methods.filter(m => m === method).length + " 镜").join(" · ");
     return html`<details class="group">
@@ -1200,6 +1200,9 @@ function AssemblyHistory({plan, fps}) {
         <p class="hint">工作台申报：${counts}。仅记录初始方案，后续修订可能不同。</p>
         <p class="hint">服务端核对原片区间与本机旁白逐句时钟，未复算取景算法或验证画面含义。
             共 ${origin.outputFrames} 帧，含无旁白收尾 ${origin.tailFrames} 帧。${origin.methods.includes("inferred") ? "排除法推测可能不符，请回看原片。" : ""}</p>
+        ${origin.screenText && html`<p class="hint">以下是建立初版时核对的同一原片时钟文字，不是动作理解，也不代表缓存仍存在。</p>
+            ${origin.screenText.witnesses.map(hit => html`<p key=${hit.index}>第 ${hit.index + 1} 镜 · 「${hit.word}」·
+                ${(hit.frameUs / 1e6).toFixed(3)} 秒 · 采样帧 ${hit.frameSha256.slice(0,10)} · 报告 ${hit.reportSha256.slice(0,10)}</p>`)}`}
         <ol>${plan.segments.map((item,i) => html`<li key=${i}>${timecode(item.outputStartFrame / fps * 1e6)} ·
             ${labels[origin.methods[i]]} · 原片 ${item.sourceSha256.slice(0,10)} ·
             ${(item.startUs/1e6).toFixed(3)}–${(item.endUs/1e6).toFixed(3)} 秒</li>`)}</ol>

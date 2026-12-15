@@ -36,7 +36,7 @@ from gamingcreator.infrastructure.proxy_inventory import (
 )
 from gamingcreator.infrastructure.proxy_lease import proxy_lease
 from gamingcreator.infrastructure.windows_ocr import WindowsOcrEngine
-from gamingcreator.ui import package_jobs
+from gamingcreator.ui import package_jobs, script_text
 from gamingcreator.ui.analysis_jobs import AnalysisJobs
 from gamingcreator.ui.asr_words_jobs import AsrWordsJobs
 from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
@@ -2367,6 +2367,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 "/api/coverage-gap-report",
                 "/api/shot-boundaries",
                 "/api/frame-text",
+                "/api/script-text-clues",
                 "/api/inspect",
                 "/api/media",
                 "/api/evidence",
@@ -2439,6 +2440,21 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             self.repository,
                             FfmpegShotDetector(self.repository),
                             project_reference=query.get("project", ""),
+                        )
+                    ),
+                )
+            elif path == "/api/script-text-clues":
+                if set(query) != {"project", "runs", "narration", "receipt"}:
+                    raise ValueError("Expected recordings and locked narration.")
+                self._json(
+                    200,
+                    asyncio.run(
+                        script_text.clues(
+                            self.creation_jobs,
+                            query["project"],
+                            query["runs"].split(","),
+                            query["narration"],
+                            query["receipt"],
                         )
                     ),
                 )

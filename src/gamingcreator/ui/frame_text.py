@@ -3,6 +3,7 @@
 import hashlib
 import json
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -101,7 +102,20 @@ def _with_reference(report: dict[str, object], reference: str) -> dict[str, obje
     return {**report, "available": True, "project": reference}
 
 
+@dataclass(frozen=True)
+class PreparedSnapshot:
+    proof: str
+    source_sha256: str
+    duration_us: int
+    images: tuple[tuple[str, int, str], ...]
+
+
 async def prepared_media_proof(project: Path, run_id: str) -> tuple[str, str, int]:
+    snapshot = await prepared_snapshot(project, run_id)
+    return snapshot.proof, snapshot.source_sha256, snapshot.duration_us
+
+
+async def prepared_snapshot(project: Path, run_id: str) -> PreparedSnapshot:
     """Prove a prepared-only source without promoting its analysis state."""
     unavailable = AppError(
         "frame_text.preparation_changed",
@@ -151,7 +165,9 @@ async def prepared_media_proof(project: Path, run_id: str) -> tuple[str, str, in
                 image_keys,
             ]
         )
-        return proof, bundle.asset.sha256, bundle.asset.duration_us
+        return PreparedSnapshot(
+            proof, bundle.asset.sha256, bundle.asset.duration_us, tuple(image_keys)
+        )
     finally:
         await store.close()
 
