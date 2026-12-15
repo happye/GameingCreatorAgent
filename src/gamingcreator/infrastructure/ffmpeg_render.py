@@ -20,7 +20,7 @@ from gamingcreator.domain.creation_presentation import (
     safe_area_crop_filter,
 )
 from gamingcreator.domain.creation_subtitles import SubtitleCue, quantize_srt, serialize_srt
-from gamingcreator.infrastructure.crossfade_render import compose_transitions
+from gamingcreator.infrastructure.crossfade_render import compose_transitions, try_reclaim_join
 from gamingcreator.infrastructure.ffmpeg_filters import filter_path, paired_ducking_inputs
 from gamingcreator.infrastructure.ffmpeg_media import hash_source
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
@@ -780,7 +780,7 @@ class FfmpegCreationRenderer:
                             for clip in plan.clips
                         ],
                     }
-                # Remove only our deterministic temporary files, after validation, before completion.
+                # Remove the retained temporary files after validation, before completion.
                 for part in [*parts, *joined_parts]:
                     part.unlink()
                 manifest.unlink()
@@ -798,14 +798,14 @@ class FfmpegCreationRenderer:
                 return {"output": str(target), "video": str(final), **result}
             finally:
                 for part in joined_parts:
-                    part.unlink(missing_ok=True)
+                    try_reclaim_join(part)
         finally:
             # Every name is generated in this exclusive output directory, including
             # a part whose process failed before it could be appended to parts.
             for index in range(len(plan.clips)):
                 (target / f"part-{index:06d}.nut").unlink(missing_ok=True)
                 if index:
-                    (target / f"join-{index:06d}.nut").unlink(missing_ok=True)
+                    try_reclaim_join(target / f"join-{index:06d}.nut")
             (target / "parts.txt").unlink(missing_ok=True)
             (target / "render.partial.mp4").unlink(missing_ok=True)
             ass_path.unlink(missing_ok=True)

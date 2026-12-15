@@ -987,6 +987,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 转场链完成下一次合成后回收上一个中间文件。8 镜 246 帧夹具采样峰值约降 49%，各帧时钟和成片、PCM、字幕摘要未变；不代表纯直切提速，见 docs/exec-plans/studio-feature-connection.md#rolling-join",
                 "2026-12-15: 方案或修订版导出时，原工作台可显示实际已处理镜头数、最终合成与编码、核验阶段；进度不作完成凭据。见 docs/exec-plans/studio-feature-connection.md#render-stage",
                 "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
                 "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
