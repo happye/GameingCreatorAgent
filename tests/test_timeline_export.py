@@ -261,6 +261,23 @@ def test_mix_bundle_binds_saved_automation_and_burn_input(
             }
             assert automation["sourceEnvelope"]["points"] == edit["audioMix"]["sourceEnvelope"]
             assert automation["staticGainsDb"]["source"] == -5.25
+            assert automation["nativeAutomationExported"] is True
+            assert automation["nativeSourceEnvelope"] == {
+                "file": "timeline.fcpxml",
+                "target": "dry-source",
+                "includesStaticGain": True,
+                "importVerified": False,
+            }
+            dry = ElementTree.fromstring(archive.read("timeline.fcpxml"))
+            keys = dry.findall(".//spine/asset-clip/adjust-volume/param/keyframeAnimation/keyframe")
+            assert [key.get("value") for key in keys][:4] == [
+                "-11.25dB",
+                "-11.25dB",
+                "-5.5dB",
+                "-5.5dB",
+            ]
+            reference = ElementTree.fromstring(archive.read("timeline-mix.fcpxml"))
+            assert not reference.findall(".//adjust-volume")
             assert automation["referenceMix"] == {
                 "file": "mix-reference.wav",
                 "doNotReapply": True,

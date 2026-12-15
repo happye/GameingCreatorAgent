@@ -1142,8 +1142,9 @@ window.PROGRESS_DATA = {
    "impl": "partial",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "Native editor automation, ducking and caption styling (portable settings and independent ASS are not native effects); Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+   "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
    "evidence": [
+    "2026-12-15 · 原速直切等可核对条件下，分轨 FCPXML 按各镜本地时间写入原声音量曲线，混音包注明范围；八组下载与包核对，未验实际导入。docs/exec-plans/studio-feature-connection.md#fcpxml-envelope",
     "2026-12-15: Premiere XML 写入原声、旁白和配乐各段静态线性音量，兼容短尾循环，参考混音不重复调音。未验 Premiere 导入。docs/exec-plans/studio-feature-connection.md#premiere-levels",
     "2026-12-14: Mix handoff now carries exact output-frame source envelope offsets and identified sidechain recipes in a versioned companion, linked to the verified WAV. No synthetic ducking intervals or native automation claims. See docs/exec-plans/studio-feature-connection.md#timeline-mix-automation",
     "2026-12-14: New burns archive the exact subtitle-only ASS consumed by FFmpeg. The matching reference-mix ZIP checks and delivers those bytes with the original canvas and cue count. No reconstruction from SRT, no bundled fonts or claim of native NLE styling. See docs/exec-plans/studio-feature-connection.md#timeline-ass",
@@ -1162,9 +1163,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "分轨静态音量和原声变速；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。",
-   "todo": "动态音量和样式在剪辑器里的原生可编辑性、Premiere 音量、第三方实导重链及往返待验。",
-   "updated": "2026-12-14",
+   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。",
+   "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"
@@ -1843,15 +1844,16 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "当前限同一浏览器站点、一万字、100 镜。更长稿件需拆分；真实创作质量和配音听感待人评。现有按镜头导稿归 P025。",
    "evidence": [
+    "2026-12-15 · 同站同作品另一标签修改草稿时，锁定、恢复与保存前复核；已发任务保留，停止下一步且不清新版。docs/exec-plans/studio-feature-connection.md#script-draft-fences",
     "2026-12-15: 同一作品已保存版本的本机旁白可按原稿复用，预览、恢复和建版前复核归属、回执、音色、逐句采样。实际工作台保存 39+36 帧独立首版，不重合成。见 docs/exec-plans/studio-feature-connection.md#reuse-narration",
     "2026-12-15: 按稿找画面区分工作台缺 Windows SAPI、无可用免费音色、素材无分析结果。四段原片重试与重开保留正文，无提交。docs/exec-plans/studio-feature-connection.md#script-preflight",
     "2026-12-14: Reopened 100 shots across a service restart; verified two-work isolation, failed-frame gaps without substitution and a 45-frame two-shot export with two SRT cues. See docs/exec-plans/studio-feature-connection.md#script-recovery",
     "2026-12-13: Studio P054 matched a two-line script to two recordings using one measured local voice. Verified preview, missing shots, re-selection, named work, lost revision response and a 104-frame MP4. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Unanalysed recordings can fill every measured slot manually. Verified exact start, duration, overlap refusal, no analysis request and a two-source export of 111 frames from prepared-only footage."
    ],
-   "done": "按实测录音逐句找片，手选或重找后可跨会话恢复。具名作品独立；重开核对 100 镜无误，坏帧只留本段待补",
-   "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。真实语义与配音听感待人评",
-   "updated": "2026-12-14",
+   "done": "按实测录音逐句找片，手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。",
+   "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。真实语义与配音听感待人评。",
+   "updated": "2026-12-15",
    "sprints": []
   },
   {
@@ -3078,10 +3080,10 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 单段更正、拒绝过期提交与评分报告重核已测，独立人评 0/8；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P028 修复压低丢尾音，P029 已验混合词句，准确率与 P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 唯一窗口等时换镜，多组试剪可按成片镜号保留旁白缩时，手选须全分析。P033 含 Premiere XML 分轨音量、压低设置及原烧录 ASS。",
+  "按 B 至 G 推进。B 组 P015 单段更正、拒绝过期提交与评分报告重核已测，独立人评 0/8；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P028 修复压低丢尾音，P029 已验混合词句，准确率与 P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 唯一窗口等时换镜，多组试剪可按成片镜号保留旁白缩时，手选须全分析。P033 另含直切 FCPXML 原声关键帧，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
-  "其他批次保留既有成果。P050 用量坏账不覆盖。P052 批次可重开，已验按精确金额确认，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复，复用同作品原录音，提示缺音色与分析。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
+  "其他批次保留既有成果。P050 用量坏账不覆盖。P052 批次可重开，已验按精确金额确认，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复，复用同作品原录音，遇跨页冲突止步。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
   {

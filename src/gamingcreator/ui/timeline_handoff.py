@@ -25,10 +25,12 @@ from gamingcreator.application.timeline_export import (
     ExportReferenceMix,
     MusicTimelineError,
     captions_from_cues,
+    fcpxml_source_curve,
     to_fcpxml,
     to_otio,
     to_xmeml,
 )
+from gamingcreator.domain.creation_audio import GainPoint
 from gamingcreator.domain.creation_subtitles import serialize_srt
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
@@ -84,6 +86,19 @@ def _saved_music(jobs: CreationJobs, chain: Chain, include_music: bool) -> Expor
     return ExportMusic(str(track.path), track.title, length, sample_rate, channels, depth)
 
 
+def _dry_source_envelope(chain: Chain) -> tuple[GainPoint, ...]:
+    mix = chain.audio_mix
+    if (
+        not mix.source_envelope
+        or mix.ducking != "off"
+        or (chain.narration is not None and chain.narration.ducking != "off")
+        or chain.edl["fpsNumerator"] != chain.plan.fps
+        or sum(row["outputFrames"] for row in chain.edl["segments"]) != chain.plan.frames
+    ):
+        return ()
+    return mix.source_envelope
+
+
 def _documents(
     jobs: CreationJobs,
     chain: Chain,
@@ -134,6 +149,7 @@ def _documents(
             layers=layers,
             reference_mix=reference_mix,
             gains=gains,
+            source_envelope=_dry_source_envelope(chain) if reference_mix is None else (),
         ).encode("utf-8")
     if "otio" in formats:
         documents["otio"] = to_otio(
@@ -326,6 +342,14 @@ def _automation_document(
     )
     if record is None:
         return b""
+    if fcpxml_source_curve(chain.edl, _dry_source_envelope(chain), chain.audio_mix.source_gain_db):
+        record["nativeAutomationExported"] = True
+        record["nativeSourceEnvelope"] = {
+            "file": "timeline.fcpxml",
+            "target": "dry-source",
+            "includesStaticGain": True,
+            "importVerified": False,
+        }
     return (json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode(
         "utf-8"
     )

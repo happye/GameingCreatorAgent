@@ -1159,6 +1159,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15 · 原速直切等可核对条件下，分轨 FCPXML 按各镜本地时间写入原声音量曲线，混音包注明范围；八组下载与包核对，未验实际导入。docs/exec-plans/studio-feature-connection.md#fcpxml-envelope",
                 "2026-12-15: Premiere XML 写入原声、旁白和配乐各段静态线性音量，兼容短尾循环，参考混音不重复调音。未验 Premiere 导入。docs/exec-plans/studio-feature-connection.md#premiere-levels",
                 "2026-12-14: Mix handoff now carries exact output-frame source envelope offsets and identified sidechain recipes in a versioned companion, linked to the verified WAV. No synthetic ducking intervals or native automation claims. See docs/exec-plans/studio-feature-connection.md#timeline-mix-automation",
                 "2026-12-14: New burns archive the exact subtitle-only ASS consumed by FFmpeg. The matching reference-mix ZIP checks and delivers those bytes with the original canvas and cue count. No reconstruction from SRT, no bundled fonts or claim of native NLE styling. See docs/exec-plans/studio-feature-connection.md#timeline-ass",
@@ -1180,7 +1181,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Native editor automation, ducking and caption styling (portable settings and independent ASS are not native effects); Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+            "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
             "batches": [
                 "5"
             ]
@@ -1632,6 +1633,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15 · 同站同作品另一标签修改草稿时，锁定、恢复与保存前复核；已发任务保留，停止下一步且不清新版。docs/exec-plans/studio-feature-connection.md#script-draft-fences",
                 "2026-12-15: 同一作品已保存版本的本机旁白可按原稿复用，预览、恢复和建版前复核归属、回执、音色、逐句采样。实际工作台保存 39+36 帧独立首版，不重合成。见 docs/exec-plans/studio-feature-connection.md#reuse-narration",
                 "2026-12-15: 按稿找画面区分工作台缺 Windows SAPI、无可用免费音色、素材无分析结果。四段原片重试与重开保留正文，无提交。docs/exec-plans/studio-feature-connection.md#script-preflight",
                 "2026-12-14: Reopened 100 shots across a service restart; verified two-work isolation, failed-frame gaps without substitution and a 45-frame two-shot export with two SRT cues. See docs/exec-plans/studio-feature-connection.md#script-recovery",

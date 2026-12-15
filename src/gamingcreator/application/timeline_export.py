@@ -23,7 +23,12 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
-from gamingcreator.domain.creation_audio import checked_gain_db
+from gamingcreator.domain.creation_audio import (
+    ENVELOPE_POINTS,
+    GainPoint,
+    checked_gain_db,
+    envelope_db,
+)
 from gamingcreator.domain.creation_subtitles import SubtitleCue
 
 
@@ -292,6 +297,71 @@ def _fcpxml_dry_audio(
     return assets, anchors
 
 
+def fcpxml_source_curve(
+    edl: dict[str, Any], points: tuple[GainPoint, ...], gain_db: float
+) -> tuple[GainPoint, ...]:
+    """Export all of a dry original-sound curve or none; never guess a retime or a cut."""
+    if not points:
+        return ()
+    fps = edl.get("fpsNumerator")
+    if (
+        type(fps) is not int
+        or fps <= 0
+        or type(edl.get("fpsDenominator")) is not int
+        or edl["fpsDenominator"] != 1
+        or len(points) > ENVELOPE_POINTS
+        or any(a.frame >= b.frame for a, b in zip(points, points[1:], strict=False))
+        or any(gain_db + point.gain_db < -60 for point in points)
+    ):
+        return ()
+    offset = 0
+    for row in _rows(edl):
+        start, end = row["startUs"], row["endUs"]
+        speed = row.get("speed", {"numerator": 1, "denominator": 1})
+        transition = row.get("transitionIn", {"type": "cut", "frames": 0})
+        if (
+            type(row.get("outputStartFrame")) is not int
+            or row["outputStartFrame"] != offset
+            or row["outputFrames"] <= 0
+            or not 0 <= start < end <= row["sourceDurationUs"]
+            or start * fps % 1_000_000
+            or (end - start) * fps // 1_000_000 != row["outputFrames"]
+            or speed != {"numerator": 1, "denominator": 1}
+            or any(type(value) is not int for value in speed.values())
+            or transition != {"type": "cut", "frames": 0}
+            or type(transition["frames"]) is not int
+        ):
+            return ()
+        offset += row["outputFrames"]
+    return points if points[-1].frame < offset else ()
+
+
+def _fcpxml_source_volume(
+    item: dict[str, Any], frame: Fraction, gain_db: float, points: tuple[GainPoint, ...]
+) -> str:
+    if not points:
+        return _fcpxml_volume(gain_db)
+    first = item["offset"]
+    end = first + item["frames"]
+    # Both sides of a cut need the same boundary value, each on its own local clock.
+    exact = {p.frame: p.gain_db for p in points}
+    times = [first, *(t for t in exact if first < t < end), end]
+    keys = []
+    for position in times:
+        time = item["sourceStart"] + (position - first) * frame
+        offset = exact[position] if position in exact else envelope_db(points, position)
+        value = Decimal(str(gain_db)) + Decimal(str(offset))
+        db = format(value.normalize(), "f") if value else "0"
+        keys.append(
+            f'<keyframe time="{_seconds(time)}" value="{db}dB" interp="linear" curve="linear"/>'
+        )
+    return (
+        '<adjust-volume><param name="amount"><keyframeAnimation>'
+        + "".join(keys)
+        + "</keyframeAnimation></param></adjust-volume>"
+    )
+
+
 def _fcpxml_video_clip(
     item: dict[str, Any],
     asset: str,
@@ -300,6 +370,7 @@ def _fcpxml_video_clip(
     anchors: list[str],
     video_only: bool = False,
     gain_db: float = 0,
+    source_envelope: tuple[GainPoint, ...] = (),
 ) -> str:
     row = item["row"]
     duration = item["frames"] * frame
@@ -324,8 +395,10 @@ def _fcpxml_video_clip(
             "              </timeMap>"
         )
     # An intrinsic volume adjustment follows timing and precedes anchored clips.
-    if audio and gain_db:
-        inner.append("              " + _fcpxml_volume(gain_db))
+    if audio and (gain_db or source_envelope):
+        inner.append(
+            "              " + _fcpxml_source_volume(item, frame, gain_db, source_envelope)
+        )
     if not wrapped:
         inner.extend(anchors)
     if audio:
@@ -358,8 +431,10 @@ def to_fcpxml(
     layers: Sequence[ExportLayer] = (),
     reference_mix: ExportReferenceMix | None = None,
     gains: ExportGains = _UNITY,
+    source_envelope: tuple[GainPoint, ...] = (),
 ) -> str:
     placed = layout(edl)
+    source_curve = fcpxml_source_curve(edl, source_envelope, gains.source_db)
     fps = int(edl["fpsNumerator"])
     frame = Fraction(1, fps)
     sources = list(dict.fromkeys(item["row"]["sourcePath"] for item in placed))
@@ -403,6 +478,7 @@ def to_fcpxml(
                 anchors.get(item["offset"], []),
                 video_only=reference_mix is not None,
                 gain_db=gains.source_db,
+                source_envelope=source_curve,
             )
         )
     total = total_frames * frame

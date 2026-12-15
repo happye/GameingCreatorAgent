@@ -23,6 +23,7 @@ from gamingcreator.application.timeline_export import (
     to_otio,
     to_xmeml,
 )
+from gamingcreator.domain.creation_audio import GainPoint, envelope_db
 from gamingcreator.domain.creation_subtitles import SubtitleCue
 
 CAPTIONS = (
@@ -474,3 +475,102 @@ def test_track_gain_reuses_original_mixer_limits(value) -> None:
     for field in ("source_db", "narration_db", "music_db"):
         with pytest.raises(ValueError):
             ExportGains(**{field: value})
+
+
+def _cuts(fps: int) -> dict:
+    clips = [segment(start, 90) for start in (8_500_000, 1_500_000)]
+    for i, row in enumerate(clips):
+        row.update(outputStartFrame=3 * fps * i, outputFrames=3 * fps)
+    return {"fpsNumerator": fps, "fpsDenominator": 1, "segments": clips}
+
+
+@pytest.mark.parametrize("fps", [24, 30, 60])
+@pytest.mark.parametrize("at_cut", [True, False])
+def test_fcpxml_source_curve_is_clip_local_and_adds_static_gain_once(
+    fps: int, at_cut: bool
+) -> None:
+    edl = _cuts(fps)
+    points = [GainPoint(5, -13.1), GainPoint(4 * fps, -0.2)]
+    if at_cut:
+        points.insert(1, GainPoint(3 * fps, -3.5))
+    root = ElementTree.fromstring(
+        to_fcpxml(
+            edl,
+            "音量",
+            include_audio_track=True,
+            source_envelope=tuple(points),
+            gains=ExportGains(-3.25, -5, -12),
+            music=ExportMusic("music.wav", "Tune", Fraction(2), 48000, 2),
+            narration=ExportNarration("voice.wav", 21, 22050, 1, 2, 22050),
+        )
+    )
+    clips = root.findall(".//spine/asset-clip")
+    assert len(clips) == 2
+    for index, clip in enumerate(clips):
+        (volume,) = clip.findall("./adjust-volume")
+        assert volume.get("amount") is None
+        assert list(clip)[0] is volume
+        (param,) = volume.findall("./param")
+        assert param.attrib == {"name": "amount"}
+        keys = param.findall("./keyframeAnimation/keyframe")
+        start = Fraction((clip.get("start") or "").removesuffix("s"))
+        times = [Fraction(k.attrib["time"].removesuffix("s")) for k in keys]
+        assert times == [start, start + (Fraction(5, fps) if index == 0 else 1), start + 3]
+        for key, time in zip(keys, times, strict=True):
+            assert key.get("curve") == key.get("interp") == "linear"
+            output = (time - start) * fps + index * 3 * fps
+            expected = -3.25 + envelope_db(tuple(points), float(output))
+            assert float(key.attrib["value"].removesuffix("dB")) == pytest.approx(expected)
+    assert len(root.findall(".//keyframeAnimation")) == 2
+    assert [
+        node.get("amount") for node in root.findall(".//asset-clip/asset-clip/adjust-volume")
+    ].count("-12dB") == 3
+    assert root.find(".//asset-clip[@ref='dry-dialogue']/adjust-volume").get("amount") == "-5dB"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"outputStartFrame": 91},
+        {"speed": {"numerator": 2, "denominator": 1}},
+        {"transitionIn": {"type": "crossfade", "frames": 2}},
+        {"endUs": 4_499_999},
+        {"sourceDurationUs": 4_000_000},
+        {"startUs": 1_500_001, "endUs": 4_500_001},
+    ],
+)
+def test_fcpxml_uncertain_clock_keeps_only_original_static_gain(change: dict) -> None:
+    edl = _cuts(30)
+    edl["segments"][1].update(change)
+    kwargs = dict(include_audio_track=True, gains=ExportGains(-2))
+    assert to_fcpxml(edl, "x", source_envelope=(GainPoint(30, -2),), **kwargs) == to_fcpxml(
+        edl, "x", **kwargs
+    )
+
+
+def test_fcpxml_source_curve_excludes_wav_video_only_and_unsupported_points() -> None:
+    edl = _cuts(30)
+    gain = ExportGains(-2)
+    point = (GainPoint(30, -58),)
+    assert "adjust-volume" not in to_fcpxml(edl, "x", source_envelope=point, gains=gain)
+    assert "adjust-volume" not in to_fcpxml(
+        edl,
+        "x",
+        include_audio_track=True,
+        reference_mix=ExportReferenceMix(180 * 1600),
+        source_envelope=point,
+        gains=gain,
+    )
+    xml = to_fcpxml(edl, "x", include_audio_track=True, gains=gain, source_envelope=point)
+    assert xml.count('value="-60dB"') == 5
+    expected = to_fcpxml(edl, "x", include_audio_track=True, gains=gain)
+    for points in [
+        (GainPoint(180, -3),),
+        (GainPoint(3, -59),),
+        point * 2,
+        tuple(GainPoint(i, -1) for i in range(65)),
+    ]:
+        assert (
+            to_fcpxml(edl, "x", include_audio_track=True, gains=gain, source_envelope=points)
+            == expected
+        )
