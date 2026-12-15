@@ -122,6 +122,10 @@ def test_saved_summaries_preserve_null_failure_order_and_links(
                 item.locator("summary").click()
             assert "原报告可用率：70%" in score.inner_text()
             assert "原报告可用率：尚未验证" in score.inner_text()
+            assert "独立测试资格未知" in score.inner_text()
+            assert "空槽：未知；重复：未知；未判：未知；越界：未知" in score.inner_text()
+            assert "原检索耗时：未记录；计分耗时：未记录" in score.inner_text()
+            assert "本题 7/10" not in score.inner_text()
             assert "返回槽位：返回数量未知；查询失败" in score.inner_text()
             assert score.locator("script").count() == 0
             assert (
@@ -291,6 +295,68 @@ def test_real_http_badge_requires_current_hash_checked_score(tmp_path):
             assert "本报告质量状态：通过" not in page.locator("#steps").inner_text()
             assert page.locator("#history a[download='benchmark-fixed-report.json']").count() == 1
             assert path.read_bytes() == original
+        finally:
+            browser.close()
+            manager.close()
+
+
+def test_fixed_evidence_from_saved_scorer_through_http(tmp_path):
+    """Synthetic judgments reach /acceptance via the real fixed scorer, files and HTTP."""
+    from test_benchmark_fixed_scoring import score, scoring_fixture
+
+    from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
+
+    pw = pytest.importorskip("playwright.sync_api")
+    manager = BenchmarkWorkflows(tmp_path)
+
+    def fixture(key, *args, **kwargs):
+        path = tmp_path / key
+        path.mkdir()
+        return scoring_fixture(path, *args, **kwargs)
+
+    cases = [
+        (score(fixture("duplicate", 7), duplicate_human=True), "距本题 7/10 还差 1 个"),
+        (score(fixture("pass", 7)), "已达到本题 7/10"),
+        (score(fixture("partial"), leave_last=True), "不计算漏检或差额"),
+        (score(fixture("sparse", 3, kind="sparse"), useful=3), "少例不套用"),
+        (score(fixture("negative", 0, kind="negative")), "负例是否返回候选：否"),
+        (score(fixture("failed", 0, failed=True)), "槽位与漏检未知"),
+    ]
+    ids = []
+    for payload, label in cases:
+        identifier = manager.create({"name": "合成：" + label})["id"]
+        _saved_score(manager, identifier, payload)
+        ids.append(identifier)
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 900})
+            posts = []
+            page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+            page.goto(base + "/acceptance#" + ids[0])
+            for index, (payload, label) in enumerate(cases):
+                if index:
+                    page.locator("#workflow-select").select_option(ids[index])
+                panel = page.locator("[data-step=score] .result-summary")
+                pw.expect(panel).to_contain_text(label)
+                panel.locator("summary").click()
+                body = panel.inner_text()
+                assert "已标记独立测试集" in body
+                assert "整份报告人工选片耗时：未记录" in body
+                assert "原检索耗时：12.75 毫秒" in body
+                if index == 0:
+                    q = payload["queries"][0]
+                    assert "空槽：3；重复：1；未判：0；越界：0" in body
+                    assert "独立可用事件：6/10" in body
+                    assert "漏检参考事件：4 个 · human-1、human-7、human-8、human-9" in body
+                    assert f"起点：{q['timecodeErrors']['startMedianUs']:g} 微秒" in body
+                    assert label in body
+                if index > 1:
+                    assert "本题 7/10" not in body
+                if index == 5:
+                    assert "空槽：" not in body and "负例是否" not in body
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert posts == []
         finally:
             browser.close()
             manager.close()

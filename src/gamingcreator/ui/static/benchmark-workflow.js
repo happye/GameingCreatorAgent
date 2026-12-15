@@ -33,6 +33,44 @@
         const quality=gate===true?"本报告检索质量达到门槛":gate===false?"本报告未达到质量门槛":"检索质量尚未验证";
         byId("overall").textContent=(current.busy?"有一步正在执行。":"可以继续以下步骤。")+" · "+quality+" · 验收就绪只是资格汇总，不等于已验收或 F006 通过。";
     }
+    const milliseconds=value=>Number.isFinite(value) && value>=0 ? value+" 毫秒" : "未记录";
+    function showFixedEvidence(item,query) {
+        item.append(text("p",`原报告可用率：${rates(query.usefulRateAt10)}`),
+            text("p",`原检索耗时：${milliseconds(query.elapsedMs)}；计分耗时：${milliseconds(query.scoringElapsedMs)}`));
+        if(query.status==="failed") {
+            item.append(text("p","原查询失败，槽位与漏检未知，不能当作未返回结果。","state"));
+            return;
+        }
+        const valid=value=>Number.isInteger(value) && value>=0 && value<=10;
+        const count=value=>valid(value)?value:"未知";
+        const errors=query.timecodeErrors || {};
+        item.append(text("p",`空槽：${count(query.missingSlots)}；重复：${count(query.duplicateSlots)}；未判：${count(query.unjudgedSlots)}；越界：${count(errors.outOfBoundsSlots)}`));
+        const us=value=>Number.isFinite(value) && value>=0 ? value+" 微秒" : "未知";
+        item.append(text("p",`时间码绝对误差（中位数 / P90）· 起点：${us(errors.startMedianUs)} / ${us(errors.startP90Us)}；终点：${us(errors.endMedianUs)} / ${us(errors.endP90Us)}`));
+        if(query.status!=="scored") {
+            item.append(text("p","人工判断未完成，不计算漏检或差额。","state"));
+            return;
+        }
+        if(query.kind==="negative") {
+            const returned=query.negativeReturnedAny;
+            item.append(text("p","负例是否返回候选："+(returned===true?"是":returned===false?"否":"未知")+"；不套用主查询门槛。"));
+            return;
+        }
+        const useful=query.usefulIndependentEvents;
+        const known=valid(useful) && valid(query.returnedTop10) && useful<=query.returnedTop10
+            && query.usefulRateAt10===useful/10;
+        const target=known && query.mainMetricPassed===(useful>=7)
+            ? (useful>=7?"已达到本题 7/10":"距本题 7/10 还差 "+(7-useful)+" 个") : "本题差额未知";
+        item.append(text("p","独立可用事件："+(known?useful+"/10":"未知")+"；"+
+            (query.kind==="main"?target:"少例不套用主查询门槛。")));
+        const missing=query.missingHumanEventIds;
+        if(!Array.isArray(missing) || !missing.every(id=>typeof id==="string" && id.length)) {
+            item.append(text("p","漏检参考事件：未知"));
+        } else {
+            item.append(text("p",`漏检参考事件：${missing.length} 个`+(missing.length?" · "+missing.join("、"):"")));
+        }
+    }
+    const rates=value=>value===null?"尚未验证":`${Number((value * 100).toFixed(2))}%`;
     async function showResult(card,row) {
         const workflow=current.id, attempt=row.attemptId;
         const fixed=row.action==="score", name=fixed?"benchmark-fixed-report.json":"benchmark-report.json";
@@ -40,7 +78,6 @@
         holder.style.overflowWrap="anywhere";card.append(holder);
         const active=()=>current?.id===workflow && holder.isConnected
             && current.attempts.some(item=>item.attemptId===attempt && item.files?.[name]===sha);
-        const rates=value=>value===null?"尚未验证":`${Number((value * 100).toFixed(2))}%`;
         try {
             if(!sha) throw new Error("报告未登记");
             const report=await request(fileUrl(row,name));
@@ -63,13 +100,17 @@
             if(fixed) {
                 showOverall(report.qualityGate);
                 const labels={passed:"通过",failed:"未通过",unverified:"未验证"};
-                holder.append(text("p",`本报告质量状态：${labels[report.qualityStatus]}`),
+                const independent=report.humanLabels?.independentTestSet;
+                holder.append(text("p",independent===true?"已标记独立测试集":independent===false?"不具备独立测试资格":"独立测试资格未知","state"),
+                    text("p",`本报告质量状态：${labels[report.qualityStatus]}`),
+                    text("p","固定十位，空槽和重复不补位。漏检按事前参考事件统计，不等于空槽数。","state"),
+                    text("p","整份报告人工选片耗时："+milliseconds(report.humanSelectionTimeMs)),
                     text("p",`主查询平均可用率：${rates(report.mainMacroUsefulRateAt10)}；最低可用率：${rates(report.mainMinimumUsefulRateAt10)}`));
             } else holder.append(text("p","下一步：打开第7步候选评审页，回看原片并填写人工判断。返回槽位只表示检索结果数量。"));
             for(const query of report.queries) {
                 const item=document.createElement("details");item.append(text("summary",`${query.queryId} · ${query.text} · ${kinds[query.kind]}`),
                     text("p",`返回槽位：${query.returnedTop10===null?"返回数量未知":query.returnedTop10+"/10"}；${statuses[query.status]}`));
-                if(fixed) item.append(text("p",`原报告可用率：${rates(query.usefulRateAt10)}`));
+                if(fixed) showFixedEvidence(item,query);
                 holder.append(item);
             }
         } catch {
