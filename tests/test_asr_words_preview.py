@@ -63,16 +63,21 @@ def _payload(jobs, root, **extra):
     return payload, editor
 
 
-def test_preview_toggle_off_stays_on_segments_and_skips_loader(revisions, monkeypatch):
+@pytest.mark.parametrize("mode, enabled", [("burn", False), ("sidecar", False), ("sidecar", True)])
+def test_segment_preview_skips_loader(revisions, monkeypatch, mode, enabled):
     jobs, root, _ = revisions
     payload, _ = _payload(
-        jobs, root, wordHighlights=False, asrWords={"runId": "run-1", "resultHash": "a" * 64}
+        jobs,
+        root,
+        subtitleMode=mode,
+        wordHighlights=enabled,
+        asrWords={"runId": "run-1", "resultHash": "a" * 64},
     )
     calls = []
 
-    async def forbidden(project, run_id, result_hash):
+    async def forbidden(project, run_id, result_hash, *, strict=False):
         calls.append((run_id, result_hash))
-        raise AssertionError("关闭开关时不得去读词级结果")
+        raise AssertionError("段级预览不得去读词级结果")
 
     monkeypatch.setattr("gamingcreator.infrastructure.asr_words.load_trusted_asr_words", forbidden)
     before = {str(path): path.read_bytes() for path in jobs.repository.rglob("*") if path.is_file()}
@@ -91,7 +96,7 @@ def test_preview_toggle_on_maps_trusted_words_and_keeps_handwritten(revisions, m
     from gamingcreator.ui.revision_jobs import load_chain, prepare_revision
 
     jobs, root, _ = revisions
-    payload, editor = _payload(jobs, root)
+    payload, editor = _payload(jobs, root, subtitleMode="burn")
     payload["wordHighlights"] = True
     run_id = editor["clips"][1]["runId"]
     payload["asrWords"] = {"runId": run_id, "resultHash": "b" * 64}
@@ -130,7 +135,7 @@ def test_preview_toggle_on_maps_trusted_words_and_keeps_handwritten(revisions, m
     first_id = editor["clips"][0]["clipId"]
     assert all(cue["text"] != "词一" or cue.get("clipId") != first_id for cue in result["cues"])
     word_cues = [cue for cue in result["cues"] if cue["text"] in {"词一", "词二"}]
-    # sidecar 模式按毫秒量化到微秒，时间必须落在第二段输出时钟上，而不是源微秒原值。
+    # 烧入模式按厘秒量化；时间必须落在第二段输出时钟上，而不是源微秒原值。
     second_start = word_cues[0]["startUs"]
     assert word_cues[0]["endUs"] > word_cues[0]["startUs"]
     assert word_cues[1]["startUs"] == word_cues[0]["endUs"]
@@ -145,10 +150,15 @@ def test_preview_toggle_on_maps_trusted_words_and_keeps_handwritten(revisions, m
     assert after == before
 
 
-def test_preview_missing_or_invalid_binding_stays_on_segments(revisions, monkeypatch):
+@pytest.mark.parametrize("mode", ["burn", "sidecar"])
+def test_preview_missing_or_invalid_binding_stays_on_segments(revisions, monkeypatch, mode):
     jobs, root, _ = revisions
     payload, _ = _payload(
-        jobs, root, wordHighlights=True, asrWords={"runId": "run-1", "resultHash": "c" * 64}
+        jobs,
+        root,
+        subtitleMode=mode,
+        wordHighlights=True,
+        asrWords={"runId": "run-1", "resultHash": "c" * 64},
     )
 
     async def missing(project, run_id, result_hash, *, strict=False):
@@ -229,7 +239,15 @@ def test_replacement_override_stays_reserved_with_trusted_words(
     monkeypatch.setattr("gamingcreator.infrastructure.asr_words.load_trusted_asr_words", load)
     before = {str(p): p.read_bytes() for p in jobs.repository.rglob("*") if p.is_file()}
     automatic = preview(jobs, {**payload, "subtitleOverrides": []})
-    assert any(cue["clipId"] == target and cue["text"] == "自动词0" for cue in automatic["cues"])
+    burn = mode == "burn"
+    assert (
+        any(cue["clipId"] == target and cue["text"] == "自动词0" for cue in automatic["cues"])
+        is burn
+    )
+    if not burn:
+        assert automatic == preview(
+            jobs, {**payload, "subtitleOverrides": [], "wordHighlights": False}
+        )
     result = preview(jobs, payload)
     assert result["wordHighlights"] is False
     assert [cue["text"] for cue in result["cues"] if cue.get("clipId") == target] == (
@@ -238,14 +256,15 @@ def test_replacement_override_stays_reserved_with_trusted_words(
     assert not any(cue["text"].startswith("自动词") for cue in result["cues"])
     original = revised["segments"][1]["runId"]
     other = preview(jobs, {**payload, "asrWords": {"runId": original, "resultHash": "c" * 64}})
-    assert other["wordHighlights"] is True
-    assert any(cue["text"].startswith("自动词") for cue in other["cues"])
+    assert other["wordHighlights"] is burn
+    assert any(cue["text"].startswith("自动词") for cue in other["cues"]) is burn
     assert all(cue.get("clipId") != target or cue["text"] == text for cue in other["cues"])
     project = jobs.project(payload["projectId"])
-    assert calls == [(project, "B", "b" * 64)] * 2 + [(project, original, "c" * 64)]
+    expected = [(project, "B", "b" * 64)] * 2 + [(project, original, "c" * 64)] if burn else []
+    assert calls == expected
     with pytest.raises(ValueError, match="identity is unknown"):
         preview(jobs, {**payload, "subtitleOverrides": [{"clipId": "unknown", "text": text}]})
     with pytest.raises(ValueError, match="manifest changed"):
         preview(jobs, {**payload, "candidateManifestSha256": "f" * 64})
-    assert len(calls) == 3
+    assert calls == expected
     assert before == {str(p): p.read_bytes() for p in jobs.repository.rglob("*") if p.is_file()}

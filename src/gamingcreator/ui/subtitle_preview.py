@@ -136,7 +136,9 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
     words = None
     sidecar_available = False
     per_clip = None
-    if mode != "none" and word_on and asr_words is not None:
+    # Word timing is a burn effect only. Even older clients may send a valid
+    # binding with SRT, but that export uses the saved segment track.
+    if mode == "burn" and word_on and asr_words is not None:
         import asyncio
 
         from gamingcreator.infrastructure.asr_words import bound_clip_speech, load_trusted_asr_words
