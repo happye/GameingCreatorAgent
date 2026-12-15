@@ -1574,6 +1574,8 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 逐行核对本地审计项目和可查发布包，日志与审核记录冲突时 JSON/CSV 都停止导出，保留自报姓名。docs/exec-plans/studio-feature-connection.md#audit-project",
+                "tests/test_enterprise_audit.py",
                 "2026-12-15: 审核按项目和归档核对身份与版本，旧批准不沿用；不是外部身份认证。docs/exec-plans/studio-feature-connection.md#review-binding",
                 "2026-11-01: local team model with owner/editor/reviewer/viewer roles, brand glossary checks on package title/description/tags, package review with separation of duties, mandatory rejection reasons and append-only history, review-gated sandbox publishing; real package submit->approve->publish test; no accounts/login, shared storage, enterprise assets, external API or seat billing; no page entry yet",
                 "2026-11-01 T10: per-project teams (sha256 path under enterprise/teams) with read-only fallback to legacy global enterprise-team.json; append-only audit jsonl plus GET /api/enterprise/audit JSON/CSV marked actorSelfReported; creation page expandable review history, audit export links, and honest self-reported operator copy; review/publish use the package project's team",

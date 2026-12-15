@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -132,6 +133,11 @@ def load(
         set(envelope) != {"schemaVersion", "binding", "review"}
         or envelope["schemaVersion"] != SCHEMA
         or not isinstance(identity, dict)
+        or set(identity) != {"projectId", "packageJobId", "packageReceiptSha256", "archiveSha256"}
+        or any(
+            type(identity[key]) is not str or not re.fullmatch(r"[0-9a-f]{64}", identity[key])
+            for key in ("packageReceiptSha256", "archiveSha256")
+        )
         or identity.get("projectId") != project
         or identity.get("packageJobId") != job_id
         or (expected is not None and identity != expected)
@@ -140,7 +146,11 @@ def load(
         raise _error()
     record = envelope["review"]
     _check_history(record)
-    return {**record, **({"legacyEvents": old["events"]} if old else {})}
+    return {
+        **record,
+        **({"legacyEvents": old["events"]} if old else {}),
+        **({"binding": identity} if expected is None else {}),
+    }
 
 
 def save(jobs: "CreationJobs", identity: dict[str, str], record: dict[str, Any]) -> None:

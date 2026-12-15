@@ -1606,23 +1606,12 @@ class CreationJobs:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def audit_rows(self, project_id: object) -> list[dict[str, Any]]:
-        from gamingcreator.application.enterprise import merge_audit_rows, review_events_as_audit
+        from gamingcreator.application.enterprise import review_events_as_audit
+        from gamingcreator.ui.enterprise_audit import load_audit, read_history, reconcile_reviews
 
         self.project(project_id)
         project = str(project_id)
-        appended: list[dict[str, Any]] = []
-        path = self._audit_path(project)
-        if path.is_file():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict):
-                    appended.append(row)
+        appended = load_audit(self, project)
         from_reviews: list[dict[str, Any]] = []
         for directory in self.jobs.iterdir():
             if not directory.is_dir() or re.fullmatch("[0-9a-f]{32}", directory.name) is None:
@@ -1633,13 +1622,13 @@ class CreationJobs:
                 continue
             if state.get("kind") != "package" or state.get("projectId") != project:
                 continue
-            record = package_reviews.load(self, project, directory.name, None)
+            record = read_history(self, project, directory.name)
             if record:
                 if "legacyEvents" in record:
                     old = {"state": "unbound", "events": record["legacyEvents"]}
                     from_reviews.extend(review_events_as_audit(project, directory.name, old))
                 from_reviews.extend(review_events_as_audit(project, directory.name, record))
-        return merge_audit_rows(appended, from_reviews)
+        return reconcile_reviews(project, appended, from_reviews)
 
     def export_audit(self, project_id: object, fmt: object) -> tuple[str, str, str]:
         from gamingcreator.application.enterprise import audit_as_csv, audit_as_json
