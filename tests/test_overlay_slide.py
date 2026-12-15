@@ -100,6 +100,8 @@ async def _scene(root):
         overlays=overlays,
     )
     assert result["overlays"] == overlays.to_json() and result["frames"] == 30
+    assert "timed text/image overlays" in result["limitations"]
+    assert "no overlays" not in result["limitations"]
     target = root / "layers"
     target.mkdir()
     layers = await render_overlay_layers(

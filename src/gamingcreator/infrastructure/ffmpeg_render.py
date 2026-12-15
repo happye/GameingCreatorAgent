@@ -266,13 +266,15 @@ async def _verify_music(music: MusicTrack, context: CancellationContext) -> None
 
 
 def _presentation_limitations(
-    watermark: str | None, presentation: PresentationOptions
+    watermark: str | None, presentation: PresentationOptions, *, timed_layers: bool
 ) -> list[str]:
     overlays: list[str] = []
     if presentation.badge_text is not None:
         overlays.append("static corner badge overlay")
     if watermark is not None:
         overlays.append("plan watermark overlay")
+    if timed_layers:
+        overlays.append("timed text/image overlays")
     overlay_line = "no overlays" if not overlays else " and ".join(overlays)
     lines = [
         "hard cuts and linear crossfades",
@@ -739,7 +741,9 @@ class FfmpegCreationRenderer:
                         "limiter": "0.95-level-false-latency-compensated" if music else "none",
                     },
                     "audioPolicy": "source-clock-resample-or-silence-48000-stereo",
-                    "limitations": _presentation_limitations(watermark, presentation),
+                    "limitations": _presentation_limitations(
+                        watermark, presentation, timed_layers=bool(overlays.items)
+                    ),
                 }
                 presentation_receipt = presentation.receipt()
                 if overlays.items:
