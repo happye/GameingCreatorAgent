@@ -88,7 +88,12 @@ internal static class GamingCreatorHost
             {
                 return Fail("工作台已经在运行，请切换到已打开的窗口。");
             }
-            RelocateRuntime(root);
+            try { PortableRuntime.Relocate(root); }
+            catch (Exception error)
+            {
+                return Fail("无法核对随包 Python 或迁移环境，请核对工具链和安装目录，不会使用旧位置。" +
+                    " (" + error.GetType().Name + ")");
+            }
             string python = Path.Combine(root, ".venv", "Scripts", "python.exe");
             if (!File.Exists(python))
             {
@@ -155,40 +160,6 @@ internal static class GamingCreatorHost
         public ProcessWait(Process process)
         {
             SafeWaitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(process.Handle, false);
-        }
-    }
-
-    // A copied or moved app folder keeps an absolute interpreter path in pyvenv.cfg; repair it
-    // to the bundled runtime inside this folder when the recorded one no longer exists.
-    private static void RelocateRuntime(string root)
-    {
-        string config = Path.Combine(root, ".venv", "pyvenv.cfg");
-        string runtimes = Path.Combine(root, ".tools", "python");
-        if (!File.Exists(config) || !Directory.Exists(runtimes))
-        {
-            return;
-        }
-        string[] lines = File.ReadAllLines(config);
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (!lines[i].StartsWith("home", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            string current = lines[i].Substring(lines[i].IndexOf('=') + 1).Trim();
-            if (File.Exists(Path.Combine(current, "python.exe")))
-            {
-                return;
-            }
-            foreach (string candidate in Directory.GetDirectories(runtimes))
-            {
-                if (File.Exists(Path.Combine(candidate, "python.exe")))
-                {
-                    lines[i] = "home = " + candidate;
-                    File.WriteAllLines(config, lines, new UTF8Encoding(false));
-                    return;
-                }
-            }
         }
     }
 

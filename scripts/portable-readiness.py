@@ -217,7 +217,7 @@ def _venv(root: Path, request: str | None) -> str:
     ):
         raise ValueError("home 与随包解释器版本不符")
     if request and home != local / ".tools" / "python" / request:
-        return "home 与当前包位置不同，请核对迁移；旧解释器若仍存在，启动器可能继续使用。未探测旧路径。"
+        return "home 与当前包位置不同，新宿主启动时将按固定版本迁移；旧宿主可能继续使用旧解释器。未探测旧路径。"
     return "已核对本地配置格式；未启动解释器"
 
 

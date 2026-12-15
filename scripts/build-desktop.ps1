@@ -13,6 +13,7 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'The Windows .NET Framework C# compiler (csc.exe) is not available.' }
 $source = Join-Path $repositoryRoot 'desktop\host\GamingCreatorHost.cs'
+$relocation = Join-Path $repositoryRoot 'desktop/host/PortableRuntime.cs'
 $output = Join-Path $repositoryRoot 'desktop\bin'
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $exe = Join-Path $output 'GamingCreator.exe'
@@ -25,7 +26,7 @@ foreach ($property in $pin.files.PSObject.Properties) {
   if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $property.Value) { throw "WebView2 SDK file $($property.Name) differs from its pinned SHA256." }
   if ($property.Name -like '*.dll') { Copy-Item -LiteralPath $file -Destination (Join-Path $output $property.Name) -Force }
 }
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/reference:$(Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll')" "/reference:$(Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll')" "/out:$exe" $source
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll "/reference:$(Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll')" "/reference:$(Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll')" "/out:$exe" $source $relocation
 if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE." }
 Write-Host "Built $exe"
 if ($Smoke) {

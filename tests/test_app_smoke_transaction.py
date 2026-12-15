@@ -205,3 +205,14 @@ def test_desktop_build_smoke_bounds_host_and_inherited_pipes(tmp_path):
         )
         assert (run.returncode == 0) == (expected == "Smoke READY"), run.stdout + run.stderr
         assert expected in run.stdout + run.stderr
+
+
+def test_runtime_helper_checks_pinned_home_without_launching_python():
+    run = subprocess.run(
+        [PWSH, "-NoProfile", "-NonInteractive", "-File", ROOT / "scripts/test-desktop-runtime.ps1"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "PASS: relocation" in run.stdout
