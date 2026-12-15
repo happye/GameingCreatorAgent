@@ -1,5 +1,6 @@
 param(
-  [switch]$Smoke
+  [switch]$Smoke,
+  [ValidateRange(1, 600000)][int]$SmokeTimeoutMilliseconds = 90000
 )
 # Builds desktop\bin\GamingCreator.exe with the C# compiler that ships with Windows
 # (.NET Framework 4.x). Nothing is downloaded. -Smoke starts the workspace service through the
@@ -28,16 +29,5 @@ foreach ($property in $pin.files.PSObject.Properties) {
 if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE." }
 Write-Host "Built $exe"
 if ($Smoke) {
-  $info = New-Object System.Diagnostics.ProcessStartInfo $exe, '--smoke'
-  $info.UseShellExecute = $false
-  $info.RedirectStandardOutput = $true
-  $info.RedirectStandardError = $true
-  $process = [System.Diagnostics.Process]::Start($info)
-  $stdout = $process.StandardOutput.ReadToEnd()
-  $stderr = $process.StandardError.ReadToEnd()
-  if (-not $process.WaitForExit(90000)) { $process.Kill(); throw 'Desktop host smoke test timed out.' }
-  if ($process.ExitCode -ne 0 -or $stdout -notmatch 'READY http://127\.0\.0\.1:\d+/studio') {
-    throw "Desktop host smoke test failed (exit $($process.ExitCode)): $stdout $stderr"
-  }
-  Write-Host $stdout.Trim()
+  & (Join-Path $PSScriptRoot 'app-smoke.ps1') -AppRoot $repositoryRoot -TimeoutMilliseconds $SmokeTimeoutMilliseconds
 }

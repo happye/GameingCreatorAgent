@@ -164,3 +164,44 @@ def test_failed_launch_preserves_receipt_program_and_data(portable):
     install(True)
     assert json.loads((destination / RECEIPT).read_text())["upgradedFrom"]["version"] == "1.0.0"
     assert note.read_text() == "mine"
+
+
+def test_desktop_build_smoke_bounds_host_and_inherited_pipes(tmp_path):
+    """Run the real desktop smoke entry; only the compiler, SDK and host are fixtures."""
+    source = tmp_path / "development tree"
+    sdk = source / "docs/references"
+    sdk.mkdir(parents=True)
+    (sdk / "webview2-sdk.json").write_text('{"localDirectory":"fixture","files":{}}')
+    scripts = source / "scripts"
+    scripts.mkdir()
+    for script in ("app-smoke.ps1", "build-desktop.ps1"):
+        shutil.copyfile(ROOT / "scripts" / script, scripts / script)
+    windows = tmp_path / "windows"
+    executable(windows / "Microsoft.NET/Framework64/v4.0.30319/csc.exe", "exit 0")
+    for command, expected in (
+        (READY, "Smoke READY"),
+        ("head -c 262144 /dev/zero >&2; " + READY, "Smoke READY"),
+        ("echo 'NOT READY http://127.0.0.1:12345/studio'", "smoke test failed"),
+        ("exec sleep 15", "timed out"),
+        ("sleep 3 & " + READY, "timed out"),
+    ):
+        launcher(source, command)
+        run = subprocess.run(
+            [
+                PWSH,
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                scripts / "build-desktop.ps1",
+                "-Smoke",
+                "-SmokeTimeoutMilliseconds",
+                "800",
+            ],
+            cwd=tmp_path,
+            env={**os.environ, "WINDIR": str(windows), "PYTHONPATH": "not-the-app"},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert (run.returncode == 0) == (expected == "Smoke READY"), run.stdout + run.stderr
+        assert expected in run.stdout + run.stderr

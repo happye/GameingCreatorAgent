@@ -958,3 +958,8 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 旧审核文件保留只读，未绑定的“通过”不能放行，“待审”仍可明确重提；旧记录与新事件分开。自审、错包、坏记录和过期提交不覆盖原件。团队要求审核时，模拟提交及推进还要检查当前提交人、批准人权限和品牌词。姓名由本机操作者自报，摘要用于一致性核对，不是防伪签名或登录认证。
 - 外部 HTTP 客户端请先 GET `/api/enterprise/review?projectId=…&packageJobId=…`，核对当前内容后向同一接口 POST 原参数和 `reviewToken`，完成后重新读取。旧无令牌写请求被拒绝，进程内调用仍可不带令牌，由持锁端读取当前记录。
 - `tests/test_package_review_binding.py`、`tests/test_enterprise.py`：合成素材与本地 FFmpeg 发布包，经 Chromium 原生工作台发布页重提及批准；另测旧批准、跨轮次、换包、错人、角色变更、损坏与原件保留。仅本机模拟，不代表平台授权或实发。
+
+### 2026-12-15：P039 桌面开发版启动自检也受限时保护
+
+- `scripts/build-desktop.ps1 -Smoke` 与便携包共用 `app-smoke.ps1`，并行读两个输出流、限时等退出和管道关闭，校验 READY 整行与端口，默认保留 90 秒上限。清除继承的 PYTHONPATH，工作目录使用项目根。
+- Linux PowerShell 7.6.9 实跑构建脚本的自检入口；用受控编译器和启动器替身验证正常、大量错误流、伪 READY、进程不退出及子进程占管道。见 `tests/test_app_smoke_transaction.py`。不是 Windows 编译或 WebView2 启动验收。
