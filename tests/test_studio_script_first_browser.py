@@ -116,7 +116,7 @@ def script_first(crosscut_media, request):
     with workspace(root) as base, playwright.sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True)
         try:
-            page = browser.new_page(viewport={"width": 1366, "height": 860})
+            page = browser.new_context(viewport={"width": 1366, "height": 860}).new_page()
             page.route("**/api/**", answer)
             page.goto(f"{base}/studio")
             page.get_by_role("tab", name="剪辑", exact=True).click()
@@ -578,3 +578,147 @@ def test_reuse_draft_survives_mismatched_parent_and_refuses_stale_window(script_
     expect(dialog.get_by_role("status")).to_contain_text("按稿草稿已变化")
     expect(mount().get_by_label("定稿正文", exact=True)).to_have_value("其他窗口")
     assert VOICES not in reads and not posts
+
+
+@pytest.mark.parametrize("phase", ["lock", "inspect", "recording", "restore", "save", "clear"])
+def test_other_tab_cannot_advance_an_outdated_script(script_first, phase):
+    page, _, posts, _ = script_first
+    other = page.context.new_page()
+    other.goto(page.url.split("/studio")[0] + "/assets/studio/script_drafts.js")
+
+    def edit(route=None):
+        other.evaluate(
+            """clear => {
+            const key = Object.keys(localStorage).find(key => key.startsWith("studio-script-first-v1:"));
+            if (!key) throw Error("missing draft");
+            if (clear) localStorage.removeItem(key);
+            else localStorage.setItem(key,JSON.stringify({key,text:"另一窗口的定稿"}));
+        }""",
+            phase == "clear",
+        )
+        if route:
+            route.fallback()
+
+    if phase in ("lock", "inspect", "recording"):
+        page.get_by_role("button", name="按稿找画面", exact=True).click()
+        dialog = page.get_by_role("dialog", name="按稿找画面")
+        dialog.get_by_label("定稿正文", exact=True).fill(SCRIPT_TEXT)
+        if phase == "lock":
+            edit()
+        else:
+            path = "**/api/inspect?*" if phase == "inspect" else f"**{TIMING_PATH}?*"
+            page.route(path, edit, times=1)
+        dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    else:
+        dialog = _lock_script(page)
+        if phase == "restore":
+            _reopen_script(page)
+            page.route(f"**{TIMING_PATH}?*", edit, times=1)
+            dialog.get_by_role("button", name="恢复并核对已选画面").click()
+        else:
+            edit()
+            dialog.get_by_role("button", name="生成带旁白首版").click()
+    status = dialog.get_by_role("status")
+    playwright.expect(status).to_contain_text("按稿草稿已变化")
+    if phase == "recording":
+        playwright.expect(status).to_contain_text("录音已生成")
+    playwright.expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value(SCRIPT_TEXT)
+    playwright.expect(dialog.locator("[data-script-shot]")).to_have_count(
+        2 if phase in ("save", "clear") else 0
+    )
+    assert [path for path, _ in posts] == ([] if phase in ("lock", "inspect") else [NARRATIONS])
+    assert other.evaluate("""() => Object.keys(localStorage)
+        .filter(k=>k.startsWith("studio-script-first-v1:")).map(k=>JSON.parse(localStorage[k]).text)
+    """) == ([] if phase == "clear" else ["另一窗口的定稿"])
+
+
+def test_unreadable_script_storage_does_not_clear_input_or_start_synthesis(script_first):
+    page, _, posts, _ = script_first
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    editor = dialog.get_by_label("定稿正文", exact=True)
+    editor.fill(SCRIPT_TEXT)
+    page.evaluate("""() => {
+        const get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function(k) {
+            if(k.startsWith("studio-script-first-v1:")) throw new DOMException("denied");
+            return get.call(this,k);
+        };
+    }""")
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    playwright.expect(dialog.get_by_role("status")).to_contain_text("恢复本地存储后刷新")
+    playwright.expect(editor).to_have_value(SCRIPT_TEXT)
+    assert not posts
+
+
+@pytest.mark.parametrize("stage", ["plan", "revision"])
+def test_changed_script_after_submission_keeps_new_draft_and_stops_next_effect(script_first, stage):
+    page, _, posts, _ = script_first
+    dialog = _lock_script(page)
+    plan, revision = "a" * 32, "b" * 32
+    details = {}
+    paths = []
+
+    def accept(route):
+        path = urlsplit(route.request.url).path
+        payload = route.request.post_data_json
+        paths.append(path)
+        is_plan = path == MANUAL_PLAN
+        if is_plan:
+            details.update(
+                fps=30,
+                planId="manual",
+                expectedParentReceiptSha256="e" * 64,
+                clips=[
+                    dict(
+                        clip,
+                        clipId=f"clip{i}",
+                        outputStartFrame=i * 30,
+                        outputFrames=30 if not i else 45,
+                    )
+                    for i, clip in enumerate(payload["clips"])
+                ],
+            )
+        else:
+            details["narration"] = payload["narration"]
+        if is_plan == (stage == "plan"):
+            page.evaluate("""() => {
+                const key = Object.keys(localStorage).find(k => k.startsWith("studio-script-first-v1:"));
+                localStorage.setItem(key,JSON.stringify({key,text:"更新后的正文"}));
+            }""")
+        route.fulfill(status=202, json={"jobId": plan if is_plan else revision})
+
+    def read(route):
+        path = urlsplit(route.request.url).path
+        job = plan if plan in path else revision
+        if path.endswith("/edit"):
+            route.fulfill(json={**details, "parentJobId": job})
+        else:
+            route.fulfill(
+                json={
+                    "jobId": job,
+                    "projectId": PROJECT,
+                    "status": "completed",
+                    "kind": "plan" if job == plan else "revision",
+                    "parentJobId": plan,
+                }
+            )
+
+    revisions = "/api/creation/revisions"
+    page.route(f"**{MANUAL_PLAN}", accept)
+    page.route(f"**{revisions}", accept)
+    page.route("**/api/creation/work-scope?*", lambda route: route.fulfill(json={"workId": None}))
+    for job in (plan, revision):
+        page.route(f"**/api/creation/jobs/{job}*", read)
+        page.route(f"**/api/creation/jobs/{job}/edit?*", read)
+
+    dialog.get_by_role("button", name="生成带旁白首版").click()
+    expected = "镜头方案已登记，未附加录音" if stage == "plan" else "带旁白首版已生成，未自动打开"
+    playwright.expect(dialog.get_by_role("status")).to_contain_text(expected)
+    assert paths == ([MANUAL_PLAN] if stage == "plan" else [MANUAL_PLAN, revisions])
+    assert [path for path, _ in posts] == [NARRATIONS]
+    playwright.expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value(SCRIPT_TEXT)
+    page.reload()
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    playwright.expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value("更新后的正文")

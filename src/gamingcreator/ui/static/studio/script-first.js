@@ -45,10 +45,10 @@ function measuredRows(timing, asset, project) {
     return rows;
 }
 
-async function measure(project, text, voiceId, signal) {
+async function measure(project, text, voiceId, signal, check) {
     const payload = {projectId: project, text, voiceId};
     const scope = "script-first:" + await payloadHash(payload);
-    signal.throwIfAborted();
+    check();
     const accepted = await client.submit("narration", payload, scope);
     signal.throwIfAborted();
     const done = await client.settle(accepted.jobId, signal);
@@ -207,11 +207,11 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-async function createVersion(project, workId, game, {rows, asset, fromVersion}, signal) {
+async function createVersion(project, workId, game, {rows, asset, fromVersion}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
     const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips};
     const scope = "script-first:" + await payloadHash([asset.assetJobId, payload]);
-    signal.throwIfAborted();
+    check();
     const accepted = await client.submit("manual-plan", payload, scope);
     const job = await client.settle(accepted.jobId, signal);
     if (job.kind !== "plan" || job.projectId !== project || job.jobId !== accepted.jobId) {
@@ -239,7 +239,7 @@ async function createVersion(project, workId, game, {rows, asset, fromVersion}, 
             speed: {numerator: 1, denominator: 1}, transitionIn: {type: "cut", frames: 0}})), narration,
     };
     const revisionScope = "script-first:" + await payloadHash(revision);
-    signal.throwIfAborted();
+    check("镜头方案已登记，未附加录音。");
     const saved = await client.submit("revision", revision, revisionScope);
     const done = await client.settle(saved.jobId, signal);
     if (done.jobId !== saved.jobId || done.parentJobId !== job.jobId || done.projectId !== project
@@ -378,7 +378,7 @@ async function freeVoices(signal) {
     }
 }
 
-function useScriptTask() {
+function useScriptTask(slot, warning) {
     const active = useRef(null);
     const [busy, setBusy] = useState("");
     const [note, setNote] = useState("");
@@ -398,15 +398,26 @@ function useScriptTask() {
         setBusy("");
         setNote("已停止等待，保留当前稿件。已提交的本机录音可能仍在完成。");
     };
-    return {busy, note, setNote, perform, stop};
+    // The slot is mutable. Capture the exact project/work draft at the click,
+    // then recheck after asynchronous work, immediately before each side effect.
+    const guarded = (message, task) => perform(message, signal => {
+        const snapshot = {key: slot.key, raw: slot.raw, warning: slot.warning || warning};
+        const check = progress => {
+            signal.throwIfAborted();
+            assertCurrentDraft(snapshot, progress);
+        };
+        check();
+        return task(signal, check);
+    });
+    return {busy, note, setNote, perform, guarded, stop};
 }
 
 function useScriptSearch(project, workId, runs, game, source, onOpen) {
-    const {busy, note, setNote, perform, stop} = useScriptTask();
     const [slot] = useState(() => openDraft(project, workId));
     const [text, changeText] = useState(slot.draft?.text || "");
     const [pending, setPending] = useState(slot.draft?.locked);
     const [warning, setWarning] = useState(slot.warning);
+    const {busy, note, setNote, perform, guarded, stop} = useScriptTask(slot, warning);
     const [result, setResult] = useState(null);
     const [voices, setVoices] = useState([]);
     const [voiceProblem, setVoiceProblem] = useState("");
@@ -429,51 +440,48 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         signal.throwIfAborted();
         remember(value);
     });
-    const restore = () => perform("正在核对原录音和已选画面…", async signal => {
+    const restore = () => guarded("正在核对原录音和已选画面…", async (signal, check) => {
         const recovered = await recoverScript(project, workId, text, pending, runs, source, signal);
-        signal.throwIfAborted();
+        check();
         setResult(recovered);
         setNote(recovered.missing ? `有 ${recovered.missing} 段原画面无法核对，已保留为待补，未替换。`
             : "已恢复本机草稿，未重新合成。请回看核对。");
     });
-    const lock = () => perform("正在合成本机旁白并核对画面…", async signal => {
+    const lock = () => guarded("正在合成本机旁白并核对画面…", async (signal, check) => {
         if (!runs.length) throw Error(noSources);
         if (!voices.some(v => v.voiceId === voice)) throw Error("请选择可用的本机音色。");
         if ([...text.trim()].length > 10000) throw Error("定稿超过一万字，请拆分后再试。");
         const sources = await inspections(project, runs, signal);
-        signal.throwIfAborted();
-        const recorded = await measure(project, text.trim(), voice, signal);
+        check();
+        const recorded = await measure(project, text.trim(), voice, signal, check);
         const rows = await findAll(project, sources, recorded.rows, signal);
-        signal.throwIfAborted();
+        check("本机录音已生成，未更新画面。");
         remember(text, {...recorded, sources, rows});
     });
-    const reuse = () => perform("正在核对当前版本旁白和画面…", async signal => {
+    const reuse = () => guarded("正在核对当前版本旁白和画面…", async (signal, check) => {
         if (!runs.length) throw Error(noSources);
         if (pending) throw Error("请先恢复原草稿，核对已选画面。");
         const recorded = await reuseRecording(project, workId, text, source, signal);
         const sources = await inspections(project, runs, signal);
         const rows = await findAll(project, sources, recorded.rows, signal);
-        signal.throwIfAborted();
-        assertCurrentDraft(slot);
+        check();
         remember(text, {...recorded, sources, rows});
     });
     const update = (index, row) => remember(text, {...result, rows: result.rows.with(index, row)});
-    const find = (index, alternate) => perform("正在核对本段采样帧…", async signal => {
+    const find = (index, alternate) => guarded("正在核对本段采样帧…", async (signal, check) => {
         const row = result.rows[index];
         const occupied = result.rows.map((r, i) => i === index && !alternate ? null : r.choice);
         const choice = await matchRow(project, result.sources, row, occupied, signal);
-        signal.throwIfAborted();
+        check();
         if (!choice && alternate) setNote("没有找到其他不重叠的候选，已保留原画面。");
         else update(index, {...row, choice});
     });
-    const save = () => perform("正在登记镜头并附加本机录音…", async signal => {
-        if (result.fromVersion) {
-            await reuseRecording(project, workId, text, source, signal, result.fromVersion);
-            assertCurrentDraft(slot);
-        }
-        const done = await createVersion(project, workId, game, result, signal);
-        signal.throwIfAborted();
-        storeDraft(slot, "");
+    const save = () => guarded("正在登记镜头并附加本机录音…", async (signal, check) => {
+        if (result.fromVersion) await reuseRecording(project, workId, text, source, signal, result.fromVersion);
+        const done = await createVersion(project, workId, game, result, signal, check);
+        check("带旁白首版已生成，未自动打开。");
+        const problem = storeDraft(slot, "");
+        if (problem) throw Error("带旁白首版已生成，未自动打开。" + problem);
         onOpen(done);
     });
     return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,

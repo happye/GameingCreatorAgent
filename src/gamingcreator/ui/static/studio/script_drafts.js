@@ -90,9 +90,10 @@ export function savedRecordingSource(editor) {
         parentReceipt:editor.expectedParentReceiptSha256, rootReceipt:editor.rootReceiptSha256, selected, asset};
 }
 
-export function assertCurrentDraft(slot) {
+export function assertCurrentDraft(slot, progress = "") {
     let current;
     try { current = localStorage.getItem(slot.key); }
-    catch { throw Error(warning); }
-    if (slot.warning || current !== slot.raw) throw Error("按稿草稿已变化或无法核对，请重新打开后再复用旁白。");
+    catch { throw Error(progress + "无法核对按稿草稿。请另存正文，恢复本地存储后刷新。"); }
+    if (current !== slot.raw) throw Error(progress + "按稿草稿已变化，未覆盖。请另存正文后刷新并核对。");
+    if (slot.warning) throw Error(progress + slot.warning);
 }
