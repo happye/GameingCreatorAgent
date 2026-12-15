@@ -1,81 +1,14 @@
 """Batch cost review: actual window-reuse queries and ledger, never a paid POST."""
 
 import asyncio
-from dataclasses import replace
-from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from test_analysis_reliability import Transport, response, window_variant
-from test_analyze import RUN_ID, ScriptedAsr, asr_metadata, asr_result
-from test_analyze_v2 import CONFIG, WindowMedia, window_bundle
+from test_analysis_batch_reuse import FRESH, FULL, MIXED, candidates
 from test_inspection_http import workspace
-
-from gamingcreator.application.analysis import AnalysisPorts, prepare_media, run_new_analysis
-from gamingcreator.application.budget import BudgetLedger
-from gamingcreator.application.inputs import PreparedAnalyze
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
-from gamingcreator.application.providers import ProviderStatus
-from gamingcreator.infrastructure.deepseek_vision import (
-    DeepSeekVisionProvider,
-    vision_prompt_fingerprint,
-)
-from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 pw = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
-FULL, MIXED, FRESH = (letter * 32 for letter in "abc")
-
-
-async def candidates(root):
-    bundle, project, source = window_bundle(root)
-    original = window_variant(bundle, project, RUN_ID)
-    config = replace(
-        CONFIG,
-        vision_prompt_version="phase0-vision-v4",
-        vision_prompt_hash=vision_prompt_fingerprint("phase0-vision-v4"),
-    )
-    transport = Transport([response()] * 3)
-    store = await SqliteTimelineStore.open(project)
-    prepared = PreparedAnalyze(source, project, config, Decimal(5), None)
-    try:
-        ports = AnalysisPorts(
-            WindowMedia(original),
-            ScriptedAsr(asr_result(ProviderStatus.NO_AUDIO)),
-            DeepSeekVisionProvider(
-                transport,
-                BudgetLedger(Decimal(5), 20, 100),
-                None,
-                store,
-                price_snapshot=DEEPSEEK_FLASH_20261004,
-            ),
-            store,
-            lambda request: asr_metadata(),
-        )
-        await run_new_analysis(prepared, ports, original.asset, project, run_id=RUN_ID)
-        assert transport.calls == 3
-        for run, changed in [(FULL, ()), (MIXED, (4,)), (FRESH, (4, 8))]:
-            variant = window_variant(original, project, run, changed)
-            await prepare_media(
-                prepared,
-                WindowMedia(variant),
-                store,
-                project,
-                run_id=run,
-                asset=variant.asset,
-                max_image_width=512,
-            )
-        return [
-            {
-                "id": run,
-                "sourceName": source.name,
-                "sourceSha256": original.asset.sha256,
-                "preparedPreview": True,
-            }
-            for run in (FULL, MIXED, FRESH)
-        ]
-    finally:
-        await store.close()
 
 
 def open_batch(page, base, runs):
@@ -98,7 +31,7 @@ def open_batch(page, base, runs):
 
 
 def test_batch_preflight_full_mixed_zero_and_failed_then_rechecked(tmp_path):
-    runs = asyncio.run(candidates(tmp_path))
+    runs, _ = asyncio.run(candidates(tmp_path))
     db = tmp_path / "project/timeline.sqlite3"
     before = db.read_bytes()
     reads, writes = [], []
