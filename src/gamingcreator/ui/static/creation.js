@@ -1548,24 +1548,40 @@
         const honesty = node("p", "审核操作人姓名自报，不是登录账号。"); honesty.id = "review-honesty";
         const show = (record) => {
             if (!record) { trace.textContent = "尚未提交审核。"; list.replaceChildren(); summary.textContent = "展开审核历史（暂无）"; return; }
-            const names = {pending: "审核中", approved: "已通过", rejected: "已驳回"};
+            const names = {unbound: "旧审核仅供查阅，请重新提交审核", pending: "审核中", approved: "已通过", rejected: "已驳回"};
             const last = record.events[record.events.length - 1];
             trace.textContent = `审核状态：${names[record.state]}；最近：${last.actor}${({submit: "提交", approve: "通过", reject: "驳回"})[last.action]}${last.comment ? `（${last.comment}）` : ""}`;
             list.replaceChildren();
-            for (const event of record.events) {
-                const item = node("li", `${event.at || ""} · ${event.actor}（${event.role}）· ${({submit: "提交", approve: "通过", reject: "驳回"})[event.action] || event.action}${event.comment ? ` · ${event.comment}` : ""}${(event.brandIssues || []).length ? ` · 品牌词：${event.brandIssues.join("；")}` : ""}`);
+            for (const event of [...(record.legacyEvents || []), ...record.events]) {
+                const item = node("li", `${record.legacyEvents?.includes(event) ? "旧审核（仅查阅） · " : ""}${event.at || ""} · ${event.actor}（${event.role}）· ${({submit: "提交", approve: "通过", reject: "驳回"})[event.action] || event.action}${event.comment ? ` · ${event.comment}` : ""}${(event.brandIssues || []).length ? ` · 品牌词：${event.brandIssues.join("；")}` : ""}`);
                 list.append(item);
             }
-            summary.textContent = `展开审核历史（${record.events.length} 步）`;
+            summary.textContent = `展开审核历史（${list.children.length} 步）`;
         };
+        let reviewToken = null;
+        const load = async () => {
+            const data = await api(`/api/enterprise/review?packageJobId=${encodeURIComponent(id)}`);
+            show(data.review);
+            reviewToken = data.reviewToken;
+        };
+        const failed = error => { trace.textContent = `未能核对审核状态：${error.message}。请刷新后核对。`; };
         box.append(node("strong", "发布包审核"), honesty, who, comment);
         for (const [action, text] of [["submit", "提交审核"], ["approve", "通过"], ["reject", "驳回"]]) {
             const button = node("button", text); button.type = "button"; button.id = `review-${action}`;
-            button.addEventListener("click", async () => { try { show(await api("/api/enterprise/review", {packageJobId: id, actor: who.value, action, comment: comment.value})); } catch (error) { trace.textContent = `未完成：${error.message}`; } });
+            button.addEventListener("click", async () => {
+                if (!reviewToken) { trace.textContent = "请先刷新并核对审核状态。"; return; }
+                const token = reviewToken; reviewToken = null;
+                try {
+                    await api("/api/enterprise/review", {packageJobId: id, actor: who.value, action, comment: comment.value, reviewToken: token});
+                    await load();
+                } catch (error) { failed(error); }
+            });
             box.append(button);
         }
-        box.append(trace, history);
-        api(`/api/enterprise/review?packageJobId=${encodeURIComponent(id)}`).then((data) => show(data.review)).catch(() => {});
+        const refresh = node("button", "刷新审核状态"); refresh.type = "button";
+        refresh.addEventListener("click", () => { reviewToken = null; load().catch(failed); });
+        box.append(refresh, trace, history);
+        load().catch(failed);
         return box;
     }
 

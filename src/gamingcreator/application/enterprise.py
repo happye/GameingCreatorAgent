@@ -94,13 +94,20 @@ def publish_blockers(
     """
     if team is None or not team["reviewRequired"]:
         return []
+    if record and record.get("state") == "unbound":
+        return ["旧审核未绑定当前发布包，请重新提交审核。"]
     if record is None or record.get("state") != "approved":
         return ["团队要求审核通过后才能发布，这个发布包尚未审核通过。"]
-    approver = record["events"][-1]["actor"] if record.get("events") else ""
+    last = record["events"][-1] if record.get("events") else {}
+    approver = last.get("actor")
+    if last.get("action") != "approve" or approver == record.get("submittedBy"):
+        return ["批准记录与提交人或操作不符，请重新提交审核。"]
     blockers = []
     members = {m["name"]: m["role"] for m in team["members"]}
     if members.get(str(approver)) not in PERMISSIONS["approve"]:
         blockers.append("批准人已不再是审核员，请重新提交审核。")
+    if members.get(record.get("submittedBy")) not in PERMISSIONS["submit"]:
+        blockers.append("提交人已无提交权限，请重新提交审核。")
     if brand_issues:
         blockers.append("团队品牌词已更新，请重新提交审核：" + "；".join(brand_issues))
     return blockers
@@ -136,6 +143,11 @@ def apply_review(
             raise ValueError("只有审核中的发布包可以通过或驳回。")
         if actor == record["submittedBy"]:
             raise PermissionError("不能审核自己提交的发布包。")
+        if (
+            action == "approve"
+            and role_of(team, record["submittedBy"]) not in PERMISSIONS["submit"]
+        ):
+            raise PermissionError("提交人已无提交权限，请驳回后重新提交审核。")
         if action == "approve" and brand_issues:
             raise ValueError("品牌词检查未通过：" + "；".join(brand_issues))
         if action == "reject" and not comment.strip():

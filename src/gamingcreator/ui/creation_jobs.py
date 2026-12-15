@@ -50,7 +50,7 @@ from gamingcreator.infrastructure.local_reports import require_unchanged_source
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
-from gamingcreator.ui import narration_jobs, package_jobs, publication_jobs
+from gamingcreator.ui import narration_jobs, package_jobs, package_reviews, publication_jobs
 from gamingcreator.ui.creation_work_catalog import jobs_in_work, recovery_targets
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
 from gamingcreator.ui.revision_jobs import (
@@ -1485,35 +1485,53 @@ class CreationJobs:
             return team
 
     def review(
-        self, package_job_id: str, actor: object, action: object, comment: object
+        self,
+        package_job_id: str,
+        actor: object,
+        action: object,
+        comment: object,
+        *,
+        expected: object = None,
     ) -> dict[str, Any]:
         from gamingcreator.application.enterprise import apply_review, check_brand
 
         package_job_id = identity(package_job_id)
-        project = str(self.read(self.directory(package_job_id) / "status.json")["projectId"])
+        if (
+            not isinstance(actor, str)
+            or not isinstance(action, str)
+            or not isinstance(comment, str)
+        ):
+            raise fail("enterprise.review", "请提供有效审核成员、操作和意见。")
         with self.root_writer():
+            binding = package_reviews.binding(self, package_job_id)
+            project = binding["projectId"]
             team = self.team(project)
             if team is None:
                 raise fail("enterprise.input", "请先设置该项目的团队成员。")
             texts = self._package_texts(package_job_id)
-            reviews = self.root / "reviews"
-            reviews.mkdir(exist_ok=True)
-            path = reviews / f"{package_job_id}.json"
-            record = self.read(path) if path.is_file() else None
+            record = package_reviews.load(self, project, package_job_id, binding)
+            if expected is not None and expected != package_reviews.fingerprint(
+                [binding, team, record]
+            ):
+                raise fail("enterprise.review", "发布包、团队或审核进度已变化，请刷新后核对。")
+            if record and record["state"] == "unbound":
+                record = None
+            if record:
+                record.pop("legacyEvents", None)
             when = datetime.now(UTC).isoformat()
             try:
                 updated = apply_review(
                     team,
                     record,
-                    str(actor),
-                    str(action),
-                    comment if isinstance(comment, str) else "",
+                    actor,
+                    action,
+                    comment,
                     check_brand(team, texts),
                     when,
                 )
             except (PermissionError, ValueError) as error:
                 raise fail("enterprise.review", str(error)) from error
-            self.save(path, updated)
+            package_reviews.save(self, binding, updated)
             last = updated["events"][-1]
             self._append_audit(
                 project,
@@ -1534,7 +1552,7 @@ class CreationJobs:
             return updated
 
     def _package_texts(self, package_job_id: str) -> dict[str, str]:
-        self.package(package_job_id)  # re-verifies the package files and receipts
+        # Callers already checked the package and all artifacts to build the review binding.
         result = self.safe(self.directory(package_job_id) / "result")
         return {
             "标题": (result / "title.txt").read_text(encoding="utf-8"),
@@ -1546,32 +1564,37 @@ class CreationJobs:
         from gamingcreator.application.enterprise import check_brand, publish_blockers
 
         package_job_id = identity(package_job_id)
-        project = str(self.read(self.directory(package_job_id) / "status.json")["projectId"])
+        binding = package_reviews.binding(self, package_job_id)
+        project = binding["projectId"]
         team = self.team(project)
         if team is None or not team["reviewRequired"]:
             return []
-        record = self.review_state(package_job_id)
+        record = package_reviews.load(self, project, package_job_id, binding)
         issues = check_brand(team, self._package_texts(package_job_id))
         return publish_blockers(team, record, issues)
 
     def review_state(self, package_job_id: str) -> dict[str, Any] | None:
-        path = self.root / "reviews" / f"{identity(package_job_id)}.json"
-        return self.read(path) if path.is_file() else None
+        binding = package_reviews.binding(self, identity(package_job_id))
+        return package_reviews.load(self, binding["projectId"], package_job_id, binding)
 
-    def package_review_context(self, project_id: str, package_job_id: str) -> dict[str, Any]:
+    def package_review_context(self, project_id: str | None, package_job_id: str) -> dict[str, Any]:
         from gamingcreator.application.enterprise import check_brand, publish_blockers
 
-        team = self.team(project_id)
         state = self.read(self.directory(package_job_id) / "status.json")
+        if project_id is None:
+            project_id = str(state["projectId"])
+        team = self.team(project_id)
         if state["projectId"] != project_id or state["kind"] != "package":
             raise fail("creation.not_found", "当前项目找不到这个发布包。")
         if state["status"] != "completed":
             raise fail("enterprise.input", "发布包尚未完成。")
-        record = self.review_state(package_job_id)
+        binding = package_reviews.binding(self, package_job_id)
+        record = package_reviews.load(self, project_id, package_job_id, binding)
         issues = check_brand(team, self._package_texts(package_job_id)) if team else []
         return {
             "team": team,
             "review": record,
+            "reviewToken": package_reviews.fingerprint([binding, team, record]),
             "brandIssues": issues,
             "blockers": publish_blockers(team, record, issues),
         }
@@ -1610,8 +1633,11 @@ class CreationJobs:
                 continue
             if state.get("kind") != "package" or state.get("projectId") != project:
                 continue
-            record = self.review_state(directory.name)
+            record = package_reviews.load(self, project, directory.name, None)
             if record:
+                if "legacyEvents" in record:
+                    old = {"state": "unbound", "events": record["legacyEvents"]}
+                    from_reviews.extend(review_events_as_audit(project, directory.name, old))
                 from_reviews.extend(review_events_as_audit(project, directory.name, record))
         return merge_audit_rows(appended, from_reviews)
 

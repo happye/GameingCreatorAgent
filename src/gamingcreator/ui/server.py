@@ -1013,13 +1013,21 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 self._json(200, save_template(self.creation_jobs, value, TEMPLATE_ROUTES[path]))
                 return
             if path == "/api/enterprise/review":
-                if not isinstance(value, dict) or set(value) != {
+                if not isinstance(value, dict) or set(value) - {"reviewToken"} != {
                     "packageJobId",
                     "actor",
                     "action",
                     "comment",
                 }:
                     raise ValueError("Expected package, member, action and comment")
+                if type(value.get("reviewToken")) is not str or not re.fullmatch(
+                    "[a-f0-9]{64}", value["reviewToken"]
+                ):
+                    raise AppError(
+                        "enterprise.review",
+                        "审核版本缺失或无效，请刷新页面后重新核对。",
+                        ExitCode.INPUT,
+                    )
                 self._json(
                     200,
                     self.creation_jobs.review(
@@ -1027,6 +1035,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         value["actor"],
                         value["action"],
                         value["comment"],
+                        expected=value["reviewToken"],
                     ),
                 )
                 return
@@ -2012,7 +2021,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     return
                 if set(query) != {"packageJobId"}:
                     raise ValueError("Expected package job ID")
-                self._json(200, {"review": self.creation_jobs.review_state(query["packageJobId"])})
+                context = self.creation_jobs.package_review_context(None, query["packageJobId"])
+                self._json(200, {k: context[k] for k in ("review", "reviewToken")})
                 return
             if path == "/api/enterprise/audit":
                 if set(query) != {"projectId", "format"}:

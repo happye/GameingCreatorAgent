@@ -169,14 +169,23 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
         with pytest.raises(urllib.error.HTTPError) as gated:
             post("/api/creation/publish", {"packageJobId": good, "target": "sandbox"})
         assert "审核" in json.loads(gated.value.read())["message"]
-        post(
-            "/api/enterprise/review",
-            {"packageJobId": good, "actor": "小编", "action": "submit", "comment": ""},
-        )
-        approved = post(
-            "/api/enterprise/review",
-            {"packageJobId": good, "actor": "审核员", "action": "approve", "comment": "ok"},
-        )
+        review_path = "/api/enterprise/review"
+
+        def token():
+            with urllib.request.urlopen(f"{base}{review_path}?packageJobId={good}") as response:
+                return json.loads(response.read())["reviewToken"]
+
+        submit_review = {"packageJobId": good, "actor": "小编", "action": "submit", "comment": ""}
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            post(review_path, submit_review)
+        assert "刷新" in json.loads(missing.value.read())["message"]
+        first_token = token()
+        post(review_path, {**submit_review, "reviewToken": first_token})
+        approval = {"packageJobId": good, "actor": "审核员", "action": "approve", "comment": "ok"}
+        with pytest.raises(urllib.error.HTTPError) as outdated:
+            post(review_path, {**approval, "reviewToken": first_token})
+        assert "已变化" in json.loads(outdated.value.read())["message"]
+        approved = post(review_path, {**approval, "reviewToken": token()})
         assert approved["state"] == "approved"
         submit = {"packageJobId": good, "target": "sandbox"}
         first = post("/api/creation/publish", submit)
@@ -482,7 +491,7 @@ def test_project_music_library_checks_declared_rights_and_original_receipt(servi
     target = service.repository / ".tools/ffmpeg/bin"
     target.mkdir(parents=True)
     for name in ("ffmpeg.exe", "ffprobe.exe"):
-        shutil.copyfile(tools / name, target / name)
+        shutil.copy(tools / name, target / name)
     library = MusicLibrary(service.repository)
     source = tone(service.repository / "tone.wav")
 

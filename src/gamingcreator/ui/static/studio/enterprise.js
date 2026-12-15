@@ -7,7 +7,7 @@ import {publicationFieldErrors} from "./publication_form.js";
 const html = htm.bind(h);
 const ROLES = {owner: "负责人", editor: "编辑", reviewer: "审核", viewer: "只读"};
 const ACTIONS = {submit: "提交审核", approve: "批准", reject: "驳回"};
-const REVIEW = {pending: "审核中", approved: "已通过", rejected: "已驳回"};
+const REVIEW = {unbound: "旧审核仅供查阅", pending: "审核中", approved: "已通过", rejected: "已驳回"};
 const SANDBOX = {submitted: "已提交", processing: "处理中", published: "已完成"};
 const auditLink = (project, format) => `/api/enterprise/audit?${new URLSearchParams({projectId: project, format})}`;
 const terms = value => value.split(/[,，\n]/).map(t => t.trim()).filter(Boolean);
@@ -196,7 +196,7 @@ function ReviewEditor({project, pkg}) {
     };
     useEffect(() => { void run(load); }, []);
     const review = action => run(async signal => {
-        const updated = await api("/api/enterprise/review", {}, {signal, body: {packageJobId, actor, action, comment}});
+        const updated = await api("/api/enterprise/review", {}, {signal, body: {packageJobId, actor, action, comment, reviewToken: snapshot.reviewToken}});
         if (!signal.aborted) {
             setSnapshot(prev => ({...prev, review: updated}));
             setComment("");
@@ -256,6 +256,8 @@ function ReviewEditor({project, pkg}) {
                 <button class="btn ghost" disabled=${busy || !canApprove || snapshot.brandIssues.length > 0} onClick=${() => review("approve")}>批准</button>
                 <button class="btn ghost" disabled=${busy || !canApprove || !comment.trim()} onClick=${() => review("reject")}>驳回</button>
             </div>
+            ${record?.notice && html`<p class="hint">${record.notice}</p>`}
+            ${record?.legacyEvents && html`<p class="hint">旧审核仅供查阅，不计入本次批准。</p><${ReviewHistory} events=${record.legacyEvents} />`}
             <${ReviewHistory} events=${record?.events || []} />`}
         ${snapshot && !team && html`<p class="hint">在「团队与品牌」设置成员和审核规则。</p>`}
         ${snapshot?.blockers.map(blocker => html`<p class="hint">${blocker}</p>`)}
