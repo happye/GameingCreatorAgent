@@ -1082,6 +1082,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 两种本机合成试音，确认后以授权未知登记、手选混入，真实浏览器和双声道回读见 docs/exec-plans/studio-feature-connection.md#music-sketches",
                 "2026-12-14: Local music matching respects the exclusive MP4 end across loops. Verified 12 measured HTTP boundaries and six seconds of looped audio. See docs/exec-plans/studio-feature-connection.md#audible-beats",
                 "docs/exec-plans/sprint-creation-audio-mix.md",
                 "docs/exec-plans/sprint-ad-rhythm-matching.md",
