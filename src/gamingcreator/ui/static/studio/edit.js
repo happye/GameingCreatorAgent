@@ -818,7 +818,11 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 return;
             }
             if (mode !== "plan" || !items.length) return;
-            if (event.key === " " && !event.target.closest("[data-duration-complete]")) { event.preventDefault(); player.toggle(); }
+            if (event.key === " ") {
+                if (event.defaultPrevented || event.target.closest('button, a[href], summary, [role="button"]')) return;
+                event.preventDefault();
+                player.toggle();
+            }
             if ((event.key === "Delete" || event.key === "Backspace") && editing.selectedId && editable) {
                 event.preventDefault();
                 // Match the inspector: never change the version being saved or rendered.
@@ -1223,7 +1227,7 @@ function PlanCard({plan, mandatoryTopics, fps, active, thumb, recommended, onPic
         <span class="strip">${groups.slice(0, 8).map((g) => { const src = thumb(g.items[0]); return html`<span style=${{backgroundImage: src ? `url("${src}")` : "none"}}></span>`; })}</span>
         ${!plan.ready && html`<span class="plan-gap">缺口：${(plan.gaps || []).join("；")}</span>`}
     </button><${AssemblyHistory} plan=${plan} fps=${fps} />${short || durationMessage ? html`<div class="plan-duration">
-        ${short && html`<button type="button" class="btn ghost" data-duration-complete
+        ${short && html`<button type="button" class="btn ghost"
             aria-label=${`${title} · 补时后使用`} title="用已保存的本地候选补时" disabled=${durationBlocked} onClick=${onComplete}>补时后使用</button>`}
         <div role="status">${durationMessage && html`<p class="hint">${durationMessage}</p>`}</div>
     </div>` : null}
