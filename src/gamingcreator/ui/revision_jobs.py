@@ -77,6 +77,7 @@ class Chain:
     overlays: CreationOverlays = field(default_factory=lambda: CreationOverlays(()))
     overlay_assets: tuple[OverlayAsset, ...] = ()
     version_protection: tuple[str, ...] | None = None
+    ancestor_receipts: dict[str, str] = field(default_factory=dict)
 
 
 def _manual_target(
@@ -507,6 +508,7 @@ def load_chain(
         overlays,
         resolve_assets(OverlayAssetLibrary(jobs.repository), overlays),
         protection,
+        {key: digest for key, _, _, digest in records[1:]},
     )
 
 
@@ -572,6 +574,7 @@ def editor(chain: Chain, job_id: str, *, include_candidate_topics: bool = False)
             else {}
         ),
         "ancestry": chain.ancestry,
+        "ancestorReceipts": chain.ancestor_receipts,
         **(
             {"versionProtection": list(chain.version_protection)}
             if chain.version_protection is not None

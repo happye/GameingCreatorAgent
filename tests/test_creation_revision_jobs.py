@@ -168,7 +168,12 @@ def test_revision_trim_order_restore_restart_and_source_immutability(revisions):
     assert finish(jobs, restored)["status"] == "completed"
     restarted = CreationJobs(jobs.repository)
     assert restarted.get(child)["status"] == "completed"
-    assert len(restarted.edit(child, "hook-first")["ancestry"]) == 2
+    reopened = restarted.edit(child, "hook-first")
+    assert len(reopened["ancestry"]) == 2
+    assert reopened["ancestorReceipts"] == {
+        revision: result["editor"]["expectedParentReceiptSha256"],
+        root: snapshot["expectedParentReceiptSha256"],
+    }
     assert not restarted.threads
     rendered = restarted.submit(
         "render",

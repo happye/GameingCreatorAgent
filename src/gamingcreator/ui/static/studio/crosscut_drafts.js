@@ -125,6 +125,19 @@ export async function openMatch(scope) {
     return {scope, raw:null, warning:temporary};
 }
 
+// Follow only the verified parent chain, nearest first. No localStorage scan
+// and no reuse of a previous version's selected shot or confirmation.
+export async function previousMatch(project, work, editor) {
+    for (const parent of editor.ancestry || []) {
+        const digest = editor.ancestorReceipts?.[parent.jobId];
+        if (!hash(digest) || parent.planId !== editor.planId) continue;
+        const scope = JSON.stringify([project, work, parent.jobId, parent.planId, digest]);
+        const prior = await openMatch(scope);
+        if (prior.raw) return {...prior, jobId:parent.jobId};
+    }
+    return null;
+}
+
 export function checkMatchSlot(slot) {
     if (!slot) throw Error("正在读取本版待核对换镜，请稍后重试。");
     if (!slot.key) return;
@@ -152,8 +165,9 @@ export async function readMatch(slot, parse) {
             || trim !== undefined || choice !== undefined)) throw Error();
         if (!pair && secondOrdinal !== undefined) throw Error();
         const prefix = payload.wholeVoice ? "保留整段旁白" : "保留开头旁白";
-        const command = parse(pair ? `${prefix}，第${ordinal}镜换成${term}，第${secondOrdinal ?? 4}镜换成${secondTerm}（等长）`
-            : `${prefix}，把${target}换成${term}${timing}`);
+        const text = pair ? `${prefix}，第${ordinal}镜换成${term}，第${secondOrdinal ?? 4}镜换成${secondTerm}（等长）`
+            : `${prefix}，把${target}换成${term}${timing}`;
+        const command = parse(text);
         if (!command || command.ordinal !== ordinal || command.sourceTerm !== sourceTerm
             || command.term !== term || command.trim !== trim || command.secondTerm !== secondTerm
             || command.secondOrdinal !== secondOrdinal || command.wholeVoice !== payload.wholeVoice) throw Error();
@@ -162,7 +176,7 @@ export async function readMatch(slot, parse) {
                 || !hash(choice.fingerprint) || Object.keys(choice).length !== 2) throw Error();
             command.choice = {ordinal:choice.ordinal, fingerprint:choice.fingerprint};
         }
-        return {command, expected:{signature, attempts}};
+        return {command, text, expected:{signature, attempts}};
     } catch {
         throw Error("待核对换镜记录不完整或已损坏。可放弃记录后重新预览。");
     }

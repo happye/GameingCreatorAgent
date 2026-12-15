@@ -8,7 +8,7 @@ import * as client from "./api.js";
 import {clipFrames, positionRole} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
 import {usePrefill} from "./hub.js";
-import {openMatch, checkMatchSlot, readMatch, updateMatch, hasPickedMatch, previewMatch} from "./crosscut_drafts.js";
+import {openMatch, previousMatch, checkMatchSlot, readMatch, updateMatch, hasPickedMatch, previewMatch} from "./crosscut_drafts.js";
 import {clipCorrection} from "./dialogue.js";
 import {projectCompanions} from "./timeline_companions.js";
 
@@ -615,7 +615,12 @@ function usePendingMatch(editing, trial, manual) {
     useLayoutEffect(() => {
         let live = true;
         setSlot(null);
-        if (scope) openMatch(scope).then(data => { if (live) setSlot(data); });
+        if (scope) openMatch(scope).then(async data => {
+            if (live && data.key && data.raw === null) {
+                data.prior = await previousMatch(project, trial.workId, editor);
+            }
+            if (live) setSlot(data);
+        });
         return () => { live = false; };
     }, [scope]);
     return [slot?.scope === scope ? slot : null, setSlot];
@@ -635,6 +640,18 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
     const pendingTrial = draft.result?.data.trial;
     const [slot, setSlot] = usePendingMatch(editing, trial, manual);
+    const bringForward = async () => {
+        const scope = draft.active.current;
+        try {
+            const request = await readMatch(slot.prior, savedMatchCommand);
+            if (scope !== draft.active.current) return;
+            checkMatchSlot(slot.prior);
+            checkMatchSlot(slot);
+            setText(request.text);
+        } catch (error) {
+            if (scope === draft.active.current) draft.setMessage(error.message);
+        }
+    };
     const [matches, setMatches] = useState(null);
     useLayoutEffect(() => setMatches(null), [text, blocked, follow, JSON.stringify(locks),
         JSON.stringify(trialScope), editing.editEpoch, editing.status, editing.base?.jobId, editing.base?.planId]);
@@ -793,6 +810,10 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 </div>`)}
                 <button type="button" class="btn ghost" onClick=${() => setMatches(null)}>取消选择</button>
             </div>`}
+        ${!draft.result && slot?.prior && !text.trim() && html`
+            <span>旧版 ${slot.prior.jobId.slice(0,8)} 有未应用的换镜。带入后请核对本版镜号，再点「预览改动」重新找片。</span>
+            <button type="button" class="btn ghost" disabled=${!ready || checking || trial.disabled}
+                onClick=${bringForward}>带入旧版换镜要求</button>`}
         ${!draft.result && slot && slot.raw !== null && html`
             <span>${hasPickedMatch(slot) ? "本版已暂存候选，尚未完成预览。" : "本版有待核对换镜，尚未应用。"}${text.trim() ? "清空输入后可重新核对，也可先放弃记录。" :
                 trial.disabled ? "请先回到已保存的原版本。" : ""}</span>
