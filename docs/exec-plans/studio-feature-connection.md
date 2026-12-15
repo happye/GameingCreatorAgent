@@ -917,3 +917,11 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 1. 工作台 → 已保存版本 → 导出 → 下载 FCPXML，或解开交接 ZIP 的 `timeline.fcpxml`。整版原速、直切、整帧入点、输出与源时长可核对，且原声与旁白未启用自动压低时，写入原声曲线。每个点为静态分贝加该时刻偏移，只加一次。正好落在切点的点不重复；跨切点用原曲线插值，两边各自映射到本镜起点加相对时间。任一镜不满足或合计超出项目单次增益范围，整版保留旧静态写法，不裁掉超限点或伪造压低曲线。
 2. 参考 WAV 版不追加调音。混音包的 `mix-automation.json` 保留成片帧坐标，`nativeAutomationExported` 及 `nativeSourceEnvelope` 明示是否写入干轨 FCPXML；`importVerified` 仍为 false。Premiere XML、OTIO、旁白和配乐不新增此曲线。
 3. 依据 Apple 的[调整参数](https://developer.apple.com/documentation/professional-video-applications/adjustment-attributes-and-effect-parameters)、[动画](https://developer.apple.com/documentation/professional-video-applications/animation)、[本地时间](https://developer.apple.com/documentation/professional-video-applications/timing-attributes)及[历史 DTD 的线性插值和曲线选项](https://developer.apple.com/library/archive/documentation/Miscellaneous/Conceptual/LegacyDTDsFinalCutPro/FCPXMLDTDv1.7/FCPXMLDTDv1.7.html)。隔离浏览器与服务核验八组直接下载和混音包：两组原声音量切点分别为 −13.1875、−10.75 dB，同一切点映射到前源 11.5 秒、后源 1.5 秒；变速、转场、两种自动压低、超限、静态对照均无新增关键帧。另测 24/30/60 fps。仅验证 XML 结构、数值和包内容，不代表 Final Cut 实际导入、重链或与 FFmpeg 逐采样一致。
+
+<a id="saved-match"></a>
+
+### 2026-12-15：P053 不先建素材试剪草稿，按画面词等长换中镜
+
+1. 打开已保存、全部分析完成的非手选方案。在“剪辑 → 一句话修改镜头”输入“保留开头旁白，把第2镜换成采集（等长）”。按成片镜号指定 A/B/A 中的 B，三镜均原速，中镜前后直切。开头原录音从第一镜起、最晚在目标镜头开始时结束。镜头受保护、目标有手写或隐藏字幕、相关图层或音量点可能受影响时先停下。
+2. 只看 B 同一录像已存描述，不用标签补足否定、无证据或标为不确定的画面。取另一事件中居中、等长且不与已用片段重叠的区间，不支持指定首次或末次。预览先复核原三镜，另最多核对两张新候选采样帧；仅成功取回的图像无法解码时可再试一次。查阅原片时刻与描述、勾选确认，应用时只复核指定候选，不自动换下一张。任一版本、清单或证据失效应重新预览。应用只改当前本机草稿，仍需另存。
+3. 隔离 Chromium 通过实际工作台服务，在合成色块、测试分析与模拟录音上预览、取消、重试、确认、撤销、重做、另存与重开。FFmpeg 实导仍为 270 帧，红、绿、红各 90 帧；B 从 1.5–4.5 秒换到 4.5–7.5 秒，开头录音与字幕时钟保留。未调用外部模型、未做真实创意质量验收。这是浏览器本机规则，不是持久化多轮导演。

@@ -1130,3 +1130,151 @@ def test_invalid_sample_explains_failure_and_preserves_cancellation(crosscut):
     }""")
     assert messages == ["镜头采样帧无法解码，请检查原素材后重试。", "AbortError"]
     assert not state["posts"]
+
+
+def test_saved_match_requires_absolute_target_single_positive_term_and_equal_length(crosscut):
+    page, _, state = crosscut
+    result = page.evaluate("""async () => {
+        const {savedMatchCommand:parse} = await import('/assets/studio/clipedit.js');
+        const request = term => "保留开头旁白，把第2镜换成" + term + "（等长）";
+        return [parse(request("采集")), parse("请保留开头旁白，第四个镜头换成攀爬(等长)。"),
+            ...["首次采集","最后一次采集","最早采集","可能采集","不采集","换成攻击","采集和攻击",
+                "采集然后删第3镜","候选3","采集，取消旁白",""].map(term=>parse(request(term))),
+            ...["第2镜换成采集（等长）","保留开头旁白，把第2镜换成采集","保留开头旁白，换成采集（等长）",
+                request("采集")+"，再删除第一镜"].map(parse)];
+    }""")
+    assert result[:2] == [
+        {"ordinal": 2, "keepVoice": True, "term": "采集"},
+        {"ordinal": 4, "keepVoice": True, "term": "攀爬"},
+    ]
+    assert result[2:] == [None] * 15
+    assert not state["posts"]
+
+
+def _match_fixture(page, crosscut_media):
+    _, runs, raw, _ = crosscut_media
+    views = deepcopy(raw)
+    entries = []
+    for run, index, start, fact in [
+        (RUN_A, 0, 0, "攻击"),
+        (RUN_B, 0, 3, "对话"),
+        (RUN_A, 1, 5, "再次攻击"),
+        (RUN_B, 1, 0, "并未采集"),
+        (RUN_B, 2, 6, "角色采集草药"),
+        (RUN_B, 3, 10, "角色采集木材"),
+    ]:
+        event = views[run]["timeline"][index]
+        event.update(startUs=start * 1_000_000, endUs=(start + 3) * 1_000_000, displayFacts=[fact])
+        event["mechanicTags"] = ["采集"]
+        views[run]["evidence"][index]["startUs"] = event["startUs"] + 1_000_000
+        entries.append(
+            dict(
+                event,
+                runId=run,
+                sourceSha256=views[run]["media"]["sha256"],
+                candidateId=str(len(entries) + 1) * 64,
+            )
+        )
+    manifest = {
+        "candidates": entries,
+        "sourceRunIds": [RUN_A, RUN_B],
+        "candidateManifestSha256": "a" * 64,
+    }
+    calls = []
+
+    def inspect(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        assert not params.get("query") and not params.get("partial")
+        route.fulfill(json=views[params["run"][0]])
+
+    def preview(route):
+        body = route.request.post_data_json
+        calls.append(body["replacements"])
+        assert len(body["replacements"]) == 1
+        route.fulfill(json=body)
+
+    page.route("**/api/inspect?*", inspect)
+    page.route("**/api/creation/work-scope?*", lambda route: route.fulfill(json={"workId": "work"}))
+    page.route(
+        "**/api/creation/jobs/parent/candidates?*", lambda route: route.fulfill(json=manifest)
+    )
+    page.route("**/api/creation/draft-restore-preview", preview)
+    page.evaluate(
+        """async ([runs,entries]) => {
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const {trialMatch} = await import('/assets/studio/crosscut_bridge.js');
+        const clips = entries.slice(0,3).map((row,i)=>({...row,clipId:"c"+i,outputStartFrame:i*90,outputFrames:90,
+            speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}}));
+        const narration = {assetJobId:"asset",receiptSha256:"f".repeat(64),startFrame:15,gainDb:-6};
+        const asset = {...narration,sampleCount:32000,sampleRate:16000};
+        const bounds = Object.fromEntries(clips.map(c=>[c.clipId,{startUs:c.startUs,endUs:c.endUs}]));
+        const editing = {status:"ready",base:{jobId:"parent",planId:"plan"},clips,project:"artifacts/project",
+            editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"e".repeat(64),fps:30},
+            audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[],bounds};
+        const context = {active:true,game:"a",planGame:"a",workId:"work",planJobId:"parent",runs};
+        const command = savedMatchCommand("保留开头旁白，把第2镜换成采集（等长）");
+        window.checkMatch = async (expected,mutate=()=>{}) => {
+            const fields = ({clips,candidateManifestSha256,replacements}) => {
+                const target = entries.find(e=>e.candidateId===replacements.c1);
+                const clip = {...target,clipId:"c1",speed:clips[1].speed,transitionIn:clips[1].transitionIn};
+                const request = {clips:clips.with(1,clip),narration,narrationAsset:asset,candidateManifestSha256,
+                    replacements:[{targetClipId:"c1",candidateId:target.candidateId}],
+                    bounds:{...bounds,c1:{startUs:clip.startUs,endUs:clip.endUs}}};
+                const copy = structuredClone(request);
+                mutate(copy);
+                return copy;
+            };
+            try {return await trialMatch(editing,context,{},fields,new AbortController().signal,command,expected);}
+            catch (error) {return error.message;}
+        };
+    }""",
+        [runs, entries],
+    )
+    return calls, views, manifest
+
+
+def test_saved_match_needs_no_trial_and_rechecks_exact_approved_frame(crosscut, crosscut_media):
+    page, _, state = crosscut
+    calls, views, manifest = _match_fixture(page, crosscut_media)
+    assert _crosscut_draft(page) == [None, None]
+    result = page.evaluate("checkMatch()")
+    assert "角色采集草药" in result["detail"] and "0.500–2.500 秒" in result["detail"]
+    assert [c["startUs"] for c in result["clips"]] == [0, 6_000_000, 5_000_000]
+    trial = result["trial"]
+    assert page.evaluate("t => checkMatch(t)", trial) == result
+    assert calls == [[{"targetClipId": "c1", "candidateId": "5" * 64}]] * 2
+    for mutation in (
+        "r.clips[0].scriptDraft='变更'",
+        "r.clips[2].rangeProvenance={}",
+        "r.clips[1].evidenceIds=[]",
+        "r.narrationAsset.sampleCount=7",
+        "r.bounds.c1.startUs=0",
+    ):
+        message = page.evaluate(f"t => checkMatch(t,r=>{mutation})", trial)
+        assert "未应用" in message
+    state["broken"] = [2]
+    assert "无法解码" in page.evaluate("t => checkMatch(t)", trial)
+    state["broken"] = []
+    views[RUN_B]["timeline"][2]["displayFacts"] = ["并未采集"]
+    assert "重新预览" in page.evaluate("t => checkMatch(t)", trial)
+    views[RUN_B]["timeline"][2].update(displayFacts=["采集"], uncertainty="模糊")
+    manifest["candidates"][-1]["uncertainty"] = "低清"
+    assert "没有未使用" in page.evaluate("checkMatch()")
+    assert len(calls) == 7 and _crosscut_draft(page) == [None, None] and not state["posts"]
+
+
+def test_saved_match_only_retries_once_on_preview_decode_failure(crosscut, crosscut_media):
+    page, _, state = crosscut
+    calls, _, _ = _match_fixture(page, crosscut_media)
+    state["broken"] = [2, 3]
+    assert "无法解码" in page.evaluate("checkMatch()")
+    assert state["attempted"] == [2, 3] and not calls
+    state["broken"] = [2]
+    result = page.evaluate("checkMatch()")
+    assert "备用帧" in result["detail"] and "角色采集木材" in result["detail"]
+    state["broken"] = []
+    assert page.evaluate("t => checkMatch(t)", result["trial"]) == result
+    assert calls == [[{"targetClipId": "c1", "candidateId": "6" * 64}]] * 2
+    page.route("**/api/evidence?*000002", lambda route: route.fulfill(status=409))
+    assert "采样帧不可用" in page.evaluate("checkMatch()")
+    assert len(calls) == 2 and not state["posts"]
