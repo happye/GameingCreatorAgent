@@ -517,7 +517,7 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--playhead); pointer-events: none; z-index: 2; box-shadow: 0 0 8px color-mix(in srgb, var(--playhead) 60%, transparent); }
 .track-label { color: var(--ink-3); font-size: var(--t-xs); }
 .track-scroll { position: relative; }
-.track-row { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; }
+.track-row { position: relative; display: grid; grid-template-columns: var(--track-name-width) minmax(0, 1fr); align-items: start; }
 .track-row .track-name { font-size: 10px; line-height: 16px; color: var(--ink-3); padding: 3px 4px 0 0; user-select: none; font-weight: 600; letter-spacing: .03em; }
 .track-row .playhead { top: 0; bottom: 0; }
 .lane-slot { position: relative; min-width: 0; }

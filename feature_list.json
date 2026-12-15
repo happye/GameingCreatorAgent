@@ -1346,6 +1346,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 方案时间轴按实际刻度位置定位，四档缩放、横向滚动及拖动已验。docs/exec-plans/studio-feature-connection.md#ruler-source",
                 "2026-12-15: 进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。docs/exec-plans/studio-feature-connection.md#verified-link",
                 "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
                 "docs/exec-plans/sprint-creation-workspace.md",

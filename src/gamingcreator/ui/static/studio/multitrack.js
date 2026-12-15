@@ -9,7 +9,7 @@ import {maxNarrationStart} from "./audio.js";
 
 const html = htm.bind(h);
 const ZOOM = [["fit", "适应窗口"], ["2", "2倍"], ["4", "4倍"], ["8", "8倍"]];
-const NAME_GUTTER = 36;
+const NAME_GUTTER = 40;
 const TRACK_LABELS = {picture: "画面", source: "原声", voice: "旁白", music: "配乐", caption: "字幕"};
 
 function timecode(us) {
@@ -26,14 +26,6 @@ function clampOut(us, totalUs, fps) {
     const max = Math.max(0, (totalUs || 0) - 1);
     const snapped = Math.round((us || 0) / step) * step;
     return Math.max(0, Math.min(max, snapped));
-}
-
-// Time 0 lives in the content column, after the 36px name gutter. Use the
-// scrolled .track-scroll box so padding and scrollLeft are not double-counted.
-function contentX(event, scroller) {
-    const row = scroller?.querySelector?.(".track-scroll");
-    const origin = (row || scroller).getBoundingClientRect().left + NAME_GUTTER;
-    return event.clientX - origin;
 }
 
 function trimDrag(event, item, field, scale, onTrim) {
@@ -365,7 +357,12 @@ function CaptionTrack({cues, sidecar, captionStatus, items, scale, totalUs, fps,
 function seekAtEvent(event, onSeek, scale, area, totalUs, fps) {
     if (!onSeek || !scale || !area.current) return;
     if (event.target.closest?.(".clip, .trim-handle, .lane .bar, .caption-block, .zoom-controls, .envelope")) return;
-    onSeek(clampOut(contentX(event, area.current) / scale, totalUs, fps));
+    // Read the painted origin after horizontal scrolling, including any
+    // panel padding. The grid and scale share a single label-column width.
+    const ruler = area.current.querySelector(".track-scroll .ruler");
+    if (!ruler) return;
+    const x = event.clientX - ruler.getBoundingClientRect().left;
+    onSeek(clampOut(x / scale, totalUs, fps));
 }
 
 export function ProgramTrack({
@@ -398,7 +395,7 @@ export function ProgramTrack({
             ${items.length ? html`<${ZoomControls} zoom=${zoom} onZoom=${setZoom} />` : null}
         </div>
         <div class="track-area" style=${sidecar ? {overflowY:"auto"} : null} ref=${area} onClick=${(e) => seekAtEvent(e, onSeek, scale, area, totalUs, fps)}>
-            ${items.length ? html`<div class="track-scroll" data-scale=${scale} data-total-us=${totalUs} data-fps=${fps} style=${{width: `${contentWidth + NAME_GUTTER}px`}}>
+            ${items.length ? html`<div class="track-scroll" data-scale=${scale} data-total-us=${totalUs} data-fps=${fps} style=${{"--track-name-width":`${NAME_GUTTER}px`, width: `${contentWidth + NAME_GUTTER}px`}}>
                 <${RulerTrack} totalUs=${totalUs} scale=${scale} contentWidth=${contentWidth} playhead=${playhead}
                     onScrub=${onSeek && (event => seekAtEvent(event, onSeek, scale, area, totalUs, fps))} />
                 <${PictureTrack} items=${items} thumb=${thumb} changed=${changed} selectedId=${selectedId} scale=${scale} onPick=${onPick} chosen=${chosen} onTrim=${onTrim} playhead=${playhead} />
