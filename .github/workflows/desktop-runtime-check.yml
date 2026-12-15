@@ -10,6 +10,8 @@ on:
       - 'scripts/build-desktop.ps1'
       - 'scripts/app-smoke.ps1'
       - 'scripts/test-desktop-host.ps1'
+      - 'scripts/test-desktop-webview.ps1'
+      - 'scripts/StudioWebViewCheck.cs'
       - 'src/gamingcreator/ui/static/studio/main.js'
       - 'tests/test_studio_link_export_browser.py'
       - 'tests/test_studio_hub_browser.py'
@@ -58,3 +60,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Chromium headless shell unavailable.' }
           & $python -B -m pytest -o 'addopts=' --basetemp=.cache/ci-ui -q -ra tests/test_studio_hub_browser.py tests/test_studio_link_export_browser.py
           if ($LASTEXITCODE -ne 0) { throw 'Windows Studio browser smoke failed.' }
+      - name: Exercise the real embedded WebView2 control (no Edge fallback)
+        shell: pwsh
+        timeout-minutes: 3
+        run: .\scripts\test-desktop-webview.ps1
