@@ -52,6 +52,21 @@ def _invalid(message: str = "请填写有效的项目、录像路径和准备参
     return AppError("input.media_preparation", message, ExitCode.INPUT)
 
 
+def _local_recording_reference(value: str) -> bool:
+    # Browser requests may contain Windows paths on a POSIX host, where
+    # Path.drive would be empty. Reject network and device namespaces before
+    # resolution or metering. Ordinary drive letters/relative paths still work.
+    windows = value.replace("/", "\\")
+    return (
+        "://" not in value
+        and not windows.startswith("\\\\")
+        and not (
+            value.startswith("\\")
+            and windows.casefold().startswith(("\\??\\", "\\device\\", "\\global??\\"))
+        )
+    )
+
+
 def preparation_project(repository: Path, value: str) -> Path:
     if type(value) is not str or not value.strip() or len(value) > 8192 or "\0" in value:
         raise _invalid()
@@ -214,9 +229,9 @@ class MediaPreparationJobs:
                     or "\0" in value
                 ):
                     raise _invalid("每段录像须填写本地路径。")
-                path = Path(value)
-                if str(path.drive).startswith("\\\\") or "://" in value:
+                if not _local_recording_reference(value):
                     raise _invalid("请使用本机录像路径。")
+                path = Path(value)
                 path = (path if path.is_absolute() else self.repository / path).resolve()
                 items.append({"id": f"录像{index + 1}", "path": str(path)})
             if len({row["path"].casefold() for row in items}) != len(items):

@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
@@ -16,7 +17,11 @@ from test_media_batch import batch, task_snapshot  # noqa: F401 - pytest fixture
 
 from gamingcreator.cli import main as cli
 from gamingcreator.domain.errors import AppError
-from gamingcreator.ui.media_preparation import MediaPreparationJobs, preparation_project
+from gamingcreator.ui.media_preparation import (
+    MediaPreparationJobs,
+    _local_recording_reference,
+    preparation_project,
+)
 
 
 @pytest.fixture
@@ -246,6 +251,53 @@ def test_invalid_request_creates_no_job_batch_or_staging_files(preparation, chan
         jobs.submit({**document, **changes})
     assert hashes(jobs.repository) == before
     assert media.probes == media.extractions == []
+
+
+@pytest.mark.parametrize(
+    "nonlocal_path",
+    [
+        r"\\reject-only.invalid\share\recording.mp4",
+        "//reject-only.invalid/share/recording.mp4",
+        r"\/reject-only.invalid\share\recording.mp4",
+        r"\\?\C:\reject-only\recording.mp4",
+        r"\\?\UNC\reject-only.invalid\share\recording.mp4",
+        r"\\.\reject-only\recording.mp4",
+        r"\??\C:\reject-only\recording.mp4",
+        r"\Device\reject-only\recording.mp4",
+        "https://reject-only.invalid/recording.mp4",
+    ],
+)
+def test_nonlocal_reference_is_rejected_before_resolution_or_metering(
+    preparation, monkeypatch, nonlocal_path
+):
+    jobs, document, media = preparation
+    before = hashes(jobs.repository)
+    resolve = Path.resolve
+
+    def guarded_resolve(path, *args, **kwargs):
+        assert "reject-only" not in str(path), "nonlocal input reached path resolution"
+        return resolve(path, *args, **kwargs)
+
+    def unexpected_probe(*_):
+        pytest.fail("any metering before validation of the whole batch is unsafe")
+
+    monkeypatch.setattr(Path, "resolve", guarded_resolve)
+    monkeypatch.setattr(
+        "gamingcreator.ui.media_preparation.probe_duration_seconds", unexpected_probe
+    )
+    with pytest.raises(AppError, match="请使用本机录像路径"):
+        jobs.submit({**document, "paths": [document["paths"][0], nonlocal_path]})
+    assert hashes(jobs.repository) == before
+    assert media.probes == media.extractions == []
+    assert jobs.catalog(document["project"])["activeJob"] is None
+
+
+@pytest.mark.parametrize(
+    "local_path",
+    [r"C:\素材\录像.mp4", "D:/footage/recording.mp4", "/Device/local/recording.mp4", "clips/a.mp4"],
+)
+def test_ordinary_local_path_syntax_is_not_rejected(local_path):
+    assert _local_recording_reference(local_path)
 
 
 def test_project_check_survives_concurrent_database_churn(tmp_path):
