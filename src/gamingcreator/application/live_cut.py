@@ -116,6 +116,7 @@ def _blocks(
     topics: Sequence[str],
     transcripts: Mapping[str, tuple[TranscriptSegment, ...]],
     fps: int,
+    target: int,
 ) -> tuple[list[list[Moment]], Counter[str]]:
     blocks: list[list[Moment]] = []
     omitted: Counter[str] = Counter()
@@ -138,7 +139,15 @@ def _blocks(
             and last.clip.event.run_id == moment.clip.event.run_id
             and bool(last.utterances & moment.utterances)
         )
-        if not joins_utterance and (not adjacent or length + moment.frames > _BLOCK_SECONDS * fps):
+        # A transcript connects every observation it actually spans, even across the
+        # normal continuity cap. Neither a silent neighbor nor a different utterance
+        # should make an otherwise complete line too expensive for the brief.
+        speech_boundary = moment.utterances or (last is not None and last.utterances)
+        if not joins_utterance and (
+            speech_boundary
+            or not adjacent
+            or length + moment.frames > min(_BLOCK_SECONDS * fps, target)
+        ):
             blocks.append([])
             length = 0
         blocks[-1].append(moment)
@@ -148,9 +157,10 @@ def _blocks(
 
 
 def _allocate(blocks: list[list[Moment]], target: int, score: "Score") -> dict[int, int]:
-    def rank(index: int) -> tuple[bool, int, float]:
+    def rank(index: int) -> tuple[bool, bool, int, float]:
         block = blocks[index]
         return (
+            any(item.utterances for item in block),
             any(item.dialogue for item in block),
             sum(item.frames for item in block if item.key),
             max(score(item.clip) for item in block),
@@ -218,8 +228,9 @@ def live_cut(
     fps: int,
     score: "Score",
 ) -> StructureAllocation:
-    blocks, omitted = _blocks(clips, brief.mandatory_topics, transcripts, fps)
-    selected = _allocate(blocks, brief.target_duration * fps, score)
+    target = brief.target_duration * fps
+    blocks, omitted = _blocks(clips, brief.mandatory_topics, transcripts, fps, target)
+    selected = _allocate(blocks, target, score)
     indexes = sorted(selected)
     chosen = [blocks[i] for i in indexes]
     notes = (
