@@ -30,7 +30,7 @@ health能力启用“含已有细节”，旧后端隐藏选项；请求revision
 
 `/acceptance`及三份明确static资源加入白名单；首页仅在health声明`benchmark-workflow-v1`时显示入口。POST与GET均沿用本机Host／Origin约束，不提供任意路径读取。
 
-`POST /api/benchmark-workflows {name}`创建本机流程（201）；`GET /api/benchmark-workflows`列出最多200个流程；`GET /api/benchmark-workflow?workflow=<32hex>`读取步骤、执行所有权和最新评分qualityGate。步骤状态running/finished/failed及只读覆盖interrupted，busy以实际OS锁为准，旧磁盘记录不是活进程。未评分qualityGate=null，paidRequestsSent=0。
+`POST /api/benchmark-workflows {name}`创建本机流程（201）；`GET /api/benchmark-workflows`列出最多200个流程；`GET /api/benchmark-workflow?workflow=<32hex>`读取步骤、执行所有权和最新评分qualityGate。步骤状态running/finished/failed及只读覆盖interrupted，busy以实际OS锁为准，旧磁盘记录不是活进程。只对流程详情中的最后一次评分核对已登记报告的 SHA、版本与结论；报告缺失、已变、更晚评分未完成或未评分时顶层 qualityGate=null，不沿用上次结果。列表不加载各流程评分文件，qualityGate 始终为 null。历史尝试保留原值，paidRequestsSent=0。
 
 health的`benchmark-bind-options-v1`启用第五步版本选择。`GET /api/benchmark-bind-options?workflow=<32hex>&project=<已有artifacts项目>&partition=development|test`只接受这三个参数，在已完成冻结下只读SQLite任务元数据；最多5000个任务，仅返回所选分区且被查询引用的冻结来源、同SHA任务的状态／模型／prompt／配置身份与时长资格。未完成／时长不符／重复物理来源禁选；不读原片或证据内容，不恢复任务或搜索，`mediaIntegrityVerified=false`、`qualityGate=null`、`paidRequestsSent=0`。返回freezeAttempt／freezeSha256，已有同项目、用途及freeze的成功binding投影previousSelection；没有自动选择最新版本。
 

@@ -101,12 +101,18 @@ def test_saved_summaries_preserve_null_failure_order_and_links(
             page.on("pageerror", lambda error: errors.append(str(error)))
             saved = report(gate, status)
             saved["queries"][0]["usefulRateAt10"] = 0.7
-            routes(page, base, workflow(), saved)
+            routes(page, base, {**workflow(), "qualityGate": gate}, saved)
             page.goto(base + "/acceptance#one")
             ranking = page.locator("[data-step=ranking] .result-summary")
             score = page.locator("[data-step=score] .result-summary")
             pw.expect(ranking).to_contain_text("原十位排名已保存")
             pw.expect(score).to_contain_text(f"本报告质量状态：{label}")
+            badge = {
+                True: "本报告检索质量达到门槛",
+                False: "本报告未达到质量门槛",
+                None: "检索质量尚未验证",
+            }
+            pw.expect(page.locator("#overall")).to_contain_text(badge[gate])
             assert "门槛" not in ranking.inner_text()
             assert ranking.locator("summary").all_text_contents() == [
                 "q1 · <script>原查询</script> · 主查询",
@@ -143,7 +149,8 @@ def test_unreadable_report_keeps_original_links(tmp_path, bad):
         browser = runtime.chromium.launch(headless=True)
         try:
             page = browser.new_page()
-            payload = workflow()
+            payload = {**workflow(), "qualityGate": True}
+            saved.update(qualityGate=True, qualityStatus="passed")
             if bad == "unregistered":
                 payload["attempts"][1]["files"] = {}
             routes(page, base, payload, saved)
@@ -156,6 +163,7 @@ def test_unreadable_report_keeps_original_links(tmp_path, bad):
             pw.expect(page.locator("[data-step=score] .result-summary")).to_contain_text(
                 "结果摘要暂不可读"
             )
+            pw.expect(page.locator("#overall")).to_contain_text("检索质量尚未验证")
             assert page.locator(
                 '[data-step=score] a[download="benchmark-fixed-report.json"]'
             ).count() == (0 if bad == "unregistered" else 1)
@@ -195,3 +203,94 @@ def test_late_response_cannot_fill_repainted_or_other_workflow(tmp_path, switch)
             assert "本报告质量状态：通过" not in page.locator("#steps").inner_text()
         finally:
             browser.close()
+
+
+def _saved_score(manager, identifier, payload):
+    """A synthetic archived status only, never a human score or a real benchmark."""
+    from test_benchmark_workflow import persist_running_attempt
+
+    from gamingcreator.application.benchmark_preparation import canonical_json
+    from gamingcreator.infrastructure.benchmark_review_files import publish_review_bundle
+
+    parent, status, row, _ = persist_running_attempt(manager, identifier)
+    name = "benchmark-fixed-report.json"
+    files = publish_review_bundle(parent / "output", {name: canonical_json(payload)}, [])
+    row.update(action="score", status="finished", qualityGate=payload["qualityGate"], files=files)
+    status.write_bytes(canonical_json(row))
+    return parent / "output" / name, status
+
+
+def test_current_gate_verifies_latest_report_without_rewriting_history(tmp_path):
+    import json
+
+    from test_benchmark_workflow import persist_running_attempt
+
+    from gamingcreator.application.benchmark_preparation import canonical_json
+    from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
+
+    manager = BenchmarkWorkflows(tmp_path)
+    identifier = manager.create({"name": "合成测试，不是人工验收"})["id"]
+    path, status = _saved_score(manager, identifier, report(True, "passed"))
+    original = path.read_bytes()
+    before = status.read_bytes()
+    assert manager.get(identifier)["qualityGate"] is True
+    assert manager.catalog()["workflows"][0]["qualityGate"] is None
+    path.write_bytes(original + b" ")
+    assert manager.get(identifier)["qualityGate"] is None
+    path.unlink()
+    assert manager.get(identifier)["qualityGate"] is None
+    assert status.read_bytes() == before
+    path.write_bytes(original)
+    status.write_bytes(canonical_json({**json.loads(before), "qualityGate": False}))
+    assert manager.get(identifier)["qualityGate"] is None
+    status.write_bytes(before)
+    assert manager.get(identifier)["qualityGate"] is True
+    _, second, row, _ = persist_running_attempt(manager, identifier, "000002-" + "b" * 32)
+    row.update(action="score")
+    second.write_bytes(canonical_json(row))
+    interrupted = manager.get(identifier)
+    assert interrupted["attempts"][-1]["status"] == "interrupted"
+    assert interrupted["qualityGate"] is None
+    row.update(status="failed", exitCode=2)
+    second.write_bytes(canonical_json(row))
+    assert manager.get(identifier)["qualityGate"] is None
+    assert path.read_bytes() == original and status.read_bytes() == before
+    manager.close()
+
+
+def test_real_http_badge_requires_current_hash_checked_score(tmp_path):
+    from test_benchmark_workflow import persist_running_attempt
+
+    from gamingcreator.application.benchmark_preparation import canonical_json
+    from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
+
+    pw = pytest.importorskip("playwright.sync_api")
+    manager = BenchmarkWorkflows(tmp_path)
+    identifier = manager.create({"name": "合成测试，不是人工验收"})["id"]
+    path, _ = _saved_score(manager, identifier, report(True, "passed"))
+    original = path.read_bytes()
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.goto(base + "/acceptance#" + identifier)
+            banner = page.locator("#overall")
+            score = page.locator("[data-step=score] .result-summary")
+            pw.expect(banner).to_contain_text("本报告检索质量达到门槛")
+            path.write_bytes(original + b" ")
+            page.reload()
+            pw.expect(score).to_contain_text("结果摘要暂不可读")
+            pw.expect(banner).to_contain_text("检索质量尚未验证")
+            path.write_bytes(original)
+            _, second, row, _ = persist_running_attempt(manager, identifier, "000002-" + "b" * 32)
+            row.update(action="score", status="failed", exitCode=2)
+            second.write_bytes(canonical_json(row))
+            page.reload()
+            pw.expect(score).to_contain_text("上次评分仅供历史查阅")
+            pw.expect(banner).to_contain_text("检索质量尚未验证")
+            assert "本报告质量状态：通过" not in page.locator("#steps").inner_text()
+            assert page.locator("#history a[download='benchmark-fixed-report.json']").count() == 1
+            assert path.read_bytes() == original
+        finally:
+            browser.close()
+            manager.close()

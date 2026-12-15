@@ -29,6 +29,10 @@
         const labels={"edit.html":"打开登记表单","review.html":row.action==="references"?"打开原片标注页":"打开候选评审页","benchmark-fixed-report.json":"查看原排名评分报告","record-template.json":"下载空记录模板","draft.json":"下载登记草稿","benchmark-plan.json":"下载待冻结计划","freeze.json":"查看冻结资料","source-inventory.json":"查看素材盘点报告","benchmark.json":"查看关联资料","benchmark-report.json":"查看固定检索报告","reference-record.json":"下载核对后的标注","review-record.json":"下载核对后的判断"};
         const links=text("div","","links"); for(const name of names){const link=text("a",labels[name] || name); link.href=fileUrl(row,name); if(name.endsWith(".html")){link.target="_blank";link.rel="noopener";}else{link.download=name;} links.append(link);} parent.append(links);
     }
+    function showOverall(gate) {
+        const quality=gate===true?"本报告检索质量达到门槛":gate===false?"本报告未达到质量门槛":"检索质量尚未验证";
+        byId("overall").textContent=(current.busy?"有一步正在执行。":"可以继续以下步骤。")+" · "+quality+" · 验收就绪只是资格汇总，不等于已验收或 F006 通过。";
+    }
     async function showResult(card,row) {
         const workflow=current.id, attempt=row.attemptId;
         const fixed=row.action==="score", name=fixed?"benchmark-fixed-report.json":"benchmark-report.json";
@@ -49,7 +53,7 @@
                 || report.queries.some(query=>!query || typeof query.text!=="string" || typeof query.queryId!=="string"
                     || !Object.hasOwn(kinds,query.kind) || !Object.hasOwn(statuses,query.status) || !count(query.returnedTop10)
                     || (fixed && !rate(query.usefulRateAt10)))) throw new Error("报告结构无法识别");
-            if(fixed && (report.scoring?.schemaVersion!=="benchmark-fixed-scoring-v1"
+            if(fixed && (report.qualityGate!==current.qualityGate || report.scoring?.schemaVersion!=="benchmark-fixed-scoring-v1"
                 || !rate(report.mainMacroUsefulRateAt10) || !rate(report.mainMinimumUsefulRateAt10)
                 || !((report.qualityGate===true && report.qualityStatus==="passed")
                     || (report.qualityGate===false && report.qualityStatus==="failed")
@@ -57,6 +61,7 @@
             holder.replaceChildren(text("h4",fixed?"原排名评分结果":"原十位排名已保存"),
                 text("p","只读已有报告文件，没有重跑检索。","state"));
             if(fixed) {
+                showOverall(report.qualityGate);
                 const labels={passed:"通过",failed:"未通过",unverified:"未验证"};
                 holder.append(text("p",`本报告质量状态：${labels[report.qualityStatus]}`),
                     text("p",`主查询平均可用率：${rates(report.mainMacroUsefulRateAt10)}；最低可用率：${rates(report.mainMinimumUsefulRateAt10)}`));
@@ -210,8 +215,8 @@
         cancelPicker?.();cancelPicker=null;
         current=value; byId("current").hidden=false;byId("current-name").textContent=value.name;
         byId("location").textContent="本机保存位置：artifacts/benchmark-workflows/"+value.id;
-        const quality=value.qualityGate===true?"本报告检索质量达到门槛":value.qualityGate===false?"本报告未达到质量门槛":"检索质量尚未验证";
-        byId("overall").textContent=(value.busy?"有一步正在执行。":"可以继续以下步骤。")+" · "+quality+" · 验收就绪只是资格汇总，不等于已验收或 F006 通过。";
+        // Never flash the cached flag before the report itself is readable.
+        showOverall(null);
         const completed=Object.fromEntries(value.attempts.filter(row=>row.status==="finished").map(row=>[row.action,row]));
         byId("steps").replaceChildren();
         for(const [index,step] of steps.entries()) {
@@ -235,7 +240,11 @@
             if(completed[step.id]) appendLinks(card,completed[step.id]);
             if(step.id==="freeze" && completed.freeze) void showInventory(card,completed.freeze);
             byId("steps").append(card);
-            if(["ranking","score"].includes(step.id) && completed[step.id]) void showResult(card,completed[step.id]);
+            if(step.id==="score" && completed.score && latest!==completed.score) {
+                const history=text("div","","result-summary");
+                history.append(text("h4","上次评分仅供历史查阅"),text("p","本次评分未完成，不沿用旧结果。","state"));
+                card.append(history);
+            } else if(["ranking","score"].includes(step.id) && completed[step.id]) void showResult(card,completed[step.id]);
         }
         byId("history").replaceChildren();for(const row of [...value.attempts].reverse()){const card=text("div","","record");card.append(text("p",`${steps.find(step=>step.id===row.action)?.title || row.action} · ${states[row.status]} · ${row.startedAt}`),text("p",`${row.attemptId} · ${row.elapsedMs==null?"耗时尚未保存":(row.elapsedMs/1000).toFixed(2)+"秒"}`)); if(row.error)card.append(text("p",row.error,"failed")); if(row.status==="finished")appendLinks(card,row);byId("history").append(card);}
         if(value.busy) timer=setTimeout(()=>void load(value.id,true),1000);

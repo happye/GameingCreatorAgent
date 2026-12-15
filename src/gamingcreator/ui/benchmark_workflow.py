@@ -216,7 +216,34 @@ class BenchmarkWorkflows:
         finally:
             lock.close()
 
+    def _current_gate(self, identifier: str, attempts: list[dict[str, object]]) -> bool | None:
+        """Only the newest score can speak for the current workflow, never its cached flag alone."""
+        row = next((item for item in reversed(attempts) if item["action"] == "score"), None)
+        if row is None or row["status"] != "finished" or type(row["qualityGate"]) is not bool:
+            return None
+        gate = row["qualityGate"]
+        try:
+            data = self._verified_file(identifier, row, "benchmark-fixed-report.json")
+            report = decode_object(data)
+        except (AppError, OSError, ValueError, RecursionError):
+            # A damaged score must not hide the other steps or make history unreadable.
+            return None
+        scoring = report.get("scoring")
+        if (
+            type(report.get("schemaVersion")) is not int
+            or report["schemaVersion"] != 1
+            or type(scoring) is not dict
+            or scoring.get("schemaVersion") != "benchmark-fixed-scoring-v1"
+            or report.get("qualityGate") is not gate
+            or report.get("qualityStatus") != ("passed" if gate else "failed")
+        ):
+            return None
+        return gate
+
     def get(self, identifier: str) -> dict[str, object]:
+        return self._snapshot(identifier, verify_score=True)
+
+    def _snapshot(self, identifier: str, *, verify_score: bool) -> dict[str, object]:
         with self._lock:
             metadata = self._metadata(identifier)
             attempts = self._attempts(identifier)
@@ -237,14 +264,7 @@ class BenchmarkWorkflows:
                 **metadata,
                 "attempts": attempts,
                 "busy": busy,
-                "qualityGate": next(
-                    (
-                        row["qualityGate"]
-                        for row in reversed(attempts)
-                        if row["action"] == "score" and row["status"] == "finished"
-                    ),
-                    None,
-                ),
+                "qualityGate": self._current_gate(identifier, attempts) if verify_score else None,
                 "paidRequestsSent": 0,
             }
 
@@ -257,7 +277,7 @@ class BenchmarkWorkflows:
             rows = [
                 {
                     key: value
-                    for key, value in self.get(path.parent.name).items()
+                    for key, value in self._snapshot(path.parent.name, verify_score=False).items()
                     if key != "attempts"
                 }
                 for path in paths
@@ -274,6 +294,11 @@ class BenchmarkWorkflows:
         row = next(
             (item for item in self._attempts(identifier) if item["attemptId"] == attempt), None
         )
+        return self._verified_file(identifier, row, name)
+
+    def _verified_file(
+        self, identifier: str, row: dict[str, object] | None, name: str
+    ) -> bytes:
         if (
             row is None
             or row["status"] != "finished"
