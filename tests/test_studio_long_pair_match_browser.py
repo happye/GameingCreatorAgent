@@ -139,7 +139,7 @@ async def seed_long(root):
     return witnesses, overlays
 
 
-def saved_nine(base, overlays):
+def saved_nine(base, overlays, *, voice_text="开头旁白。"):
     def post(kind, **kwargs):
         return http_json(base, "/api/creation/" + kind, {"requestId": uuid4().hex, **kwargs})
 
@@ -169,7 +169,7 @@ def saved_nine(base, overlays):
         template="chronological",
         fps=30,
     )
-    voice = post("narrations", projectId=PROJECT, text="开头旁白。", voiceId=VOICE.voice_id)
+    voice = post("narrations", projectId=PROJECT, text=voice_text, voiceId=VOICE.voice_id)
     voice = wait_job(base, voice["jobId"])
     assert voice["status"] == "completed"
     before = editor(base, plan)
