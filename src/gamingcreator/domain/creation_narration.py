@@ -49,6 +49,10 @@ class NarrationSelection:
         }
 
 
+class NarrationOverflowError(ValueError):
+    """A valid narration placement extends beyond a valid output clock."""
+
+
 def validate_narration_fit(
     selection: NarrationSelection,
     sample_count: int,
@@ -63,7 +67,7 @@ def validate_narration_fit(
         selection.start_frame >= output_frames
         or sample_count * fps > (output_frames - selection.start_frame) * sample_rate
     ):
-        raise ValueError(
+        raise NarrationOverflowError(
             f"Narration lasts {sample_count / sample_rate:.3f} seconds; "
             f"available output is {max(0, output_frames - selection.start_frame) / fps:.3f} seconds."
         )

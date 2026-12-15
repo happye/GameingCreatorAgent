@@ -155,8 +155,8 @@ def test_multitrack_zoom_narration_undo_save_and_ffmpeg(studio_audio, tmp_path):
 
     with page.expect_download(timeout=120000) as pending:
         page.get_by_role("button", name="导出成片", exact=True).click()
-        expect(page.locator("a[download]")).to_be_visible(timeout=120000)
-        page.locator("a[download]").click()
+        expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=120000)
+        page.get_by_role("link", name="下载 MP4").click()
     download = pending.value
     assert download.suggested_filename.endswith(".mp4")
     dest = tmp_path / download.suggested_filename

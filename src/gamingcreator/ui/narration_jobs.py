@@ -11,7 +11,11 @@ from wave import Error as WaveError
 
 from gamingcreator.application.creation_companion_timing import CompanionTimingError
 from gamingcreator.application.narration import NarrationArtifact, NarrationRequest
-from gamingcreator.domain.creation_narration import NarrationSelection, validate_narration_fit
+from gamingcreator.domain.creation_narration import (
+    NarrationOverflowError,
+    NarrationSelection,
+    validate_narration_fit,
+)
 from gamingcreator.infrastructure import cosyvoice_tts, piper_local
 from gamingcreator.infrastructure.sapi_narration import (
     list_local_voices,
@@ -249,6 +253,10 @@ def timing(jobs: Any, job_id: str, project_id: str, receipt_sha256: str) -> dict
     }
 
 
+class NarrationOverrun(CompanionTimingError):
+    """Verified audio does not fit; never raised for invalid metadata or receipts."""
+
+
 def resolve(
     jobs: Any,
     request: dict[str, Any],
@@ -277,8 +285,8 @@ def resolve(
             )
         try:
             validate_narration_fit(selection, source.sample_count, source.sample_rate, frames, fps)
-        except ValueError as error:
-            raise CompanionTimingError(
+        except NarrationOverflowError as error:
+            raise NarrationOverrun(
                 f"旁白长 {source.duration_seconds:.3f} 秒，起点后只剩 "
                 f"{max(0, frames - selection.start_frame) / fps:.3f} 秒；"
                 "请改短文字、调整起点或移除旁白，不会自动截断。"

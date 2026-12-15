@@ -7,6 +7,17 @@ import {asrWordsPayload} from "./word_highlights.js";
 export {WordHighlightSwitch, wordHighlightDraft, setWordHighlightDraft, asrWordsPayload} from "./word_highlights.js";
 const html = htm.bind(h);
 
+function previewStatus(result) {
+    let status = result.cues.length ? "字幕内容与时机预览（字体排版以导出为准）" : "当前没有字幕";
+    if (result.subtitleSource === "fallback") status = "整句回退预览（此处无完整词时间）";
+    else if (result.subtitleSource === "mixed") status = "逐词高亮预览（缺有效时间的段落保留整句）";
+    else if (result.wordHighlights) status = "逐词高亮预览（定位与暂停跟输出时钟走）";
+    if (result.narrationOmitted === "too-long") {
+        return "旁白超出片长，暂不显示旁白字幕。原录音未改。" + (result.cues.length ? status : "当前没有镜头字幕。");
+    }
+    return status;
+}
+
 export function useSubtitlePreview(project, editing, clips, mode, wordDraft, projection) {
     const kept = new Set((clips || []).map(c => c.clipId));
     const swaps = (projection?.replacements || Object.entries(editing.replacements || {}).map(([targetClipId, candidateId]) => ({targetClipId, candidateId})))
@@ -23,6 +34,7 @@ export function useSubtitlePreview(project, editing, clips, mode, wordDraft, pro
         clips: clips.map(({clipId, startUs, endUs, speed, transitionIn}) => ({clipId, startUs, endUs, speed, transitionIn})),
         subtitleOverrides: overrides.filter(o => kept.has(o.clipId)),
         ...(narration !== undefined ? {narration} : {}),
+        ...(narration !== null ? {allowSourceOnlyOnOverflow: true} : {}),
         ...(manifest ? {candidateManifestSha256: manifest, replacements: swaps} : {}),
         ...(insertions != null ? {insertions} : {}),
         ...(mode === "burn" ? asrWordsPayload(wordDraft) : {}),
@@ -35,7 +47,7 @@ export function useSubtitlePreview(project, editing, clips, mode, wordDraft, pro
         const timer = setTimeout(async () => {
             try {
                 const result = await api("/api/creation/subtitle-preview", {}, {body: payload, signal: controller.signal});
-                if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: result.cues, status: result.subtitleSource === "fallback" ? "整句回退预览（此处无完整词时间）" : result.subtitleSource === "mixed" ? "逐词高亮预览（缺有效时间的段落保留整句）" : result.wordHighlights ? "逐词高亮预览（定位与暂停跟输出时钟走）" : result.cues.length ? "字幕内容与时机预览（字体排版以导出为准）" : "当前没有字幕", subtitleSource: result.subtitleSource, wordHighlights: !!result.wordHighlights});
+                if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: result.cues, status: previewStatus(result), subtitleSource: result.subtitleSource, wordHighlights: !!result.wordHighlights});
             } catch (error) {
                 if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: [], status: `字幕预览失败：${error.message}`});
             }
