@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -24,13 +24,14 @@ from gamingcreator.application.providers import (
 from gamingcreator.application.rendering import RenderPlan
 from gamingcreator.domain.creation_subtitles import SubtitleCue
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.domain.media import AudioEvidence, MediaAsset
+from gamingcreator.domain.media import AudioEvidence, MediaAsset, MediaPreprocessingResult
 from gamingcreator.infrastructure.asr_audio import (
     prepared_asr_audio_request,
     verify_prepared_asr_audio,
 )
 from gamingcreator.infrastructure.asr_models import select_installed_asr_settings
 from gamingcreator.infrastructure.asr_words_sidecar import (
+    WORD_LANGUAGES,
     WORDS_FILENAME,
     clock_digest,
     load_reusable_asr_words_sidecar,
@@ -60,6 +61,7 @@ class WordTranscriptionSummary:
     model: str
     revision: str
     fallback_segment_count: int = 0
+    requested_language: str | None = None
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -71,6 +73,7 @@ class WordTranscriptionSummary:
             "resultHash": self.result_hash,
             "resultPath": str(self.result_directory / WORDS_FILENAME),
             "wordCount": self.word_count,
+            **({"requestedLanguage": self.requested_language} if self.requested_language else {}),
             **(
                 {"fallbackSegmentCount": self.fallback_segment_count}
                 if self.fallback_segment_count
@@ -90,31 +93,14 @@ def _split_speech(
     return measured, fallback
 
 
-async def transcribe_project_words(
-    project: Path,
-    run_id: str,
-    model: str,
-    repository: Path,
-    *,
-    provider: WordTranscriptProvider | None = None,
-    context: CancellationContext | None = None,
-    timeout_seconds: float = 600,
-) -> WordTranscriptionSummary:
-    settings = select_installed_asr_settings(repository, model)
-    if context is None:
-        context = CancellationContext(run_id, timeout_seconds)
-    elif context.run_id != run_id:
-        raise AppError(
-            "asr.run_identity",
-            "取消范围必须指向这次识别任务。",
-            ExitCode.INPUT,
-            run_id,
-        )
+async def _prepared_bundle(
+    project: Path, run_id: str, context: CancellationContext
+) -> MediaPreprocessingResult:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
         context.check_cancelled()
         try:
-            bundle = await store.load_media_bundle(run_id)
+            return await store.load_media_bundle(run_id)
         except AppError as error:
             if error.code not in {"storage.stage_state", "storage.run_missing"}:
                 raise
@@ -128,8 +114,63 @@ async def transcribe_project_words(
         raise AppError("asr.cancelled", "逐词识别已取消。", ExitCode.CANCELLED, run_id) from None
     finally:
         await store.close()
+
+
+def _checked_output(
+    result: ProviderResult[tuple[TimedSpeech, ...]], run_id: str
+) -> tuple[TimedSpeech, ...]:
+    if result.status == ProviderStatus.CANCELLED:
+        code = result.error.code if result.error is not None else "asr.cancelled"
+        raise AppError(code, "逐词识别已取消。", ExitCode.CANCELLED, run_id)
+    if (
+        result.status == ProviderStatus.FAILED
+        and result.error is not None
+        and result.error.code == "asr.timeout"
+    ):
+        raise AppError("asr.timeout", "逐词识别超时。", ExitCode.ENVIRONMENT, run_id)
+    if result.status == ProviderStatus.FAILED or result.output is None:
+        code = result.error.code if result.error is not None else "asr.failed"
+        if code == "asr.words_incomplete":
+            raise AppError(
+                code,
+                "部分词缺少有效起止时间，未保存本次逐词结果。可关闭逐词高亮，使用已有的整段字幕。",
+                ExitCode.ENVIRONMENT,
+                run_id,
+            )
+        if code == "environment.asr":
+            raise _unavailable_words(run_id, "逐词识别目前不可用。")
+        raise AppError(code, "逐词识别失败。", ExitCode.ENVIRONMENT, run_id)
+    return result.output
+
+
+async def transcribe_project_words(
+    project: Path,
+    run_id: str,
+    model: str,
+    repository: Path,
+    *,
+    provider: WordTranscriptProvider | None = None,
+    context: CancellationContext | None = None,
+    timeout_seconds: float = 600,
+    language: str | None = None,
+) -> WordTranscriptionSummary:
+    if language is not None and language not in WORD_LANGUAGES:
+        raise AppError("asr.language", "逐词识别语种无效。", ExitCode.INPUT, run_id)
+    settings = select_installed_asr_settings(repository, model)
+    if context is None:
+        context = CancellationContext(run_id, timeout_seconds)
+    elif context.run_id != run_id:
+        raise AppError(
+            "asr.run_identity",
+            "取消范围必须指向这次识别任务。",
+            ExitCode.INPUT,
+            run_id,
+        )
+    bundle = await _prepared_bundle(project, run_id, context)
     try:
         request = prepared_asr_audio_request(run_id, bundle)
+        if language is not None:
+            request = replace(request, language=language)
         verify_prepared_asr_audio(request)
         asset = request.media_asset
         clock = request.audio_clock
@@ -141,7 +182,7 @@ async def transcribe_project_words(
                 run_id,
             )
         existing = await _find_existing_words(
-            project, run_id, asset, clock, settings.model_name, settings.model_revision
+            project, run_id, asset, clock, settings.model_name, settings.model_revision, language
         )
         context.check_cancelled()
         if existing is not None:
@@ -151,29 +192,9 @@ async def transcribe_project_words(
 
             provider = LocalAsrProvider(repository, settings)
         result = await provider.transcribe_words(request, context)
-        if result.status == ProviderStatus.CANCELLED:
-            code = result.error.code if result.error is not None else "asr.cancelled"
-            raise AppError(code, "逐词识别已取消。", ExitCode.CANCELLED, run_id)
-        if (
-            result.status == ProviderStatus.FAILED
-            and result.error is not None
-            and result.error.code == "asr.timeout"
-        ):
-            raise AppError("asr.timeout", "逐词识别超时。", ExitCode.ENVIRONMENT, run_id)
-        if result.status == ProviderStatus.FAILED or result.output is None:
-            code = result.error.code if result.error is not None else "asr.failed"
-            if code == "asr.words_incomplete":
-                raise AppError(
-                    code,
-                    "部分词缺少有效起止时间，未保存本次逐词结果。可关闭逐词高亮，使用已有的整段字幕。",
-                    ExitCode.ENVIRONMENT,
-                    run_id,
-                )
-            if code == "environment.asr":
-                raise _unavailable_words(run_id, "逐词识别目前不可用。")
-            raise AppError(code, "逐词识别失败。", ExitCode.ENVIRONMENT, run_id)
+        output = _checked_output(result, run_id)
         context.check_cancelled()
-        words, fallback = _split_speech(result.output, run_id)
+        words, fallback = _split_speech(output, run_id)
         directory = publish_asr_words_sidecar(
             project,
             run_id=run_id,
@@ -186,6 +207,7 @@ async def transcribe_project_words(
             revision=settings.model_revision,
             words=words,
             fallback_segments=fallback,
+            requested_language=language,
             metadata=result.metadata,
             context=context,
         )
@@ -200,6 +222,7 @@ async def transcribe_project_words(
             settings.model_name,
             settings.model_revision,
             len(fallback),
+            language,
         )
     except asyncio.CancelledError:
         raise AppError("asr.cancelled", "逐词识别已取消。", ExitCode.CANCELLED, run_id) from None
@@ -212,6 +235,7 @@ async def _find_existing_words(
     clock: AudioEvidence,
     model: str,
     revision: str,
+    language: str | None,
 ) -> WordTranscriptionSummary | None:
     from gamingcreator.infrastructure.asr_words_sidecar import asr_words_directory, clock_digest
 
@@ -223,6 +247,9 @@ async def _find_existing_words(
         if directory.name.startswith("."):
             continue
         document = await load_asr_words_projection(project, run_id, directory.name)
+        # A legacy result has no hash-bound language. It is reusable only by legacy calls.
+        if document.get("requestedLanguage") != language:
+            continue
         if (document["model"], document["revision"]) != (model, revision):
             continue
         if (
@@ -244,6 +271,7 @@ async def _find_existing_words(
             model,
             revision,
             fallback_count,
+            language,
         )
         if speech:
             return summary
@@ -401,8 +429,11 @@ async def load_asr_words_projection(
                 raise _damaged_words(run_id)
             raise _missing_words(run_id)
         mixed = "fallbackSegments" in document
+        language = document.get("requestedLanguage")
+        schema = "asr-words-http-v2" if mixed else PROJECTION_SCHEMA_VERSION
         return {
-            "schemaVersion": "asr-words-http-v2" if mixed else PROJECTION_SCHEMA_VERSION,
+            "schemaVersion": "asr-words-http-v3" if language else schema,
+            **({"requestedLanguage": language} if language else {}),
             **({"fallbackSegments": document["fallbackSegments"]} if mixed else {}),
             "runId": document["runId"],
             "mediaId": document["mediaId"],

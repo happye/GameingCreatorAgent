@@ -1,7 +1,7 @@
 // Pure request body and result fill for the existing word-level ASR job. No model download.
 
-export function asrStartBody(projectId, runId, model) {
-    return {projectId, runId, model};
+export function asrStartBody(projectId, runId, model, language) {
+    return {projectId, runId, model, ...(language ? {language} : {})};
 }
 
 export function asrDraftFromJob(job) {

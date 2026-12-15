@@ -17,6 +17,8 @@ from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 
 SCHEMA_VERSION = "asr-words-v1"
 MIXED_SCHEMA_VERSION = "asr-words-v2"
+LANGUAGE_SCHEMA_VERSION = "asr-words-v3"
+WORD_LANGUAGES = ("zh", "en", "auto")
 RECEIPT_SCHEMA_VERSION = "asr-words-receipt-v1"
 WORDS_FILENAME = "words.json"
 RECEIPT_FILENAME = "receipt.json"
@@ -89,8 +91,12 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def valid_timings(document: dict[str, object], duration_us: int) -> bool:
-    mixed = document.get("schemaVersion") == MIXED_SCHEMA_VERSION
+def _valid_fields(document: dict[str, object]) -> bool:
+    schema = document.get("schemaVersion")
+    if schema not in (SCHEMA_VERSION, MIXED_SCHEMA_VERSION, LANGUAGE_SCHEMA_VERSION):
+        return False
+    explicit = schema == LANGUAGE_SCHEMA_VERSION
+    mixed = schema == MIXED_SCHEMA_VERSION or (explicit and "fallbackSegments" in document)
     fields = {
         "schemaVersion",
         "runId",
@@ -104,8 +110,17 @@ def valid_timings(document: dict[str, object], duration_us: int) -> bool:
     }
     if mixed:
         fields.add("fallbackSegments")
-    if set(document) != fields or (not mixed and document["schemaVersion"] != SCHEMA_VERSION):
+    if explicit:
+        fields.add("requestedLanguage")
+        if document.get("requestedLanguage") not in WORD_LANGUAGES:
+            return False
+    return set(document) == fields
+
+
+def valid_timings(document: dict[str, object], duration_us: int) -> bool:
+    if not _valid_fields(document):
         return False
+    mixed = "fallbackSegments" in document
     previous_end = 0
     intervals = []
     for key in ("words", "fallbackSegments") if mixed else ("words",):
@@ -153,6 +168,7 @@ def encode_words_document(
     revision: str,
     words: tuple[AsrWord, ...] | list[AsrWord],
     fallback_segments: tuple[AsrSentenceFallback, ...] = (),
+    requested_language: str | None = None,
 ) -> bytes:
     run_id = _require_run_id(run_id)
     media_id = _require_text(media_id, "素材编号")
@@ -200,6 +216,11 @@ def encode_words_document(
             }
             for row in fallback_segments
         ]
+    if requested_language is not None:
+        if requested_language not in WORD_LANGUAGES:
+            raise _fail("asr.words_identity", "逐词识别语种无效。")
+        document["schemaVersion"] = LANGUAGE_SCHEMA_VERSION
+        document["requestedLanguage"] = requested_language
     return (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
@@ -375,6 +396,7 @@ def publish_asr_words_sidecar(
     revision: str,
     words: tuple[AsrWord, ...] | list[AsrWord],
     fallback_segments: tuple[AsrSentenceFallback, ...] = (),
+    requested_language: str | None = None,
     metadata: InvocationMetadata | None = None,
     context: CancellationContext | None = None,
 ) -> Path:
@@ -394,6 +416,7 @@ def publish_asr_words_sidecar(
         revision=revision,
         words=words,
         fallback_segments=fallback_segments,
+        requested_language=requested_language,
     )
     if len(payload) > MAX_JSON_BYTES or not valid_timings(json.loads(payload), asset.duration_us):
         raise _fail("asr.words_invalid", "逐词或整句的时间、内容或大小无效。")

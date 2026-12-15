@@ -52,7 +52,15 @@ def _install_fake(monkeypatch, provider=None):
     chosen = provider or FakeWords()
 
     async def wrapped(
-        project, run_id, model, repository, *, provider=None, context=None, timeout_seconds=600
+        project,
+        run_id,
+        model,
+        repository,
+        *,
+        provider=None,
+        context=None,
+        timeout_seconds=600,
+        language=None,
     ):
         return await real(
             project,
@@ -62,6 +70,7 @@ def _install_fake(monkeypatch, provider=None):
             provider=chosen,
             context=context,
             timeout_seconds=timeout_seconds,
+            language=language,
         )
 
     monkeypatch.setattr("gamingcreator.ui.asr_words_jobs.transcribe_project_words", wrapped)
@@ -180,7 +189,15 @@ def test_http_cancel_stops_this_task_and_keeps_the_other(tmp_path, monkeypatch):
     real = transcribe_project_words
 
     async def wrapped(
-        project_path, run_id, model, repo, *, provider=None, context=None, timeout_seconds=600
+        project_path,
+        run_id,
+        model,
+        repo,
+        *,
+        provider=None,
+        context=None,
+        timeout_seconds=600,
+        language=None,
     ):
         chosen = (
             slow if run_id == "run-1" and not getattr(wrapped, "second", False) else FakeWords()
@@ -193,6 +210,7 @@ def test_http_cancel_stops_this_task_and_keeps_the_other(tmp_path, monkeypatch):
             provider=chosen,
             context=context,
             timeout_seconds=timeout_seconds,
+            language=language,
         )
 
     # Two jobs on the same run: first uses SlowWords, second should still be able to finish
@@ -200,7 +218,15 @@ def test_http_cancel_stops_this_task_and_keeps_the_other(tmp_path, monkeypatch):
     providers = {"count": 0}
 
     async def dispatch(
-        project_path, run_id, model, repo, *, provider=None, context=None, timeout_seconds=600
+        project_path,
+        run_id,
+        model,
+        repo,
+        *,
+        provider=None,
+        context=None,
+        timeout_seconds=600,
+        language=None,
     ):
         providers["count"] += 1
         chosen = (
@@ -222,6 +248,7 @@ def test_http_cancel_stops_this_task_and_keeps_the_other(tmp_path, monkeypatch):
             provider=chosen,
             context=context,
             timeout_seconds=timeout_seconds,
+            language=language,
         )
 
     monkeypatch.setattr("gamingcreator.ui.asr_words_jobs.transcribe_project_words", dispatch)

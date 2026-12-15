@@ -16,6 +16,7 @@ from gamingcreator.infrastructure.asr_words import (
     WordTranscriptionSummary,
     transcribe_project_words,
 )
+from gamingcreator.infrastructure.asr_words_sidecar import WORD_LANGUAGES
 
 SCHEMA_VERSION = "asr-words-job-v1"
 TERMINAL = {"finished", "failed", "cancelled"}
@@ -42,6 +43,7 @@ class _Job:
     run_id: str
     model: str
     context: CancellationContext
+    language: str | None = None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
     task: asyncio.Task[WordTranscriptionSummary] | None = None
@@ -63,7 +65,7 @@ class AsrWordsJobs:
     def submit(self, document: dict[str, object]) -> dict[str, object]:
         if (
             type(document) is not dict
-            or set(document) != {"projectId", "runId", "model"}
+            or set(document) - {"language"} != {"projectId", "runId", "model"}
             or any(type(value) is not str or not value.strip() for value in document.values())
         ):
             raise _invalid()
@@ -76,6 +78,9 @@ class AsrWordsJobs:
         model = document["model"]
         if type(project_id) is not str or type(run_id) is not str or type(model) is not str:
             raise _invalid()
+        language = document.get("language")
+        if language is not None and (type(language) is not str or language not in WORD_LANGUAGES):
+            raise _invalid("逐词识别语种仅支持中文、英文或自动识别。")
         project = resolve_project(self.repository, project_id)
         task_id = uuid4().hex
         job = _Job(
@@ -85,6 +90,7 @@ class AsrWordsJobs:
             run_id,
             model,
             CancellationContext(run_id, 600),
+            language,
         )
         with self._lock:
             if self._closed:
@@ -142,6 +148,7 @@ class AsrWordsJobs:
                 "projectId": job.project_id,
                 "runId": job.run_id,
                 "model": job.model,
+                **({"requestedLanguage": job.language} if job.language else {}),
                 "status": job.status,
                 "live": job.thread is not None and job.thread.is_alive(),
                 "cancellationRequested": job.cancel_requested,
@@ -163,6 +170,7 @@ class AsrWordsJobs:
                         job.model,
                         self.repository,
                         context=job.context,
+                        language=job.language,
                     )
                 )
                 if job.cancel_requested:
