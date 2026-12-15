@@ -1189,7 +1189,7 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。",
+   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。",
    "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。",
    "updated": "2026-12-16",
    "sprints": [
@@ -3148,7 +3148,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 已验 P028 尾音、进度和转场回收，P030 试音，P029 语种、混排、SRT 重叠与超长旁白，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版，验链后显示；刻度定位已校正。P041 已核本机换镜及口语裁切，复杂实模未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验否定过滤、实况跨镜整句、高光保全及余帧回收；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入与定稿名条及证据章卡。P033 变速叠化中无声原片不造原声，实导待验。",
+  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 已验 P028 尾音、进度和转场回收，P030 试音，P029 语种、混排、SRT 重叠与超长旁白，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版，验链后显示；刻度定位已校正。P041 已核本机换镜及口语裁切，复杂实模未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验否定过滤、实况跨镜整句、高光保全及余帧回收；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入与定稿名条及证据章卡。P033 变速叠化不造原声，修复成片音轨时钟后混音包已核，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "P009 英文识字、P026 英文语音已核。模拟 2 万事件和 5 千句对白，热检索中位 0.794 秒，未达 0.5 秒；真实长库和模型引文待验。关键句取景、节奏和字卡优先级见[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。",
   "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 [待补句查片、可选本机模型复看](docs/exec-plans/studio-feature-connection.md#script-visual-review)；2B 有误判，仍需手选。粗剪可选文字、配乐或只读报告避让一处黑场，取景可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

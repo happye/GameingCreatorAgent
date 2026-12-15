@@ -4,8 +4,10 @@ import asyncio
 import hashlib
 import json
 import shutil
+import wave
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from io import BytesIO
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -313,9 +315,17 @@ def test_workbench_retained_audio_starts_on_its_own_cut_after_retimed_silent_mid
         revision = create_revision(base, runs, track, retimed=True)
         browser = runtime.chromium.launch(headless=True)
         try:
-            _, otio, premiere = download_timelines(
+            _, otio, premiere, bundle = read_ui(
                 browser.new_page(accept_downloads=True), base, revision
             )
+            with ZipFile(bundle) as archive:
+                assert archive.testzip() is None
+                manifest = json.loads(archive.read("manifest.json"))
+                reference = archive.read("mix-reference.wav")
+                assert manifest["referenceMix"]["sha256"] == hashlib.sha256(reference).hexdigest()
+                # The real package extractor still requires continuous decoded AAC PTS.
+                with wave.open(BytesIO(reference), "rb") as wav:
+                    assert wav.getparams()[:4] == (2, 3, 48_000, 137 * 1600)
         finally:
             browser.close()
 

@@ -565,9 +565,10 @@ class FfmpegCreationRenderer:
                     overlay_prefix,
                     video_filter[len(overlay_prefix) :],
                 )
-            graph = ";".join(
-                part for part in (audio_filter if has_mix else "", video_graph) if part
-            )
+            # The latency-compensated limiters can leave gaps between final frame PTS.
+            # Stamp this already-mixed PCM in sample order without resampling or padding it.
+            audio_graph = audio_filter + ";[mixed]asettb=1/48000,asetpts=N[encode-audio]"
+            graph = ";".join(part for part in (audio_graph if has_mix else "", video_graph) if part)
             try:
                 pending = target / "render.partial.mp4"
                 final_limit = render_output_limit(pending, plan.frames, plan.fps, width, height)
@@ -614,7 +615,7 @@ class FfmpegCreationRenderer:
                         "-map",
                         "[overlay-video]" if overlays.items else "0:v:0",
                         "-map",
-                        "[mixed]" if has_mix else "0:a:0",
+                        "[encode-audio]" if has_mix else "0:a:0",
                         *([] if overlays.items else ["-vf", video_filter]),
                         "-r",
                         str(plan.fps),
