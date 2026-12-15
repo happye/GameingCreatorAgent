@@ -11,7 +11,7 @@ import {recordingRuns} from "./recordings.js";
 import {editTimeline, shots, timeline, usePlanPlayer} from "./preview.js";
 import {BeatSnap, ClipInspector, CommandDock, captionProblem, transitionProblem, useClipEditor} from "./clipedit.js";
 import {AudioPanel, narrationProblem, useAudioPreview, useMusicCatalog} from "./audio.js";
-import {BRIEF_PLATFORMS, BriefSentence, briefPlatforms} from "./brief_sentence.js";
+import {BRIEF_PLATFORMS, BriefSentence, briefPlatforms, topicConflicts} from "./brief_sentence.js";
 import {BriefKnowledge} from "./knowledge.js";
 import {KnowledgeUses, PlanReasoningPanel, TopicCoverage} from "./planning.js";
 import {CandidateScore, PLAN_STYLES, ProposalCard, ProposalComparison, SourcePreview} from "./proposal.js";
@@ -143,7 +143,7 @@ const MUSIC_PACE_BY_TYPE = new Map([
 ]);
 const MAX_MUSIC_CUTS = 1000;
 
-const list = (text) => [...new Set(text.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean))];
+const list = (text) => [...new Set(text.split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean))];
 const secondsText = (us) => `${(us / 1e6).toFixed(1)} 秒`;
 function timecode(us) { const s = Math.max(0, Math.floor(us / 1e6)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }
 
@@ -392,6 +392,8 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         if (!draft.game.trim()) return setMessage("请填写游戏名。");
         const brief = {game: draft.game.trim(), contentType: draft.contentType, platforms: draft.platforms, targetDuration: Number(draft.targetDuration),
             objective: draft.objective, audience: draft.audience, tone: draft.tone, mandatoryTopics: list(draft.mandatoryTopics), exclude: list(draft.exclude)};
+        const conflicts = topicConflicts(brief);
+        if (conflicts.length) return setMessage(`必讲内容和避开内容重复：${conflicts.join("、")}。请先修改需求。`);
         setBusy("plan"); setMessage("正在准备方案预览…");
         try {
             const preferred = structureFeedback.read();

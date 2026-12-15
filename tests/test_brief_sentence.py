@@ -171,3 +171,55 @@ def test_negative_only_platform_does_not_select_an_alternative():
 )
 def test_timecode_aspect_ratio_and_range_are_not_output_duration(text):
     assert "targetDuration" not in fields(text)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "保留开头旁白，把失败和最后一次成功交叉剪在一起，第二段短两秒",
+        "把第2镜缩短2秒",
+        "第2镜保留3秒",
+        "中间镜头缩短一秒",
+        "每个镜头不超过5秒",
+        "片尾字幕显示5秒",
+    ],
+)
+def test_local_edits_do_not_resize_the_entire_output(sentence):
+    assert fields(sentence) == {"objective": sentence}
+
+
+@pytest.mark.parametrize(
+    "sentence, seconds",
+    [
+        ("5秒片头，10秒片尾，剪成1分钟", 60),
+        ("片尾字幕显示5秒，按稿子做1:30视频", 90),
+        ("不要一分钟，改成两分钟", 120),
+        ("不要1:30，改成45秒", 45),
+        ("时长改为90秒，不要60秒", 90),
+        ("成片90秒，第二段短两秒", 90),
+    ],
+)
+def test_target_corrections_do_not_become_excluded_topics(sentence, seconds):
+    assert fields(sentence) == {"objective": sentence, "targetDuration": seconds}
+
+
+def test_distinct_directives_and_negated_type():
+    text = "不要做攻略，要做高光，发B站"
+    assert fields(text) == {"objective": text, "contentType": "highlight", "platform": "bilibili"}
+    text = "不要发抖音和快手，只发B站，别放剧情"
+    assert fields(text) == {"objective": text, "platform": "bilibili", "exclude": ["剧情"]}
+    text = "要有采集，以及战斗，保留开头旁白，把第2镜缩短2秒；别放剧情，必讲角色，去掉加载"
+    assert fields(text) == {
+        "objective": text,
+        "mandatoryTopics": ["采集", "战斗", "角色"],
+        "exclude": ["剧情", "加载"],
+    }
+    assert fields("要有人物移动，片头5秒加片名")["mandatoryTopics"] == ["人物移动"]
+    assert fields("不要有Boss")["exclude"] == ["Boss"]
+
+
+def test_platform_alternative_is_not_consent_to_both_and_explicit_change_replaces():
+    for text in ("发B站或抖音", "不发抖音，发抖音"):
+        assert fields(text) == {"objective": text, "platformConflict": True}
+    for text in ("原计划发抖音，改发B站", "不发B站，改成发B站"):
+        assert fields(text) == {"objective": text, "platform": "bilibili"}

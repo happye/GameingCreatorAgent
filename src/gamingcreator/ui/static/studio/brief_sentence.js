@@ -14,6 +14,12 @@ export function briefPlatforms(platforms, legacy = null) {
     return [...new Set(choices.filter(id => BRIEF_PLATFORMS.some(([key]) => key === id)))];
 }
 
+const topicKey = item => item.trim().toLowerCase();
+export function topicConflicts(brief) {
+    const excluded = new Set((brief.exclude || []).map(topicKey));
+    return (brief.mandatoryTopics || []).filter(item => excluded.has(topicKey(item)));
+}
+
 export function patchFor(fields, draft) {
     const patch = {};
     for (const key of ["game", "contentType", "objective", "audience", "tone"]) if (fields[key] != null) patch[key] = String(fields[key]);
@@ -21,7 +27,13 @@ export function patchFor(fields, draft) {
     if (platforms.length) patch.platforms = platforms;
     if (fields.targetDuration != null) patch.targetDuration = String(fields.targetDuration);
     for (const key of ["mandatoryTopics", "exclude"]) {
-        if (fields[key]?.length) patch[key] = [...new Set([...split(draft[key] || ""), ...fields[key]])].join(", ");
+        const previous = split(draft[key] || "");
+        const opposite = key === "mandatoryTopics" ? "exclude" : "mandatoryTopics";
+        const remove = new Set((fields[opposite] || []).map(topicKey));
+        const kept = previous.filter(item => !remove.has(topicKey(item)));
+        if (!fields[key]?.length && kept.length === previous.length) continue;
+        const merged = new Map([...kept, ...(fields[key] || [])].map(item => [topicKey(item), item]));
+        patch[key] = [...merged.values()].join(", ");
     }
     return patch;
 }
@@ -127,6 +139,8 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
     };
     const excluded = result?.fields?.excludedPlatforms || [];
     const conflict = draft.platforms?.some(id => excluded.includes(id));
+    const ambiguous = result?.fields?.platformConflict === true;
+    const topics = topicConflicts(result?.fields || {});
     const stale = !!result && parsedText !== text.trim();
     return html`<div class="field brief-sentence"><div class="k">一句话需求（${available && !localOnly ? "AI 理解，预算内自动调用" : "本机规则，不调用模型"}）</div>
         <textarea class="input" rows="2" maxlength="500" disabled=${busy || (!!pending && !localOnly)} aria-label="一句话需求" placeholder="例如：给新玩家做个《游戏名》1分钟玩法展示，发B站，讲角色、技能和玩法思路"
@@ -134,8 +148,10 @@ export function BriefSentence({draft, update, runs = [], project = "", workId = 
         <div class="actions-row"><button type="button" class="btn ghost" disabled=${!text.trim() || busy || (!!pending && !localOnly)} onClick=${parse}>${busy ? "解析中…" : "解析"}</button>
             ${pending ? html`<button type="button" class="btn ghost" disabled=${busy} onClick=${recover}>读取本次 AI 结果（不重新调用）</button>` : null}
             ${pending && !localOnly ? html`<button type="button" class="btn ghost" disabled=${busy} onClick=${useLocal}>继续本机规则（保留 AI 记录）</button>` : null}
-            ${result ? html`<button type="button" class="btn" disabled=${stale || conflict} onClick=${apply}>填入需求</button>` : null}</div>
+            ${result ? html`<button type="button" class="btn" disabled=${stale || conflict || ambiguous || topics.length > 0} onClick=${apply}>填入需求</button>` : null}</div>
         <p class="hint" role="status" aria-label="一句话需求状态">${message}</p>
+        ${!stale && ambiguous && html`<p class="hint warn" role="alert">请明确要发的平台，改写后重新解析。</p>`}
+        ${!stale && topics.length > 0 && html`<p class="hint warn" role="alert">同一句话同时要求必讲和避开：${topics.join("、")}。请改写后重新解析。</p>`}
         ${!stale && conflict && html`<p class="hint warn" role="alert">当前平台包含明确不发的目标，请先调整下方平台或在需求中写明要发的平台。</p>`}
         ${stale && html`<p class="hint">以上是上次解析结果。点「解析」更新。</p>`}
     </div>`;

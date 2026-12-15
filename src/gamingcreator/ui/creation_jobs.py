@@ -449,6 +449,9 @@ class CreationJobs:
                         request["workId"], request["projectId"]
                     )
                 brief = CreativeBrief.from_json(request["brief"])
+                excluded = {item.strip().casefold() for item in brief.exclude}
+                if any(item.strip().casefold() in excluded for item in brief.mandatory_topics):
+                    raise fail("creation.input", "必讲内容和避开内容重复，请先修改需求。")
                 if "template" in request:
                     from gamingcreator.application.creative_planner import (
                         AD_STUDIO_TEMPLATES,
