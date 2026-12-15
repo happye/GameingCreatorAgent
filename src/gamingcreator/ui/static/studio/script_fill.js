@@ -133,3 +133,45 @@ export function ScriptFill({runs, rows, fps, disabled, onApply}) {
         </section>`}
     </details>`;
 }
+
+// This is one extra picture slot. Never append artificial speech, pad a subtitle,
+// or change any of the sample-derived boundaries to reach the requested time.
+export function endingRow(rows, targetSeconds, fps) {
+    if (!Number.isSafeInteger(targetSeconds) || targetSeconds < 1 || targetSeconds > 86400) {
+        throw Error("请输入 1 到 86400 之间的整数秒。");
+    }
+    const last = rows.at(-1);
+    if (!last || last.tail || fps !== 30) throw Error("请先核对逐句旁白。");
+    const startFrame = last.startFrame + last.frames;
+    const frames = targetSeconds * fps - startFrame;
+    if (frames < 0) throw Error("目标短于原旁白画面时长，不会裁掉台词。");
+    if (!frames) return null;
+    if (rows.length >= 100) throw Error("首版最多 100 镜，已没有收尾位置。");
+    const durationUs = rows.reduce((total, row) => total + Math.ceil(row.frames * 1e6 / fps), Math.ceil(frames * 1e6 / fps));
+    if (durationUs > 86400e6) throw Error("逐镜折算后超过 24 小时，请缩短目标。");
+    return {tail:true, startFrame, frames, text:`无旁白收尾 · ${frames} 帧`, keyword:"", choice:null};
+}
+
+export function ScriptTail({result, fps, disabled, onSet}) {
+    const [time, setTime] = useState("90");
+    const {rows, tailSeconds} = result;
+    const target = /^\d{1,5}$/.test(time) ? Number(time) : NaN;
+    let proposed, error;
+    if (!tailSeconds) {
+        try { proposed = endingRow(rows, target, fps); }
+        catch (reason) { error = reason.message; }
+    }
+    return html`<details class="script-tail">
+        <summary>无旁白收尾${tailSeconds ? ` · 总长 ${tailSeconds} 秒（${tailSeconds * fps} 帧）` : ""}</summary>
+        <p class="hint">只在末尾增加一个镜头，不改变原录音、字幕和已有选段。需手选或顺序填入一段连续画面，原片声音保留。</p>
+        ${tailSeconds ? html`<p>最后一镜 ${rows.at(-1).frames} 帧。移除时一并取消这一镜的选段。</p>
+            <button type="button" class="btn ghost" disabled=${disabled} onClick=${() => onSet(null)}>移除无旁白收尾</button>`
+            : html`<label>目标总秒数 <input class="input" type="number" min="1" max="86400" step="1"
+                    aria-label="目标总秒数" disabled=${disabled} value=${time} onInput=${e => setTime(e.currentTarget.value)} /></label>
+                <p class=${error ? "note" : "hint"}>${error || (proposed
+                    ? `原分镜 ${proposed.startFrame} 帧，待补 ${proposed.frames} 帧，合计 ${target * fps} 帧。`
+                    : `当前已是 ${target * fps} 帧，无需补收尾。`)}</p>
+                <button type="button" class="btn ghost" disabled=${disabled || !proposed}
+                    onClick=${() => onSet(target)}>添加无旁白收尾</button>`}
+    </details>`;
+}

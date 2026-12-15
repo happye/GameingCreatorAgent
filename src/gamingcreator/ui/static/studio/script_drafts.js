@@ -31,6 +31,7 @@ export function storeDraft(slot, text, result) {
         const asset = result?.asset;
         const locked = asset && {
             ...(result.fromVersion ? {fromVersion:result.fromVersion} : {}),
+            ...(result.tailSeconds ? {tailSeconds:result.tailSeconds} : {}),
             id: asset.assetJobId, receipt: asset.receiptSha256, voice: asset.voice.voiceId, clockHash:result.clockHash,
             rows: result.rows.map(({keyword, startFrame, frames, choice}) => ({
                 keyword, startFrame, frames,

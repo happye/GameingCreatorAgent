@@ -5,7 +5,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {openDraft, storeDraft, checkedRecording, checkedClip, savedRecordingSource, assertCurrentDraft} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
-import {orderedFill, ScriptFill} from "./script_fill.js";
+import {orderedFill, ScriptFill, endingRow, ScriptTail} from "./script_fill.js";
 import {readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
@@ -142,6 +142,13 @@ async function recoverScript(project, workId, text, saved, runs, source, signal)
     const {asset, rows, fromVersion, clockHash} = reused
         ? await reuseRecording(project, workId, text, source, signal, saved.fromVersion)
         : await readRecording(project, text.trim(), saved, signal);
+    if (Object.hasOwn(saved, "tailSeconds")) {
+        const extra = endingRow(rows, saved.tailSeconds, fps);
+        const last = saved.rows.at(-1);
+        if (!extra || saved.clockHash !== clockHash || last?.keyword !== ""
+            || (last.pick !== null && last.pick?.manual !== true)) throw Error("收尾镜头无法核对，草稿未覆盖。");
+        rows.push(extra);
+    }
     if ((saved.clockHash !== undefined && saved.clockHash !== clockHash)
         || rows.length !== saved.rows.length || rows.some((row, i) =>
         row.startFrame !== saved.rows[i]?.startFrame || row.frames !== saved.rows[i]?.frames
@@ -158,7 +165,7 @@ async function recoverScript(project, workId, text, saved, runs, source, signal)
         if (row.choice) occupied.push(row.choice.clip);
         else missing++;
     }
-    return {asset, sources, rows, missing, fromVersion, clockHash};
+    return {asset, sources, rows, missing, fromVersion, clockHash, tailSeconds:saved.tailSeconds};
 }
 
 async function inspections(project, runs, signal) {
@@ -317,7 +324,7 @@ function ManualShot({run, rows, index, use, busy}) {
                 onInput=${e => setPosition(e.currentTarget.value)} /></label>
         </div>
         ${message && html`<p class="note">${message}</p>`}
-        <p class=${problem ? "note" : "hint"}>${problem || `按本句旁白取到 ${seconds(endUs)} 秒。`}</p>
+        <p class=${problem ? "note" : "hint"}>${problem || `${rows[index].tail ? "按收尾时长" : "按本句旁白"}取到 ${seconds(endUs)} 秒。`}</p>
         <button class="btn" disabled=${busy || !!problem} onClick=${apply}>采用这段原片</button>`;
 }
 
@@ -418,19 +425,29 @@ function useScriptTask(slot, warning) {
     return {busy, note, setNote, perform, guarded, stop};
 }
 
-async function recheckFill(project, workId, text, source, result, selected, preview, signal) {
-    const fresh = await client.runs(project, signal);
-    const {asset, fromVersion, rows} = result;
+async function recheckSpeech(project, workId, text, source, result, signal) {
+    const {asset, fromVersion, rows, tailSeconds} = result;
     const recorded = fromVersion
         ? await reuseRecording(project, workId, text, source, signal, fromVersion)
         : await readRecording(project, text.trim(), {
             id:asset.assetJobId, receipt:asset.receiptSha256, voice:asset.voice.voiceId,
         }, signal);
+    if (tailSeconds) {
+        const extra = endingRow(recorded.rows, tailSeconds, fps);
+        if (!extra || !rows.at(-1)?.tail) throw Error("收尾镜头无法核对，草稿未覆盖。");
+        recorded.rows.push(extra);
+    }
     if (result.clockHash !== recorded.clockHash || recorded.asset.sampleCount !== asset.sampleCount || recorded.asset.sampleRate !== asset.sampleRate
         || rows.length !== recorded.rows.length || rows.some(({frames,startFrame,text},i) => {
             const checked = recorded.rows[i];
             return frames !== checked.frames || startFrame !== checked.startFrame || text !== checked.text;
         })) throw Error("录音或逐句时钟已变化，请重新核对。");
+}
+
+async function recheckFill(project, workId, text, source, result, selected, preview, signal) {
+    const fresh = await client.runs(project, signal);
+    await recheckSpeech(project, workId, text, source, result, signal);
+    const {rows} = result;
     if (!Array.isArray(fresh.runs) || new Set(fresh.runs.map(run => run.id)).size !== fresh.runs.length
         || orderedFill(rows, fresh.runs, selected, fps).identity !== preview.identity) {
         throw Error("来源或可用区间已变化，请刷新后重新预览。");
@@ -447,7 +464,20 @@ function slotActions({slot, guarded, project, workId, text, source, result, setR
         setResult(next);
         setNote(`仅在草稿中按时长补入 ${preview.additions.length} 镜。未判断画面内容，请逐镜回看。`);
     });
-    return {fill};
+    const tail = target => guarded("正在核对原录音和收尾时长…", async (signal, check) => {
+        await recheckSpeech(project, workId, text, source, result, signal);
+        check();
+        const adding = target !== null;
+        const extra = adding && endingRow(result.rows, target, fps);
+        if (adding ? !extra : !result.tailSeconds) throw Error("当前无需更改收尾。");
+        const rows = adding ? [...result.rows, extra] : result.rows.slice(0, -1);
+        const next = {...result, rows, tailSeconds:target};
+        const problem = storeDraft(slot, text, next);
+        if (problem) throw Error(problem);
+        setResult(next);
+        setNote(adding ? "已在草稿末尾增加一镜，请补上画面。" : "仅移除了草稿的无旁白收尾。");
+    });
+    return {fill, tail};
 }
 
 function useScriptSearch(project, workId, runs, game, source, onOpen) {
@@ -506,7 +536,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         remember(text, {...recorded, sources, rows});
     });
     const update = (index, row) => remember(text, {...result, rows: result.rows.with(index, row)});
-    const {fill} = slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote});
+    const {fill, tail} = slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote});
     const find = (index, alternate) => guarded("正在核对本段采样帧…", async (signal, check) => {
         const row = result.rows[index];
         const occupied = result.rows.map((r, i) => i === index && !alternate ? null : r.choice);
@@ -516,7 +546,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         else update(index, {...row, choice});
     });
     const save = () => guarded("正在登记镜头并附加本机录音…", async (signal, check) => {
-        if (result.fromVersion) await reuseRecording(project, workId, text, source, signal, result.fromVersion);
+        if (result.fromVersion || result.tailSeconds) await recheckSpeech(project, workId, text, source, result, signal);
         const done = await createVersion(project, workId, game, result, signal, check);
         check("带旁白首版已生成，未自动打开。");
         const problem = storeDraft(slot, "");
@@ -524,7 +554,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         onOpen(done);
     });
     return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,
-        voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, find, save, warning, pending, restore,
+        voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, tail, find, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
 
@@ -585,9 +615,10 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${result && html`<p>已锁定 · 旁白 ${(result.asset.sampleCount / result.asset.sampleRate).toFixed(2)} 秒 · ${result.rows.length} 镜 · 待补 ${gaps} 镜</p>
             <div class="actions-row"><audio controls src=${audio} aria-label="试听定稿旁白"></audio>
             <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${state.unlock}>解锁并修改稿件</button></div>
+            <${ScriptTail} result=${result} fps=${fps} disabled=${!!busy || blocked || picking !== null} onSet=${state.tail} />
             ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
                 disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}
-            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length} row=${row} index=${index}
+            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
                 picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>
