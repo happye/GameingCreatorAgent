@@ -617,6 +617,9 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
     const pendingTrial = draft.result?.data.trial;
     const [slot, setSlot] = usePendingMatch(editing, trial, manual);
+    const [matches, setMatches] = useState(null);
+    useLayoutEffect(() => setMatches(null), [text, blocked, follow, JSON.stringify(locks),
+        JSON.stringify(trialScope), editing.editEpoch, editing.status, editing.base?.jobId, editing.base?.planId]);
     useLayoutEffect(() => {
         setConfirmed(false);
         setChecking(false);
@@ -628,6 +631,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         const controller = new AbortController();
         checkingRef.current = controller;
         let currentSlot = slot;
+        setMatches(null);
         setChecking(true);
         try {
             const {trialReplacement, trialTrim, trialMatch} = await import("./crosscut_bridge.js");
@@ -668,6 +672,13 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             else await previewMatch(currentSlot, data.trial, active, finish);
         } catch (error) {
             if (controller.signal.aborted || draft.active.current !== scope) return;
+            if (!applyNow && !restore && command?.sourceTerm && !command.choice && error.matches) {
+                try { checkMatchSlot(slot); }
+                catch (conflict) { return draft.clear("没有改动：" + conflict.message); }
+                draft.setMessage("");
+                setMatches({...error.matches, command, scope});
+                return;
+            }
             if (currentSlot !== slot && hasPickedMatch(currentSlot)) {
                 // The input can be cleared only when this exact command is recoverable.
                 try { checkMatchSlot(currentSlot); }
@@ -746,6 +757,20 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
                     onClick=${() => checkMiddle()}>${editing.clips.length === 3 ? "用试剪预览第 2 镜" : "用试剪查找替换镜头"}</button>`}`}
+        ${!draft.result && matches && matches.scope === draft.active.current && html`
+            <div class="match-choices" role="group" aria-label="选择要替换的原镜头">
+                <strong>成片中有多个镜头符合「${matches.command.sourceTerm}」，请选择一镜再预览。</strong>
+                <p class="hint">仅列出原画面描述，选定后再核对替换画面。尚未修改时间轴。</p>
+                ${matches.options.map(row => html`<div class="actions-row" key=${row.ordinal}>
+                    <button type="button" class="btn ghost" disabled=${!ready || checking || !!row.blocked}
+                        onClick=${() => matches.scope === draft.active.current && checkMiddle(false,
+                            {...matches.command,choice:{ordinal:row.ordinal,fingerprint:matches.fingerprint}})}>
+                        选择第 ${row.ordinal} 镜</button>
+                    <span>成片 ${row.span} 秒 · ${row.fact}</span>
+                    ${row.blocked && html`<span class="hint">${row.blocked}</span>`}
+                </div>`)}
+                <button type="button" class="btn ghost" onClick=${() => setMatches(null)}>取消选择</button>
+            </div>`}
         ${!draft.result && slot && slot.raw !== null && html`
             <span>${hasPickedMatch(slot) ? "本版已暂存候选，尚未完成预览。" : "本版有待核对换镜，尚未应用。"}${text.trim() ? "清空输入后可重新核对，也可先放弃记录。" :
                 trial.disabled ? "请先回到已保存的原版本。" : ""}</span>
@@ -755,7 +780,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。只按原词匹配成片中唯一一镜的肯定描述，不猜同义词。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。只按原词匹配成片中的肯定描述，不猜同义词。多处命中时请点选，超过 6 镜请指定镜号。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
     </form>`;
 }
 

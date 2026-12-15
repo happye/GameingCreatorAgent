@@ -379,6 +379,7 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .dock.assistant .btn { min-height: 30px; }
 .dock-msg, .dock.assistant .hint { flex-basis: 100%; margin: 0; }
 .dock-msg { color: var(--ink-2); }
+.dock.assistant .match-choices { flex-basis: 100%; min-width: 0; display: grid; gap: var(--s-2); overflow-wrap: anywhere; }
 .dock.reasoning { display: block; height: auto; max-height: 40vh; overflow: auto; padding: var(--s-2) var(--s-4); }
 .assistant-host { display: grid; grid-template-columns: 196px minmax(0, 1fr); background: var(--bg-1); border-top: 1px solid var(--line); }
 .assistant-follow { grid-column: 1 / -1; padding: 4px 8px; }

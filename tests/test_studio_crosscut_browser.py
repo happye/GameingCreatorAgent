@@ -1240,8 +1240,9 @@ def _match_fixture(page, crosscut_media, *, multiple=False):
             editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"e".repeat(64),fps:30},
             audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[],bounds};
         const context = {active:true,game:"a",planGame:"a",workId:"work",planJobId:"parent",runs};
-        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）",picked,key="第2镜",locks={}) => {
+        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）",picked,key="第2镜",locks={},choice,capture=false) => {
             const command = savedMatchCommand("保留开头旁白，把"+key+"换成采集"+timing);
+            if (choice) command.choice = choice;
             const fields = ({clips,candidateManifestSha256,replacements}) => {
                 const [id] = Object.keys(replacements), i=Number(id.slice(1));
                 const target = entries.find(e=>e.candidateId===replacements[id]);
@@ -1255,7 +1256,7 @@ def _match_fixture(page, crosscut_media, *, multiple=False):
                 return copy;
             };
             try {return await trialMatch(editing,context,locks,fields,new AbortController().signal,command,expected,picked);}
-            catch (error) {return error.message;}
+            catch (error) {return capture && error.matches || error.message;}
         };
     }""",
         [runs, entries],
@@ -1579,3 +1580,96 @@ def test_original_phrase_rejects_ambiguous_queries(crosscut):
     }""")
     assert rejected == [None] * 9
     assert not state["posts"]
+
+
+def test_multiple_original_shots_require_one_explicit_choice_and_recheck_all_evidence(
+    crosscut,
+    crosscut_media,
+    tmp_path,
+):
+    page, _, state = crosscut
+    calls, views, manifest = _match_fixture(page, crosscut_media, multiple=True)
+    first, _, replacement, last = views[RUN_B]["timeline"][:4]
+    first["displayFacts"] = ["检查背包"]
+    options = page.evaluate("""async () => {
+        window.listOrChoose = (choice,locks={},expected=null) =>
+            checkMatch(expected,undefined,"并缩短1秒",null,"背包画面",locks,choice,true);
+        return listOrChoose();
+    }""")
+    assert options["options"] == [
+        {"ordinal": 2, "span": "3.000–6.000", "fact": "检查背包", "blocked": ""},
+        {"ordinal": 4, "span": "9.000–12.000", "fact": "角色打开背包", "blocked": ""},
+    ]
+    choose = {"ordinal": 4, "fingerprint": options["fingerprint"]}
+    assert "重新预览" in page.evaluate("choice => listOrChoose(choice)", dict(choose, ordinal=3))
+    blocked = page.evaluate('() => listOrChoose(undefined,{"clip:c1":true})')
+    assert len(blocked["options"]) == 2
+    assert "受保护" in blocked["options"][0]["blocked"]
+    assert not blocked["options"][1]["blocked"]
+    assert "受保护" in page.evaluate(
+        """f => listOrChoose({ordinal:2,fingerprint:f},{"clip:c1":true})""", blocked["fingerprint"]
+    )
+    assert "重新预览" in page.evaluate('c => listOrChoose(c,{"clip:c1":true})', choose)
+    for obj, key, changed in [
+        (first, "displayFacts", ["未出现背包"]),
+        (first, "displayFacts", ["背包整理"]),
+        (replacement, "displayFacts", ["采集矿石"]),
+        (manifest, "candidateManifestSha256", "b" * 64),
+        (manifest["candidates"][4], "candidateId", "d" * 64),
+        (manifest["candidates"][4], "evidenceIds", []),
+        (views[RUN_B]["evidence"][0], "startUs", 4_000_001),
+    ]:
+        saved = obj[key]
+        obj[key] = changed
+        assert "重新预览" in page.evaluate("c => listOrChoose(c)", choose)
+        obj[key] = saved
+    assert not calls
+    # A different decodable PNG with the same event and evidence ids is not the same observation.
+    image = tmp_path / "blue.png"
+    _ffmpeg("-i", crosscut_media[0] / "采集录像.mp4", "-frames:v", "1", image)
+
+    def blue(route):
+        route.fulfill(body=image.read_bytes(), content_type="image/png")
+
+    other = "**/api/evidence?*" + urlencode({"id": first["evidenceIds"][0]})
+    page.route(other, blue)
+    assert "重新预览" in page.evaluate("c => listOrChoose(c)", choose)
+    page.unroute(other, blue)
+    last["displayFacts"] = ["角色打开背包"]
+    trial = page.evaluate("c => listOrChoose(c)", choose)
+    assert trial["trial"]["index"] == 3 and "15.000 → 14.000" in trial["detail"]
+    assert page.evaluate("r => listOrChoose(r.command.choice,{},r)", trial["trial"]) == trial
+    saved = page.evaluate(
+        """async trial => {
+        const {openMatch,updateMatch,readMatch,previewMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        let slot = await openMatch("double");
+        await updateMatch(slot,trial,()=>true,next=>slot=next,"picked");
+        const {command,expected} = await readMatch(slot,savedMatchCommand);
+        const result = await listOrChoose(command.choice,{},expected);
+        await previewMatch(slot,result.trial,()=>true,next=>slot=next);
+        return {command, expected, result, raw:slot.raw};
+    }""",
+        trial["trial"],
+    )
+    assert saved["command"]["choice"] == choose and saved["result"] == trial
+    assert json.loads(saved["raw"])["payload"]["phase"] == "preview"
+    assert all(term not in saved["raw"] for term in ["角色打开", "检查背包", RUN_B])
+    assert calls == [[{"targetClipId": "c3", "candidateId": "5" * 64}]] * 3
+    page.route("**/api/evidence?*" + urlencode({"id": replacement["evidenceIds"][0]}), blue)
+    assert "重新预览" in page.evaluate("r => listOrChoose(r.command.choice,{},r.expected)", saved)
+    first["displayFacts"] = ["没有背包"]
+    assert "重新预览" in page.evaluate("r => listOrChoose(r.command.choice,{},r.expected)", saved)
+    assert len(calls) == 3 and not state["posts"]
+
+
+def test_non_middle_hits_are_listed_but_not_implicitly_skipped(crosscut, crosscut_media):
+    page, _, state = crosscut
+    calls, views, _ = _match_fixture(page, crosscut_media, multiple=True)
+    views[RUN_A]["timeline"][0]["displayFacts"] = ["看见背包"]
+    options = page.evaluate("""() =>
+        checkMatch(null,undefined,"（等长）",null,"背包画面",{},undefined,true)""")
+    assert [r["ordinal"] for r in options["options"]] == [1, 4]
+    assert "中镜" in options["options"][0]["blocked"]
+    assert not options["options"][1]["blocked"]
+    assert not calls and not state["posts"]

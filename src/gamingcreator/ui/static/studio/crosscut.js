@@ -73,7 +73,7 @@ export function* candidates(project, run, view, term, duration, previous, order,
 
 export class FrameDecodeError extends Error {}
 
-export async function verifyFrame(row, signal) {
+export async function verifyFrame(row, signal, fingerprint = false) {
     const response = await fetch(row.thumb, {signal});
     if (!response.ok) throw Error("采样帧不可用，请在素材页核对录像。");
     const blob = await response.blob();
@@ -85,6 +85,11 @@ export async function verifyFrame(row, signal) {
         throw new FrameDecodeError("镜头采样帧无法解码，请检查原素材后重试。", {cause:error});
     }
     signal.throwIfAborted();
+    if (fingerprint) {
+        const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+        signal.throwIfAborted();
+        return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+    }
 }
 
 function failedLabel(index, shot) {
