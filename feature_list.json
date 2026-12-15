@@ -536,6 +536,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 工作台批次只读查同源窗口，完整、部分命中和未核清项转单条重核；缺窗仅列明细。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 混合命中只读列缺窗、采样点与含重叠帧次。仅本机价表匹配且无相关未知费用才给每缺窗一次的参考预留；无补发凭据。docs/exec-plans/studio-feature-connection.md#mixed-window-preflight",
                 "2026-12-15: 无缓存指针按原视觉响应顺序回查 SQLite。三窗同起点多事件保持整组核对摘要，目标视觉调用为零。docs/exec-plans/studio-feature-connection.md#reuse-response-order",
                 "src/gamingcreator/infrastructure/render_limits.py",
@@ -1606,6 +1607,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
                 "2026-12-15: v1 历史批次按串行顺序、身份和费用约束只读核对，未确认费用不清零；坏记录拒绝展示，不重发。docs/exec-plans/studio-feature-connection.md#analysis-batch-history",
                 "tests/test_analysis_batch_validation.py",

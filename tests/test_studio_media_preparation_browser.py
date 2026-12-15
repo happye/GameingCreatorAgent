@@ -247,6 +247,8 @@ def check_batch_analysis_recovery(page, project, runs):
         if request.method == "POST":
             requests.append((path, request.post_data_json))
             return route.fulfill(status=202, json=running)
+        if path == "/api/analyze-reuse":
+            return route.continue_()
         if path == "/api/analyze-batch":
             if not requests:
                 return route.fulfill(status=404)

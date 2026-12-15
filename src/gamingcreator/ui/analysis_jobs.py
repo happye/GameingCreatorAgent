@@ -544,6 +544,7 @@ class AnalysisJobs:
                     "sourceSha256": plan.target.asset.sha256,
                     "eligible": quote is not None,
                     "windows": plan.total,
+                    "matchedWindows": matched,
                     "quoteSha256": quote,
                     "message": ""
                     if quote

@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {analysisQuoteTotal} from "./analysis_flow.js";
-import {AnalysisCost, AnalysisHandoff, selectedQuote} from "./analysis.js";
+import {AnalysisCost, AnalysisHandoff, MissingWindows, checkedReuse, selectedQuote} from "./analysis.js";
 
 const html = htm.bind(h);
 const MAX = 20;
@@ -77,6 +77,27 @@ function BatchProgress({batch, names, onResult, onStop, onInspect}) {
     </section>`;
 }
 
+// A quote for the entire recording never doubles as consent for missing windows.
+async function reuseRoute(project, row, task, signal) {
+    const requests = task.cost?.remoteRequests;
+    if (!Number.isSafeInteger(requests) || requests < 0) throw Error("无法核对历史请求，请查看原任务。");
+    if (requests > 0) return null; // Existing continuation, not a fresh local-reuse target.
+    try {
+        const answer = await client.api("/api/analyze-reuse", {project, run:row.runId}, {signal});
+        const windows = task.progress.plannedWindows;
+        const reuse = checkedReuse(answer, project, row, windows, task);
+        if (reuse.windows !== windows) throw Error("计划窗口数与当前任务不符。");
+        if (reuse.eligible) return {message: `全部 ${windows} 窗可在本机复用，新增视觉费用 ¥0。请单独确认。`, action:"打开本机复用"};
+        if (reuse.missing) return {message:`部分命中（${reuse.missing.matchedWindows}/${windows} 窗），不计入本批费用。`,
+            missing:reuse.missing, action:"单独核对缺窗"};
+        // Earlier servers may omit both the count and mixed-hit detail. Don't guess from prose.
+        if (reuse.matchedWindows !== 0) throw Error("未返回明确的命中数，请刷新工作台。");
+        return null;
+    } catch (reason) {
+        throw Error(`无法核对本机复用，本次不纳入付费确认。${reason.message}`);
+    }
+}
+
 export function BatchAnalysis({project, runs, onClose, onResult}) {
     const [selected, select] = useState([]);
     const [quote, setQuote] = useState(null);
@@ -88,6 +109,8 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
     const [pollError, setPollError] = useState("");
     const [batch, setBatch] = useState(null);
     const dialog = useRef(null);
+    const reviewing = useRef(null);
+    useEffect(() => () => reviewing.current?.abort(), [project]);
     useEffect(() => { dialog.current?.showModal(); }, []);
     useEffect(() => {
         const controller = new AbortController();
@@ -112,11 +135,11 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
     const inspected = runs.find(row => row.id === inspectId);
     const names = runLabels(runs);
     const total = quote ? analysisQuoteTotal(quote.map(row => row.cap)) : "";
-    const stale = quote?.some(item => item.project !== project || !candidates.some(run =>
+    const stale = [...(quote || []), ...excluded].some(item => item.project !== project || !candidates.some(run =>
         run.id === item.runId && run.sourceSha256 === item.sourceSha256 && run.sourceName === item.sourceName));
     useEffect(() => {
         if (!stale) return;
-        setConsent(false); setQuote(null); select([]);
+        setConsent(false); setQuote(null); setExcluded([]); select([]);
         setError("所选素材已变化，请重新选择并核对费用。");
     }, [stale]);
     const toggle = id => {
@@ -124,28 +147,42 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         select(old => old.includes(id) ? old.filter(item => item !== id) : old.length < MAX ? [...old, id] : old);
     };
     const review = async () => {
-        setBusy(true); setError(""); setExcluded([]); setConsent(false);
+        reviewing.current?.abort();
+        const control = new AbortController();
+        reviewing.current = control;
+        const {signal} = control;
+        setBusy(true); setError(""); setQuote(null); setExcluded([]); setConsent(false);
         try {
-            const checked = await Promise.allSettled(selected.map(async id => {
+            const checked = await Promise.all(selected.map(async id => {
                 const run = candidates.find(row => row.id === id);
                 if (!run) throw Error("所选素材已更新，请重新勾选。");
-                const task = await client.api("/api/tasks", {project, run: id, limit: 1});
-                const result = selectedQuote(task, project, {...run, runId: id});
-                if (!result.cap) throw Error("这段录像已经完成分析。");
-                const quoteSha256 = task.tasks[0].batchQuoteSha256;
-                if (typeof quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quoteSha256)) {
-                    throw Error("缺少有效的报价摘要，请刷新工作台并重新核对。");
+                const row = {project, runId:id, sourceName:run.sourceName, label:names.get(id), sourceSha256:run.sourceSha256};
+                try {
+                    const document = await client.api("/api/tasks", {project, run: id, limit: 1}, {signal});
+                    const result = selectedQuote(document, project, row);
+                    if (!result.cap) throw Error("这段录像已经完成分析。");
+                    const task = document.tasks[0];
+                    const route = await reuseRoute(project, row, task, signal);
+                    if (route) return {...row, ...route};
+                    const quoteSha256 = task.batchQuoteSha256;
+                    if (typeof quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quoteSha256)) {
+                        throw Error("缺少有效的报价摘要，请刷新工作台并重新核对。");
+                    }
+                    return {...row, language:task.configuration.analysis?.asr_language, quoteSha256, ...result};
+                } catch (reason) {
+                    return {...row, message:reason.message || "无法核对这段录像，请刷新后重试。"};
                 }
-                const config = task.tasks[0].configuration.analysis;
-                return {project, runId:id, sourceName:run.sourceName, label:names.get(id),
-                    sourceSha256:run.sourceSha256, language:config?.asr_language, quoteSha256, ...result};
             }));
-            setExcluded(checked.flatMap((row, index) => row.status === "rejected"
-                ? [{runId: selected[index], message: row.reason.message}] : []));
-            const eligible = checked.flatMap(row => row.status === "fulfilled" ? [row.value] : []);
+            if (signal.aborted) return;
+            setExcluded(checked.filter(row => !row.cap));
+            const eligible = checked.filter(row => row.cap);
             if (eligible.length) setQuote(eligible);
-        } catch (reason) { setError(reason.message); }
-        finally { setBusy(false); }
+        } catch (reason) { if (!signal.aborted) setError(reason.message); }
+        finally { if (!signal.aborted) setBusy(false); }
+    };
+    const inspect = id => {
+        // The single-recording card refreshes and may change the same task independently.
+        setConsent(false); setQuote(null); setExcluded([]); setError(""); setInspectId(id);
     };
     const start = async () => {
         if (busy || stale || !quote || !consent) return;
@@ -196,7 +233,8 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
             <p>以下录像未纳入本次确认，其他可分析的录像可继续。</p>
             <ul class="analysis-batch-list">${excluded.map(row => html`<li key=${row.runId}>
                 <strong title=${row.runId}>${names.get(row.runId) || row.runId}</strong><p class="hint">${row.message}</p>
-                ${names.has(row.runId) && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => setInspectId(row.runId)}>查看分析状态</button>`}
+                ${row.missing && html`<${MissingWindows} report=${row.missing} />`}
+                ${names.has(row.runId) && html`<button class="btn ghost" type="button" disabled=${busy || stale} onClick=${() => inspect(row.runId)}>${row.action || "查看分析状态"}</button>`}
             </li>`)}</ul>
         </section>`}
         ${batch ? html`<${BatchProgress} batch=${batch} names=${names} onResult=${onResult} onStop=${stop} onInspect=${setInspectId} />

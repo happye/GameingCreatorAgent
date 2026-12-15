@@ -129,7 +129,7 @@ async def _check_mixed_preflight(root, store, target_id, project):
         response = json.loads(raw)
         assert not response["eligible"] and response["quoteSha256"] is None
         report = response["missing"]
-        assert report["readOnly"] and report["matchedWindows"] == 1
+        assert report["readOnly"] and report["matchedWindows"] == response["matchedWindows"] == 1
         assert report["unknownAttempts"] == 0 and report["frameUses"] == 10
         assert report["priceVersion"] == DEEPSEEK_FLASH_20261004.version
         assert report["onePassReservationCny"] == "4.032768"
@@ -168,6 +168,32 @@ async def _check_mixed_preflight(root, store, target_id, project):
         assert db.read_bytes() == changed
 
 
+def window_variant(bundle, project, run_id, changed=()):
+    """Give each frame its own digest, then vary just the requested sample numbers."""
+    media = project / "runs" / run_id / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    frames = []
+    for index, image in enumerate(bundle.images):
+        data = image.path.read_bytes()
+        if run_id == RUN_ID:
+            data = data[:-2] + bytes([index]) + b"\xff\xd9"
+        elif index in changed:
+            data = data[:-3] + b"Z" + data[-2:]
+        path = media / image.path.name
+        path.write_bytes(data)
+        frames.append(
+            replace(
+                image,
+                path=path,
+                sha256=hashlib.sha256(data).hexdigest(),
+                evidence_id=image.evidence_id.replace(RUN_ID, run_id, 1),
+            )
+        )
+    variant = replace(bundle, images=tuple(frames), manifest_path=media / "media-manifest.json")
+    write_manifest(variant, SamplingParameters(max_width=512, max_frames=100))
+    return variant
+
+
 @pytest.mark.parametrize(
     "simultaneous,mixed",
     [(False, False), (True, False), (False, True)],
@@ -183,37 +209,10 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(
             vision_prompt_version="phase0-vision-v4",
             vision_prompt_hash=vision_prompt_fingerprint("phase0-vision-v4"),
         )
-        params = SamplingParameters(max_width=512, max_frames=100)
         target_id = "a" * 32
-        target_media = project / "runs" / target_id / "media"
-        target_media.mkdir(parents=True)
-        source_frames, target_frames = [], []
-        for index, image in enumerate(source_bundle.images):
-            data = image.path.read_bytes()[:-2] + bytes([index]) + b"\xff\xd9"
-            image.path.write_bytes(data)
-            source_frame = replace(image, sha256=hashlib.sha256(data).hexdigest())
-            source_frames.append(source_frame)
-            path = target_media / image.path.name
-            if mixed and index == 4:  # One shared frame invalidates two ordered windows.
-                data = data[:-3] + b"Z" + data[-2:]
-            path.write_bytes(data)
-            target_frames.append(
-                replace(
-                    source_frame,
-                    path=path,
-                    sha256=hashlib.sha256(data).hexdigest(),
-                    evidence_id=image.evidence_id.replace(RUN_ID, target_id, 1),
-                )
-            )
-        source_bundle = replace(source_bundle, images=tuple(source_frames))
-        target_bundle = replace(
-            source_bundle,
-            images=tuple(target_frames),
-            manifest_path=target_media / "media-manifest.json",
-        )
-        for bundle in (source_bundle, target_bundle):
-            write_manifest(bundle, params)
-
+        source_bundle = window_variant(source_bundle, project, RUN_ID)
+        # One shared frame invalidates two ordered windows.
+        target_bundle = window_variant(source_bundle, project, target_id, (4,) if mixed else ())
         store = await SqliteTimelineStore.open(project)
         cache = WindowSegmentCache(project)
         source_transport, target_transport = (
@@ -274,7 +273,7 @@ def test_cross_run_reuse_binds_new_frame_ids_and_retains_verified_origin(
                         )
                     assert status == 200
                     quote = json.loads(data)
-                    assert quote["eligible"] and quote["windows"] == 3
+                    assert quote["eligible"] and quote["windows"] == quote["matchedWindows"] == 3
                     assert quote["quoteSha256"] == plan.quote_sha256
                     assert all(
                         saved_plan.origins[key].source_event_ids == ids

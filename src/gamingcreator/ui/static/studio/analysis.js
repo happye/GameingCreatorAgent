@@ -141,7 +141,7 @@ function validMissing(quote, windows, task) {
     return total === report.frameUses && total < task.progress?.plannedUploadFrames;
 }
 
-function MissingWindows({report}) {
+export function MissingWindows({report}) {
     const [count, show] = useState(20);
     const missing = report.windows.length;
     const unknown = report.unknownAttempts;
@@ -165,6 +165,8 @@ export function checkedReuse(quote, project, row, windows, task) {
         || quote.runId !== row.runId || quote.sourceSha256 !== row.sourceSha256 || !validRun(row.runId)
         || !/^[a-f0-9]{64}$/.test(row.sourceSha256) || typeof quote.eligible !== "boolean"
         || !Number.isSafeInteger(quote.windows) || quote.windows < 0 || !validMissing(quote, windows, task)
+        || (quote.matchedWindows !== undefined
+            && quote.matchedWindows !== (quote.eligible ? windows : quote.missing?.matchedWindows ?? 0))
         || (quote.message !== undefined && typeof quote.message !== "string")
         || (quote.eligible ? typeof quote.quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quote.quoteSha256)
             || quote.windows === 0 || quote.windows !== windows : quote.quoteSha256 !== null)) {
