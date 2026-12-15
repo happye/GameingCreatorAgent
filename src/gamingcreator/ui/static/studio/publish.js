@@ -17,6 +17,13 @@ const html = htm.bind(h);
 const PLATFORMS = {bilibili: "B站", douyin: "抖音", kuaishou: "快手", xiaohongshu: "小红书"};
 const CHECKS = {audioCodecs: "AAC 音轨", width: "视频宽度", height: "视频高度", codec: "编码", pixelFormat: "像素格式", frames: "帧数", fps: "帧率", maxBytes: "文件大小", minDurationMs: "最短时长", maxDurationMs: "最长时长", titleMaxChars: "标题字数", descriptionMaxChars: "简介字数", tagMaxCount: "标签数量", requiredTags: "必需标签"};
 const STATUS = {pass: "通过", fail: "未通过", unknown: "未知", not_configured: "未配置"};
+const DOUYIN_SINGLE_FILE = {
+    single: "这个视频的大小和时长符合本机整文件条件。",
+    single_recommend_chunked: "视频大于 50 MB，仍在本机整文件上限内，但建议分片。本项目尚未接入分片。",
+    single_unsupported: "视频超过 300 MB，本机整文件方式不支持。分片尚未接入。",
+    reject_duration: "视频超过 15 分钟，不符合本机整文件条件。",
+    invalid: "视频大小或帧率无法核对。",
+};
 const jobPath = (id) => `/api/creation/jobs/${encodeURIComponent(id)}`;
 const when = (iso) => new Date(iso).toLocaleString("zh-CN", {hour12: false});
 const parseTags = (text) => text.split(/[,，\n]/).map((tag) => tag.trim()).filter(Boolean);
@@ -1014,6 +1021,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${["failed", "interrupted"].includes(pkg.status) && html`<button class="btn ghost" disabled=${!!busy || !saved} onClick=${() => buildPackage(pkg)}>重试此平台</button>`}
                         ${pkg.generationStatus === "completed" && !pkg.error && html`<div>
                         <p class="v">${PLATFORMS[pkg.profile?.Platform] || ""}：${pkg.generationStatus === "completed" ? "已生成" : "未完成"}；本地检查${STATUS[pkg.localChecks] || "未知"}${pkg.publicationEligibility === "blocked" ? "；发布受阻（含仅供测试的音乐等）" : ""}${pkg.watermark ? "；含水印" : ""}。平台官方规则、素材权利尚未核实。</p>
+                        ${pkg.douyinSingleFile && html`<p class=${pkg.douyinSingleFile === "single" ? "hint" : "hint warn"} aria-label="抖音本机整文件检查">抖音本机整文件检查：${DOUYIN_SINGLE_FILE[pkg.douyinSingleFile]} 没有上传，不代表具备投稿资格。</p>`}
                         ${pkg.validation?.checks?.audioCodecs === "fail" && html`<p class="hint warn">${pkg.validation.facts?.audioCodecs?.length
                             ? "平台包应只有一条 AAC 音轨，请检查转码结果。" : "平台包缺少原成片的混音音轨。"}本机模拟发布已阻止。</p>`}
                         ${pkg.validation?.checks?.audioCodecs === "unknown" && html`<p class="hint warn">此包未确认音轨。可下载原件，请重新生成并核对后再模拟发布。</p>`}

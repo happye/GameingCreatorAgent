@@ -23,6 +23,7 @@ from gamingcreator.application.creation_feedback import (
     plan_preferences,
     summarize_feedback,
 )
+from gamingcreator.application.douyin_contract import single_policy
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.application.manual_selection import (
     MANUAL_FPS,
@@ -1377,7 +1378,17 @@ class CreationJobs:
                     True,
                 )
             raise ValueError("Package unavailable")
-        return dict(state["package"])
+        package = dict(state["package"])
+        if package["profile"]["Platform"] == "douyin":
+            facts = package["validation"]["facts"]
+            size = package["artifacts"]["video.mp4"]["sizeBytes"]
+            rate = facts["fps"]
+            package["douyinSingleFile"] = (
+                single_policy(size, facts["frames"], rate["numerator"], rate["denominator"])
+                if type(facts["sizeBytes"]) is int and size == facts["sizeBytes"]
+                else "invalid"
+            )
+        return package
 
     def package_file(self, job_id: str, name: str) -> MediaResource:
         return package_jobs.resource(self, job_id, name)

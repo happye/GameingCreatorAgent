@@ -2,10 +2,14 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import pytest
+from f_mixed_sources import http_json
 from test_creation_publication import rendered, service  # noqa: F401
 from test_enterprise import PROJECT, TEAM, make_package
+from test_inspection_http import workspace
 
 from gamingcreator.application.douyin_contract import (
     Binding,
@@ -15,6 +19,7 @@ from gamingcreator.application.douyin_contract import (
     upload_attempt,
 )
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
+from gamingcreator.ui.creation_jobs import CreationJobs
 from gamingcreator.ui.douyin_preview import package_binding
 
 BINDING = Binding(
@@ -207,4 +212,85 @@ def test_only_verified_approved_douyin_derivative_can_enter_offline_contract(
     jobs.review(package, "小编", "submit", "重审")
     with pytest.raises(ValueError, match="变化"):
         snapshot(approved)
+    assert not (jobs.repository / ".cache/workspace/publishing").exists()
+
+
+@pytest.mark.parametrize(
+    "platform,size,measured,frames,num,den,policy",
+    [
+        ("douyin", 50_000_000, 50_000_000, 27000, 30, 1, "single"),
+        ("douyin", 50_000_001, 50_000_001, 27000, 30, 1, "single_recommend_chunked"),
+        ("douyin", 300_000_000, 300_000_000, 2, 30, 1, "single_recommend_chunked"),
+        ("douyin", 300_000_001, 300_000_001, 2, 30, 1, "single_unsupported"),
+        ("douyin", 1200, 1200, 27001, 30, 1, "reject_duration"),
+        ("douyin", 1200, 1200, 26974, 30000, 1001, "reject_duration"),
+        ("douyin", 1200, 1200, 26973, 30000, 1001, "single"),
+        ("douyin", 50_000_000, 1200, 2, 30, 1, "invalid"),
+        ("bilibili", 300_000_001, 300_000_001, 27001, 30, 1, None),
+    ],
+)
+def test_package_snapshot_previews_only_douyin_derivative(
+    platform, size, measured, frames, num, den, policy
+):
+    package = {
+        "profile": {"Platform": platform},
+        "localChecks": "pass",
+        "publicationEligibility": "unverified",
+        "artifacts": {"video.mp4": {"sizeBytes": size}, "package.zip": {"sizeBytes": 500_000_000}},
+        "validation": {
+            "facts": {
+                "sizeBytes": measured,
+                "frames": frames,
+                "fps": {"numerator": num, "denominator": den},
+            }
+        },
+    }
+    job = {"kind": "package", "status": "completed", "package": package}
+    result = CreationJobs.package(SimpleNamespace(get=lambda _: job), "a" * 32)
+    assert result.get("douyinSingleFile") == policy
+    assert "douyinSingleFile" not in package
+    assert (
+        result.get("localChecks") == "pass" and result.get("publicationEligibility") == "unverified"
+    )
+
+
+@pytest.mark.browser
+def test_studio_shows_offline_file_check_on_real_douyin_package(rendered, monkeypatch):  # noqa: F811
+    pw = pytest.importorskip("playwright.sync_api")
+    jobs, render = rendered
+    package = make_package(jobs, render, monkeypatch, "工作台抖音测试", index=1)
+    saved = jobs.directory(package) / "result"
+    paths = [*saved.iterdir(), jobs.directory(package) / "status.json"]
+    originals = {p: hash_file(p) for p in paths}
+    with workspace(jobs.repository) as base, pw.sync_playwright() as runtime:
+        data = http_json(base, f"/api/creation/jobs/{package}/package")
+        assert data["douyinSingleFile"] == "single"
+        assert data["artifacts"]["video.mp4"]["sizeBytes"] == (saved / "video.mp4").stat().st_size
+        assert "douyinSingleFile" not in data["validation"]
+        rejected = []
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page(accept_downloads=True)
+
+        def local_read_only(route):
+            request = route.request
+            if request.url.startswith(base + "/") and request.method in {"GET", "HEAD"}:
+                return route.continue_()
+            rejected.append((request.method, request.url))
+            return route.abort()
+
+        try:
+            page.route("**/*", local_read_only)
+            page.goto(f"{base}/studio?" + urlencode({"project": PROJECT, "job": package}))
+            page.get_by_role("tab", name="发布", exact=True).click()
+            check = page.locator('[aria-label="抖音本机整文件检查"]')
+            pw.expect(check).to_have_text(
+                "抖音本机整文件检查：这个视频的大小和时长符合本机整文件条件。 没有上传，不代表具备投稿资格。"
+            )
+            with page.expect_download() as download:
+                page.get_by_role("link", name="只下载视频", exact=True).click()
+            assert hash_file(download.value.path()) == originals[saved / "video.mp4"]
+            assert not rejected
+        finally:
+            browser.close()
+    assert {p: hash_file(p) for p in paths} == originals
     assert not (jobs.repository / ".cache/workspace/publishing").exists()
