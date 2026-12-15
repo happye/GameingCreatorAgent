@@ -21,6 +21,16 @@ export function overlayGeometry(item, asset, width, height) {
         ? {x, y, width: w, height: h} : null;
 }
 
+// Integer output-frame clock, the same quadratic distance as overlay_render.slide_strip.
+export function overlayLeft(item, asset, geometry, frame, fps) {
+    if (asset.preset !== "game-slide") return geometry.x;
+    const duration = item.endFrame - item.startFrame;
+    const frames = Math.min(Math.floor((duration - 1) / 2), Math.max(2, Math.floor((3 * fps + 5) / 10)));
+    if (duration < 5 || !Number.isSafeInteger(frames)) return -geometry.width;
+    const remaining = Math.max(0, Math.min(frames, frames - (frame - item.startFrame)));
+    return geometry.x - halfUp((geometry.x + geometry.width) * remaining ** 2, frames ** 2);
+}
+
 export function overlayOpacity(item, frame) {
     if (!Number.isInteger(frame) || frame < item.startFrame || frame >= item.endFrame) return 0;
     return Math.min(1, item.fadeInFrames ? (frame - item.startFrame) / item.fadeInFrames : 1,
@@ -45,6 +55,7 @@ export function overlayProblem(items = [], assets = [], totalFrames, width, heig
             || !/^[0-9a-f]{64}$/.test(item.assetReceiptSha256)) return prefix + "素材或登记回执不匹配，请重新添加。";
         if (item.kind === "text" && (textProblem(item.text) || item.text !== asset.text)) return prefix + "文字与登记素材不一致，请重新登记文字。";
         if (!["text", "image"].includes(item.kind)) return prefix + "不支持的素材类型。";
+        if (asset.preset === "game-slide" && duration < 5) return prefix + "左滑游戏名至少需要 5 帧，短镜头请使用普通游戏名条。";
         if (!overlayGeometry(item, asset, width, height)) return prefix + "精灵高度或宽度超出画布，请减小宽度或调整位置。";
         if (!spriteUrl(asset)) return prefix + "素材地址无效。";
         required.set(asset.assetId, asset);
@@ -66,7 +77,7 @@ export function OverlayPreview({items = [], assets = [], outUs, fps, width, heig
             const asset = assetFor(item, assets), geometry = overlayGeometry(item, asset, width, height);
             const url = asset && spriteUrl(asset), opacity = overlayOpacity(item, frame);
             return geometry && url ? html`<img key=${item.overlayId} data-overlay-id=${item.overlayId} src=${url} alt="" draggable=${false}
-                style=${{position: "absolute", left: `${geometry.x}px`, top: `${geometry.y}px`, width: `${geometry.width}px`, height: `${geometry.height}px`, opacity, pointerEvents: "none"}} />` : null;
+                style=${{position: "absolute", left: `${overlayLeft(item, asset, geometry, frame, fps)}px`, top: `${geometry.y}px`, width: `${geometry.width}px`, height: `${geometry.height}px`, opacity, pointerEvents: "none"}} />` : null;
         })}
     </div>`;
 }
@@ -91,7 +102,7 @@ function newOverlayId() {
     return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const labelFor = preset => preset === "opening" ? "开场标题" : preset === "game" ? "游戏名条" : "文字";
+const labelFor = preset => preset === "opening" ? "开场标题" : preset === "game" ? "游戏名条" : preset === "game-slide" ? "左滑游戏名条" : "文字";
 
 // These are fixed output intervals, not clip attachments. Avoid assigning a
 // game name to a dissolve, where both recordings are visible at once.
@@ -135,7 +146,7 @@ function newItem(asset, totalFrames, width, height, fps, interval) {
         const span = asset.preset === "opening" ? {startFrame:0, endFrame:Math.min(totalFrames, 2 * fps)} : interval;
         if (!span) throw Error("没有可独立显示游戏名的镜头区间。");
         const fade = Math.min(Math.round(fps / 5), Math.floor((span.endFrame - span.startFrame - 1) / 2));
-        return {...item, ...cardLayout(asset, width, height), ...span, fadeInFrames:fade, fadeOutFrames:fade};
+        return {...item, ...cardLayout(asset, width, height), ...span, fadeInFrames:asset.preset === "game-slide" ? 0 : fade, fadeOutFrames:fade};
     }
     // Tall sprites start small enough to fit; later manual overflow is reported, never silently clipped.
     while (item.width > 1 && !overlayGeometry(item, asset, width, height)) item.width -= 1;
@@ -344,10 +355,12 @@ export function OverlayPanel({editing, timeline = [], fps, totalFrames, onBusy, 
             <div class="actions-row">
                 <button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register({kind:"text", text, preset:"opening"})}>添加开场标题</button>
                 <button type="button" disabled=${items.length >= 16 || !interval} onClick=${() => register({kind:"text", text, preset:"game"})}>添加本镜游戏名</button>
+                <button type="button" disabled=${items.length >= 16 || !interval || interval.endFrame - interval.startFrame < 5} onClick=${() => register({kind:"text", text, preset:"game-slide"})}>添加左滑游戏名</button>
             </div>
             <p class="hint">字卡限 32 字。开场标题显示前 2 秒，成片不足 2 秒时按全长显示。
                 ${interval ? `游戏名将显示在选中镜头的第 ${interval.startFrame + 1}–${interval.endFrame} 帧，不含交叉转场。`
                     : editing.selectedId ? "该镜头没有独立显示区间，无法添加游戏名。" : "请先在时间轴选一个镜头，再加游戏名。"}
+                左滑游戏名从画面左侧滑入，约 0.3 秒，短镜头最多占前半段；不足 5 帧请使用普通游戏名条。
                 字卡时间固定，不随镜头移动。换字会自动调整默认布局；手调过的位置与宽度不变。</p>
             <label>上传 PNG（≤8 MiB）<input type="file" accept="image/png,.png" aria-label="上传PNG叠加" disabled=${items.length >= 16 || !totalFrames}
                 onChange=${(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) register(() => fileBody(file)); }} /></label>

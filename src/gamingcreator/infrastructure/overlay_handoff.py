@@ -13,11 +13,12 @@ from gamingcreator.domain.creation_overlays import (
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.media_process import MediaOutputLimit, run_media_process
 from gamingcreator.infrastructure.overlay_assets import OverlayAsset
+from gamingcreator.infrastructure.overlay_render import slide_strip
 
 MAX_LAYER_BYTES = 96 * 1024 * 1024
 
 
-def _layer_filter(item: OverlayItem, asset: OverlayAsset, width: int, height: int) -> str:
+def _layer_filter(item: OverlayItem, asset: OverlayAsset, width: int, height: int, fps: int) -> str:
     x, y, sprite_width, sprite_height = overlay_pixel_geometry(
         item, width, height, asset.width, asset.height
     )
@@ -30,6 +31,9 @@ def _layer_filter(item: OverlayItem, asset: OverlayAsset, width: int, height: in
             f"fade=t=out:start_frame={frames - item.fade_out_frames}:"
             f"nb_frames={item.fade_out_frames}:alpha=1"
         )
+    x, motion = slide_strip(item, asset, fps, x, sprite_width, sprite_height, 0)
+    if motion:
+        filters.append(motion)
     filters.extend(
         [f"pad={width}:{height}:{x}:{y}:color=black@0", "setsar=1", "format=yuva444p10le"]
     )
@@ -183,7 +187,7 @@ async def render_overlay_layers(
             await _encode_layer(
                 bin_dir,
                 asset.path,
-                _layer_filter(item, asset, width, height),
+                _layer_filter(item, asset, width, height, fps),
                 frames,
                 fps,
                 limit,

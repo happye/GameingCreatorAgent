@@ -79,7 +79,11 @@ def _text_source(text: str, preset: str | None) -> bytes:
     text = validate_overlay_text(text)
     if preset is None:
         return text.encode()
-    if not isinstance(preset, str) or preset not in ("opening", "game") or len(text) > 32:
+    if (
+        not isinstance(preset, str)
+        or preset not in ("opening", "game", "game-slide")
+        or len(text) > 32
+    ):
         raise ValueError("字卡仅支持开场标题或游戏名条，最多 32 个单行文字。")
     return b"overlay-card-v2:" + preset.encode() + b"\0" + text.encode()
 
@@ -391,6 +395,8 @@ def resolve_overlay_assets(
 ) -> tuple[OverlayAsset, ...]:
     assets = tuple(library.resolve(i.asset_id, i.asset_receipt_sha256) for i in overlays.items)
     for item, asset in zip(overlays.items, assets, strict=True):
+        if asset.preset == "game-slide" and item.end_frame - item.start_frame < 5:
+            raise ValueError("左滑游戏名至少需要 5 帧，短镜头请使用普通游戏名条。")
         if item.kind != asset.kind or item.text != asset.text:
             raise ValueError("Overlay text or kind differs from its asset receipt.")
     validate_asset_budget(

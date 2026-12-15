@@ -381,3 +381,89 @@ def test_title_reflows_on_text_update_without_overriding_explicit_geometry(studi
     update("星")
     expect(width).to_have_value("14")
     expect(row.get_by_label("横向位置%", exact=True)).to_have_value("7")
+
+
+def test_slide_label_preview_reopen_and_mp4_use_the_same_entry_frames(studio_audio, service):
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    origin = page.url.removesuffix("/studio")
+    page.locator(".timeline .clip").last.click()
+    panel = page.get_by_role("tab", name="叠加", exact=True)
+    panel.click()
+    page.get_by_label("叠加文字", exact=True).fill("滑入演示")
+    page.get_by_role("button", name="添加左滑游戏名", exact=True).click()
+    row = page.locator(".overlay-row")
+    expect(row).to_contain_text("左滑游戏名条")
+    expect(row.get_by_label("淡入秒", exact=True)).to_have_value("0")
+    expect(row.get_by_label("开始秒", exact=True)).to_have_value("2")
+    row.get_by_label("淡出秒", exact=True).fill("0")
+    end = row.get_by_label("结束秒", exact=True)
+    end.fill("2.1")
+    expect(page.locator(".overlay-panel [role=alert]")).to_contain_text("5 帧")
+    save = page.get_by_role("button", name="保存版本", exact=True)
+    expect(save).to_be_disabled()
+    end.fill("3")
+    save.click()
+    expect(page.get_by_role("status", name="版本保存状态")).to_have_text(
+        "修改镜头、声音或叠加后可保存新版本", timeout=15000
+    )
+    page.reload()
+    panel.click()
+    expect(row).to_contain_text("左滑游戏名条")
+    image = page.locator(".overlay-scale img")
+    expect(image).to_have_count(1)
+    slider = page.get_by_label("方案预览进度", exact=True)
+    slider.fill("69")
+    expect(image).to_have_css("opacity", "1")
+    # 30 fps: first visible at 61, settled at 69. The fixture exports 1280x720.
+    expect(image).to_have_css("left", "51px")
+    width = image.evaluate("image => parseInt(image.style.width)")
+    expected = []
+    for local in range(10):
+        remaining = 9 - local
+        delta = (2 * (51 + width) * remaining**2 + 81) // 162
+        slider.fill(str(60 + local))
+        expect(image).to_have_css("left", f"{51 - delta}px")
+        expected.append(51 + width - delta)
+    page.get_by_role("button", name="导出成片", exact=True).click()
+    expect(page.get_by_role("button", name="成片", exact=True)).to_be_visible(timeout=45000)
+    jobs = page.request.get(f"{origin}/api/creation/jobs?projectId=artifacts/project").json()[
+        "jobs"
+    ]
+    result = service.directory(next(j["jobId"] for j in jobs if j["kind"] == "render")) / "result"
+    raw = subprocess.run(
+        [
+            str(service.repository / ".tools/ffmpeg/bin/ffmpeg.exe"),
+            "-v",
+            "error",
+            "-i",
+            str(result / "video.mp4"),
+            "-vf",
+            "trim=start_frame=60:end_frame=70,crop=1280:2:0:58",
+            "-fps_mode",
+            "passthrough",
+            "-pix_fmt",
+            "rgb24",
+            "-threads",
+            "1",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout
+    stride = 1280 * 2 * 3
+    assert len(raw) == 10 * stride
+    # The transparent border of the sprite moves with it, so compare shifts
+    # from its final right edge instead of inferring a hardcoded border width.
+    edges = []
+    for frame in range(10):
+        # Blue distinguishes the plate from both the red image and the black side bars.
+        blue = raw[frame * stride + 2 : frame * stride + 1280 * 3 : 3]
+        edges.append(max((x for x, value in enumerate(blue) if value > 24), default=-1))
+    assert edges[0] == -1 and expected[-1] - 16 <= edges[-1] < expected[-1]
+    for edge, position in zip(edges[1:], expected[1:], strict=True):
+        assert abs((edges[-1] - edge) - (expected[-1] - position)) <= 2, (edges, expected)

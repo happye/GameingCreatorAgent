@@ -912,6 +912,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "已核跨录像、受保护字幕、混合帧率与变速淡化。更广泛的真实创作质量待人评。",
    "evidence": [
+    "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
     "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
     "2026-12-15: 按样本同步两路音频后再做旁白和音乐压低。复验 75 帧、120000 样本及末段声道、声量与三种频率，不补静音或放宽成片校验。见 docs/exec-plans/studio-feature-connection.md#paired-ducking",
     "2026-12-14: Verified mixed-source clips and locked captions; enforced MP4 audio clock, decoded AAC coverage and output format. See docs/exec-plans/studio-feature-connection.md#audio-receipt",
@@ -941,7 +942,7 @@ window.PROGRESS_DATA = {
     "tests/test_overlay_composition.py",
     "tests/test_studio_overlays_browser.py"
    ],
-   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码。开场标题、游戏名和烧录字幕在导出 MP4 中的像素已核",
+   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码。开场标题、游戏名和烧录字幕在导出 MP4 中的像素已核。左侧滑入名条与透明 MOV 实测位移一致",
    "todo": "更大范围真实作品和创作质量待人评",
    "updated": "2026-12-15",
    "sprints": [
@@ -1094,6 +1095,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
     "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
     "2026-12-14: Blocked keyboard deletion during active export and verified mixed-source clip swap, speed, caption, BGM, draft recovery, version save and 420-frame rerender. See docs/exec-plans/studio-feature-connection.md#edit-busy",
     "docs/exec-plans/sprint-creation-editing.md",
@@ -1121,7 +1123,7 @@ window.PROGRESS_DATA = {
     "tests/test_studio_clip_drafts_browser.py",
     "2026-11-15: per-work browser-local clip snapshots with parent receipt and whole-payload hash, explicit cross-refresh restore and real revision save; clip-only backup visibly freezes when unsupported edits occur. Full project operation replay and human usability remain unassessed."
    ],
-   "done": "剪辑、裁剪、换镜、改字幕、换配乐、快照恢复和重渲染已核。保存或渲染期间禁止键盘误删；空闲后删除、撤销恢复正常。可手动套开场标题与本镜游戏名，按添加时的成片时间保存，后续移镜不会自动跟随",
+   "done": "剪辑、裁剪、换镜、改字幕、换配乐、快照恢复和重渲染已核。保存或渲染期间禁止键盘误删；空闲后删除、撤销恢复正常。可手动套开场标题与本镜游戏名，按添加时的成片时间保存，后续移镜不会自动跟随。可选左侧滑入，短于 5 帧仅可用普通名条",
    "todo": "完整工程操作回放和整体易用性待人评；本机恢复依赖原作品及资产仍可读",
    "updated": "2026-12-15",
    "sprints": [
@@ -3108,7 +3110,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 修复压低丢尾音，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 保开头旁白、按词换镜缩时；断点须重核。P032 已实导开场标题、游戏名和字幕。P033 直切 FCPXML 原声关键帧待实导。",
+  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 修复压低丢尾音，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 保开头旁白、按词换镜缩时；断点须重核。P032 实导标题、滑入名条和字幕。P033 直切 FCPXML 原声关键帧待实导。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "P008 缺窗只读预检。P050 坏账不覆盖。P051 审计隔离。P052 批次重开拒坏账、合计已验，实拍拒绝仍计缺口。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复、同作品原录音复用、跨页冲突止步；Linux 试点仅内部试听。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
