@@ -30,7 +30,7 @@ async def render_scene(repository, with_music):
     tools = repository / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
     for name in ("ffmpeg.exe", "ffprobe.exe"):
-        shutil.copyfile(Path(".tools/ffmpeg/bin") / name, tools / name)
+        shutil.copy(Path(".tools/ffmpeg/bin") / name, tools / name)
     ffmpeg = tools / "ffmpeg.exe"
     source = repository / "black.mp4"
     run(

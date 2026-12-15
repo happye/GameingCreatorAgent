@@ -81,7 +81,7 @@ async def render_composition(repository):
     tools = repository / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
     for name in ("ffmpeg.exe", "ffprobe.exe"):
-        shutil.copyfile(Path(".tools/ffmpeg/bin") / name, tools / name)
+        shutil.copy(Path(".tools/ffmpeg/bin") / name, tools / name)
     ffmpeg = tools / "ffmpeg.exe"
     paths = []
     for color in ("green", "blue"):

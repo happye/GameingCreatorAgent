@@ -35,7 +35,7 @@ def png(width=2, height=2, extra=b""):
 def library(tmp_path):
     tools = tmp_path / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
-    shutil.copyfile(Path(".tools/ffmpeg/bin/ffmpeg.exe"), tools / "ffmpeg.exe")
+    shutil.copy(Path(".tools/ffmpeg/bin/ffmpeg.exe"), tools / "ffmpeg.exe")
     return OverlayAssetLibrary(tmp_path)
 
 
@@ -137,7 +137,7 @@ def test_text_sprite_repository_with_apostrophe(tmp_path):
     repository = tmp_path / "Creator's repo"
     tools = repository / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
-    shutil.copyfile(Path(".tools/ffmpeg/bin/ffmpeg.exe"), tools / "ffmpeg.exe")
+    shutil.copy(Path(".tools/ffmpeg/bin/ffmpeg.exe"), tools / "ffmpeg.exe")
     library = OverlayAssetLibrary(repository)
     asset = asyncio.run(library.register_text("中文标题"))
     assert asset.kind == "text" and asset.text == "中文标题"
