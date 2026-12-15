@@ -70,9 +70,12 @@ function freeSpace(run, occupied) {
     let start = run.sourceClock.videoStartUs, load = 0;
     const end = run.sourceClock.videoEndUs;
     for (const clip of occupied.filter(item => item.runId === run.id).sort((a,b) => a.startUs - b.startUs)) {
-        if (start < clip.startUs) gaps.push({start, space:clip.startUs - start, planned:[]});
-        start = clip.endUs;
-        load += clip.endUs - clip.startUs;
+        const from = Math.max(run.sourceClock.videoStartUs, clip.startUs);
+        const to = Math.min(end, clip.endUs);
+        if (from >= to) continue;
+        if (start < from) gaps.push({start, space:from - start, planned:[]});
+        start = Math.max(start, to);
+        load += to - from;
     }
     if (start < end) gaps.push({start, space:end - start, planned:[]});
     return {run, load, gaps};
@@ -154,11 +157,64 @@ export function assemblyRows(locked, selected, target, fps, complete, clues = nu
     return rows;
 }
 
+export function movableRoughRow({choice, tail}) {
+    return choice && !tail && !choice.term && !choice.screenText && !choice.manual;
+}
+
+// Preserve every other shot. Only the worst eligible overlap gets one attempt.
+export function avoidOneBlack(rows, selected, reports, fps) {
+    let worst = null;
+    for (const [index, row] of rows.entries()) {
+        if (!movableRoughRow(row)) continue;
+        const clip = row.choice.clip, ranges = reports.get(clip.runId)?.blackIntervals;
+        if (!ranges) continue;
+        let overlap = 0, edge = clip.startUs;
+        for (const range of [...ranges].sort((a,b) => a.startUs - b.startUs)) {
+            const start = Math.max(edge, range.startUs);
+            const end = Math.min(clip.endUs, range.endUs);
+            if (start < end) { overlap += end - start; edge = end; }
+        }
+        if (overlap > (worst?.overlap ?? 0)) worst = {index, overlap, clip, ranges};
+    }
+    if (!worst) return null;
+    const {index, overlap, clip, ranges} = worst;
+    const run = selected.find(item => item.id === clip.runId);
+    const occupied = rows.map(row => row.choice.clip).filter((_, i) => i !== index);
+    const blocked = [...occupied, ...ranges.map(range => ({...range, runId:run.id}))];
+    const length = clip.endUs - clip.startUs;
+    let startUs = null;
+    for (const gap of freeSpace(run, blocked).gaps) {
+        if (gap.space < length) continue;
+        const near = Math.max(gap.start, Math.min(clip.startUs, gap.start + gap.space - length));
+        if (startUs === null || Math.abs(near - clip.startUs) < Math.abs(startUs - clip.startUs)) startUs = near;
+    }
+    const moved = startUs === null ? null : {...clip, startUs, endUs:startUs + length};
+    if (moved && checkedClip({clip:moved}, rows[index], selected, occupied, fps)) {
+        const row = rows[index];
+        rows[index] = {...row, choice:{...row.choice, clip:moved}};
+        return {index, overlap, clip, moved};
+    }
+    return {index, overlap, clip, moved:null};
+}
+
+function BlackAdjustment({adjustment}) {
+    const {available, total, change} = adjustment;
+    const seconds = us => (us / 1e6).toFixed(3);
+    return html`<p aria-label="黑场避让结果">已读取 ${available}/${total} 份候选原片的本机报告。
+        ${!available ? "没有可用报告，镜头未改。"
+            : !change ? "已读报告未标出可移动镜头的黑场交叠，镜头未改。"
+            : change.moved ? `第 ${change.index + 1} 镜避开 ${seconds(change.overlap)} 秒已标黑场：
+                原片 ${seconds(change.clip.startUs)}–${seconds(change.clip.endUs)} 秒 →
+                ${seconds(change.moved.startUs)}–${seconds(change.moved.endUs)} 秒。其他镜头及旁白字幕不变；若有该镜原声或源字幕，随新区间。`
+            : `第 ${change.index + 1} 镜交叠 ${seconds(change.overlap)} 秒；同源无足够连续空闲画面，镜头未改。`}</p>`;
+}
+
 function AssemblyReview({preview, disabled, onApprove}) {
-    const {rows, song, sketch, clues} = preview;
+    const {rows, song, sketch, clues, adjustment} = preview;
     const sound = useAudition(!disabled && !!song);
     return html`<section aria-label="整片粗剪预览">
         <p>${rows.length} 镜 · ${preview.target} 秒 · 已有证据 ${rows.filter(r => r.choice.term).length} 镜，其余非语义。</p>
+        ${adjustment && html`<${BlackAdjustment} adjustment=${adjustment} />`}
         ${clues && html`<p>已核对 ${clues.reports} 份准备阶段的识字报告，采用画面文字线索 ${rows.filter(r => r.choice.screenText).length} 镜。
             ${clues.ambiguous} 句匹配多个时点或来源，未按文字取景。未命中、跨章节或可用区间不足时仍按原规则粗排。</p>`}
         ${rows.some(row => row.choice.inferred) && html`<p class="note">一个标题未匹配文件名，按唯一剩余原片推测，可能与稿件不符。请核对下方来源。</p>`}
@@ -180,6 +236,7 @@ export function ScriptAssembly({runs, result, disabled, onPreview, onApprove}) {
     const [time, setTime] = useState("90");
     const [score, setScore] = useState(false);
     const [useText, setUseText] = useState(false);
+    const [avoidBlack, setAvoidBlack] = useState(false);
     const [preview, setPreview] = useState(null);
     useLayoutEffect(() => { setPreview(null); }, [result]);
     if (result.rows.some(row => row.tail || row.choice?.manual || row.keyword)) return null;
@@ -200,11 +257,14 @@ export function ScriptAssembly({runs, result, disabled, onPreview, onApprove}) {
             onChange=${e => edit(setUseText,e.currentTarget.checked)} />使用已保存的画面文字线索</label>
         ${useText && html`<p class="hint">仅查已准备且尚未分析的录像，在素材页手动识字后可用。按原片同一时钟重抽的画面文字整行匹配，
             不代表理解动作，不会启动识别或付费分析。</p>`}
+        <label class="check"><input type="checkbox" checked=${avoidBlack} disabled=${disabled}
+            onChange=${e => edit(setAvoidBlack, e.currentTarget.checked)} />避让一处已标黑场</label>
+        ${avoidBlack && html`<p class="hint">只读已有本机分片报告，不重新检测。只尝试移动一个等长、非语义镜头；不保证全片无暗场。</p>`}
         <label class="check"><input type="checkbox" checked=${score} disabled=${disabled}
             onChange=${e => edit(setScore,e.currentTarget.checked)} />使用本机试音配乐</label>
         ${score && html`<p class="note">仅供内部试音，授权未知。确认整版后才加入本机共享曲库并用于本版，已登记则复用。</p>`}
         <button class="btn ghost" type="button" disabled=${disabled || !ids.length}
-            onClick=${() => { setPreview(null); onPreview({ids,target,score,useText},setPreview); }}>预览自动粗剪</button>
+            onClick=${() => { setPreview(null); onPreview({ids,target,score,useText,avoidBlack},setPreview); }}>预览自动粗剪</button>
         ${preview && html`<${AssemblyReview} preview=${preview} disabled=${disabled} onApprove=${onApprove} />`}
     </details>`;
 }

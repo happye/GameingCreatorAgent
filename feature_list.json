@@ -1692,6 +1692,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 整片粗剪可选择只读原片本机分片报告，避让一处已标黑场；只移同源同长的粗排镜，原旁白和时钟不变。docs/exec-plans/studio-feature-connection.md#rough-black-avoid",
                 "2026-12-15: 按稿自动取景不把长句中的名词片段或独立标签当成动作证据；无肯定观察时留空。真实审片与定向复现见 docs/exec-plans/studio-feature-connection.md#script-phrase-evidence",
                 "2026-12-15: 整片粗剪可选只读已准备录像的识字报告。锁稿中原样命中且只有一个采样时点时可据此取景，在原方案中保存报告及采样帧摘要。不是动作理解；替身和边界测试见 docs/exec-plans/studio-feature-connection.md#script-text-clues",
                 "2026-12-15: 工作台申报逐镜方法，服务端按已核本机旁白逐句重算帧数并复核原片区间，查看原始方案可回查；不证明无人参与，见 docs/exec-plans/studio-feature-connection.md#script-origin",

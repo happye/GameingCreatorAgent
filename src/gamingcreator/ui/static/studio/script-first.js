@@ -6,7 +6,8 @@ import * as client from "./api.js";
 import {openDraft, storeDraft, checkedRecording, checkedClip, savedRecordingSource, assertCurrentDraft} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
 import {orderedFill, ScriptFill, endingRow, ScriptTail} from "./script_fill.js";
-import {assemblyRows, assemblySources, ScriptAssembly} from "./script_assembly.js";
+import {assemblyRows, assemblySources, avoidOneBlack, movableRoughRow, ScriptAssembly} from "./script_assembly.js";
+import {checkedReport} from "./shot-boundaries.js";
 import {prepareSketch, registeredSketch, registerSketch, scoreForSpeech} from "./music_sketches.js";
 import {preferLocal, readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
@@ -477,6 +478,22 @@ async function savedText(project, selected, {rows, asset}, signal) {
     return data;
 }
 
+async function adjustSavedBlack(project, rows, selected, signal) {
+    const eligible = new Set(rows.filter(movableRoughRow).map(row => row.choice.clip.runId));
+    const reports = new Map();
+    for (const {id, mediaId, sourceSha256, durationUs} of selected) {
+        if (!eligible.has(id)) continue;
+        const data = await client.shotBoundaries(project, id, signal);
+        const view = {runId:id, media:{id:mediaId, sha256:sourceSha256, durationUs}};
+        reports.set(id, checkedReport(data, project, view, false));
+    }
+    const receipt = [...reports].map(([id, report]) =>
+        [id, report ? [report.timelineDigest, report.blackIntervals] : null]);
+    const adjustment = {total:reports.size, available:[...reports.values()].filter(Boolean).length,
+        change:avoidOneBlack(rows, selected, reports, fps)};
+    return {receipt, adjustment};
+}
+
 async function checkedAssembly(context, options, signal) {
     const {project, workId, text, result, source, runs} = context;
     const {ids, target} = options;
@@ -490,6 +507,7 @@ async function checkedAssembly(context, options, signal) {
         && (run.completedEligible || run.preparedPreview) && !hashes.has(run.sourceSha256));
     const clues = options.useText ? await savedText(project, bound.selected, result, signal) : null;
     const rows = assemblyRows(result.rows, bound.selected, target, fps, complete, clues);
+    const black = options.avoidBlack ? await adjustSavedBlack(project, rows, bound.selected, signal) : null;
     const matched = bound.selected.filter(run => rows.some(row => row.choice.term && row.choice.clip.runId === run.id));
     const sources = await inspections(project, matched, signal);
     const witnesses = [];
@@ -509,8 +527,8 @@ async function checkedAssembly(context, options, signal) {
         }
         witnesses.push([hit.term, hit.eventId, hit.frameId, hit.frameUs, hit.fact, hit.imageHash]);
     }
-    const hash = await payloadHash([identity, rows.map(row => row.choice.clip), witnesses, result.clockHash, clues]);
-    return {rows, hash, clues};
+    const hash = await payloadHash([identity, rows.map(row => row.choice.clip), witnesses, result.clockHash, clues, black?.receipt]);
+    return {rows, hash, clues, adjustment:black?.adjustment};
 }
 
 async function assemblyMusic(preview, signal, check) {

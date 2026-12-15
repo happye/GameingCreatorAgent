@@ -5,7 +5,7 @@ import * as client from "./api.js";
 
 const html = htm.bind(h);
 
-function checkedReport(report, project, view, scanning) {
+export function checkedReport(report, project, view, scanning) {
     if (report?.schemaVersion !== "shot-boundaries-v1" || report.project !== project || report.runId !== view.runId) {
         throw new Error("镜头报告与当前项目或录像不一致。");
     }

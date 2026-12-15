@@ -1903,6 +1903,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "当前限同一浏览器站点、一万字、100 镜。更长稿件需拆分；真实创作质量和配音听感待人评。现有按镜头导稿归 P025。",
    "evidence": [
+    "2026-12-15: 整片粗剪可选择只读原片本机分片报告，避让一处已标黑场；只移同源同长的粗排镜，原旁白和时钟不变。docs/exec-plans/studio-feature-connection.md#rough-black-avoid",
     "2026-12-15: 按稿自动取景不把长句中的名词片段或独立标签当成动作证据；无肯定观察时留空。真实审片与定向复现见 docs/exec-plans/studio-feature-connection.md#script-phrase-evidence",
     "2026-12-15: 整片粗剪可选只读已准备录像的识字报告。锁稿中原样命中且只有一个采样时点时可据此取景，在原方案中保存报告及采样帧摘要。不是动作理解；替身和边界测试见 docs/exec-plans/studio-feature-connection.md#script-text-clues",
     "2026-12-15: 工作台申报逐镜方法，服务端按已核本机旁白逐句重算帧数并复核原片区间，查看原始方案可回查；不证明无人参与，见 docs/exec-plans/studio-feature-connection.md#script-origin",
@@ -1917,7 +1918,7 @@ window.PROGRESS_DATA = {
     "2026-12-13: Studio P054 matched a two-line script to two recordings using one measured local voice. Verified preview, missing shots, re-selection, named work, lost revision response and a 104-frame MP4. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Unanalysed recordings can fill every measured slot manually. Verified exact start, duration, overlap refusal, no analysis request and a two-source export of 111 frames from prepared-only footage."
    ],
-   "done": "按实测录音逐句找片；自动匹配完整短语和肯定画面观察，弱子串和标签不计证据；手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。可按勾选顺序和范围补空镜，跳过已用区间；只对齐时长，不推断画面语义。首版可选一镜无旁白原片补至指定整数秒。整片自动粗剪保留已核画面，按章节线索与时长补空，可加本机试音配乐。新首版可回查取景方式申报，服务端核原片区间和逐句录音帧。可选已保存的画面文字整行线索；只读已准备报告，保留采样帧和报告凭据，多源或多时点不采。",
+   "done": "按实测录音逐句找片；自动匹配完整短语和肯定画面观察，弱子串和标签不计证据；手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。可按勾选顺序和范围补空镜，跳过已用区间；只对齐时长，不推断画面语义。首版可选一镜无旁白原片补至指定整数秒。整片自动粗剪保留已核画面，按章节线索与时长补空，可加本机试音配乐，也可仅读已存报告避让一处黑场。新首版可回查取景方式申报，服务端核原片区间和逐句录音帧。可选已保存的画面文字整行线索；只读已准备报告，保留采样帧和报告凭据，多源或多时点不采。",
    "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。真实语义与配音听感待人评。",
    "updated": "2026-12-15",
    "sprints": []
@@ -3149,7 +3150,7 @@ window.PROGRESS_DATA = {
   "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 已验 P028 尾音、进度和转场回收，P030 试音，P029 语种、混排、SRT 重叠与超长旁白，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版，验链后显示；刻度定位已校正。P041 已核本机换镜及口语裁切，复杂实模未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验否定过滤、实况跨镜整句、高光保全及余帧回收；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入名条和证据章卡。P033 三格式核直切无声原片，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "P009 英文识字、P026 英文语音已核。模拟 2 万事件和 5 千句对白，热检索中位 0.794 秒，未达 0.5 秒；真实长库和模型引文待验。关键句取景、节奏和字卡优先级见[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。",
-  "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 自动取景不认弱子串；粗剪可选文字线索与配乐，来源可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
+  "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 不认弱证据；粗剪可选文字、配乐或只读报告避让一处黑场，取景可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
   {
