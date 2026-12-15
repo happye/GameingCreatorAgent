@@ -6,7 +6,7 @@ import * as client from "./api.js";
 import {openDraft, storeDraft, checkedRecording, checkedClip, savedRecordingSource, assertCurrentDraft} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
 import {orderedFill, ScriptFill, endingRow, ScriptTail} from "./script_fill.js";
-import {readBase64} from "./audio.js";
+import {preferLocal, readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {SourcePreview} from "./proposal.js";
@@ -382,8 +382,8 @@ async function freeVoices(signal) {
         const data = await client.api("/api/creation/voices", {}, {signal});
         const local = data.voices.filter(v => v.paid === false && v.available !== false
             && v.voiceId && !v.voiceId.startsWith("cosyvoice:"));
-        if (!local.length) return {problem: "未找到可用的免费本机音色。请在工作台所在电脑安装支持 Windows SAPI 的语音，再重新读取。"};
-        return {local, id: (local.find(v => v.voiceId === data.defaultVoiceId) || local[0]).voiceId};
+        if (!local.length) return {problem: "未找到可用的免费本机音色。Windows 请安装兼容 SAPI 的中文语音包；Linux 请核对已预置的本机 Piper 试听环境，再重新读取。"};
+        return {local, id: preferLocal(local, data.defaultVoiceId).voiceId};
     } catch (error) {
         signal.throwIfAborted();
         return {problem: ["narration.windows_required", "narration.piper_unavailable"].includes(error.code) ? error.message

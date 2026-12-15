@@ -574,10 +574,13 @@ function ProjectMusicLibrary(props) {
     </details>`;
 }
 
-const localVoice = v => v?.paid === false && v.available !== false && !!v.voiceId;
+const localVoice = v => v?.paid === false && v.available !== false
+    && typeof v.voiceId === "string" && !!v.voiceId && !v.voiceId.startsWith("cosyvoice:");
 const usableVoice = v => localVoice(v) || (v?.paid === true && v.available === true && !!v.voiceId);
-const preferLocal = (voices, id) => voices.find(v => localVoice(v) && v.voiceId === id)
-    || voices.find(v => localVoice(v) && (["804", "zh-CN"].includes(v.language) || /chinese|中文/i.test(v.description)))
+const simplifiedChinese = language => typeof language === "string" && language.split(";")
+    .some(tag => ["804", "0804", "zh-cn"].includes(tag.trim().toLowerCase()));
+export const preferLocal = (voices, id) => voices.find(v => localVoice(v) && v.voiceId === id)
+    || voices.find(v => localVoice(v) && simplifiedChinese(v.language))
     || voices.find(localVoice);
 
 function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId, voicesStatus, blocked}) {
@@ -1279,7 +1282,7 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
     return html`<div class="field audio-panel"><div class="k">旁白</div>
         <div class="voice-availability">
             ${voicesStatus && html`<p role="status">${voicesStatus}</p>`}
-            ${!loadingVoices && !defaultLocalVoiceId && html`<p class="note">未找到可用的本机声音。请核对 Windows SAPI 或 Linux 本机 Piper 试听环境，再重新检测。不会自动切换到付费声音。</p>`}
+            ${!loadingVoices && !defaultLocalVoiceId && html`<p class="note">未找到可用的本机声音。Windows 请安装兼容 SAPI 的中文语音包；Linux 请核对已预置的本机 Piper 试听环境，再重新检测。不会自动切换到付费声音。</p>`}
             ${!loadingVoices && defaultLocalVoiceId && (revisionOpen
                 ? revisionPreference && revisionPreference !== revisionVoiceId
                 : !n && voicePreference && voicePreference !== voiceId)

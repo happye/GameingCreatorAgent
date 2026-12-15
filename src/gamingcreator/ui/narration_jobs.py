@@ -28,6 +28,13 @@ DEFAULT_CLOUD_VOICE = CLOUD + "longanyang"  # chosen by the user after the audit
 MONTHLY_CAP_YUAN = 5.0
 
 
+def _simplified_chinese(language: object) -> bool:
+    # A SAPI token can advertise several semicolon-separated hexadecimal LCIDs.
+    return isinstance(language, str) and any(
+        tag.strip().lower() in {"804", "0804", "zh-cn"} for tag in language.split(";")
+    )
+
+
 def voices(repository: Path) -> dict[str, Any]:
     installed = (
         (piper_local.VOICE,)
@@ -40,7 +47,7 @@ def voices(repository: Path) -> dict[str, Any]:
     ]
     configured = bool(os.environ.get("DASHSCOPE_API_KEY", "").strip())
     preferred = next(
-        (v for v in local if v["language"] in ("804", "zh-CN") or "中文" in str(v["description"])),
+        (v for v in local if _simplified_chinese(v["language"])),
         local[0] if local else None,
     )
     cloud = [

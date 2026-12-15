@@ -748,7 +748,7 @@
         const voice = document.createElement("select"); voice.id = "narration-voice"; voice.disabled = !narr.voices.length;
         // SAPI reports hex LCIDs; show common ones by name and keep the raw code otherwise.
         const languages = {"804": "中文（简体）", "404": "中文（繁体）", "409": "英语（美国）", "809": "英语（英国）", "411": "日语", "412": "韩语"};
-        for (const v of narr.voices) voice.append(new Option(`${v.description} · ${String(v.language).split(";").map((code) => languages[code] || `语言 ${code}`).join("/")}`, v.voiceId));
+        for (const v of narr.voices) voice.append(new Option(`${v.description} · ${voiceLanguages(v.language).map((code) => languages[code] || `语言 ${code}`).join("/")}`, v.voiceId));
         voice.value = narr.voiceId; voice.addEventListener("change", () => { narr.voiceId = voice.value; update(); });
         const voiceLabel = node("label", "本地声音"); voiceLabel.append(voice); panel.append(voiceLabel);
         const text = document.createElement("textarea"); text.id = "narration-text"; text.rows = 4; text.maxLength = 10000; text.value = narr.text;
@@ -826,11 +826,23 @@
         update();
         if (focusId && $(focusId)) { $(focusId).focus(); if (Number.isInteger(caret)) try { $(focusId).setSelectionRange(caret, caret); } catch { /* Number inputs have no caret. */ } }
     }
+    function voiceLanguages(language) {
+        if (typeof language !== "string") return [];
+        return language.split(";").map(tag => tag.trim().toLowerCase())
+            .map(tag => ["0804", "zh-cn"].includes(tag) ? "804" : tag);
+    }
     async function loadVoices() {
         try {
             const data = await api("/api/creation/voices");
             if (!Array.isArray(data.voices) || data.voices.some((v) => typeof v.voiceId !== "string" || !v.voiceId)) throw new Error("声音列表无效。");
-            narr.voices = data.voices; narr.license = data.licenseStatus; narr.voiceId = (data.voices.find((v) => String(v.language).split(";").includes("804")) || data.voices[0])?.voiceId || ""; narr.notice = data.voices.length ? "" : "此电脑没有可用的本地声音，可继续其他编辑。";
+            // Older local-only responses predate the paid flag. This panel cannot confirm cloud charges.
+            narr.voices = data.voices.filter(v => (v.paid === false || v.paid === undefined)
+                && v.available !== false && !v.voiceId.startsWith("cosyvoice:"));
+            narr.license = data.licenseStatus;
+            narr.voiceId = (narr.voices.find(v => v.voiceId === data.defaultVoiceId)
+                || narr.voices.find(v => voiceLanguages(v.language).includes("804"))
+                || narr.voices[0])?.voiceId || "";
+            narr.notice = narr.voices.length ? "" : "此电脑没有可用的本地声音，可继续其他编辑。";
         } catch { narr.voices = []; narr.voiceId = ""; narr.notice = "本地声音不可用，可继续其他编辑"; }
         refreshNarration();
     }
