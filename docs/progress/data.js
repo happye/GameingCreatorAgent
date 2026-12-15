@@ -1843,6 +1843,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜仅限五镜直切第 2、4 镜等长。开放式跨版本多步修正与新证据补采待做。",
    "evidence": [
+    "2026-12-15: 五镜双替时第 4 镜首选与第 2 镜重复或重叠，可核对一次备选，连同跳过的候选重核，见 docs/exec-plans/studio-feature-connection.md#pair-avoidance",
     "2026-12-15: 已存全分析非手选 A/B/A/B/A 的第 2、4 镜可按两个不同原词同时等长替换，七帧重核，同一预览和草稿，见 docs/exec-plans/studio-feature-connection.md#paired-swap",
     "2026-12-15: 已保存双源中的原画面词命中 2–6 镜时，按成片时钟和实际观察明确点选，未选不投影；重查整组、原帧字节和候选，见 docs/exec-plans/studio-feature-connection.md#saved-visual-choice",
     "2026-12-15: 双源已保存五镜中按原画面唯一肯定描述定位中镜，预览前和采用前复核原镜及新候选；支持等长或缩时，见 docs/exec-plans/studio-feature-connection.md#saved-visual-target",
@@ -1860,7 +1861,7 @@ window.PROGRESS_DATA = {
     "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
    ],
-   "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。五镜 A/B/A/B/A 可按两词等长替换第 2、4 镜，整组重核与应用。",
+   "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。五镜 A/B/A/B/A 可按两词等长替换第 2、4 镜，第 4 镜遇冲突可核对一次备选，整组重核与应用。",
    "todo": "超过 6 镜请写镜号，不自动猜测。任意旧时间线、开放式多步局部修正及自动补采仍待做。",
    "updated": "2026-12-15",
    "sprints": []
@@ -3121,7 +3122,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音与进度、P030 合成试音已验，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 按词换镜缩时，五镜双替、消歧与断点重核。P032 实导标题、滑入名条和证据章卡。P033 直切 FCPXML 原声关键帧待实导。",
+  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音与进度、P030 合成试音已验，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 按词换镜缩时，五镜双替限避让一次，消歧与重核。P032 实导标题、滑入名条和证据章卡。P033 直切 FCPXML 原声关键帧待实导。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "P008 缺窗只读预检。P050 坏账不覆盖。P051 审计隔离。P052 逐条确认绑快照，拒坏账，实拍缺口未消。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 加入整片粗剪、配乐与定长收尾，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"

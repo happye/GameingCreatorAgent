@@ -1635,6 +1635,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 五镜双替时第 4 镜首选与第 2 镜重复或重叠，可核对一次备选，连同跳过的候选重核，见 docs/exec-plans/studio-feature-connection.md#pair-avoidance",
                 "2026-12-15: 已存全分析非手选 A/B/A/B/A 的第 2、4 镜可按两个不同原词同时等长替换，七帧重核，同一预览和草稿，见 docs/exec-plans/studio-feature-connection.md#paired-swap",
                 "2026-12-15: 已保存双源中的原画面词命中 2–6 镜时，按成片时钟和实际观察明确点选，未选不投影；重查整组、原帧字节和候选，见 docs/exec-plans/studio-feature-connection.md#saved-visual-choice",
                 "2026-12-15: 双源已保存五镜中按原画面唯一肯定描述定位中镜，预览前和采用前复核原镜及新候选；支持等长或缩时，见 docs/exec-plans/studio-feature-connection.md#saved-visual-target",

@@ -497,9 +497,11 @@ export async function trialTrim(editing, context, locks, revisionFields, signal,
             + voice + `后续镜头与原声提前 ${trim} 秒，配乐不移位，请回看声画。`};
 }
 
+const pairConflict = "两处候选重复或区间重叠，未应用。请指定两个不同画面。";
+
 // A decoded-file failure may use one alternative during preview only. At confirmation
 // re-read the same pair of identities and decode only the exact selected frame.
-async function matchingShot(editing, run, view, manifest, old, command, signal, expected) {
+async function matchingShot(editing, run, view, manifest, old, command, signal, expected, conflicts = null) {
     const {term, trim} = command;
     const length = trim === undefined ? old.endUs - old.startUs : trimmedLength(old, trim, editing.editor.fps);
     const rows = new Map(manifest.candidates.filter(row => sameSource(row, old)).map(row => [row.eventId, row]));
@@ -511,10 +513,19 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
             && !used.some(clip => clip.eventId === event.eventId);
     }).map(event => ({...event, mechanicTags:[]}));
     const attempts = [];
+    let skipped;
     for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, "", true)) {
         const candidate = rows.get(shot.eventId);
         if (!candidate.evidenceIds?.includes(shot.frameId)
             || used.some(clip => clip.startUs < shot.clip.endUs && shot.clip.startUs < clip.endUs)) continue;
+        // Only a valid but conflicting fourth shot can spend this correction.
+        // Ignore other witnesses of that same event, not a second distinct event.
+        if (skipped && shot.eventId === skipped.shot.eventId) continue;
+        if (conflicts?.(shot, candidate)) {
+            if (skipped) throw Error(pairConflict);
+            skipped = {shot, candidate, frameSha256:await verifyFrame(shot, signal, true)};
+            continue;
+        }
         attempts.push(identity(shot));
         if (expected) {
             const pick = expected.signature ? await payloadHash(attempts.at(-1)) : attempts.at(-1);
@@ -523,23 +534,26 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
         }
         try {
             const frameSha256 = await verifyFrame(shot, signal, !!command.choice || !!command.secondTerm);
-            return {shot, candidate, attempts, frameSha256};
+            return {shot, candidate, attempts, frameSha256, skipped};
         } catch (error) {
             signal.throwIfAborted();
             if (!(error instanceof FrameDecodeError) || expected || command.secondTerm || attempts.length === 2) throw error;
         }
     }
     if (expected) throw Error("原候选或采样帧已变化，请重新预览。");
+    if (skipped) throw Error(pairConflict);
     if (attempts.length) throw Error("匹配的画面采样帧不可用，未找到可核对的备用帧。");
     throw Error("该录像中没有未使用、时长足够且有采样帧的匹配画面。请换一个画面词或手动选镜。");
 }
 
 // Both windows share one neighbour and the same candidate list. Bind the
-// evidence actually read for all seven events, not only their server IDs.
+// evidence for the seven events and any discarded conflict, not only their server IDs.
 // Only the digest is included in the trial; the checkpoint stores no facts.
-async function pairState(manifest, views, proof, picks, locks, editor) {
+async function pairState(manifest, views, proof, picks, locks, editor, skipped) {
     const witnesses = proof.concat(picks.map(p => ({candidate:p.candidate.candidateId,
         frameId:p.shots[1].frameId, term:p.shots[1].term, fact:p.shots[1].fact})));
+    if (skipped) witnesses.push({candidate:skipped.candidate.candidateId, frameId:skipped.shot.frameId,
+        term:skipped.shot.term, fact:skipped.shot.fact});
     const rows = witnesses.map(({candidate:id, frameId, term, fact}) => {
         const found = manifest.candidates.filter(row => row.candidateId === id);
         const candidate = found[0], view = views.get(candidate?.runId);
@@ -561,7 +575,8 @@ async function pairState(manifest, views, proof, picks, locks, editor) {
 }
 
 // A single atomic proposal for two explicit, non-adjacent indices. Each
-// target gets one verified pick, not an independent fallback or edit.
+// target gets one verified pick. The fourth shot may avoid exactly one
+// verified collision; no retry on a bad observation, failed frame or clock.
 async function trialPair(editing, context, locks, revisionFields, signal, command, expected, onPicked) {
     requireEditable(editing,context,locks);
     const {clips,base,editor} = editing;
@@ -584,24 +599,29 @@ async function trialPair(editing, context, locks, revisionFields, signal, comman
     }
     const run = context.runs.find(item => item.id === clips[1].runId && item.sourceSha256 === clips[1].sourceSha256);
     const picks = [], attempts = [], details = [];
+    let skipped;
     for (const index of [1,3]) {
         const k = picks.length, old = clips[index], term = k ? command.secondTerm : command.term;
         const prior = expected && {signature:expected.signature, attempts:[expected.attempts[k]]};
-        const item = await matchingShot(editing,run,views.get(run.id),manifest,old,{...command,term},signal,prior);
+        const windowFor = shot => proof.slice(index-1,index+2).map((row,n) =>
+            n === 1 ? shot : {...row,clip:clips[index+n-1]});
+        const conflicts = (shot, candidate) => {
+            if (middleCandidate(clips,windowFor(shot),manifest) !== candidate) throw Error(pairConflict);
+            return picks.some(pick => pick.candidate.candidateId === candidate.candidateId
+                || pick.candidate.eventId === candidate.eventId
+                || (pick.shots[1].clip.startUs < shot.clip.endUs && shot.clip.startUs < pick.shots[1].clip.endUs));
+        };
+        const item = await matchingShot(editing,run,views.get(run.id),manifest,old,{...command,term},signal,prior,conflicts);
         const {shot,candidate} = item;
-        const shots = proof.slice(index-1,index+2).map((row,n) => n === 1 ? shot : {...row,clip:clips[index+n-1]});
-        if (middleCandidate(clips,shots,manifest) !== candidate || picks.some(pick =>
-            pick.candidate.candidateId === candidate.candidateId || pick.candidate.eventId === candidate.eventId
-            || (pick.shots[1].clip.startUs < shot.clip.endUs && shot.clip.startUs < pick.shots[1].clip.endUs))) {
-            throw Error("两处候选重复或区间重叠，未应用。请指定两个不同画面。");
-        }
-        picks.push({index,shots,candidate,frameSha256:item.frameSha256});
+        skipped = item.skipped;
+        picks.push({index,shots:windowFor(shot),candidate,frameSha256:item.frameSha256});
         attempts.push(identity(shot));
         details.push(`第 ${index+1} 镜（${shot.name}，${seconds(old.startUs)}–${seconds(old.endUs)} → ${seconds(shot.clip.startUs)}–${seconds(shot.clip.endUs)} 秒）：${shot.fact}；核对帧 ${seconds(shot.frameUs)} 秒`);
     }
     const trial = {command, index:1, proof, attempts, manifest:hash, receipt:editor.expectedParentReceiptSha256,
         parent:base.jobId, plan:base.planId, work:context.workId,
-        evidence:await pairState(manifest, views, proof, picks, locks, editor),
+        evidence:await pairState(manifest, views, proof, picks, locks, editor, skipped),
+        ...(skipped ? {collision:[identity(skipped.shot),skipped.frameSha256]} : {}),
         picks:picks.map(p => [p.candidate.candidateId,p.frameSha256,p.shots[1].fact])};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial,expected))) {
         throw Error("双镜候选、原画面或版本已变化，请重新预览。");
@@ -609,6 +629,10 @@ async function trialPair(editing, context, locks, revisionFields, signal, comman
     signal.throwIfAborted();
     if (onPicked) await onPicked(trial);
     signal.throwIfAborted();
+    if (skipped) {
+        const {startUs, endUs} = skipped.shot.clip;
+        details.push(`第 4 镜首选（${seconds(startUs)}–${seconds(endUs)} 秒）与第 2 镜重复或重叠，已核对下一处匹配`);
+    }
     const proposal = await projectSwap(editing,revisionFields,signal,picks[0].shots,1,picks[0].candidate,hash,picks[1]);
     const after = editTimeline(proposal.clips,editor.fps);
     if (!after.every((row,i) => row.outStartFrame === before[i].outStartFrame && row.outFrames === before[i].outFrames
