@@ -2,6 +2,7 @@
 import {h} from "../vendor/preact.module.js";
 import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {ChapterCards} from "./chapter_cards.js";
 import {api, sameOrigin} from "./api.js";
 
 const html = htm.bind(h);
@@ -102,7 +103,7 @@ function newOverlayId() {
     return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const labelFor = preset => preset === "opening" ? "开场标题" : preset === "game" ? "游戏名条" : preset === "game-slide" ? "左滑游戏名条" : "文字";
+const labelFor = preset => preset === "opening" ? "开场标题" : preset === "game" ? "游戏名条" : preset === "game-slide" ? "左滑游戏名条" : preset === "chapter" ? "章节名条" : "文字";
 
 // These are fixed output intervals, not clip attachments. Avoid assigning a
 // game name to a dissolve, where both recordings are visible at once.
@@ -311,9 +312,11 @@ function BrandVisualEditor({editing, items, assets, totalFrames, width, height, 
     </div>`;
 }
 
-export function OverlayPanel({editing, timeline = [], fps, totalFrames, onBusy, disabled, canvasWidth, canvasHeight}) {
+export function OverlayPanel({editing, referenceRender, onCards, timeline = [], fps, totalFrames, onBusy, disabled, canvasWidth, canvasHeight}) {
     const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
     const [showTemplate, setShowTemplate] = useState(false);
+    const [checking, setChecking] = useState(false);
+    const [chapterIds, setChapterIds] = useState([]);
     const latest = useRef(editing), pending = useRef(false), alive = useRef(true);
     latest.current = editing;
     useEffect(() => () => { alive.current = false; onBusy?.(false); }, []);
@@ -347,9 +350,31 @@ export function OverlayPanel({editing, timeline = [], fps, totalFrames, onBusy, 
         finally { pending.current = false; if (alive.current) { setBusy(false); onBusy?.(false); } }
     }
     const problem = overlayProblem(items, assets, totalFrames, canvasWidth, canvasHeight);
+    const eligible = ["guide-evidence","commentary-evidence"].includes(editing.base?.planId);
+    const query = eligible && referenceRender && !disabled && !editing.dirty && !problem && {
+        projectId:editing.project, parentJobId:editing.base.jobId, planId:editing.base.planId,
+        expectedParentReceiptSha256:editing.editor.expectedParentReceiptSha256,
+        expectedRenderReceiptSha256:referenceRender.expectedReceiptSha256,
+    };
+    const commitCards = (cards, sprites) => {
+        const added = cards.map((card, i) => newItem(sprites[i], totalFrames, canvasWidth, canvasHeight, fps, {startFrame:card.startFrame, endFrame:card.endFrame}));
+        const next = [...items, ...added], nextAssets = retainAssets(next, [...assets, ...sprites]);
+        const reason = overlayProblem(next, nextAssets, totalFrames, canvasWidth, canvasHeight);
+        if (reason) throw Error(reason);
+        editing.ops.overlays(next, nextAssets, editing.overlayEpoch, editing.editEpoch);
+        setChapterIds(added.map(item => item.overlayId));
+        onCards(added[0].startFrame + added[0].fadeInFrames);
+    };
     return html`<section class="overlay-panel"><h3>定时文字 / PNG 叠加</h3>
         <p>按成片时间设置，结束帧不显示；列表从底层到顶层。最多 16 层。</p>
-        <fieldset disabled=${disabled || busy || editing.status !== "ready"}>
+        ${query ? html`<${ChapterCards} key=${JSON.stringify([query,referenceRender.jobId,editing.editEpoch,editing.overlayEpoch,canvasWidth,canvasHeight])}
+            query=${query} renderId=${referenceRender.jobId} timeline=${timeline} totalFrames=${totalFrames} fps=${fps}
+            layers=${items} disabled=${busy} commit=${commitCards}
+            onBusy=${value => { pending.current = value; setChecking(value); onBusy?.(value); if (value) setError(""); }} />`
+            : eligible && (chapterIds.length && chapterIds.every(id => items.some(item => item.overlayId === id))
+                ? html`<p role="status">已将 ${chapterIds.length} 张章卡加入草稿，可一起撤销。尚未保存。</p>`
+                : html`<p class="hint">打开成片且没有未保存的修改时，可查看有原画面依据的章卡。</p>`)}
+        <fieldset disabled=${disabled || busy || checking || editing.status !== "ready"}>
             <label>文字<input aria-label="叠加文字" value=${text} onInput=${(e) => setText(e.currentTarget.value)} /></label>
             <button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register({kind: "text", text})}>添加文字</button>
             <div class="actions-row">
@@ -374,7 +399,7 @@ export function OverlayPanel({editing, timeline = [], fps, totalFrames, onBusy, 
             ${showTemplate && html`<${BrandVisualEditor}
                 key=${JSON.stringify([editing.project, editing.base?.jobId, editing.base?.planId, editing.overlayEpoch])}
                 editing=${editing} items=${items} assets=${assets} totalFrames=${totalFrames} width=${canvasWidth} height=${canvasHeight}
-                disabled=${disabled || busy || !totalFrames || editing.status !== "ready"} />`}
+                disabled=${disabled || busy || checking || !totalFrames || editing.status !== "ready"} />`}
         </details>
         ${busy ? html`<p role="status">正在登记叠加素材…</p>` : null}
         ${error || problem ? html`<p role="alert">${error || problem}</p>` : null}

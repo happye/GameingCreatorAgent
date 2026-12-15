@@ -241,7 +241,8 @@ export function useClipEditor(project, workId = null) {
             const {sourceEnvelope: _old, ...mix} = s.audio.mix;
             return {...s, audio: {...s.audio, mix: points.length ? {...mix, sourceEnvelope: points} : mix}, dirty: true};
         }, key),
-        overlays: (items, assets, expectedEpoch) => edit((s) => (s.status === "ready" && (expectedEpoch === undefined || expectedEpoch === overlayEpoch.current)
+        overlays: (items, assets, expectedEpoch, expectedEdit) => edit((s) => (s.status === "ready" && (expectedEpoch === undefined || expectedEpoch === overlayEpoch.current)
+            && (expectedEdit === undefined || expectedEdit === editEpoch.current)
             ? {...s, overlays: items, overlayAssets: assets ?? s.overlayAssets, dirty: true} : s)),
         narration: (selection, asset, key = null) => edit((s) => (s.status === "ready" ? {...s, audio: {...s.audio, narration: selection, asset: selection ? asset ?? s.audio.asset : null}, dirty: true} : s), key),
         // Drag and keyboard only change the start; never write a closed-over asset or selection back.

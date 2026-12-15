@@ -189,6 +189,10 @@ ASSETS = {
         "studio/timeline_companions.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/studio/chapter_cards.js": (
+        "studio/chapter_cards.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/overlays.js": ("studio/overlays.js", "text/javascript; charset=utf-8"),
     "/assets/studio/narration_ai.js": ("studio/narration_ai.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
@@ -2151,6 +2155,15 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         self.creation_jobs.publication_file(job_id, name),
                         name != "cover.png" or query.get("download") == "1",
                         name,
+                    )
+                elif tail.endswith("/chapter-cards"):
+                    from gamingcreator.ui.chapter_cards import chapter_cards
+
+                    self._json(
+                        200,
+                        chapter_cards(
+                            self.creation_jobs, tail.removesuffix("/chapter-cards"), query
+                        ),
                     )
                 elif tail.endswith("/publication"):
                     if query:

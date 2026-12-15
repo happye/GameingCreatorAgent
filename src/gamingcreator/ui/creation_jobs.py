@@ -745,7 +745,9 @@ class CreationJobs:
             raise ValueError("Invalid plan document")
         return report
 
-    def verify(self, directory: Path, state: dict[str, Any]) -> dict[str, Any]:
+    def verify(
+        self, directory: Path, state: dict[str, Any], *, read_only: bool = False
+    ) -> dict[str, Any]:
         receipt_path = self.safe(directory / "result/receipt.json")
         digest = hash_file(receipt_path)
         if (state["status"] == "completed" and "resultReceiptSha256" not in state) or state.get(
@@ -842,7 +844,7 @@ class CreationJobs:
             narration = None
             expected_overlays = None
             if "revisionJobId" in request:
-                chain = load_chain(self, parent_id)
+                chain = load_chain(self, parent_id, read_only=read_only)
                 parent_report, expected_edl = chain.report, chain.edl
                 audio_mix = chain.audio_mix
                 narration = chain.narration
@@ -901,7 +903,9 @@ class CreationJobs:
             if narration is not None:
                 from gamingcreator.infrastructure.narration_mix import narration_receipt
 
-                narration_asset = narration_jobs.asset(self, narration, state["projectId"])
+                narration_asset = narration_jobs.asset(
+                    self, narration, state["projectId"], read_only=read_only
+                )
                 if receipt.get("narration") != narration_receipt(
                     narration, narration_asset, receipt["fpsNumerator"]
                 ):

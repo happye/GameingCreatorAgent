@@ -32,12 +32,18 @@ FILES = {
 }
 
 
-def render_parent(jobs: Any, job_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
+def render_parent(
+    jobs: Any, job_id: str, *, read_only: bool = False
+) -> tuple[dict[str, Any], dict[str, Any], str]:
     directory = jobs.directory(job_id)
     state = jobs.read(directory / "status.json")
     if state.get("kind") != "render" or state.get("status") != "completed":
         raise ValueError("Publication requires a completed render")
-    verified = jobs.verify(directory, state)
+    verified = (
+        jobs.verify(directory, state, read_only=True)
+        if read_only
+        else jobs.verify(directory, state)
+    )
     receipt = jobs.read(directory / "result/receipt.json")
     for key in ("frames", "fpsNumerator", "fpsDenominator", "width", "height"):
         if type(receipt.get(key)) is not int or receipt[key] <= 0:

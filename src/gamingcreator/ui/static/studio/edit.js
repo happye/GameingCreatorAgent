@@ -1059,7 +1059,9 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     : html`<p class="note">${plan ? "这个方案还不能编辑声音（正在读取或只能导出）。" : "先在左侧选一个方案，再在这里加旁白和配乐。"}</p>`}
                 </div>
                 <div hidden=${inspTab !== "overlay"} inert=${editing.pendingManualSwap || undefined}>
-                ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} timeline=${items} fps=${fps} totalFrames=${totalFrames} canvasWidth=${canvasWidth} canvasHeight=${canvasHeight} onBusy=${setOverlayBusy} disabled=${!!busy || commandPreview || !matchesAdoptedEditor} />`
+                ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} timeline=${items} fps=${fps} totalFrames=${totalFrames}
+                    referenceRender=${!dirty && !audioBusy && !editing.pendingManualSwap ? referenceRender : null}
+                    onCards=${frame => { setMode("plan"); setProposalView(null); void player.seek(frame * 1e6 / fps, false); }} canvasWidth=${canvasWidth} canvasHeight=${canvasHeight} onBusy=${setOverlayBusy} disabled=${!!busy || commandPreview || !matchesAdoptedEditor} />`
                     : html`<p class="note">选中可编辑的方案后，可以添加定时文字或PNG图片。</p>`}
                 </div>
             </div>

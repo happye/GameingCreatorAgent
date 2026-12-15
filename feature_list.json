@@ -1124,6 +1124,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
                 "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
                 "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
                 "2026-12-14: Blocked keyboard deletion during active export and verified mixed-source clip swap, speed, caption, BGM, draft recovery, version save and 420-frame rerender. See docs/exec-plans/studio-feature-connection.md#edit-busy",
@@ -1451,6 +1452,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
                 "2026-12-15: 按肯定观察生成步骤，草稿重新核对旧版映射。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 顺序攻略删镜、调序后现场重编步骤，按成片起帧生成章节；原始证据与手稿保留。docs/exec-plans/studio-feature-connection.md#guide-order",
                 "2026-11-01: guide mode (evenly spaced numbered steps, spoken step numbers follow current order) real instance -> MP4 372 frames -> Bilibili package passing configured checks; real guide correctness not human-reviewed",
@@ -1471,6 +1473,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
                 "2026-12-15: 口播取肯定分句，证据仍保留完整原文。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 解说稿驱动成片与分段修改的本机路径已交付；继 11/20 实拍和 P025、026、054 复核，补齐顺序解说调序、变速和章节回读。docs/exec-plans/studio-feature-connection.md#commentary-order",
                 "2026-11-01: commentary mode template (ordered ~3s segments, opening/commentary/ending roles, closing line) real demo-phase0 instance -> 315-frame MP4 -> Bilibili package passing configured checks (.cache/content-modes-e2e-r3.json)",

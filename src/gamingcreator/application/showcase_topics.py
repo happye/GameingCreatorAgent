@@ -52,6 +52,15 @@ def asserted_clause(text: str, topic: str) -> str:
     return ""
 
 
+def denied_mention(text: str, topic: str) -> bool:
+    """A chapter label may not erase a denial just because another clause affirms it."""
+    pattern = _topic_pattern(topic)
+    source = _normalize(text)
+    return bool(
+        pattern and any(denied(source, *match.span()) for match in re.finditer(pattern, source))
+    )
+
+
 def observed_topic(event: "SemanticEvent", topic: str) -> bool:
     """Tags may add information but cannot overrule a contrary observation."""
     if any(topic_matches(fact, topic) for fact in event.observable_facts):

@@ -81,7 +81,7 @@ def _text_source(text: str, preset: str | None) -> bytes:
         return text.encode()
     if (
         not isinstance(preset, str)
-        or preset not in ("opening", "game", "game-slide")
+        or preset not in ("opening", "game", "game-slide", "chapter")
         or len(text) > 32
     ):
         raise ValueError("字卡仅支持开场标题或游戏名条，最多 32 个单行文字。")
