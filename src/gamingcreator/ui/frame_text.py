@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from gamingcreator.application.analysis_reliability import digest
+from gamingcreator.application.browser_source_clock import build_source_clock, clock_document
 from gamingcreator.application.ocr_frames import FullResolutionFrames, OcrEngine
 from gamingcreator.application.screen_text_reports import (
     FRAME_TEXT_VERSION,
@@ -14,6 +16,7 @@ from gamingcreator.application.screen_text_reports import (
     frames_digest,
     scanned_frames,
 )
+from gamingcreator.application.storage import RunStatus, StageStatus
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.local_files import read_bounded, write_exclusive_text
 from gamingcreator.infrastructure.local_reports import load_saved_timeline
@@ -29,11 +32,13 @@ _busy_guard = threading.Lock()
 
 
 def frame_text_cache_path(
-    repository: Path, project: Path, run_id: str, *, for_write: bool = False
+    repository: Path, project: Path, run_id: str, *, for_write: bool = False, prepared: bool = False
 ) -> Path:
     """Write only v2 caches; prefer v2 reads, with a read-only legacy fallback."""
     key = hashlib.sha256(f"{project.resolve()}\n{run_id}".encode()).hexdigest()[:32]
     directory = repository.resolve() / ".cache" / "workspace" / "frame-text"
+    if prepared:
+        return directory / f"{key}.prepared.v2.json"
     current = directory / f"{key}.v2.json"
     return current if for_write or current.exists() else directory / f"{key}.json"
 
@@ -96,6 +101,61 @@ def _with_reference(report: dict[str, object], reference: str) -> dict[str, obje
     return {**report, "available": True, "project": reference}
 
 
+async def prepared_media_proof(project: Path, run_id: str) -> tuple[str, str, int]:
+    """Prove a prepared-only source without promoting its analysis state."""
+    unavailable = AppError(
+        "frame_text.preparation_changed",
+        "无法核对已准备的原片与采样帧，请刷新或重新准备素材。",
+        ExitCode.INPUT,
+    )
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        rows = (await store.load_task_page(limit=1, run_id=run_id)).tasks
+        if len(rows) != 1:
+            raise unavailable
+        (task,) = rows
+        if (
+            task.run.status != RunStatus.PENDING
+            or task.invocations
+            or len(task.checkpoints) != 1
+            or task.checkpoints[0].stage_id != "media"
+            or task.checkpoints[0].status != StageStatus.COMPLETED
+        ):
+            raise unavailable
+        bundle = await store.load_media_bundle(run_id)
+        clock = build_source_clock(bundle.asset)
+        image_keys = [
+            (frame.evidence_id, frame.source_time.time_us, frame.sha256) for frame in bundle.images
+        ]
+        if (
+            bundle.asset != task.run.asset
+            or clock is None
+            or not image_keys
+            or len({key[0] for key in image_keys}) != len(image_keys)
+            or any(not clock.video_start_us <= key[1] < clock.video_end_us for key in image_keys)
+        ):
+            raise unavailable
+        manifest_hash = hashlib.sha256(
+            read_bounded(bundle.manifest_path, 16 * 1024 * 1024)
+        ).hexdigest()
+        if manifest_hash != task.checkpoints[0].output_hash:
+            raise unavailable
+        proof = digest(
+            [
+                str(project.resolve()),
+                run_id,
+                bundle.asset.sha256,
+                task.run.config_hash,
+                manifest_hash,
+                clock_document(clock),
+                image_keys,
+            ]
+        )
+        return proof, bundle.asset.sha256, bundle.asset.duration_us
+    finally:
+        await store.close()
+
+
 async def scan_frame_text_payload(
     project: Path,
     run_id: str,
@@ -105,18 +165,29 @@ async def scan_frame_text_payload(
     *,
     density: str,
     project_reference: str,
+    media_proof: str | None = None,
 ) -> dict[str, object]:
     """Read the run's on-screen text now (local, read-only) and replace its cached report."""
     if density not in DENSITIES:
         raise AppError("input.frame_text", "识别密度须为quick或full。", ExitCode.INPUT)
-    target = frame_text_cache_path(repository, project, run_id, for_write=True)
+    busy_key = frame_text_cache_path(repository, project, run_id, for_write=True)
+    target = frame_text_cache_path(
+        repository, project, run_id, for_write=True, prepared=media_proof is not None
+    )
     with _busy_guard:
-        if target in _busy:
+        if busy_key in _busy:
             raise AppError(
                 "frame_text.busy", "这个任务正在识别画面文字，请稍候。", ExitCode.STORAGE
             )
-        _busy.add(target)
+        _busy.add(busy_key)
     try:
+        if (
+            media_proof is not None
+            and (await prepared_media_proof(project, run_id))[0] != media_proof
+        ):
+            raise AppError(
+                "frame_text.preparation_changed", "画面取帧已变化，请重新核对。", ExitCode.INPUT
+            )
         timeline = await load_saved_timeline(project, run_id)
         every = density_every(timeline.run.configuration.analysis.sampling_interval_ms, density)
         report = await build_run_ocr_report(
@@ -128,6 +199,12 @@ async def scan_frame_text_payload(
             every=every,
         )
         payload = slim_report(report, density)
+        if media_proof is not None:
+            if (await prepared_media_proof(project, run_id))[0] != media_proof:
+                raise AppError(
+                    "frame_text.preparation_changed", "画面取帧已变化，请重新核对。", ExitCode.INPUT
+                )
+            payload["preparedMediaSha256"] = media_proof
         temporary = target.with_name(target.name + "." + uuid4().hex + ".tmp")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -150,7 +227,7 @@ async def scan_frame_text_payload(
         return _with_reference({**payload, "contentVerified": True}, project_reference)
     finally:
         with _busy_guard:
-            _busy.discard(target)
+            _busy.discard(busy_key)
 
 
 async def cached_frame_text_payload(
@@ -160,6 +237,7 @@ async def cached_frame_text_payload(
     engine: OcrEngine,
     *,
     project_reference: str,
+    prepared: bool = False,
 ) -> dict[str, object]:
     """The saved report when it still describes this run's footage, frames and engine.
 
@@ -171,8 +249,16 @@ async def cached_frame_text_payload(
         "runId": run_id,
         "project": project_reference,
     }
-    target = frame_text_cache_path(repository, project, run_id)
+    media_proof = None
+    if prepared:
+        media_proof, source_sha, duration = await prepared_media_proof(project, run_id)
+        missing.update(
+            preparedMediaSha256=media_proof, sourceSha256=source_sha, durationUs=duration
+        )
+    target = frame_text_cache_path(repository, project, run_id, prepared=prepared)
     if not target.is_file():
+        if prepared:
+            return missing
         store = await SqliteTimelineStore.open(project, read_only=True)
         try:
             await store.load_run(run_id)
@@ -195,7 +281,9 @@ async def cached_frame_text_payload(
             return missing
     except (OSError, ValueError):
         return missing
-    if not isinstance(report, dict):
+    if not isinstance(report, dict) or (
+        prepared and (not verified or report.get("preparedMediaSha256") != media_proof)
+    ):
         return missing
     timeline = await load_saved_timeline(project, run_id)
     asset = timeline.run.asset

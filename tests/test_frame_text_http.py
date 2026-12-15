@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from fractions import Fraction
 from pathlib import Path
 from urllib.parse import urlencode
@@ -51,7 +52,7 @@ def test_scan_is_explicit_cached_outside_the_project_and_returns_texts_only(tmp_
     request = {"project": reference, "run": "run-000", "density": "quick"}
     with workspace(tmp_path) as base:
         health = json.loads(get(base, "/api/health")[2])
-        assert "frame-text-v1" in health["capabilities"]
+        assert ("frame-text-v1" in health["capabilities"]) == (sys.platform == "win32")
 
         def forbid_media_reads(*_args, **_kwargs):
             raise AssertionError("A cache miss must not read the media bundle")

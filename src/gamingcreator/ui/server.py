@@ -1554,8 +1554,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path == "/api/ocr-frames":
                 if (
                     type(value) is not dict
-                    or set(value) != {"project", "run", "density"}
+                    or set(value) - {"mediaProof"} != {"project", "run", "density"}
                     or any(type(value[key]) is not str or not value[key] for key in value)
+                    or (
+                        "mediaProof" in value
+                        and not re.fullmatch(r"[a-f0-9]{64}", value["mediaProof"])
+                    )
                     or value["density"] not in DENSITIES
                 ):
                     raise ValueError("Invalid on-screen text request.")
@@ -1571,6 +1575,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             WindowsOcrEngine(self.repository / ".cache" / "ocr-frames"),
                             density=value["density"],
                             project_reference=value["project"],
+                            media_proof=value.get("mediaProof"),
                         )
                     ),
                 )
@@ -2447,6 +2452,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             self.repository,
                             WindowsOcrEngine(self.repository / ".cache" / "ocr-frames"),
                             project_reference=query.get("project", ""),
+                            prepared=query.get("prepared") == "1",
                         )
                     ),
                 )

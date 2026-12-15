@@ -11,11 +11,20 @@ const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(unde
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
 
-function checkedReport(report, project, view, density) {
+function checkedReport(report, project, view, density, expectedProof) {
     if (report?.schemaVersion !== "frame-text-v1" || report.project !== project || report.runId !== view.runId) {
         throw new Error("画面文字报告与当前项目或录像不一致。");
     }
-    if (!density && report.available === false) return {status: "empty"};
+    const proof = view.preparedMedia ? report.preparedMediaSha256 : null;
+    if (view.preparedMedia && (typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof)
+        || (expectedProof && proof !== expectedProof))) {
+        throw new Error("无法核对已准备的原片与采样帧，请刷新。");
+    }
+    if (view.preparedMedia && (report.sourceSha256 !== view.media.sha256
+        || report.durationUs !== view.media.durationUs)) {
+        throw new Error("画面文字报告与当前原片不一致，请重新核对。");
+    }
+    if (!density && report.available === false) return {status: "empty", proof};
     if (report.available !== true || report.sourceSha256 !== view.media.sha256 || report.durationUs !== view.media.durationUs
         || report.readOnly !== true || report.paidRequests !== 0 || report.humanReviewed !== false) {
         throw new Error("画面文字报告与当前原片不一致，请重新识别。");
@@ -32,22 +41,22 @@ function checkedReport(report, project, view, density) {
             && Array.isArray(frame.lines) && frame.lines.every((line) => typeof line?.text === "string" && typeof line.likelyText === "boolean"))) {
         throw new Error("画面文字报告的取帧、来源或识别记录无法核对，请重新识别。");
     }
-    return {status: "ready", report};
+    return {status: "ready", report, proof};
 }
 
 export function useFrameText(project, view) {
     const [state, setState] = useState(null);
     const active = useRef(null);
-    const load = useCallback(async (density = "") => {
-        if (!view || active.current?.scanning) return;
+    const load = useCallback(async (density = "", proof = null) => {
+        if (!view || active.current?.scanning || (view.preparedMedia && density && !proof)) return;
         active.current?.controller.abort();
         const controller = new AbortController();
         active.current = {controller, scanning: !!density};
-        setState({view, status: density ? "scanning" : "loading"});
+        setState({view, status: density ? "scanning" : "loading", proof});
         try {
-            const payload = density ? await client.scanFrameText(project, view.runId, density, controller.signal)
-                : await client.frameText(project, view.runId, controller.signal);
-            if (!controller.signal.aborted) setState({view, ...checkedReport(payload, project, view, density)});
+            const payload = density ? await client.scanFrameText(project, view.runId, density, controller.signal, proof)
+                : await client.frameText(project, view.runId, controller.signal, view.preparedMedia);
+            if (!controller.signal.aborted) setState({view, ...checkedReport(payload, project, view, density, proof)});
         } catch (error) {
             if (!controller.signal.aborted) setState({view, status: "error", error: `画面文字${density ? "识别" : "读取"}失败。${error.message}`});
         } finally {
@@ -97,7 +106,7 @@ function exportMatches(report, query, matches) {
 }
 
 function FrameTextStatus({status, report, error}) {
-    const messages = {idle: "选择已分析的录像后可识别画面文字。", loading: "正在读取保存的画面文字…",
+    const messages = {idle: "选择已准备或已分析的录像后可识别画面文字。", loading: "正在读取保存的画面文字…",
         empty: "这段录像尚无保存的画面文字。", scanning: "正在本机识别画面文字…",
         legacy: "旧画面文字报告未经内容完整性验证，请重新识别后再查询、定位或导出。"};
     const missing = report?.engine.unavailableLanguages || [];
@@ -111,7 +120,7 @@ function FrameTextStatus({status, report, error}) {
 function FrameTextSession({view, seekReady, onSeek, timecode, basket, basketItem, frameText}) {
     const [density, setDensity] = useState("quick");
     const [query, setQuery] = useState("");
-    const {status, report, error, load} = frameText;
+    const {status, report, error, load, proof} = frameText;
     const pattern = useMemo(() => literalQuery(query), [query]);
     const hits = useMemo(() => {
         if (!report || !pattern) return [];
@@ -119,11 +128,15 @@ function FrameTextSession({view, seekReady, onSeek, timecode, basket, basketItem
             .map(({text, likelyText}) => ({timeUs, text, likelyText})));
     }, [report, pattern]);
     const scanning = status === "scanning";
+    const canScan = !view?.preparedMedia || (proof && seekReady);
     return html`<section class="frame-text-panel" aria-label="画面文字">
-        <label class="form-row">识别密度<select class="select" value=${density} disabled=${!view || scanning} onChange=${(e) => setDensity(e.currentTarget.value)}>
+        ${canScan && html`<label class="form-row">识别密度<select class="select" value=${density} disabled=${!view || scanning} onChange=${(e) => setDensity(e.currentTarget.value)}>
             <option value="quick">快速</option><option value="full">完整</option>
         </select></label>
-        <button class="btn ghost" type="button" disabled=${!view || scanning} onClick=${() => void load(density)}>识别画面文字</button>
+        <button class="btn ghost" type="button" disabled=${!view || scanning} onClick=${() => void load(density, proof)}>识别画面文字</button>`}
+        ${view?.preparedMedia && html`<p class="hint">只识别已准备取帧中的屏幕文字，不识别动作，也不开始内容分析。</p>`}
+        ${view?.preparedMedia && status === "error" && html`<button class="btn ghost" type="button"
+            onClick=${() => void load()}>重新核对画面取帧</button>`}
         <${FrameTextStatus} status=${status} report=${report} error=${error} />
         ${report ? html`<label class="form-row">搜索画面文字<input class="input" type="search" value=${query}
             onInput=${(e) => setQuery(e.currentTarget.value)} placeholder="例如：角色名或菜单文字" /></label>

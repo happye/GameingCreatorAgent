@@ -632,9 +632,11 @@ function App() {
     const analysisView = currentRun?.completedEligible ? sourceView : null;
     const activeSelection = analysisView ? selected : null;
     const activeLocalRange = localRange?.runId === runId ? localRange : null;
+    const textView = useMemo(() => analysisView || (sourceView && currentRun?.preparedPreview
+        ? {...sourceView, preparedMedia:true} : null), [analysisView, sourceView, currentRun?.preparedPreview]);
     const [frameTextView, setFrameTextView] = useState(null);
-    const activateFrameText = useCallback(() => setFrameTextView(analysisView), [analysisView]);
-    const frameText = useFrameText(project, frameTextView === analysisView ? analysisView : null);
+    const activateFrameText = useCallback(() => setFrameTextView(textView), [textView]);
+    const frameText = useFrameText(project, frameTextView === textView ? textView : null);
     const toggleBasket = (event) => { if (event && currentRun?.completedEligible) basket.toggle(event, currentRun, thumbOf(event)); };
     const removedRunIds = new Set([...removedRuns.map(row => row.id), ...hiddenImportIds]);
     const removedSourceIds = new Set(removedRuns.map(row => row.sourceSha256));
@@ -891,7 +893,7 @@ function App() {
                         <${KnowledgePanel} key=${project} standalone=${true} project=${project} game=${game}
                             onLibrary=${name => setAssetLibrary({project, name})}
                             onBrief=${() => goTo({ws:"edit", focus:".library-choice"})} />
-                        <${FrameText} project=${project} view=${analysisView} frameText=${frameText} onActivate=${activateFrameText}
+                        <${FrameText} project=${project} view=${textView} frameText=${frameText} onActivate=${activateFrameText}
                             seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
                         <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
                         <${ProxyBatchTools} project=${project} runs=${activeRuns} currentRun=${currentRun}
