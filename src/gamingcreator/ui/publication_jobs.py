@@ -3,7 +3,7 @@
 import asyncio
 import json
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +12,12 @@ from gamingcreator.application.creation_modes import MODE_LABELS, commentary_rol
 from gamingcreator.application.highlight_cut import retained_highlight_topics
 from gamingcreator.application.showcase_topics import (
     asserted_clause,
+    denied_mention,
     supported_phrase,
     supported_step,
 )
 from gamingcreator.application.storage import StoredTimeline
+from gamingcreator.domain.models import SemanticEvent
 from gamingcreator.domain.publication import user_input_message as user_input_message  # noqa: F401
 from gamingcreator.domain.publication import validate_metadata
 from gamingcreator.domain.time import SourceInstant, SourceRange
@@ -219,22 +221,54 @@ async def _source_timelines(project: Path, rows: Sequence[dict[str, Any]]) -> li
 def guide_evidenced_segments(
     rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
 ) -> list[dict[str, Any]]:
-    """Suppress stale step labels on input to a fresh template, not on the edit."""
-    supported = {shot["startFrame"] for shot in _content_shots(rows, timelines, require_image=True)}
-    return [
-        row if row["outputStartFrame"] in supported else {**row, "guideStep": ""} for row in rows
-    ]
+    """Suppress missing or conflicting step evidence in new template inputs only."""
+    supported = {
+        row["outputStartFrame"]: event
+        for row, event in _observed_shots(rows, timelines, require_image=True)
+    }
+    projected = []
+    for row in rows:
+        event = supported.get(row["outputStartFrame"])
+        if event is None:
+            projected.append({**row, "guideStep": ""})
+            continue
+        if not row.get("guideStep"):
+            projected.append(row)
+            continue
+        findings = (*event.observable_facts, *event.mechanic_tags)
+        uses = row.get("topicUses", [])
+        kept = [
+            use for use in uses if not any(denied_mention(fact, use["topic"]) for fact in findings)
+        ]
+        projected.append(
+            {**row, "topicUses": kept, "guideStep": "、".join(use["topic"] for use in kept)}
+            if len(kept) != len(uses)
+            else row
+        )
+    return projected
 
 
 def _content_shots(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "startFrame": row["outputStartFrame"],
+            "endFrame": row["outputStartFrame"] + row["outputFrames"],
+            "description": _clean("；".join(event.observable_facts), 300),
+        }
+        for row, event in _observed_shots(rows, timelines)
+    ]
+
+
+def _observed_shots(
     rows: Sequence[dict[str, Any]],
     timelines: Sequence[StoredTimeline],
     *,
     require_image: bool = False,
-) -> list[dict[str, Any]]:
+) -> Iterator[tuple[dict[str, Any], SemanticEvent]]:
     evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
-    shots = []
     for row in rows:
         event = events.get(row["eventId"])
         if (
@@ -250,15 +284,7 @@ def _content_shots(
             )
         ):
             continue
-        start = row["outputStartFrame"]
-        shots.append(
-            {
-                "startFrame": start,
-                "endFrame": start + row["outputFrames"],
-                "description": _clean("；".join(event.observable_facts), 300),
-            }
-        )
-    return shots
+        yield row, event
 
 
 HIGHLIGHT_LIMIT = 6
