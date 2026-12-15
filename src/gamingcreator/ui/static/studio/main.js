@@ -848,6 +848,21 @@ function App() {
     };
     const attention = attentionItems({project, runs: activeRuns, works: visibleJobs, jobStatus: client.jobStatus});
     const catalog = workCatalog.project === project ? workCatalog.works : [];
+    // An unresolved job link must not mount a provisional editor or publisher:
+    // its source may be different, and even same-work settings would be lost.
+    const pendingJob = pendingLink.current?.id ? pendingLink.current : null;
+    const resumePreviousArea = () => {
+        if (!pendingJob || pendingLink.current !== pendingJob || !project) return;
+        const url = new URL(location.href);
+        url.searchParams.delete("job");
+        history.replaceState({...history.state, studioRecovery: null, studioArea: {project, workspace}}, "", url);
+        pendingLink.current = null;
+        setLinkStatus("");
+    };
+    const waitingForLink = label => html`<div class="panel-body">
+        <p role="status">正在核对链接中的作品，暂不打开上次${label}。</p>
+        <button class="btn ghost" disabled=${!project} onClick=${resumePreviousArea}>改为恢复上次${label}</button>
+    </div>`;
     const filterControls = html`<label class="field form-row">按作品查看
         <select class="select" aria-label="按作品查看" value=${workId} disabled=${!project} onChange=${e => {
             const next = e.currentTarget.value;
@@ -903,11 +918,11 @@ function App() {
                     onOpen=${openManualPlan} />`} project=${project} view=${analysisView} selected=${activeSelection} run=${currentRun} hidden=${!layout.insp} inBasket=${!!activeSelection && basket.ids.has(activeSelection.eventId)} onBasket=${() => toggleBasket(activeSelection)} onRange=${changeRange} />
             </div><//>`}
         ${visits.current.areas.has("edit") && html`<${WorkspacePage} key="edit" id="edit" active=${workspace === "edit"}>
-            ${!project ? html`<${NoProject} area="剪辑" onNew=${newProject} onOpen=${() => setProjectDialog({kind: "open"})} />`
+            ${pendingJob ? waitingForLink("剪辑") : !project ? html`<${NoProject} area="剪辑" onNew=${newProject} onOpen=${() => setProjectDialog({kind: "open"})} />`
             : html`<${WorksWorkspace} key=${project} trialGame=${game} libraryGame=${assetLibrary?.project === project ? assetLibrary.name : ""} active=${workspace === "edit"} onCatalogChanged=${refreshCatalog} onScriptVersion=${openManualPlan} leave=${leaveEdit} project=${project} runs=${runs} availableRuns=${activeRuns} open=${open.edit?.project === project ? open.edit : null} isOpenConsumed=${intent => consumedOpen.current.has(intent)} onOpenConsumed=${intent => { if (intent) consumedOpen.current.add(intent); }} onWorksChanged=${reloadWorks} layout=${layout} basket=${planBasket} basketAt=${basketAt} onBasketSeen=${() => setBasketAt(0)} planningSource=${planningSource} onPlanningSourceSeen=${() => setPlanningSource(null)} onFindMaterial=${findMaterial} gapPick=${gapPick?.target.project === project ? gapPick : null} onDismissGap=${() => setGapPick(null)} onAdvanceGap=${advanceGap} onAddMedia=${addMedia} onPublish=${publishRender} onEditPublication=${onEditPublication} onDirtyChange=${onEditDirty} onEditorLocation=${onEditorLocation} renderSecondsPerSecond=${secondsPerSecond} />`}<//>`}
         ${visits.current.areas.has("deliver") && html`<${WorkspacePage} key="deliver" id="deliver" active=${workspace === "deliver"}>
-            <${PublishWorkspace} key=${scope} active=${workspace === "deliver"} project=${project} workId=${workId} works=${visibleJobs} open=${open.deliver?.project === project ? open.deliver : null} leave=${leaveDeliver} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDeliverDirty} filterControls=${filterControls}
-                onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} /><//>`}
+            ${pendingJob ? waitingForLink("发布页") : html`<${PublishWorkspace} key=${scope} active=${workspace === "deliver"} project=${project} workId=${workId} works=${visibleJobs} open=${open.deliver?.project === project ? open.deliver : null} leave=${leaveDeliver} onWorksChanged=${reloadWorks} layout=${layout} onDirtyChange=${onDeliverDirty} filterControls=${filterControls}
+                onOpenReference=${choice => openWork({jobId: choice.sourceJobId, planId: choice.sourcePlanId, status: "completed", kind: "plan"})} />`}<//>`}
         ${workspace !== "home" && html`<${PanelResizers} layout=${layout} workspace=${workspace} />`}
         ${notice}
         ${paletteOpen && html`<${CommandPalette} project=${project} onClose=${() => setPaletteOpen(false)} onGo=${goTo} />`}
