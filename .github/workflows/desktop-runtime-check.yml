@@ -10,6 +10,9 @@ on:
       - 'scripts/build-desktop.ps1'
       - 'scripts/app-smoke.ps1'
       - 'scripts/test-desktop-host.ps1'
+      - 'src/gamingcreator/ui/static/studio/main.js'
+      - 'tests/test_studio_link_export_browser.py'
+      - 'tests/test_studio_hub_browser.py'
       - 'scripts/setup-env.ps1'
       - 'scripts/env.ps1'
       - 'scripts/toolchain.ps1'
@@ -33,7 +36,7 @@ jobs:
   studio-loopback:
     name: Windows desktop host and Studio loopback
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,3 +44,17 @@ jobs:
       - name: Run the real desktop host and check /studio
         shell: pwsh
         run: .\scripts\test-desktop-host.ps1
+      - name: Exercise Studio controls with Chromium on Windows
+        shell: pwsh
+        run: |
+          . .\scripts\env.ps1
+          Remove-Item Env:DEEPSEEK_API_KEY, Env:DASHSCOPE_API_KEY -ErrorAction SilentlyContinue
+          $python = Join-Path $PWD '.venv/Scripts/python.exe'
+          & .\.tools\uv\uv.exe --no-config sync --locked --extra ui-test --python $python --no-python-downloads --default-index https://pypi.org/simple
+          if ($LASTEXITCODE -ne 0) { throw 'Locked browser-test dependencies unavailable.' }
+          & $python -B -c 'from playwright.sync_api import sync_playwright'
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright cannot load; browser tests would skip.' }
+          & $python -B -m playwright install --only-shell chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Chromium headless shell unavailable.' }
+          & $python -B -m pytest -o 'addopts=' --basetemp=.cache/ci-ui -q -ra tests/test_studio_hub_browser.py tests/test_studio_link_export_browser.py
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Studio browser smoke failed.' }
