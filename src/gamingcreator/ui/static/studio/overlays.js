@@ -91,11 +91,52 @@ function newOverlayId() {
     return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function newItem(asset, totalFrames, width, height) {
+const labelFor = preset => preset === "opening" ? "开场标题" : preset === "game" ? "游戏名条" : "文字";
+
+// These are fixed output intervals, not clip attachments. Avoid assigning a
+// game name to a dissolve, where both recordings are visible at once.
+export function gameInterval(timeline, selectedId, totalFrames) {
+    const index = selectedId ? timeline.findIndex(item => item.clipId === selectedId) : -1;
+    if (index < 0) return null;
+    const shot = timeline[index];
+    const startFrame = shot.outStartFrame + shot.transitionFrames;
+    const endFrame = shot.outStartFrame + shot.outFrames - (timeline[index + 1]?.transitionFrames || 0);
+    return integer(startFrame, 0, totalFrames) && integer(endFrame, startFrame + 1, totalFrames)
+        ? {startFrame, endFrame} : null;
+}
+
+export function cardLayout(asset, width, height) {
+    const opening = asset.preset === "opening";
+    const maxHeight = Math.max(1, Math.floor(height * (opening ? 0.22 : 0.1)));
+    const w = Math.max(1, Math.floor(Math.min(opening ? 7600 : 3500,
+        10000 * maxHeight * asset.width / (asset.height * width))));
+    const pixels = Math.max(1, halfUp(w * width, 10000));
+    const rows = Math.max(1, halfUp(pixels * asset.height, asset.width));
+    return {width:w, x:opening ? Math.floor((10000 - w) / 2) : 400,
+        y:opening ? Math.floor(4200 - 5000 * rows / height) : 600};
+}
+
+function updateText(item, asset, previous, width, height) {
+    const updated = {...item, text:asset.text, assetId:asset.assetId, assetReceiptSha256:asset.assetReceiptSha256};
+    if (!previous?.preset || previous.preset !== asset.preset) return updated;
+    // Refit defaults for a changed glyph aspect ratio. Never silently replace
+    // a creator's custom layout, timing, layer identity or fade settings.
+    const defaults = cardLayout(previous, width, height);
+    return ["x", "y", "width"].every(key => item[key] === defaults[key])
+        ? {...updated, ...cardLayout(asset, width, height)} : updated;
+}
+
+function newItem(asset, totalFrames, width, height, fps, interval) {
     const item = {overlayId: newOverlayId(),
         kind: asset.kind, startFrame: 0, endFrame: totalFrames, x: 0, y: 0, width: 3000,
         fadeInFrames: 0, fadeOutFrames: 0, assetId: asset.assetId, assetReceiptSha256: asset.assetReceiptSha256};
     if (asset.kind === "text") item.text = asset.text;
+    if (asset.preset) {
+        const span = asset.preset === "opening" ? {startFrame:0, endFrame:Math.min(totalFrames, 2 * fps)} : interval;
+        if (!span) throw Error("没有可独立显示游戏名的镜头区间。");
+        const fade = Math.min(Math.round(fps / 5), Math.floor((span.endFrame - span.startFrame - 1) / 2));
+        return {...item, ...cardLayout(asset, width, height), ...span, fadeInFrames:fade, fadeOutFrames:fade};
+    }
     // Tall sprites start small enough to fit; later manual overflow is reported, never silently clipped.
     while (item.width > 1 && !overlayGeometry(item, asset, width, height)) item.width -= 1;
     return item;
@@ -107,15 +148,15 @@ function NumberField({label, value, factor, onChange}) {
         onInput=${(event) => onChange(event.currentTarget.value === "" ? NaN : Math.round(Number(event.currentTarget.value) * factor))} /></label>`;
 }
 
-function OverlayRow({item, index, count, fps, update, move, remove, register}) {
+function OverlayRow({item, preset, index, count, fps, update, move, remove, register}) {
     const [text, setText] = useState(item.text || "");
     useEffect(() => setText(item.text || ""), [item.text]);
     const timeFields = [["开始秒", "startFrame"], ["结束秒", "endFrame"], ["淡入秒", "fadeInFrames"], ["淡出秒", "fadeOutFrames"]];
     const geometryFields = [["横向位置%", "x"], ["纵向位置%", "y"], ["宽度%", "width"]];
     return html`<div class="overlay-row" data-overlay-id=${item.overlayId}>
-        <strong>图层 ${index + 1} · ${item.kind === "text" ? "文字" : "PNG"}</strong>
+        <strong>图层 ${index + 1} · ${item.kind === "text" ? labelFor(preset) : "PNG"}</strong>
         ${item.kind === "text" ? html`<label>文字<input aria-label="图层文字" value=${text} onInput=${(e) => setText(e.currentTarget.value)} /></label>
-            <button type="button" disabled=${text === item.text} onClick=${() => register({kind: "text", text}, item.overlayId)}>更新文字</button>` : null}
+            <button type="button" disabled=${text === item.text} onClick=${() => register({kind: "text", text, ...(preset ? {preset} : {})}, item.overlayId)}>更新文字</button>` : null}
         ${timeFields.map(([label, field]) => html`<${NumberField} key=${field} label=${label} value=${item[field]} factor=${fps} onChange=${(v) => update({[field]: v})} />`)}
         ${geometryFields.map(([label, field]) => html`<${NumberField} key=${field} label=${label} value=${item[field]} factor=${100} onChange=${(v) => update({[field]: v})} />`)}
         <button type="button" disabled=${index === count - 1} onClick=${() => move(1)}>上移一层</button>
@@ -259,28 +300,36 @@ function BrandVisualEditor({editing, items, assets, totalFrames, width, height, 
     </div>`;
 }
 
-export function OverlayPanel({editing, fps, totalFrames, onBusy, disabled, canvasWidth, canvasHeight}) {
+export function OverlayPanel({editing, timeline = [], fps, totalFrames, onBusy, disabled, canvasWidth, canvasHeight}) {
     const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
     const [showTemplate, setShowTemplate] = useState(false);
     const latest = useRef(editing), pending = useRef(false), alive = useRef(true);
     latest.current = editing;
     useEffect(() => () => { alive.current = false; onBusy?.(false); }, []);
     const items = editing.overlays || [], assets = editing.overlayAssets || [];
+    const interval = gameInterval(timeline, editing.selectedId, totalFrames);
+    const cardScope = useRef("");
+    cardScope.current = JSON.stringify([editing.editEpoch, editing.selectedId, interval, canvasWidth, canvasHeight, fps, totalFrames]);
     const apply = (next) => editing.ops.overlays(next, retainAssets(next, assets));
     async function register(body, overlayId) {
         if (pending.current || disabled || (!overlayId && items.length >= 16)) return;
-        const snapshot = latest.current, epoch = snapshot.overlayEpoch;
+        const snapshot = latest.current, epoch = snapshot.overlayEpoch, before = cardScope.current;
         const identity = (e) => JSON.stringify([e.project, e.base?.jobId, e.base?.planId, e.overlayEpoch]);
         pending.current = true; setBusy(true); onBusy?.(true); setError("");
         try {
             const value = typeof body === "function" ? await body() : body;
             if (value.kind === "text" && textProblem(value.text)) throw new Error(textProblem(value.text));
+            if (value.preset && [...value.text].length > 32) throw Error("字卡只支持 1–32 字单行文字。");
             const asset = await api("/api/creation/overlay-assets", {}, {body: value});
             if (!alive.current || identity(latest.current) !== identity(snapshot) || latest.current.status !== "ready") return;
+            if (asset.preset !== value.preset || (value.preset && (asset.kind !== "text" || asset.text !== value.text))) {
+                throw Error("字卡登记回执不符，请重新添加。");
+            }
+            if (value.preset && cardScope.current !== before) throw Error("所选镜头、剪辑或画布已变化，未套用字卡。请重新确认。");
             const current = latest.current;
             const next = overlayId ? current.overlays.map((item) => item.overlayId === overlayId
-                ? {...item, text: asset.text, assetId: asset.assetId, assetReceiptSha256: asset.assetReceiptSha256} : item)
-                : [...current.overlays, newItem(asset, totalFrames, canvasWidth, canvasHeight)];
+                ? updateText(item, asset, assetFor(item, current.overlayAssets), canvasWidth, canvasHeight) : item)
+                : [...current.overlays, newItem(asset, totalFrames, canvasWidth, canvasHeight, fps, interval)];
             current.ops.overlays(next, retainAssets(next, [...current.overlayAssets, asset]), epoch);
             if (!overlayId) setText("");
         } catch (err) { if (alive.current && identity(latest.current) === identity(snapshot)) setError(err.message || "登记叠加素材失败。"); }
@@ -292,9 +341,17 @@ export function OverlayPanel({editing, fps, totalFrames, onBusy, disabled, canva
         <fieldset disabled=${disabled || busy || editing.status !== "ready"}>
             <label>文字<input aria-label="叠加文字" value=${text} onInput=${(e) => setText(e.currentTarget.value)} /></label>
             <button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register({kind: "text", text})}>添加文字</button>
+            <div class="actions-row">
+                <button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register({kind:"text", text, preset:"opening"})}>添加开场标题</button>
+                <button type="button" disabled=${items.length >= 16 || !interval} onClick=${() => register({kind:"text", text, preset:"game"})}>添加本镜游戏名</button>
+            </div>
+            <p class="hint">字卡限 32 字。开场标题显示前 2 秒，成片不足 2 秒时按全长显示。
+                ${interval ? `游戏名将显示在选中镜头的第 ${interval.startFrame + 1}–${interval.endFrame} 帧，不含交叉转场。`
+                    : editing.selectedId ? "该镜头没有独立显示区间，无法添加游戏名。" : "请先在时间轴选一个镜头，再加游戏名。"}
+                字卡时间固定，不随镜头移动。换字会自动调整默认布局；手调过的位置与宽度不变。</p>
             <label>上传 PNG（≤8 MiB）<input type="file" accept="image/png,.png" aria-label="上传PNG叠加" disabled=${items.length >= 16 || !totalFrames}
                 onChange=${(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) register(() => fileBody(file)); }} /></label>
-            ${items.map((item, index) => html`<${OverlayRow} key=${item.overlayId} item=${item} index=${index} count=${items.length} fps=${fps} register=${register}
+            ${items.map((item, index) => html`<${OverlayRow} key=${item.overlayId} item=${item} preset=${assetFor(item, assets)?.preset} index=${index} count=${items.length} fps=${fps} register=${register}
                 update=${(patch) => apply(items.map((row) => row.overlayId === item.overlayId ? {...row, ...patch} : row))}
                 remove=${() => apply(items.filter((row) => row.overlayId !== item.overlayId))}
                 move=${(offset) => { const next = [...items]; [next[index], next[index + offset]] = [next[index + offset], next[index]]; apply(next); }} />`)}

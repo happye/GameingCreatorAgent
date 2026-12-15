@@ -75,27 +75,59 @@ def _png(data: bytes) -> tuple[int, int]:
     return dimensions
 
 
-def _ass(text: str) -> str:
+def _text_source(text: str, preset: str | None) -> bytes:
+    text = validate_overlay_text(text)
+    if preset is None:
+        return text.encode()
+    if not isinstance(preset, str) or preset not in ("opening", "game") or len(text) > 32:
+        raise ValueError("字卡仅支持开场标题或游戏名条，最多 32 个单行文字。")
+    return b"overlay-card-v2:" + preset.encode() + b"\0" + text.encode()
+
+
+def _ass(text: str, preset: str | None = None) -> str:
+    # Presets use a larger glyph raster, not ASS control codes supplied by the client.
+    size, bold = (84, -1) if preset else (28, 0)
     return (
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 4096\nPlayResY: 128\nWrapStyle: 2\n"
         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, "
         "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: Default,Microsoft YaHei,28,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
-        "0,0,0,0,100,100,0,0,1,0,0,7,16,16,16,1\n"
+        f"Style: Default,Microsoft YaHei,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
+        f"{bold},0,0,0,100,100,0,0,1,0,0,7,16,16,16,1\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
         f"Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{text}\n"
     )
 
 
-def _glyph_bounds(pixels: bytes) -> tuple[int, int]:
+def _sprite_filter(pixels: bytes, preset: str | None) -> str:
     points = [i // 4 for i in range(3, len(pixels), 4) if pixels[i]]
     if not points:
         raise ValueError("Text has no visible glyphs.")
     xs, ys = [i % 4096 for i in points], [i // 4096 for i in points]
     if max(xs) >= 4094 or max(ys) >= 126 or min(xs) <= 1 or min(ys) <= 1:
         raise ValueError("Text exceeds the fixed sprite canvas.")
-    return max(xs) + 3, max(ys) + 3
+    if preset is None:
+        return f"crop={max(xs) + 3}:{max(ys) + 3}:0:0"
+    # Draw a dark translucent plate *behind* the actual glyph bounds. Keep
+    # the outer four pixels transparent for scaling and independent handoff.
+    w, h = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+    if preset == "opening":
+        x, y = 48, 28
+        width, height = w + 96, h + 64
+        stripe = f"x={width // 3}:y={height - 8}:w={width // 3}:h=8:color=0xFFC145"
+    else:
+        x, y = 36, 20
+        width, height = w + 60, h + 40
+        stripe = f"x=0:y=0:w=10:h={height}:color=0x39E6CE"
+    if width + 8 > 4096:
+        raise ValueError("字卡太宽，请缩短文字。")
+    return (
+        f"crop={w}:{h}:{min(xs)}:{min(ys)}[glyph];"
+        f"color=c=0x111C30@0.94:s={width}x{height},format=rgba,"
+        f"drawbox={stripe}:t=fill[plate];"
+        f"[plate][glyph]overlay=x={x}:y={y}:format=rgb:shortest=1,"
+        f"pad={width + 8}:{height + 8}:4:4:color=black@0,format=rgba"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +140,7 @@ class OverlayAsset:
     path: Path
     text: str | None = None
     sprite_sha256: str = ""
+    preset: str | None = None
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -187,8 +220,10 @@ class OverlayAssetLibrary:
         self,
         text: str,
         context: CancellationContext | None = None,
+        *,
+        preset: str | None = None,
     ) -> OverlayAsset:
-        text = validate_overlay_text(text)
+        _text_source(text, preset)
         context = context or CancellationContext("overlay-text", 30)
         context.check_cancelled()
         scratch = _safe(self.repository / ".cache/scratch")
@@ -196,7 +231,7 @@ class OverlayAssetLibrary:
         with tempfile.TemporaryDirectory(prefix="overlay-", dir=scratch) as temporary:
             work = Path(temporary)
             ass = work / "text.ass"
-            ass.write_text(_ass(text), encoding="utf-8")
+            ass.write_text(_ass(text, preset), encoding="utf-8")
             target = work / "sprite.png"
             escaped = filter_path(ass)
             await run_media_process(
@@ -237,7 +272,7 @@ class OverlayAssetLibrary:
                 context,
                 max_stdout_bytes=4096 * 128 * 4,
             )
-            width, height = _glyph_bounds(result.stdout)
+            filters = _sprite_filter(result.stdout, preset)
             cropped = work / "cropped.png"
             await run_media_process(
                 [
@@ -247,7 +282,7 @@ class OverlayAssetLibrary:
                     "-i",
                     str(target),
                     "-vf",
-                    f"crop={width}:{height}:0:0",
+                    filters,
                     "-frames:v",
                     "1",
                     "-fs",
@@ -258,11 +293,12 @@ class OverlayAssetLibrary:
                 output_limit=MediaOutputLimit(cropped, MAX_PNG_BYTES, 256 * 1024**2, 16 * 1024**2),
             )
             raw = read_bounded(cropped, MAX_PNG_BYTES)
+            width, height = _png(raw)
         context.check_cancelled()
         directory = self._directory()
         with (directory / "sprite.png").open("xb") as stream:
             stream.write(raw)
-        return self._publish(directory, raw, width, height, text)
+        return self._publish(directory, raw, width, height, text, preset)
 
     def _publish(
         self,
@@ -271,15 +307,17 @@ class OverlayAssetLibrary:
         width: int,
         height: int,
         text: str | None,
+        preset: str | None = None,
     ) -> OverlayAsset:
         receipt = {
-            "schemaVersion": 1,
+            "schemaVersion": 1 if preset is None else 2,
+            **({"preset": preset} if preset is not None else {}),
             "assetId": directory.name,
             "kind": "image" if text is None else "text",
             "width": width,
             "height": height,
             "spriteSha256": _sha(raw),
-            "sourceSha256": _sha(raw if text is None else text.encode()),
+            "sourceSha256": _sha(raw if text is None else _text_source(text, preset)),
             "text": text,
         }
         data = json.dumps(receipt, ensure_ascii=False, sort_keys=True).encode()
@@ -307,14 +345,24 @@ class OverlayAssetLibrary:
             "sourceSha256",
             "text",
         }
-        if not isinstance(receipt, dict) or set(receipt) != fields or receipt["schemaVersion"] != 1:
+        if not isinstance(receipt, dict) or type(receipt.get("schemaVersion")) is not int:
             raise ValueError("Invalid overlay receipt schema.")
+        preset = None
+        if receipt["schemaVersion"] == 2:
+            fields.add("preset")
+            preset = receipt.get("preset")
+            if receipt.get("kind") != "text" or not isinstance(preset, str):
+                raise ValueError("Invalid overlay text preset.")
+        elif receipt["schemaVersion"] != 1:
+            raise ValueError("Unknown overlay receipt schema.")
+        if set(receipt) != fields:
+            raise ValueError("Invalid overlay receipt fields.")
         path = _safe(directory / "sprite.png")
         raw = read_bounded(path, MAX_PNG_BYTES)
         dimensions = _png(raw)
         text = receipt["text"]
         if receipt["kind"] == "text":
-            source = validate_overlay_text(text).encode()
+            source = _text_source(text, preset)
         elif receipt["kind"] == "image" and text is None:
             source = raw
         else:
@@ -334,6 +382,7 @@ class OverlayAssetLibrary:
             path,
             text,
             receipt["spriteSha256"],
+            preset,
         )
 
 

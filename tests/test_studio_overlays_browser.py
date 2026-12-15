@@ -213,3 +213,171 @@ def test_late_asset_registration_cannot_restore_reset_layers(studio_audio):
     expect(page.get_by_text("正在登记叠加素材…", exact=True)).to_have_count(0)
     expect(page.locator(".overlay-row")).to_have_count(0)
     expect(page.get_by_role("button", name="保存版本", exact=True)).to_be_disabled()
+
+
+def test_opening_and_shot_label_save_reopen_and_burn_into_the_movie(studio_audio, service):
+    """Two 2-second shots with a 1-second overlap; generated source is solid red."""
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    origin = page.url.removesuffix("/studio")
+    panel = page.get_by_role("tab", name="叠加", exact=True)
+    panel.click()
+    field = page.get_by_label("叠加文字", exact=True)
+    rows = page.locator(".overlay-row")
+    opening = page.get_by_role("button", name="添加开场标题", exact=True)
+    game = page.get_by_role("button", name="添加本镜游戏名", exact=True)
+    field.fill("测" * 33)
+    opening.click()
+    expect(page.locator(".overlay-panel [role=alert]")).to_contain_text("32")
+    expect(rows).to_have_count(0)
+    field.fill("攻略速览")
+    opening.click()
+    expect(rows).to_have_count(1)
+    expect(rows.first.get_by_label("结束秒", exact=True)).to_have_value("2")
+    expect(rows.first.get_by_label("淡入秒", exact=True)).to_have_value("0.2")
+    page.locator(".timeline .clip").last.click()
+    page.get_by_label("镜头字幕", exact=True).fill("一起来看看")
+    panel.click()
+    field.fill("演示游戏")
+    game.click()
+    expect(rows).to_have_count(2)
+    expect(rows.last.get_by_label("开始秒", exact=True)).to_have_value("2")
+    expect(rows.last.get_by_label("结束秒", exact=True)).to_have_value("3")
+    page.get_by_role("button", name="撤销一步", exact=True).click()
+    expect(rows).to_have_count(1)
+    page.get_by_role("button", name="重做", exact=True).click()
+    expect(rows).to_have_count(2)
+    page.get_by_role("button", name="保存版本", exact=True).click()
+    expect(page.get_by_role("status", name="版本保存状态")).to_have_text(
+        "修改镜头、声音或叠加后可保存新版本", timeout=15000
+    )
+    page.reload()
+    panel.click()
+    expect(rows.first).to_contain_text("开场标题")
+    expect(rows.last).to_contain_text("游戏名条")
+    rows.last.get_by_label("图层文字", exact=True).fill("另一游戏")
+    with page.expect_response("**/api/creation/overlay-assets") as response:
+        rows.last.get_by_role("button", name="更新文字").click()
+    assert response.value.json()["preset"] == "game"
+    expect(page.get_by_role("button", name="保存版本", exact=True)).to_be_enabled()
+    page.get_by_role("button", name="保存版本", exact=True).click()
+    expect(page.get_by_role("status", name="版本保存状态")).to_have_text(
+        "修改镜头、声音或叠加后可保存新版本", timeout=15000
+    )
+    page.get_by_role("tab", name="导出", exact=True).click()
+    page.locator(".subtitle-choice").select_option("burn")
+    page.get_by_role("button", name="导出成片", exact=True).click()
+    expect(page.get_by_role("button", name="成片", exact=True)).to_be_visible(timeout=45000)
+    jobs = page.request.get(f"{origin}/api/creation/jobs?projectId=artifacts/project").json()[
+        "jobs"
+    ]
+    result = service.directory(next(j["jobId"] for j in jobs if j["kind"] == "render")) / "result"
+    receipt = json.loads((result / "receipt.json").read_bytes())
+    assert [(i["text"], i["startFrame"], i["endFrame"]) for i in receipt["overlays"]["items"]] == [
+        ("攻略速览", 0, 60),
+        ("另一游戏", 60, 90),
+    ]
+    assert "一起来看看" in (result / "subtitles.srt").read_text(encoding="utf-8-sig")
+    raw = subprocess.run(
+        [
+            str(service.repository / ".tools/ffmpeg/bin/ffmpeg.exe"),
+            "-v",
+            "error",
+            "-i",
+            str(result / "video.mp4"),
+            "-vf",
+            r"select=eq(n\,0)+eq(n\,30)+eq(n\,60)+eq(n\,75),scale=640:360",
+            "-fps_mode",
+            "passthrough",
+            "-pix_fmt",
+            "rgb24",
+            "-threads",
+            "1",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout
+    # Fade starts invisible. The centre plate exists only during the opening,
+    # the upper-left plate only on the unshared tail of shot 2. Burned
+    # captions occupy a separate strip below both. Do not depend on glyph shapes.
+    stride = 640 * 360 * 3
+    assert len(raw) == 4 * stride
+
+    def counts(part):
+        result = []
+        for n in range(4):
+            pixels = raw[n * stride : (n + 1) * stride]
+            region = pixels[part[0] * 640 * 3 : part[1] * 640 * 3]
+            result.append(sum(min(region[i : i + 3]) > 180 for i in range(0, len(region), 3)))
+        return result
+
+    center, corner, caption = counts((90, 220)), counts((0, 80)), counts((260, 360))
+    assert center[1] > 50 and max(center[0], center[2], center[3]) == 0, center
+    assert corner[3] > 20 and max(corner[:3]) == 0, corner
+    assert max(caption) > 20, caption
+
+
+def test_card_output_clock_and_pending_selected_shot_change(studio_audio):
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    intervals = page.evaluate("""async () => {
+        const {gameInterval} = await import("/assets/studio/overlays.js");
+        const selected = {clipId:"b",outStartFrame:81,outFrames:90,transitionFrames:9};
+        return [15,80,81].map(transitionFrames=>gameInterval([selected,{transitionFrames}],"b",195));
+    }""")
+    assert intervals == [
+        {"startFrame": 90, "endFrame": 156},
+        {"startFrame": 90, "endFrame": 91},
+        None,
+    ]
+    overlay = page.get_by_role("tab", name="叠加", exact=True)
+    page.locator(".timeline .clip").first.click(position={"x": 6, "y": 10})
+    overlay.click()
+    pending = []
+    page.route("**/api/creation/overlay-assets", lambda route: pending.append(route))
+    page.get_by_label("叠加文字", exact=True).fill("第一镜")
+    with page.expect_request("**/api/creation/overlay-assets"):
+        page.get_by_role("button", name="添加本镜游戏名", exact=True).click()
+    expect(page.get_by_text("正在登记叠加素材…", exact=True)).to_be_visible()
+    page.locator(".timeline .clip").last.press("Enter")
+    overlay.click()
+    pending[0].fulfill(response=pending[0].fetch())
+    expect(page.locator(".overlay-panel [role=alert]")).to_contain_text("未套用字卡")
+    expect(page.locator(".overlay-row")).to_have_count(0)
+    expect(page.get_by_label("叠加文字", exact=True)).to_have_value("第一镜")
+
+
+def test_title_reflows_on_text_update_without_overriding_explicit_geometry(studio_audio):
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    page.get_by_role("tab", name="叠加", exact=True).click()
+    page.get_by_label("叠加文字", exact=True).fill("星" * 32)
+    page.get_by_role("button", name="添加开场标题", exact=True).click()
+    row = page.locator(".overlay-row")
+    width = row.get_by_label("宽度%", exact=True)
+    expect(width).to_have_value("76")
+    row.get_by_label("结束秒", exact=True).fill("1.5")
+
+    def update(text):
+        row.get_by_label("图层文字", exact=True).fill(text)
+        row.get_by_role("button", name="更新文字", exact=True).click()
+        expect(row.get_by_role("button", name="更新文字", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="保存版本", exact=True)).to_be_enabled()
+        expect(row.get_by_label("结束秒", exact=True)).to_have_value("1.5")
+
+    update("星")
+    assert 0 < float(width.input_value()) < 30
+    update("星" * 32)
+    expect(width).to_have_value("76")
+    width.fill("14")
+    row.get_by_label("横向位置%", exact=True).fill("7")
+    update("星")
+    expect(width).to_have_value("14")
+    expect(row.get_by_label("横向位置%", exact=True)).to_have_value("7")

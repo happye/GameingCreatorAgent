@@ -17,6 +17,7 @@ from gamingcreator.infrastructure.overlay_assets import (
 def public_asset(asset: OverlayAsset) -> dict[str, Any]:
     return {
         **asset.public(),
+        **({"preset": asset.preset} if asset.preset is not None else {}),
         "imageUrl": f"/api/creation/overlay-assets/{asset.asset_id}/image?"
         + urlencode({"receipt": asset.receipt_sha256}),
     }
@@ -25,8 +26,14 @@ def public_asset(asset: OverlayAsset) -> dict[str, Any]:
 def register_asset(library: OverlayAssetLibrary, value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("Expected an overlay asset request.")
-    if value.get("kind") == "text" and set(value) == {"kind", "text"}:
-        return public_asset(asyncio.run(library.register_text(value["text"])))
+    if value.get("kind") == "text":
+        if set(value) == {"kind", "text"}:
+            return public_asset(asyncio.run(library.register_text(value["text"])))
+        if set(value) == {"kind", "text", "preset"} and isinstance(value["preset"], str):
+            return public_asset(
+                asyncio.run(library.register_text(value["text"], preset=value["preset"]))
+            )
+        raise ValueError("Unexpected overlay text fields.")
     if value.get("kind") != "image" or set(value) != {"kind", "fileName", "dataBase64"}:
         raise ValueError("Unexpected overlay asset fields.")
     name, encoded = value["fileName"], value["dataBase64"]

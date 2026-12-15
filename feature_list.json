@@ -984,6 +984,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
                 "2026-12-15: 按样本同步两路音频后再做旁白和音乐压低。复验 75 帧、120000 样本及末段声道、声量与三种频率，不补静音或放宽成片校验。见 docs/exec-plans/studio-feature-connection.md#paired-ducking",
                 "2026-12-14: Verified mixed-source clips and locked captions; enforced MP4 audio clock, decoded AAC coverage and output format. See docs/exec-plans/studio-feature-connection.md#audio-receipt",
                 "docs/exec-plans/sprint-creation-render.md",
@@ -1122,6 +1123,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
                 "2026-12-14: Blocked keyboard deletion during active export and verified mixed-source clip swap, speed, caption, BGM, draft recovery, version save and 420-frame rerender. See docs/exec-plans/studio-feature-connection.md#edit-busy",
                 "docs/exec-plans/sprint-creation-editing.md",
                 "tests/test_creation_editing.py",
