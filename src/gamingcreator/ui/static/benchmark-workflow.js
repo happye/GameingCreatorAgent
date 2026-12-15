@@ -246,6 +246,8 @@
         if(step.id==="references" && current.attempts.some(row=>row.action==="references" && row.status==="finished")
             && !confirm("重新核对会生成一个新的原片标注页。已在旧标注页下载的记录只能配旧页面包导入，不能导入新页面。\n\n只是想继续标注的话，请取消，并点上方“打开原片标注页”，用“继续已有标注”载入记录。\n\n确定要重新生成标注页吗？")) return;
         const identity=current.id, guard=revision, fields={}; let activeRevision=guard;
+        const expectedLastAttempt=current.attempts.at(-1)?.attemptId ?? "";
+        form.querySelector(".submit-error")?.remove();
         for(const node of form.querySelectorAll("input,select,button")) node.disabled=true;
         try {
             if(step.file) {const file=form.querySelector("input[type=file]").files[0];if(!file && step.id!=="register" && step.id!=="freeze" && !(step.id==="bind" && pickerAvailable))throw new Error("请先选择本步骤所需的JSON文件。");if(file && file.size>4194304)throw new Error("资料最多4MiB，请保留原文件并检查。");fields.inputText=file?await file.text():"";if(step.id==="freeze" && !file && form.querySelector("#auto-inventory").checked)fields.autoInventory="true";}
@@ -265,9 +267,15 @@
             }
             if(step.id==="ranking") fields.mode=byId("ranking-mode").value;
             const token=resetRequest(); activeRevision=token.version; status("正在提交这一步；输入及结果将保存在本机。");
-            const value=await request("/api/benchmark-step",{method:"POST",body:JSON.stringify({workflow:identity,action:step.id,fields}),signal:token.signal});
+            const value=await request("/api/benchmark-step",{method:"POST",body:JSON.stringify({workflow:identity,action:step.id,fields,expectedLastAttempt}),signal:token.signal});
             if(token.version!==revision || value.id!==identity) return;render(value);status("已提交。页面刷新或离开不会重新执行。");
-        } catch(error) {if(activeRevision!==revision)return;status(error.message); if(current?.id===identity){for(const node of form.querySelectorAll("input,select,button"))node.disabled=false;}}
+        } catch(error) {
+            if(activeRevision!==revision || current?.id!==identity || !form.isConnected) return;
+            status(error.message);
+            const warning=text("p",error.message,"failed submit-error");
+            warning.setAttribute("role","alert");form.append(warning);
+            for(const node of form.querySelectorAll("input,select,button")) node.disabled=false;
+        }
     }
     async function load(identifier,poll=false) {
         const token=resetRequest();

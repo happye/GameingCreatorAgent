@@ -397,3 +397,68 @@ def test_freeze_step_auto_inventory_checkbox_defaults_on_excludes_upload_and_sho
             assert not errors and not foreign
         finally:
             browser.close()
+
+
+def test_stale_tab_cannot_freeze_replaced_reference_plan(tmp_path, request, monkeypatch):
+    from test_benchmark_inventory_binding import encode, report_for
+    from test_benchmark_reference_review import add_reference
+    from test_benchmark_workflow import references_imported
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    manager, identifier, assets = references_imported(tmp_path, request, monkeypatch)
+    initial = manager.get(identifier)["attempts"]
+    template = json.loads(manager.file(identifier, initial[0]["attemptId"], "record-template.json"))
+    inventory = {
+        "name": "盘点.json",
+        "mimeType": "application/json",
+        "buffer": encode(report_for(assets)),
+    }
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            current, stale = browser.new_page(), browser.new_page()
+            for tab in (current, stale):
+                tab.goto(base + "/acceptance#" + identifier)
+                playwright.expect(tab.locator("#history .record")).to_have_count(2)
+            freeze = stale.locator("[data-step=freeze]")
+            upload = freeze.locator("input[type=file]")
+            upload.set_input_files(inventory)
+            update = current.locator("[data-step=references-import]")
+            update.locator("input[type=file]").set_input_files(
+                {
+                    "name": "新标注.json",
+                    "mimeType": "application/json",
+                    "buffer": canonical_json(add_reference(template)),
+                }
+            )
+            update.locator("button[type=submit]").click()
+            playwright.expect(current.locator("#history .record")).to_have_count(3)
+            playwright.expect(
+                current.locator("[data-step=freeze] button[type=submit]")
+            ).to_be_enabled()
+            saved = manager.get(identifier)
+            assert saved["attempts"][-1]["status"] == "finished"
+            assert (
+                saved["attempts"][-1]["files"]["benchmark-plan.json"]
+                != initial[-1]["files"]["benchmark-plan.json"]
+            )
+            with stale.expect_response("**/api/benchmark-step") as pending:
+                freeze.locator("button[type=submit]").click()
+            assert pending.value.status == 400, pending.value.json()
+            playwright.expect(freeze.get_by_role("alert")).to_contain_text("重新读取进度")
+            assert upload.evaluate("node=>node.files[0].name") == "盘点.json"
+            assert manager.get(identifier) == saved
+            stale.locator("#refresh").click()
+            playwright.expect(stale.locator("#history .record")).to_have_count(3)
+            upload.set_input_files(inventory)
+            freeze.locator("button[type=submit]").click()
+            playwright.expect(freeze.locator(".inventory table")).to_be_visible()
+            final = manager.get(identifier)
+            assert len(final["attempts"]) == 4
+            assert (
+                final["attempts"][-1]["dependencies"]["references-import"]
+                == saved["attempts"][-1]["attemptId"]
+            )
+            assert final["qualityGate"] is None and final["paidRequestsSent"] == 0
+        finally:
+            browser.close()

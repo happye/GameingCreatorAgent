@@ -30,7 +30,15 @@ def completed(manager, identifier):
 
 
 def submit(manager, identifier, action, fields):
-    manager.submit({"workflow": identifier, "action": action, "fields": fields})
+    attempts = manager.get(identifier)["attempts"]
+    manager.submit(
+        {
+            "workflow": identifier,
+            "action": action,
+            "fields": fields,
+            "expectedLastAttempt": attempts[-1]["attemptId"] if attempts else "",
+        }
+    )
     return completed(manager, identifier)
 
 
@@ -339,15 +347,29 @@ def test_downstream_locks_earlier_steps_and_tampered_outputs_block_reuse(tmp_pat
     from gamingcreator.application.benchmark_plan_draft import draft_to_plan
 
     plan = draft_to_plan(complete_draft()).document
-    submit(manager, identifier, "references", {"inputText": json.dumps(plan)})
+    plan["sources"][0]["path"] = str((tmp_path / "录像 中文.mp4").resolve())
+    saved = submit(manager, identifier, "references", {"inputText": json.dumps(plan)})
+    revision = saved["attempts"][-1]["attemptId"]
     with pytest.raises(AppError, match="后续资料"):
-        manager.submit({"workflow": identifier, "action": "register", "fields": {"inputText": ""}})
+        manager.submit(
+            {
+                "workflow": identifier,
+                "action": "register",
+                "fields": {"inputText": ""},
+                "expectedLastAttempt": revision,
+            }
+        )
     (manager._output(identifier, row) / "draft.json").write_bytes(b"{}")
     with pytest.raises(AppError, match="已改变"):
         manager.file(identifier, row["attemptId"], "draft.json")
     with pytest.raises(AppError):
         manager.submit(
-            {"workflow": identifier, "action": "references-import", "fields": {"inputText": "{}"}}
+            {
+                "workflow": identifier,
+                "action": "references-import",
+                "fields": {"inputText": "{}"},
+                "expectedLastAttempt": revision,
+            }
         )
     with pytest.raises(AppError):
         manager.file(identifier, row["attemptId"], "../request.json")
@@ -408,6 +430,7 @@ def test_http_registered_source_range_csp_and_reference_import(tmp_path, request
             {
                 "workflow": identifier,
                 "action": "references-import",
+                "expectedLastAttempt": row["attemptId"],
                 "fields": {"inputText": json.dumps(record)},
             },
         )
@@ -542,7 +565,14 @@ def test_freeze_step_rejects_unreadable_inventory_before_any_attempt(
     manager, identifier, _ = references_imported(tmp_path, request, monkeypatch)
     before = len(manager.get(identifier)["attempts"])
     with pytest.raises((AppError, ValueError)):
-        manager.submit({"workflow": identifier, "action": "freeze", "fields": {"inputText": text}})
+        manager.submit(
+            {
+                "workflow": identifier,
+                "action": "freeze",
+                "fields": {"inputText": text},
+                "expectedLastAttempt": manager.get(identifier)["attempts"][-1]["attemptId"],
+            }
+        )
     assert len(manager.get(identifier)["attempts"]) == before
 
 
@@ -612,7 +642,14 @@ def test_freeze_step_rejects_conflicting_or_malformed_inventory_choice(
     }
     before = len(manager.get(identifier)["attempts"])
     with pytest.raises((AppError, ValueError)):
-        manager.submit({"workflow": identifier, "action": "freeze", "fields": fields})
+        manager.submit(
+            {
+                "workflow": identifier,
+                "action": "freeze",
+                "fields": fields,
+                "expectedLastAttempt": manager.get(identifier)["attempts"][-1]["attemptId"],
+            }
+        )
     assert len(manager.get(identifier)["attempts"]) == before and not calls
 
 
@@ -658,26 +695,30 @@ def test_http_freeze_step_auto_inventory_succeeds_and_upload_conflict_is_rejecte
 ):
     from test_benchmark_inventory_binding import encode, report_for
 
-    _, identifier, assets = references_imported(tmp_path, request, monkeypatch)
+    manager, identifier, assets = references_imported(tmp_path, request, monkeypatch)
     calls = fake_auto_inventory(monkeypatch, assets)
+    revision = manager.get(identifier)["attempts"][-1]["attemptId"]
     with workspace(tmp_path) as base:
 
-        def post(fields):
+        def post(fields, **extra):
             code, _, body = get(
                 base,
                 "/api/benchmark-step",
                 method="POST",
                 data=json.dumps(
-                    {"workflow": identifier, "action": "freeze", "fields": fields}
+                    {"workflow": identifier, "action": "freeze", "fields": fields, **extra}
                 ).encode(),
                 headers={"Content-Type": "application/json"},
             )
             return code, json.loads(body)
 
         both = {"inputText": encode(report_for(assets)).decode(), "autoInventory": "true"}
-        code, _ = post(both)
+        code, _ = post(both, expectedLastAttempt=revision)
         assert code == 400 and not calls
-        code, value = post({"inputText": "", "autoInventory": "true"})
+        valid = {"inputText": "", "autoInventory": "true"}
+        code, error = post(valid)
+        assert code == 400 and "重新读取进度" in error["message"] and not calls
+        code, value = post(valid, expectedLastAttempt=revision)
         assert code == 202
         deadline = time.monotonic() + 20
         while value["busy"] and time.monotonic() < deadline:
@@ -713,3 +754,33 @@ def test_registration_can_start_from_a_source_inventory_without_human_choices(tm
     assert "盘点证据" in page
     assert value["qualityGate"] is None and value["paidRequestsSent"] == 0
     manager.close()
+
+
+def test_visible_revision_also_guards_first_submit_and_response_loss(tmp_path):
+    manager = BenchmarkWorkflows(tmp_path)
+    identifier = manager.create({"name": "并发提交"})["id"]
+    document = {
+        "workflow": identifier,
+        "action": "register",
+        "fields": {"inputText": ""},
+        "expectedLastAttempt": "",
+    }
+    for invalid in (False, None, 0, [], {}, "invalid"):
+        with pytest.raises(AppError, match="重新读取进度"):
+            manager.submit({**document, "expectedLastAttempt": invalid})
+    assert manager.get(identifier)["attempts"] == []
+    manager.submit(document)
+    first = completed(manager, identifier)
+    assert first["attempts"][0]["status"] == "finished"
+    reopened = BenchmarkWorkflows(tmp_path)
+    with pytest.raises(AppError, match="重新读取进度"):
+        reopened.submit(document)
+    assert reopened.get(identifier) == first
+    document["expectedLastAttempt"] = first["attempts"][0]["attemptId"]
+    reopened.submit(document)
+    second = completed(reopened, identifier)
+    assert len(second["attempts"]) == 2
+    assert second["attempts"][0] == first["attempts"][0]
+    assert second["attempts"][1]["status"] == "finished"
+    manager.close()
+    reopened.close()

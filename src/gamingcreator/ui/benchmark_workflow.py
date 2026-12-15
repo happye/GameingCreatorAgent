@@ -360,7 +360,7 @@ class BenchmarkWorkflows:
 
     def submit(self, document: dict[str, object]) -> dict[str, object]:
         if (
-            set(document) != {"workflow", "action", "fields"}
+            set(document) - {"expectedLastAttempt"} != {"workflow", "action", "fields"}
             or type(document["action"]) is not str
             or document["action"] not in STEPS
             or type(document["fields"]) is not dict
@@ -423,6 +423,12 @@ class BenchmarkWorkflows:
             _plain(directory / ".analysis-writer.lock")
             lock.acquire()
             try:
+                # Compare inside the same process-wide write lock as dependency selection.
+                # A stale tab must not freeze or review a newer plan it has never seen.
+                attempts = self._attempts(identifier)
+                latest = attempts[-1]["attemptId"] if attempts else ""
+                if document.get("expectedLastAttempt", "") != latest:
+                    raise _invalid("验收进度已变化，本次未执行。请重新读取进度，核对资料并重选文件后再提交。")
                 rows = self._successful(identifier)
                 index = STEPS.index(action)
                 required = {
@@ -441,7 +447,6 @@ class BenchmarkWorkflows:
                         raise _invalid("任务选择来自旧冻结计划，请重新读取后明确选择。")
                 if any(STEPS.index(key) > index for key in rows):
                     raise _invalid("后续资料已生成，早期来源或结果不能改写；请新建流程。")
-                attempts = self._attempts(identifier)
                 if len(attempts) >= 200:
                     raise _invalid("本流程步骤超过200次，请保留资料后新建流程。")
                 attempt = f"{len(attempts) + 1:06d}-{uuid4().hex}"

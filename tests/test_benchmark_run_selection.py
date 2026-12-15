@@ -188,7 +188,14 @@ def test_stale_freeze_rejected_without_attempt_legacy_bind_and_reload_keep_expli
         "freezeSha256": "0" * 64,
     }
     with pytest.raises(AppError, match="旧冻结"):
-        manager.submit({"workflow": identifier, "action": "bind", "fields": fields})
+        manager.submit(
+            {
+                "workflow": identifier,
+                "action": "bind",
+                "fields": fields,
+                "expectedLastAttempt": before["attempts"][-1]["attemptId"],
+            }
+        )
     assert manager.get(identifier) == before
     fields.pop("freezeSha256")  # Existing manual mappings remain compatible.
     result = submit(manager, identifier, "bind", fields)
