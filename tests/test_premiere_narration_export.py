@@ -39,8 +39,11 @@ def test_saved_narration_http_read_only(narrated, monkeypatch):  # noqa: F811
             xml = ET.fromstring(response.read())
             assert "-premiere.xml" in response.headers["Content-Disposition"]
         tracks = xml.findall("./sequence/media/audio/track")
-        assert len(tracks) == 2
-        clip = tracks[1].find("clipitem")
+        # The revision fixture has only a video stream. Only the saved voice belongs here.
+        (voice,) = tracks
+        assert not xml.findall("./sequence/media/video/track/clipitem/file/media/audio")
+        (clip,) = voice.findall("clipitem")
+        assert clip.get("id") == "narration-clip"
         assert [clip.findtext(k) for k in ("start", "end", "in", "out")] == ["7", "11", "0", "4"]
         level = clip.findtext("./filter/effect[effectid='audiolevels']/parameter/value")
         assert float(level) == pytest.approx(0.5011872336)  # saved -6 dB, not a dB literal

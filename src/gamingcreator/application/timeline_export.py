@@ -703,6 +703,7 @@ def to_xmeml(
     reference_mix: ExportReferenceMix | None = None,
     canvas: tuple[int, int] | None = None,
     gains: ExportGains = _UNITY,
+    known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     """Final Cut Pro 7 XML (xmeml v4), which Premiere Pro often imports.
 
@@ -713,6 +714,7 @@ def to_xmeml(
     live Premiere import of those extras is unverified.
     """
     placed = layout(edl)
+    silent_paths = _dry_track_silence(placed, known_silent_sources)
     include_audio_track = include_audio_track and reference_mix is None
     fps = int(edl["fpsNumerator"])
     rate = f"<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>"
@@ -741,10 +743,11 @@ def to_xmeml(
         else:
             declared.add(file_id)
             duration = int(Fraction(row["sourceDurationUs"], 1_000_000) * fps)
+            source_audio = "" if source in silent_paths else "<audio/>"
             file_xml = (
                 f'<file id="{file_id}"><name>{escape(Path(source).name)}</name>'
                 f"<pathurl>{escape(_uri(source))}</pathurl>{rate}<duration>{duration}</duration>"
-                "<media><video/><audio/></media></file>"
+                f"<media><video/>{source_audio}</media></file>"
             )
         remap = _xmeml_timeremap(item["frames"], item["speed"])
         items.append(
@@ -760,6 +763,8 @@ def to_xmeml(
         for index, item in enumerate(placed, 1):
             row = item["row"]
             source = row["sourcePath"]
+            if source in silent_paths:
+                continue  # Clip offsets are absolute; later original sound stays on its cut.
             file_id = f"file-{sources.index(source) + 1}"
             source_in = int(item["sourceStart"] * fps)
             span = int(item["frames"] * item["speed"])
@@ -784,7 +789,7 @@ def to_xmeml(
         "\n    <audio><numOutputChannels>2</numOutputChannels><track>\n"
         + "\n".join(audio_items)
         + "\n    </track></audio>"
-        if include_audio_track
+        if audio_items
         else ""
     )
     extra_tracks = _xmeml_extra_audio(narration, music, reference_mix, fps, total, rate, gains)

@@ -184,6 +184,7 @@ def _documents(
             layers=layers,
             reference_mix=reference_mix,
             canvas=canvas,
+            known_silent_sources=_known_silent_sources(chain),
             gains=gains,
         ).encode("utf-8")
     return documents

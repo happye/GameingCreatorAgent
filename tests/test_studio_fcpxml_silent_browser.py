@@ -148,18 +148,22 @@ def read_ui(page, base, revision):
     page.goto(f"{base}/studio?project=artifacts%2Fproject&job={revision}")
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("tab", name="导出", exact=True).click()
+    pw.expect(page.get_by_text("原速直切会给无音轨的镜头留出静音。", exact=False)).to_be_visible()
     with page.expect_download() as event:
         page.get_by_role("button", name="下载 FCPXML", exact=True).click()
     direct = event.value.path().read_bytes()
     with page.expect_download() as event:
         page.get_by_role("button", name="下载 OTIO", exact=True).click()
     interchange = event.value.path().read_bytes()
+    with page.expect_download() as event:
+        page.get_by_role("button", name="下载 Premiere XML", exact=True).click()
+    premiere = event.value.path().read_bytes()
     page.locator(".subtitle-choice").select_option("sidecar")
     page.locator(".export-movie").click()
     pw.expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=45000)
     with page.expect_download(timeout=30000) as event:
         page.get_by_role("button", name="下载成片混音交接包", exact=True).click()
-    return direct, interchange, event.value.path()
+    return direct, interchange, premiere, event.value.path()
 
 
 def assert_bundle(files, direct, *, silent_only):
@@ -227,6 +231,38 @@ def assert_otio(files, interchange, *, silent_only):
         )
 
 
+def assert_premiere(files, premiere, *, silent_only):
+    docs = [premiere, files.read("timeline-premiere.xml"), files.read("timeline-mix-premiere.xml")]
+    for index, data in enumerate(docs):
+        root = ET.fromstring(data)
+        frames = 60 if silent_only else 120
+        assert root.findtext("./sequence/duration") == str(frames)
+        assert "这段录像没有原声" in [row.text for row in root.findall("./sequence/marker/name")]
+        assets = {
+            f.findtext("name"): f
+            for f in root.findall("./sequence/media/video/track/clipitem/file")
+        }
+        assert assets["green.mp4"].find("media/audio") is None
+        assert assets["green.mp4"].find("media/video") is not None
+        if not silent_only:
+            assert assets["red.mp4"].find("media/audio") is not None
+        tracks = root.findall("./sequence/media/audio/track")
+        if index == 2:
+            (mix,) = tracks
+            clip = mix.find("clipitem")
+            assert clip.findtext("file/pathurl") == "mix-reference.wav"
+            assert clip.findtext("end") == str(frames)
+            continue
+        if not silent_only:
+            (original,) = tracks.pop(0).findall("clipitem")
+            assert original.find("file").get("id") == assets["red.mp4"].get("id")
+            assert original.findtext("start") == "0" and original.findtext("end") == "60"
+        voice, music = tracks
+        assert voice.findtext("clipitem/name") == "Narration (dry)"
+        assert len(music.findall("clipitem")) == frames // 30
+        assert music.findall("clipitem")[-1].findtext("end") == str(frames)
+
+
 @pytest.mark.parametrize("silent_only", [False, True])
 def test_fcpxml_workbench_handoff_does_not_invent_source_audio(tmp_path, engine, silent_only):
     runs, track = seed(tmp_path)
@@ -240,12 +276,13 @@ def test_fcpxml_workbench_handoff_does_not_invent_source_audio(tmp_path, engine,
         before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected]
         browser = runtime.chromium.launch(headless=True)
         try:
-            direct, interchange, bundle = read_ui(
+            direct, interchange, premiere, bundle = read_ui(
                 browser.new_page(accept_downloads=True), base, revision
             )
             with ZipFile(bundle) as archive:
                 assert_bundle(archive, direct, silent_only=silent_only)
                 assert_otio(archive, interchange, silent_only=silent_only)
+                assert_premiere(archive, premiere, silent_only=silent_only)
         finally:
             browser.close()
         assert [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected] == before

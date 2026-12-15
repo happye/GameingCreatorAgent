@@ -650,3 +650,51 @@ def test_otio_reader_keeps_next_source_at_the_cut_after_a_silent_gap(fps) -> Non
         assert sound[index].range_in_parent().start_time == otio.opentime.RationalTime(offset, fps)
         assert sound[index].duration() == otio.opentime.RationalTime(duration, fps)
     assert sound[2].source_range.start_time == otio.opentime.RationalTime(9 * fps, fps)
+
+
+def test_premiere_skips_silent_file_audio_and_keeps_offsets_and_dry_tracks() -> None:
+    silent = {**segment(5_000_000, 53, source="C:/footage/silent.mp4"), "sourceSha256": "b" * 64}
+    edit = {**EDL, "segments": [segment(0, 57), silent, segment(9_000_000, 27)]}
+    options = dict(
+        include_audio_track=True,
+        captions=CAPTIONS,
+        narration=ExportNarration("voice.wav", 5, 48_000, 1, 2, 48_000),
+        music=ExportMusic("music.wav", "Tune", Fraction(2), 48_000, 2),
+        gains=ExportGains(-4, -6, -12),
+    )
+    legacy = ElementTree.fromstring(to_xmeml(edit, "轨道", **options))
+    root = ElementTree.fromstring(
+        to_xmeml(edit, "轨道", known_silent_sources=frozenset({_silence(silent)}), **options)
+    )
+    assert root.findtext("./sequence/duration") == "137"
+    video = root.findall("./sequence/media/video/track/clipitem")
+    assert [item.find("file").get("id") for item in video] == ["file-1", "file-2", "file-1"]
+    assert video[0].find("file/media/audio") is not None
+    assert (
+        video[1].find("file/media/audio") is None and video[1].find("file/media/video") is not None
+    )
+    audio = root.findall("./sequence/media/audio/track")
+    clips = audio[0].findall("clipitem")
+    assert [(c.get("id"), c.findtext("start"), c.findtext("end")) for c in clips] == [
+        ("audio-1", "0", "57"),
+        ("audio-3", "110", "137"),
+    ]
+    assert all(c.find("file").get("id") == "file-1" for c in clips)
+    old = legacy.findall("./sequence/media/audio/track")
+    assert list(map(ElementTree.tostring, old[1:])) == list(map(ElementTree.tostring, audio[1:]))
+    assert list(map(ElementTree.tostring, legacy.findall("./sequence/marker"))) == list(
+        map(ElementTree.tostring, root.findall("./sequence/marker"))
+    )
+    known = frozenset(_silence(row) for row in edit["segments"])
+    all_silent = ElementTree.fromstring(
+        to_xmeml(edit, "静音", known_silent_sources=known, include_audio_track=True)
+    )
+    assert all_silent.find(".//audio") is None
+    assert len(all_silent.findall("./sequence/media/video/track/clipitem")) == 3
+    unknown = frozenset({_silence({**silent, "sourceSha256": "f" * 64})})
+    assert to_xmeml(edit, "旧版", known_silent_sources=unknown, **options) == to_xmeml(
+        edit, "旧版", **options
+    )
+    assert to_xmeml(
+        EDL, "转场", known_silent_sources=frozenset({_silence(EDL["segments"][0])}), **options
+    ) == to_xmeml(EDL, "转场", **options)
