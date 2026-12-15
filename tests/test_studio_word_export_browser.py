@@ -26,14 +26,14 @@ SEGMENT = "original segment"
 WORDS = ["first", "second"]
 
 
-async def add_speech(root, run):
+async def add_speech(root, run, *, start=123_000):
     project = root / PROJECT
     store = await SqliteTimelineStore.open(project)
     try:
         bundle = await store.load_media_bundle(run)
         asset = bundle.asset
         speech = TranscriptSegment(
-            asset.media_id, SourceRange(123_000, 1_876_000, asset.duration_us), SEGMENT
+            asset.media_id, SourceRange(start, 1_876_000, asset.duration_us), SEGMENT
         )
         await store.begin_stage(run, "asr", HASH)
         await store.persist_timeline(run, "asr", (), (speech,), HASH)

@@ -173,9 +173,11 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
         return {"clipId": clip_ids[index]}
 
     scale = 100 if mode == "burn" else 1000
+    # ASS changes lanes at overlap edges. SRT has no layout: each entry
+    # must stay intact for the clickable timeline, including narration.
     events = (
         subtitle_layout(saved, scale)
-        if mode == "burn" or any(cue.clip_index is None for cue in saved)
+        if mode == "burn"
         else ((cue.start, cue.end, cue, 0) for cue in saved)
     )
     result = [

@@ -1040,6 +1040,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
                 "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
                 "2026-12-15: 本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。docs/exec-plans/studio-feature-connection.md#local-asr-language",
                 "2026-12-15: 真实《42 中队》本机中文识别 18 词与 26 段整句回退；工作台复用校对码导出混排和纯回退两段。保留原 SRT，未验证识别准确率。docs/exec-plans/studio-feature-connection.md#mixed-asr",
