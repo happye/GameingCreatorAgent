@@ -211,7 +211,7 @@ def test_commentary_evidence_is_required_even_after_a_completed_render(movies):
 
 
 @pytest.mark.browser
-def test_fresh_guide_copy_uses_only_witnesses_inside_the_rendered_clips(movies):
+def test_fresh_guide_drafts_use_only_witnesses_inside_the_rendered_clips(movies):
     pw = pytest.importorskip("playwright.sync_api")
     base, jobs, make = movies
     original, query = make("guide", TOPICS[:3])
@@ -273,8 +273,16 @@ def test_fresh_guide_copy_uses_only_witnesses_inside_the_rendered_clips(movies):
             height=180,
         )["jobId"], revision
 
-    retained, parent = cut_and_render(query["parentJobId"], 0, 1_500_000)
-    lost, _ = cut_and_render(parent, 500_000, 1_500_000)
+    retained, retained_edit = cut_and_render(query["parentJobId"], 0, 1_800_000)
+    lost, lost_edit = cut_and_render(retained_edit, 500_000, 1_800_000)
+    for edit in (retained_edit, lost_edit):
+        for path in (jobs.directory(edit) / "result").iterdir():
+            if path.is_file():
+                preserved[path] = hash_file(path)
+    retained_script = mixed.http_json(
+        base, f"/api/creation/jobs/{retained_edit}/narration-script?planId={plan_id}"
+    )
+    assert "旋转" in retained_script["text"]
     jobs.set_name(retained, "本机测试：保留依据")
     jobs.set_name(lost, "本机测试：裁掉依据")
     with pw.sync_playwright() as runtime:
@@ -307,7 +315,37 @@ def test_fresh_guide_copy_uses_only_witnesses_inside_the_rendered_clips(movies):
                 assert ("旋转" in copy["tags"]) is motion_retained
                 assert ("旋转" in copy["description"]) is motion_retained
                 assert copy["description"].partition("本期内容：\n")[2].splitlines() == chapters
+
+            rejected = []
+
+            def local_template_only(route):
+                request = route.request
+                if not request.url.startswith(base + "/") or request.method not in ("GET", "HEAD"):
+                    rejected.append((request.method, request.url))
+                    return route.abort()
+                if request.url == base + "/api/creation/reasoning/config":
+                    return route.fulfill(json={"available": False})
+                return route.continue_()
+
+            narration = browser.new_page(viewport={"width": 1400, "height": 980})
+            narration.route("**/*", local_template_only)
+            narration.goto(base + "/studio?" + urlencode({"project": PROJECT, "job": lost_edit}))
+            narration.get_by_role("tab", name="剪辑", exact=True).click()
+            narration.get_by_role("tab", name="声音", exact=True).click()
+            endpoint = f"**/api/creation/jobs/{lost_edit}/narration-script?planId={plan_id}"
+            with narration.expect_response(endpoint) as reply:
+                narration.get_by_role("button", name="AI 编写", exact=True).click()
+            script = reply.value.json()
+            pw.expect(narration.get_by_label("旁白稿", exact=True)).to_have_value(
+                "第1步，开门。第2步，拾取道具。"
+            )
+            editor = mixed.http_json(base, f"/api/creation/jobs/{lost_edit}/edit?planId={plan_id}")
+            assert [(line["clipId"], line["outputStartFrame"]) for line in script["lines"]] == [
+                (editor["clips"][0]["clipId"], 0),
+                (editor["clips"][2]["clipId"], 99),
+            ]
+            assert not rejected
         finally:
             browser.close()
     assert jobs.publication(old_publication)["title"] == manual_title
-    assert {path: hash_file(path) for path in protected} == preserved
+    assert {path: hash_file(path) for path in preserved} == preserved

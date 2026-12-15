@@ -3,6 +3,7 @@
 import asyncio
 import json
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from gamingcreator.application.showcase_topics import (
     supported_phrase,
     supported_step,
 )
+from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.publication import user_input_message as user_input_message  # noqa: F401
 from gamingcreator.domain.publication import validate_metadata
 from gamingcreator.domain.time import SourceInstant, SourceRange
@@ -97,15 +99,12 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
     guide = edl.get("selectedPlan") == "guide-evidence"
     segments = edl.get("segments") or []
     if guide:
-        shots = asyncio.run(
-            content_shots(jobs.project(state["projectId"]), edl, require_image=True)
+        timelines = (
+            []
+            if edl.get("sourceMode") == "manual"
+            else asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
         )
-        supported = {shot["startFrame"] for shot in shots}
-        # Rechecks a fresh template after trimming; don't rewrite the edit or a saved publication.
-        segments = [
-            row if row["outputStartFrame"] in supported else {**row, "guideStep": ""}
-            for row in segments
-        ]
+        segments = guide_evidenced_segments(segments, timelines)
     copy = draft_copy(
         brief,
         segments,
@@ -198,21 +197,41 @@ def recommend_shots(jobs: Any, request: Any) -> dict[str, Any]:
     }
 
 
-async def content_shots(
-    project: Path, edl: dict[str, Any], *, require_image: bool = False
-) -> list[dict[str, Any]]:
+async def content_shots(project: Path, edl: dict[str, Any]) -> list[dict[str, Any]]:
     """Project only descriptions whose evidence still lies inside the rendered shot."""
     if edl.get("sourceMode") == "manual":
         return []
     rows = edl["segments"]
+    return _content_shots(rows, await _source_timelines(project, rows))
+
+
+async def _source_timelines(project: Path, rows: Sequence[dict[str, Any]]) -> list[StoredTimeline]:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
-        timelines = [
+        return [
             await store.load_completed_timeline(run)
             for run in dict.fromkeys(row["runId"] for row in rows)
         ]
     finally:
         await store.close()
+
+
+def guide_evidenced_segments(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> list[dict[str, Any]]:
+    """Suppress stale step labels on input to a fresh template, not on the edit."""
+    supported = {shot["startFrame"] for shot in _content_shots(rows, timelines, require_image=True)}
+    return [
+        row if row["outputStartFrame"] in supported else {**row, "guideStep": ""} for row in rows
+    ]
+
+
+def _content_shots(
+    rows: Sequence[dict[str, Any]],
+    timelines: Sequence[StoredTimeline],
+    *,
+    require_image: bool = False,
+) -> list[dict[str, Any]]:
     evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
     shots = []
