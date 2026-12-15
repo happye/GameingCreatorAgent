@@ -8,6 +8,7 @@ import * as client from "./api.js";
 import {clipFrames, positionRole} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
 import {usePrefill} from "./hub.js";
+import {openMatch, checkMatchSlot, readMatch, updateMatch} from "./crosscut_drafts.js";
 import {clipCorrection} from "./dialogue.js";
 import {projectCompanions} from "./timeline_companions.js";
 
@@ -580,6 +581,20 @@ export function savedMatchCommand(text) {
     return ordinal === null ? null : {ordinal, term:match[2], keepVoice:true};
 }
 
+function usePendingMatch(editing, trial, manual) {
+    const {project, base, editor} = editing;
+    const scope = !manual && trial?.active && base && editor && editing.clips.length >= 3
+        ? JSON.stringify([project, trial.workId, base.jobId, base.planId, editor.expectedParentReceiptSha256]) : null;
+    const [slot, setSlot] = useState(null);
+    useLayoutEffect(() => {
+        let live = true;
+        setSlot(null);
+        if (scope) openMatch(scope).then(data => { if (live) setSlot(data); });
+        return () => { live = false; };
+    }, [scope]);
+    return [slot?.scope === scope ? slot : null, setSlot];
+}
+
 // One-line edits in the assistant dock: preview the change on the timeline, then apply or discard.
 function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follow, manual}) {
     const [text, setText] = useState("");
@@ -593,12 +608,13 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             trial.runs.map(r => [r.id, r.sourceSha256, r.completedEligible])] : null;
     const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
     const pendingTrial = draft.result?.data.trial;
+    const [slot, setSlot] = usePendingMatch(editing, trial, manual);
     useLayoutEffect(() => {
         setConfirmed(false);
         setChecking(false);
         return () => { checkingRef.current?.abort(); checkingRef.current = null; };
     }, [draft.result, JSON.stringify(trialScope), editing.editEpoch, blocked]);
-    const checkMiddle = async (applyNow = false, command = pendingTrial?.command) => {
+    const checkMiddle = async (applyNow = false, command = pendingTrial?.command, restore = false) => {
         if (!ready || checkingRef.current || !trialScope || (applyNow && (!confirmed || !pendingTrial))) return;
         const scope = draft.active.current;
         const controller = new AbortController();
@@ -606,17 +622,31 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         setChecking(true);
         try {
             const {trialReplacement, trialTrim, trialMatch} = await import("./crosscut_bridge.js");
-            const expected = applyNow ? pendingTrial : null;
+            let expected = applyNow ? pendingTrial : null;
+            if (restore) ({command, expected} = await readMatch(slot, savedMatchCommand));
+            else if (command?.term && !manual) {
+                checkMatchSlot(slot);
+                if (!applyNow && slot.raw !== null) throw Error("请先重新核对或放弃上次换镜记录。");
+            }
             const propose = command?.term ? trialMatch : trialTrim;
             const data = command
                 ? await propose(editing, trial, locks, revisionFields, controller.signal, command, expected)
                 : await trialReplacement(editing, trial, locks, revisionFields, controller.signal, expected);
-            if (controller.signal.aborted || draft.active.current !== scope) return;
-            if (applyNow) {
-                editing.ops.applyProposal(data.proposal, draft.result.epoch);
-                setText("");
-                draft.clear(`仅已修改本机第 ${data.trial.index + 1} 镜草稿，可撤销。请回看后另存版本。`);
-            } else draft.preview(data, data.detail);
+            const active = () => !controller.signal.aborted && draft.active.current === scope;
+            if (!active()) return;
+            const finish = next => {
+                if (next) setSlot(next);
+                if (applyNow) {
+                    editing.ops.applyProposal(data.proposal, draft.result.epoch);
+                    setText("");
+                    draft.clear(`仅已修改本机第 ${data.trial.index + 1} 镜草稿，可撤销。请回看后另存版本。`);
+                } else {
+                    const note = next ? next.warning || "已在本机暂存画面词和校验摘要。取消或应用后清除。" : "";
+                    draft.preview(data, data.detail + note);
+                }
+            };
+            if (command?.term) await updateMatch(slot, applyNow ? null : restore ? undefined : data.trial, active, finish);
+            else finish();
         } catch (error) {
             if (!controller.signal.aborted && draft.active.current === scope) draft.clear("没有改动：" + error.message);
         } finally {
@@ -658,7 +688,19 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         draft.clear("已应用，可以预览检查，满意后导出或保存版本。");
         setText("");
     };
-    const cancel = () => draft.clear("已取消，时间轴没有变化。");
+    const discardMatch = async () => {
+        const scope = draft.active.current, active = () => draft.active.current === scope;
+        if (checkingRef.current) return;
+        try {
+            await updateMatch(slot, null, active, next => {
+                setSlot(next);
+                draft.clear("已取消本页换镜，时间轴没有变化。");
+            });
+        } catch (error) {
+            if (active()) draft.clear("没有改动：" + error.message);
+        }
+    };
+    const cancel = () => pendingTrial?.command?.term ? discardMatch() : draft.clear("已取消，时间轴没有变化。");
     return html`<form class="dock assistant" onSubmit=${preview}>
         <strong>创作助手</strong>
         <input class="input" value=${text} disabled=${!ready || checking || !!pendingTrial} onInput=${(e) => setText(e.currentTarget.value)}
@@ -666,10 +708,16 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             placeholder=${ready ? "一句话修改，例如：删掉第3个镜头、第2个镜头慢放、前5秒太慢" : "选中方案后可以用一句话修改镜头"} aria-label="一句话修改镜头" />
         ${pendingTrial && html`<label class="check"><input type="checkbox" disabled=${checking} checked=${confirmed}
             onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command?.trim ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
-        ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" onClick=${cancel}>取消</button>`
+        ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" disabled=${checking && !!pendingTrial?.command?.term} onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
                     onClick=${() => checkMiddle()}>${editing.clips.length === 3 ? "用试剪预览第 2 镜" : "用试剪查找替换镜头"}</button>`}`}
+        ${!draft.result && slot && slot.raw !== null && html`
+            <span>本版有待核对换镜，尚未应用。${text.trim() ? "清空输入后可重新核对，也可先放弃记录。" :
+                trial.disabled ? "请先回到已保存的原版本。" : ""}</span>
+            <button type="button" class="btn ghost" disabled=${!ready || checking || !!text.trim() || trial.disabled}
+                onClick=${() => checkMiddle(false, null, true)}>重新核对换镜预览</button>
+            <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
         <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>

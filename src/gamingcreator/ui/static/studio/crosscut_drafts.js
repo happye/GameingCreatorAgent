@@ -1,3 +1,5 @@
+import {payloadHash} from "./clip_drafts.js";
+
 // Save only local picks and depleted attempts. No facts, media URLs, consent or running jobs.
 export const maxFrameChecks = 3;
 const prefix = "studio-crosscut-v1:";
@@ -97,4 +99,81 @@ export function restorePick(matches, pick, ordered) {
         if (ordered) break;
     }
     throw Error("原候选的事件、区间或采样帧已变化，已停止，不会自动换镜。");
+}
+
+// One pending visual swap per saved work/version. Store a short user keyword
+// and hashes, never the command, transcript, observed facts, URLs or consent.
+const matchPrefix = "studio-saved-match-v1:";
+const changed = "其他页面已更新待核对换镜。未覆盖，请刷新后重新核对。";
+const temporary = "本页可预览和应用，但无法保存待核对换镜，刷新后不能接续。";
+const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+export async function openMatch(scope) {
+    try {
+        if (navigator.locks?.request && crypto.randomUUID) {
+            const key = matchPrefix + await payloadHash(scope);
+            return {scope, key, raw:localStorage.getItem(key)};
+        }
+    } catch { /* A restricted origin may have neither Web Crypto nor storage. */ }
+    return {scope, raw:null, warning:temporary};
+}
+
+export function checkMatchSlot(slot) {
+    if (!slot) throw Error("正在读取本版待核对换镜，请稍后重试。");
+    if (!slot.key) return;
+    let raw;
+    try { raw = localStorage.getItem(slot.key); }
+    catch { throw Error("无法核对本机换镜记录，请恢复存储权限后刷新。"); }
+    if (slot.raw !== raw) throw Error(changed);
+}
+
+export async function readMatch(slot, parse) {
+    checkMatchSlot(slot);
+    try {
+        if (!slot.raw || slot.raw.length > 4096) throw Error();
+        const record = JSON.parse(slot.raw), {payload, sha256} = record;
+        if (JSON.stringify(record) !== slot.raw || sha256 !== await payloadHash(payload)
+            || payload.key !== slot.key || !hash(payload.signature) || !Array.isArray(payload.attempts)
+            || ![1,2].includes(payload.attempts.length) || !payload.attempts.every(hash)) throw Error();
+        const {ordinal, term, signature, attempts} = payload;
+        const command = parse(`保留开头旁白，把第${ordinal}镜换成${term}（等长）`);
+        if (!command || command.ordinal !== ordinal || command.term !== term) throw Error();
+        return {command, expected:{signature, attempts}};
+    } catch {
+        throw Error("待核对换镜记录不完整或已损坏。可放弃记录后重新预览。");
+    }
+}
+
+async function encodeMatch(slot, trial) {
+    const {ordinal, term} = trial.command;
+    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, term,
+        attempts:await Promise.all(trial.attempts.map(pick => payloadHash(pick))),
+        signature:await payloadHash(trial)};
+    return JSON.stringify({payload, sha256:await payloadHash(payload)});
+}
+
+// Create, recheck (undefined) or clear (null). Keep comparison, update and
+// the final synchronous UI step in one origin lock, after all awaited reads.
+export async function updateMatch(slot, trial, active, commit) {
+    if (!active()) return;
+    checkMatchSlot(slot);
+    if (!slot.key) return commit(slot);
+    if (trial && slot.raw !== null) throw Error("本版已有待核对换镜，请先重新核对或放弃记录。");
+    const raw = trial ? await encodeMatch(slot, trial) : trial;
+    return navigator.locks.request(slot.key, () => {
+        if (!active()) return;
+        checkMatchSlot(slot);
+        let next = slot;
+        if (raw !== undefined && !(raw === null && slot.raw === null)) {
+            try {
+                if (raw === null) localStorage.removeItem(slot.key);
+                else localStorage.setItem(slot.key, raw);
+                next = {scope:slot.scope, key:slot.key, raw};
+            } catch {
+                if (!trial) throw Error("无法清除待核对换镜，未应用。请恢复存储权限后重试。");
+                next = {...slot, raw:null, warning:temporary};
+            }
+        }
+        commit(next);
+    });
 }

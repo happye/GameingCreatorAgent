@@ -1278,3 +1278,99 @@ def test_saved_match_only_retries_once_on_preview_decode_failure(crosscut, cross
     page.route("**/api/evidence?*000002", lambda route: route.fulfill(status=409))
     assert "采样帧不可用" in page.evaluate("checkMatch()")
     assert len(calls) == 2 and not state["posts"]
+
+
+def test_visual_match_checkpoint_survives_reload_without_text_or_auto_consent(
+    crosscut, crosscut_media
+):
+    page, _, state = crosscut
+    calls, _, _ = _match_fixture(page, crosscut_media)
+    state["broken"] = [2]
+    snapshot = page.evaluate("""async () => {
+        const {openMatch,updateMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const data = await checkMatch();
+        const slot = await openMatch("private project and work");
+        let raw;
+        await updateMatch(slot, data.trial, () => true, saved=>raw=saved.raw);
+        return {raw, key:slot.key, selected:data.trial.candidate};
+    }""")
+    assert snapshot["selected"] == "6" * 64
+    assert len(calls) == 1
+    assert "采集" in snapshot["raw"]
+    for private in ("采集木材", "保留开头", "private", "evidence", "frameId", "confirmed", RUN_B):
+        assert private not in snapshot["raw"] and private not in snapshot["key"]
+    page.reload()
+    assert len(calls) == 1 and not state["posts"]
+    state["broken"] = []
+    # Even if the first sampled image is now usable, recovery keeps the second one.
+    calls, views, _ = _match_fixture(page, crosscut_media)
+    page.evaluate("""async () => {
+        const {openMatch,readMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const slot = await openMatch("private project and work");
+        window.resume = async () => checkMatch((await readMatch(slot,savedMatchCommand)).expected);
+    }""")
+    state["broken"] = [3]
+    assert "无法解码" in page.evaluate("resume()")
+    assert not calls and not state["posts"]
+    state["broken"] = []
+    assert page.evaluate("resume()")["trial"]["candidate"] == snapshot["selected"]
+    views[RUN_B]["timeline"][3]["displayFacts"] = ["角色采集其他材料"]
+    assert "重新预览" in page.evaluate("resume()")
+    assert len(calls) == 1
+    assert page.evaluate("key => localStorage.getItem(key)", snapshot["key"]) == snapshot["raw"]
+    assert not state["posts"]
+
+
+def test_visual_match_pending_slot_isolated_locked_and_discarded_by_identity(
+    crosscut, crosscut_media
+):
+    page, _, state = crosscut
+    _match_fixture(page, crosscut_media)
+    result = page.evaluate("""async () => {
+        const {openMatch,updateMatch,readMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const {trial} = await checkMatch();
+        const first = await openMatch("work-A"), other = await openMatch("work-A");
+        const scopeB = await openMatch("work-B"), active = () => true;
+        let writes = 0, slot;
+        const save = next => { writes++; slot=next; };
+        const race = await Promise.allSettled([first,other].map(s=>updateMatch(s,trial,active,save)));
+        const kept = slot;
+        const errors = [];
+        const denied = async cb => {try {await cb(); errors.push("accepted");} catch(e) {errors.push(e.message);}};
+        await updateMatch(slot, null, () => false, save);
+        const aborted = writes === 1 && localStorage.getItem(slot.key) === slot.raw;
+        localStorage.setItem(scopeB.key,slot.raw);
+        await denied(async()=>readMatch(await openMatch("work-B"),savedMatchCommand));
+        localStorage.setItem(scopeB.key,slot.raw.replace("采集","攻击"));
+        await denied(async()=>readMatch(await openMatch("work-B"),savedMatchCommand));
+        await updateMatch(slot,null,active,save);
+        await updateMatch(slot,trial,active,save);
+        await denied(()=>updateMatch(kept,null,active,save));
+        const survives = kept.raw !== slot.raw && localStorage.getItem(slot.key) === slot.raw;
+        await updateMatch(slot,null,active,save);
+        return [race.map(r=>r.status).sort(),aborted,errors,writes,survives,localStorage.getItem(slot.key)];
+    }""")
+    assert result[0:2] == [["fulfilled", "rejected"], True]
+    assert all("已损坏" in msg for msg in result[2][:2]) and "其他页面" in result[2][2]
+    assert result[3:] == [4, True, None] and not state["posts"]
+
+
+def test_visual_match_storage_unavailable_keeps_current_page_only(crosscut, crosscut_media):
+    page, _, state = crosscut
+    _match_fixture(page, crosscut_media)
+    message = page.evaluate("""async () => {
+        const {openMatch,updateMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {trial} = await checkMatch(), active=()=>true;
+        let slot = await openMatch("work-A"), result;
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {throw new DOMException("quota", "QuotaExceededError");};
+        try {
+            await updateMatch(slot,trial,active,next=>slot=next);
+            await updateMatch(slot,null,active,next=>result=next.warning);
+        } finally {Storage.prototype.setItem=set;}
+        await updateMatch(slot,trial,active,next=>slot=next);
+        return [result, !slot.warning && slot.raw !== null && localStorage.getItem(slot.key)===slot.raw];
+    }""")
+    assert "刷新后不能接续" in message[0] and message[1] and not state["posts"]

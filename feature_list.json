@@ -1607,6 +1607,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 按词换镜在同一浏览器同源保留待核对记录。重开只提示，明确复核、重新确认后才应用。不是跨设备或服务端持久运行。docs/exec-plans/studio-feature-connection.md#saved-match-resume",
                 "2026-12-15: 无需先建试剪草稿，非手选全分析 A/B/A 可按成片镜号、单个画面词等长换中镜并保留开头旁白。仅本机预览与手动确认，非开放式导演。docs/exec-plans/studio-feature-connection.md#saved-match",
                 "2026-12-15 · 已保存多组 A/B/A 可按成片绝对镜号缩短指定中镜，保持开头录音。未指定时仍拒绝猜选。docs/exec-plans/studio-feature-connection.md#numbered-trim",
                 "2026-12-15: 已保存唯一 A/B/A 可在原事件内缩短中镜并保留开头旁白，五镜实测缩短 1、2 秒各 420、390 帧，手选三镜无旁白也能确认、另存和重开。见 docs/exec-plans/studio-feature-connection.md#saved-trim",

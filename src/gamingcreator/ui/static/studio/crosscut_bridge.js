@@ -1,6 +1,7 @@
 // Read-only proposals for one verified A/B/A window of a saved edit.
 import * as client from "./api.js";
 import {candidates, FrameDecodeError, recheckTrial, verifyFrame} from "./crosscut.js";
+import {payloadHash} from "./clip_drafts.js";
 import {editTimeline} from "./preview.js";
 import {checkTrial, identity} from "./crosscut_drafts.js";
 
@@ -378,7 +379,8 @@ async function matchingShot(editing, run, view, manifest, old, term, signal, exp
             || used.some(clip => clip.startUs < shot.clip.endUs && shot.clip.startUs < clip.endUs)) continue;
         attempts.push(identity(shot));
         if (expected) {
-            if (!equal(attempts.at(-1), expected.attempts[attempts.length - 1])) break;
+            const pick = expected.signature ? await payloadHash(attempts.at(-1)) : attempts.at(-1);
+            if (!equal(pick, expected.attempts[attempts.length - 1])) break;
             if (attempts.length < expected.attempts.length) continue;
         }
         try {
@@ -404,7 +406,9 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     if (middleCandidate(clips, shots, manifest) !== candidate) throw Error("无法核对目标镜头与候选。");
     const trial = {command, index, proof, attempts, fact:shot.fact, manifest:hash, candidate:candidate.candidateId,
         parent:base.jobId, receipt:editor.expectedParentReceiptSha256, plan:base.planId, work:context.workId};
-    if (expected && !equal(trial, expected)) throw Error("版本、候选或采样帧已变化，请重新预览。");
+    if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial, expected))) {
+        throw Error("版本、候选或采样帧已变化，请重新预览。");
+    }
     const proposal = await projectSwap(editing, revisionFields, signal, shots, index, candidate, hash);
     const target = {...candidate, clipId:old.clipId, speed:old.speed, transitionIn:old.transitionIn,
         startUs:shot.clip.startUs, endUs:shot.clip.endUs};
