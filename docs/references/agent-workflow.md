@@ -1,60 +1,21 @@
-# 多工具开发与交接协议
+# 多工具开发与交接
 
-适用于 Codex、Claude Code、Grok Build 及以后接入的开发 Agent。本文只管交接、并行和费用边界；与根目录 `STATUS.md`、`AGENTS.md` 冲突时以它们为准。
+共享决策与测试授权以[根规则](../../AGENTS.md)为准。每次只打开与当前动作有关的资料。重新接手从 STATUS、HANDOFF 和当前差异出发。已有可用环境无需重新初始化。
 
-## 共享记录
+## 在哪里记录
 
-默认只读；只有出现里程碑、阻断或人工事项变化时，才写对应文件。
+| 发生的变化 | 写入位置 |
+| --- | --- |
+| 行为或缺陷已验证 | 提交说明写行为、命令、结果和未覆盖部分。有现成计划时链接其证据 |
+| 当前目标、里程碑或阻塞变化 | 会话结束或里程碑更新一次 STATUS。只写当前结论和下一步 |
+| 尚有工作需要接手 | 同一时点覆盖 HANDOFF（≤5 KB），留断点、入口、限制和未完成验证，引用 STATUS，不复写整份功能表。会话日期不早于 STATUS |
+| 实现、质量、发行或流程状态实质变化 | 集成者更新对应来源，按[看板指南](progress-dashboard.md)生成一次。改文案、测试或 Harness 不推高产品状态 |
+| 确实需要用户操作，或有已知遗留风险 | 分别更新[人工待办](../exec-plans/human-inputs.md)或[技术债](../exec-plans/tech-debt.md)已有条目，按需新增 |
 
-| 记录 | 用途 | 何时写 |
-| --- | --- | --- |
-| `STATUS.md` | 唯一当前状态与主指标 | 里程碑或会话结束时更新一次 |
-| `HANDOFF.md` | ≤5KB 覆盖式接手摘要 | 会话结束时覆盖，不堆历史 |
-| `docs/exec-plans/journeys.json` | 端到端流程（主指标） | 真实跑通或你亲自试过之后 |
-| `feature_list.json` | 功能 ID 与验收 | 集成负责人在有证据后更新；harness 工作不翻转 `passes` |
-| `docs/exec-plans/progress-board.md` | 51 项看板 | 仅计数变化时；数字取自 `python -B scripts/status.py` |
-| `docs/exec-plans/human-inputs.md` | 需要用户操作的事项 | 新触发或状态变化时 |
-| `docs/exec-plans/tech-debt.md` | 技术债 | 新债或状态变化时 |
-| `docs/exec-plans/sprint-*.md` | 里程碑或跨会话任务的计划与证据 | 只用于里程碑、阻断或跨会话工作 |
-| `docs/exec-plans/assignments.md` | 并行任务归属 | 仅在多个写者并行时 |
-| `progress.md`、`docs/archive/` | 历史 | 只读，不追加 |
+报告主指标按根规则。任务答复直接给结果、证据和局限。无需为每次试验、提交号或推送另建记录。推送失败说明本地提交和未同步范围。
 
-不要：每次改动都同步多份文档；为记录提交号或推送结果单独开文档提交；用文档数量代替功能进展。
+## 分工与阻塞
 
-## 开始一个会话
-
-1. 确认仓库或分配的 worktree，看 `git status` 和最近几条提交。
-2. 读 `STATUS.md`，再读 `HANDOFF.md`；需要时再按 ID 查 `feature_list.json` 或点名的 sprint。不默认打开 progress、assignments 或归档。
-3. 需要环境时跑 `./scripts/init.ps1 -CheckOnly`。
-4. 直接做已授权的本地任务；不自动重启历史上暂停、未授权、付费或待标注的工作。
-
-## 测试分层
-
-1. 迭代：`./scripts/test-affected.ps1`，只跑受影响的测试；默认排除 browser 和 local_data 标记，改了 UI 会自动带上 browser。
-2. 里程碑结束或合入前：`./scripts/verify.ps1`，跑全量。
-3. 分发前：`./scripts/verify.ps1 -Release`，额外做两次可复现 wheel 构建。
-
-已知失败用 `@pytest.mark.xfail(strict=False, reason="TDxxx")` 隔离，并登记技术债；不要靠人工每次比对“是不是还是那几个旧失败”。
-
-## 向用户汇报
-
-- 仅当 `STATUS.md` 主指标相对上次汇报有变化时才汇报：中文不超过 150 字，附一个可以打开的产物路径。
-- 需要用户标注、授权或手工操作时，立即用通俗语言提醒，并记入 `human-inputs.md`；同一待办不反复催。
-
-## 停止与落盘
-
-- 会话或里程碑结束时更新 `STATUS.md`；需要接手时覆盖 `HANDOFF.md`。
-- 记录写在提交信息里：改了什么行为、用什么验证。未验收的功能保持 `passes: false`。
-- 推送失败时如实说明本地提交未同步。
-
-## 并行开发
-
-- 只有同时写入时才建 worktree，放在 `.worktrees/` 下，同时活跃的写者不超过 3 个。串行工作复用当前树。
-- 集成后执行 `git worktree remove`。删除前先移除 `.tools` junction，不要把整棵树当备份。
-- 只读借用主树 Python 时，加载主树的 `env.ps1`，不要执行 `uv sync`；要写入时用该 worktree 自己的 `env.ps1`。
-
-## 费用与边界
-
-- 每月 ¥50 预授权，只用于你指定的素材；超出部分每次单独询问。
-- 硬发送门禁保留；证据和账本不可修改；不自动重付，不自动重标。
-- 冻结项、解冻条件和各项状态，以 `STATUS.md` 为准。
+- [按任务分工](development-agent-pipeline.md)。当前分支同一时点一个写者，委派消息写文件归属，保留其他改动。跨工具也须串行交接。只读任务不改文件、不执行外部操作、不启动会写缓存的测试。历史 assignments、progress 与归档不追加。
+- [测试指南](testing-guide.md)说明选集、互斥与失败复跑。故障先定位到代码、夹具或环境，已有通过证据仅在相关行为改变时失效。
+- 用户尚未授权某次发送时，可继续本地预览、报价、假服务验证和其他独立工作。清楚注明验证所用输入。授权范围按根规则和 STATUS 核对，不重复消费旧许可。[人工账单确认](detail-billing-confirmation-guide.md)仅用于已有失败尝试，不能用来授权新发送。

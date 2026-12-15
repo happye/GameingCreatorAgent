@@ -1,78 +1,37 @@
-# Repository Guidelines
+# Gaming Creator Agent
 
-## User-owned roles and Git branches
-
-- Only Git-tracked project roles may be used. Both project `.codex/agents/` and `C:/Users/Crux/.codex/agents` are read-only. Report extra files. Never create, edit, copy, replace, rename or delete any role file. Exclude `muyun-`.
-- Stay on the checked-out branch. No new branches, switches or worktree bypasses. Cleanup requires the user's exact refs to retain and remove. Preserve changes and unmerged commits.
-
-## Project and state
-
-Gaming Creator Agent turns local game footage and a brief into content. Scope: `游戏内容创作与商业化产品总方案 V3.0.txt`, `docs/product-specs/phase-0.md`, `feature_list.json`; route: `docs/exec-plans/studio-roadmap-v3.1.md` and ADR-003 (all listed items may be built; implementation, quality and release statuses stay separate; never mark stubs as delivered).
-
-Read root `STATUS.md`, then `HANDOFF.md` (≤5KB overwrite snapshot). Update STATUS once at milestone or session end. `progress.md`, `assignments.md` and `docs/archive/` are history: do not append or read by default.
+本地录像与创作需求 → 检索 → 剪辑 → 成片与发布包。先读 [STATUS.md](STATUS.md)，再读 [HANDOFF.md](HANDOFF.md)，用 `git status` 辨别已有改动。按本次需求定位代码，按需查下列资料。
 
 ## Delivery discipline
 
-- Delivery first: prioritize the agreed user outcome, not engineering activity or test counts.
-- Agree scope, acceptance and evidence first. Justify scope growth and defer nonblocking work.
-- Reuse code, checks and records. Repeat analysis or review only when evidence changes.
-- Run cheap affected checks first and broaden only for demonstrated risk. Observe the gates below.
-- Close verification, integration and delivery records before switching the main task. Parallel work stays independent. Blockers affect dependent work only. No arbitrary quotas.
-
-## Map
-
-- `src/gamingcreator/{cli,application,domain,infrastructure,ui}/`, `tests/test_*.py`
-- `docs/design-docs/`, `docs/product-specs/`, `docs/exec-plans/` (live plans), `docs/references/` (guides), `docs/archive/` (history)
-- Tool-specific notes live in `CLAUDE.md`, `CODEX.md` and `.grok/rules/project.md`.
-- Roles: one set per tool — `.claude/agents/*.md` (Claude), `.codex/agents/task_*.toml` + `harness_*.toml` (Codex). Never generate one tool's roles from another's; project rules live here, not copied into role files.
-
-## Environment
-
-Windows PowerShell. Runtimes `.tools/`, packages `.venv/`, caches `.cache/`; never install globally (`docs/references/isolated-environment.md`). Load `. ./scripts/env.ps1` before Python. Paid vision only through an explicitly authorized path (e.g. `run-demo.ps1 -Video`).
-
-Write files with the editor tool, a single-quoted here-string, or Python; never PowerShell double-quoted strings (backtick escapes become control characters). Throwaway scripts go in `.cache/scratch/`.
-
-## Code
-
-Follow `docs/design-docs/architecture.md`, `phase-0-engineering-spec.md`, ADRs. Ruff + mypy; snake_case / PascalCase; domain has no I/O. Preserve video bytes, source clocks, provider/prompt/embedding identities and unknown costs; ordering and evidence rules: `docs/references/golden-principles.md`.
-
-Design budget:
-- Locally produced JSON: check schema version plus one whole-file hash. Field-level defenses only at paid-call, ledger and evidence boundaries.
-- Keep new functions ≤80 lines. Five or more hardening commits to one file in a day means stop and record tech debt.
-- A pilot ends with a one-page ADR naming the winner; delete losing paths in the same change (already-paid results stay readable).
-- Reuse `infrastructure/local_files.py` helpers before writing another strict reader.
+- 用用户能观察到的结果确定范围和验收。目标和权限清楚就直接做，普通实现细节选可逆方案。只有缺少会改变结果的决定、授权或不可替代的输入时才问。继续其余已授权工作。
+- 先接通一条可用路径，复用现有实现。新增校验、重试、兼容层或抽象应能对应具体需求、可达的失败场景或受保护边界。内部已验证的同一份数据沿用结果。来源、版本、内容或信任边界改变时重新核对。
+- 达到本次目标且已有相称证据就交付。只有出现新失败、相关改动或证据缺口才扩大检查。审查意见先核实影响，顺手优化和假设性的坏输入不延长本轮。实际遗留风险按需记技术债。
+- [ADR-003](docs/design-docs/adr-003-full-product-delivery.md) 允许全部规划项开发。人评、外部联调和发行条件只限制相应结论与操作。实现、质量、发行分开记录，桩、模拟和工具就绪不能冒充交付。Harness 工作不改产品状态或 `passes`。
 
 ## Testing
 
-1. Default to affected tests (`./scripts/test-affected.ps1`) or explicit failing node IDs/files. With `--lf`, use the original failure cache and `--last-failed-no-failures=none`; an empty/missing cache must never silently run everything.
-2. User priority (2026-11-17): deliver and connect all planned capabilities through real footage workflows; do not proactively run full `./scripts/verify.ps1`. Use minimal affected checks only to resolve actual delivery blockers. A full run requires an explicit user request; do not rename a failure fix as a new batch.
-3. If full verification fails, preserve its failing node IDs and passing evidence; repair and rerun only failures plus genuinely affected behavior. Passing targeted checks close that repair; they do not automatically trigger another full run. Test-only sampler/fixture fixes do not invalidate unrelated passing business checks.
-4. A second full run in the same batch requires an explicit user instruction (`verify.ps1` enforces this via `.cache/verify-last.json`: after a failed/interrupted run it refuses until a new `feat:` commit or `-AllowRerun`). Otherwise defer it to the next substantive batch and continue authorized development; do not manufacture an approval request or use “closure / must be all green” to force a rerun.
-5. Run `./scripts/verify.ps1 -Release` before distribution. Report full, targeted and interrupted results separately; never label a failed/stopped full run green because targeted repairs pass.
-6. Token economy: run long checks via `./scripts/quiet.ps1 <test-affected|verify|pytest> [args]` (full log to `.cache/test-logs/`, console gets counts + failing IDs + a rerun file). Read only the failing parts of the log; never poll or re-read whole logs; never start a second pytest while one runs (shared basetemp is wiped; `quiet.ps1` refuses via `.cache/test-run.lock`).
+1. 选能判断结果的最小检查。文档查链接和受影响的约束。修复复现原问题，功能沿真实入口看结果。优先指定 pytest 节点或文件。小功能可合批，以 `./scripts/test-affected.ps1 -Base <起点> -ListOnly` 看选集，有必要再跑，已覆盖的行为不重跑。
+2. 长检查用 `./scripts/quiet.ps1 pytest <节点>` 或 `./scripts/quiet.ps1 test-affected`。一棵树只跑一个 pytest。只看摘要和相关失败，保留通过证据。用 `./scripts/quiet.ps1 retry <失败清单>` 复测失败项，另测确实受影响处。空选集不算验证。用 `--lf` 须指定原失败缓存并带 `--last-failed-no-failures=none`，细节见[测试指南](docs/references/testing-guide.md)。
+3. 仅用户明确要求才跑全量 `./scripts/verify.ps1` 或 `-Release`。分发前必须通过 Release。里程碑、合入、修复、恢复会话均不触发全量。同批再跑须另有明确指令，才可用 `-AllowRerun`。保留脚本门禁，不用新提交绕过。
+4. 定向复验通过即可结束对应修复。分别报告定向、全量失败或中断，沿用原记录。既有失败隔离和验收口径见测试指南。
 
-Known failures: `xfail(strict=False, reason="TDxxx")` plus a tech-debt row. Top-10 Useful Rate: ten fixed slots, missing/duplicate count zero, ≥70% after human judgment. Mark `passes: true` only with evidence; tooling readiness is not acceptance.
+## 受保护的操作
 
-## Commits
+- 仅用户指定素材可用视觉分析月预授权 ¥50，保留硬发送确认，见[接续示例](docs/references/long-analysis-reliability-guide.md)。创作文字 DeepSeek 同时在每月 ¥30、单视频 ¥1 内已授权自动调用，按 `application/ai_budget.py` 执行。任一超额逐次询问。语音仅本机。
+- P038、P046–P051 已解冻。真实平台发布、支付、其他未获授权的付费调用各需明确许可。账本和证据不可改，不自动重付、重标。保留原片字节、源时钟、模型提供方、提示词与向量身份，未知费用保持未知。
+- 密钥、录像、生成媒体、数据库不提交。遵守[缓存与媒体预算](docs/references/cache-maintenance-guide.md)，FFmpeg 命中 `-fs` 按失败处理。禁止回收模型、创作、原片、证据、账单、标签和活跃工作。
+- 留在当前分支，不新建、切换或借工作树绕过。清理须用户点名保留和删除的引用。保留他人改动和未合并提交，不强推 main。
 
-One commit per capability or fix, with behavior and verification. Push at milestone/session end or before long tasks. Never force-push `main`. Sync Dashboard with features and STATUS/HANDOFF per batch. Avoid docs commits for SHA or push bookkeeping. Batch 2–4 small features, then run `test-affected -Base <batch start>`. Parallel writers: ≤3, one per tree. Never commit secrets, footage, generated media or databases.
+## 工程与分工
 
-## Cache
+- Windows PowerShell，Python 前 `. ./scripts/env.ps1`，用 `python -B`。仅项目 `.tools/`、`.venv/`、`.cache/`，不全局安装，不移除工具链检查。临时脚本放 `.cache/scratch/`。写文件用编辑工具、单引号 here-string 或 Python。
+- `src/gamingcreator/` 与 `tests/test_*.py`。遵循[架构](docs/design-docs/architecture.md)、[编码约定](docs/references/coding-standards.md)和[证据规则](docs/references/golden-principles.md)。领域层无 I/O。项目自产 JSON 默认版本和整文件哈希，优先复用 `infrastructure/local_files.py`。
+- Codex 主动分派能节省上下文的独立工作或必要核验。简单或串行步骤直接做。仅内置 default/worker、`fork_turns="none"`、显式 `gpt-6.3-astra` 和档位，按[分工指南](docs/references/codex-agent-routing-guide.md)核实实际 turn_context 后再分派。不可用或不符即停派并报告，不换模型。
+- 项目及个人 `.codex/agents/` 只读，报告额外文件。禁止加载、自建、复制、改动、恢复或移除角色，排除 `muyun-`。工具各用自己的入口。并行只读，当前树单写者。
 
-`.cache/` is rebuildable. Media intermediates need byte/dir/free-space budgets; FFmpeg `-fs` hit = failed render. Never reclaim models, user creations, original analysis/evidence, billing, labels or active work (`cache-maintenance-guide.md`).
+## 记录与交付
 
-## Delivery and reporting
-
-- Primary metric: journeys in `docs/exec-plans/journeys.json`; counts from `python -B scripts/status.py`, never invented.
-- Dashboard `docs/progress/`: on a node change, edit its source or `nodes.json`, run `python -B scripts/progress_ui.py`, commit both (`docs/references/progress-dashboard.md`).
-- Progress reports require a primary metric change: ≤150 Chinese characters plus one openable artifact. Report authorization, decisions and unresolved blockers promptly, with impact and what is needed.
-- Prefer milestone delivery over polishing loops; hard issues go to `docs/exec-plans/tech-debt.md`.
-- Need user annotation or manual help: tell the user at once and add a row to `docs/exec-plans/human-inputs.md`. Pending items block only dependent work.
-- Delegation: `development-agent-pipeline.md`, routing guides in `docs/references/`. `agent-workflow.md` covers handoff, parallel and fee mechanics.
-
-## Fees, freeze, protections
-
-- ¥50 monthly preauthorization for user-designated footage analysis only; every overage asks again; the hard send gate stays (`detail-billing-confirmation-guide.md`).
-- Creation AI text calls (DeepSeek): user authorized on 2026-11-11 automatic calls within ¥30/month and ¥1 per video (`application/ai_budget.py`); beyond either cap ask per call. Ledger, evidence and send gate unchanged; cloud voice stays off (local voice).
-- P038 and P046–P051 were unfrozen on 2026-11-03 by the user after the third J1 trial; real platform publishing, payments and paid calls still need their own explicit approval.
-- Paid calls gated; evidence and ledgers immutable; no automatic re-pay or re-label; the toolchain check may narrow but not be removed; harness work never flips `passes` or delivery statuses.
+- 范围查总方案 V3.0、[Phase 0](docs/product-specs/phase-0.md)、[功能清单](feature_list.json)。顺序查 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md)。协作和交接查[工作流](docs/references/agent-workflow.md)。历史 progress、assignments 和归档默认不读、不追加。
+- 一个能力或修复一次提交，附行为与验证。里程碑、会话结束或长任务前推送。状态和交接在里程碑或会话结束统一更新一次，只写变化。节点有变才按[看板指南](docs/references/progress-dashboard.md)更新源和生成物并同提交。
+- 主指标取 [journeys](docs/exec-plans/journeys.json) 与 `python -B scripts/status.py`。仅指标变化时发产品进度，中文 ≤150 字附可打开产物。决定、授权、阻塞及时说明影响。需人工操作立即告知并更新[人工待办](docs/exec-plans/human-inputs.md)，同一事项不重复催。

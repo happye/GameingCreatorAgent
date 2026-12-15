@@ -14,8 +14,8 @@ v4要求主体→动作变化→可见结果，不把枪、大怪、空中姿态
 
 ## 接手顺序
 
-1. 读HANDOFF/assignments/worker sprint，核对root与独立worktree提交。只集成独占文件，worker提交不等于root通过。
-2. 先测provider：v1/v2仍5图、v3/v4最多9图、时间顺序/单帧/复制图/别名端点/范围/空动作，核对旧prompt hash不变；再测配置、SQLite回读/恢复和完整verify。
+1. 按[根规则](../../AGENTS.md)接手当前分支，按需查对应实验合同与已有证据。
+2. 只核对变更涉及的行为。可选检查包括 v1/v2 五图、v3/v4 最多九图、时间顺序、单帧、复制图、别名端点、范围、空动作、旧 prompt hash、配置和 SQLite 回读或恢复。测试授权见[测试指南](testing-guide.md)。
 3. validate-temporal-gameplay.py不带`--execute`先冻结源hash、采样、prompt/schema及同4秒窗口；付费执行才加`--execute`。默认v4，也可显式`--temporal-prompt phase0-vision-v3`重现旧合同。使用全新ignored目录，禁止覆盖旧实验。
 4. A为v2稀疏5帧；B为v4密集9帧；`--same-frame-control`增加v4/C的同5帧，区分prompt/输出合同与采样密度影响。静帧模型应返回空；动作被验证器拒绝只能证明阻止假事件，不能称模型控制通过。倒序源时间本地拒绝不等于反向播放理解。近似负例/强切镜后续另冻样本。
 5. 人工看实际区间，区分主体、动作阶段、结果与未见信息。跑Boss/跳跃/射击的lexical/semantic/hybrid，分别诊断上游没产生动作还是检索丢弃，不以降阈值补质量。

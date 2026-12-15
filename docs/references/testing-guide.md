@@ -1,36 +1,38 @@
 # Testing guide
 
-Old per-run records and module-by-module notes are archived in [testing-guide-2026-10](../archive/history/testing-guide-2026-10.md). Do not add run results here: put them in the commit message, or in a sprint for milestones.
+Use [AGENTS.md §Testing](../../AGENTS.md#testing) for authorization, including after resuming a session. Record results with the change. Choose one check that distinguishes the intended outcome from the defect, then expand only for affected behavior.
 
-## Three tiers
+## Choose a check
 
-| Tier | When | Command | Typical cost |
-| --- | --- | --- | --- |
-| 1 Affected | every iteration | `./scripts/test-affected.ps1` | 10–40 files, about 1–2 minutes |
-| 2 Full | milestone end, before merge | `./scripts/verify.ps1` | lock, ruff, mypy, all ~4,600 tests; about 20+ minutes |
-| 3 Release | before distributing an installer | `./scripts/verify.ps1 -Release` | tier 2 plus two reproducible offline wheel builds |
+| Need | Action |
+| --- | --- |
+| Docs or instructions | Check affected links, examples and constraints. For status or dashboard changes use `python -B scripts/status.py --check` after `. ./scripts/env.ps1` |
+| Known behavior | `./scripts/quiet.ps1 pytest tests/test_x.py::test_y` with the actual node or file |
+| Multiple affected paths | Preview with `./scripts/test-affected.ps1 -Base <ref> -ListOnly` and use explicit nodes or `./scripts/quiet.ps1 test-affected -Base <ref>` |
+| Explicitly requested full run | `./scripts/quiet.ps1 verify`. An explicitly requested release check uses `./scripts/quiet.ps1 verify -Release` and adds reproducible wheel builds. Distribution requires a passing release check |
 
 `test-affected.ps1` diffs against `HEAD` (pass `-Base <ref>` for a branch) and selects:
 - changed test files;
 - tests that import a changed module (`-Deep` adds tests of the modules that import it);
 - tests that name a changed script or static UI file. A UI file nobody names selects every browser test.
 
-Changes to `tests/conftest.py`, `pyproject.toml` or `uv.lock` select the full suite. `-ListOnly` prints the selection without running it; pass simple extra pytest options as one string, e.g. `-PytestArgs '-x -rfE'` (quoted expressions such as `-k "a and b"`: call `python -B scripts/affected_tests.py --run -- -k "a and b"`).
+The diff includes unrelated local changes and untracked files. Changes to `tests/conftest.py`, `pyproject.toml` or `uv.lock` select the entire suite before marker filtering. If the selection says FULL or spans unrelated browser tests, pick explicit nodes for the actual risk. An empty selection or a filtered-out run proves nothing about the changed behavior.
 
 ## Markers
 
 `tests/conftest.py` applies these automatically from each module's source, so nobody tags tests by hand:
-- `browser`: imports Playwright or `importorskip`s it (42 files).
-- `local_data`: reads real dated `artifacts/<name>-YYYYMMDD` folders or `GameVideos/` and skips when absent (3 files).
-- `ffmpeg`: mentions ffmpeg/ffprobe (55 files).
+- `browser`: imports Playwright or `importorskip`s it.
+- `local_data`: reads real dated `artifacts/<name>-YYYYMMDD` folders or `GameVideos/` and skips when absent.
+- `ffmpeg`: mentions ffmpeg/ffprobe.
 - `media`: the explicit project-FFmpeg integration marker.
 
-Tier 1 runs with `-m "not browser and not local_data"` unless UI files changed or `-Browser` is given. Run `local_data` tests explicitly when acceptance evidence matters: `pytest -m local_data`.
+Affected selection uses `-m "not browser and not local_data"` unless UI files changed or `-Browser` is given. Pick relevant footage tests explicitly for acceptance evidence.
 
 ## Rules
 
-- Known failures: mark `@pytest.mark.xfail(strict=False, reason="TDxxx")` and add a tech-debt row. Remove the marker when the fix lands. The full suite must otherwise be green.
-- Failures: rerun only the failed tests with `pytest --lf` (the cache is `.cache/pytest-cache`). Do not rerun the whole suite to "check it is still the same failures".
+- For a documented, known defect use `@pytest.mark.xfail(strict=False, reason="TDxxx")` and a tech-debt row. Remove the marker with the fix. Diagnose a new failure before considering isolation.
+- Use `./scripts/quiet.ps1 retry .cache/test-logs/<run>-failed.txt` with the actual path from the summary. The file contains complete IDs, including spaces. Keep large parameter values out of node names with `pytest.param(..., id="short-name")` on Windows. If no usable file exists, select the failing function from the failure excerpt.
+- `quiet.ps1 pytest` disables the cache provider. Full verification uses a per-run cache. Only use `--lf --last-failed-no-failures=none` with pytest's cache provider enabled and the original failure cache. Never infer it from an unrelated run.
 - Do not create new `.cache/<name>` basetemp or JUnit folders per run. `verify.ps1` deletes its run folder when the run passes; a failing run keeps its folder and prints the path, and leftovers older than a day are pruned. Set `GC_KEEP_TEST_MEDIA=1` to keep media.
 - Tests assert behavior: inputs, source-time bounds, persistence, errors. A passing compile is not feature evidence; attach test evidence to the feature's sprint or commit.
 

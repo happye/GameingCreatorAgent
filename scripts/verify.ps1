@@ -1,4 +1,4 @@
-# Tier 2 (milestone) gate: lock, format, lint, types, full pytest, CLI smoke.
+# Explicitly requested full verification: lock, format, lint, types, full pytest, CLI smoke.
 # -Release adds the two reproducible offline wheel builds (tier 3). -SkipBuild is accepted for old callers.
 # After a failed or interrupted full run, a new one needs a new `feat:` commit (next substantive
 # batch) or -AllowRerun, which AGENTS.md Testing reserves for an explicit user instruction.
@@ -34,7 +34,7 @@ if ((Test-Path -LiteralPath $lastRunPath) -and -not $AllowRerun) {
     if ($features.Count -eq 0) {
       Pop-Location
       throw ('Last full verify ' + $last.result + ' at ' + $last.at + ' (' + $last.head.Substring(0, 7) + ') and no feat: commit since. ' +
-        'Repair with ./scripts/test-affected.ps1 or the failing node IDs (AGENTS.md Testing 3-4). ' +
+        'Repair with the failing node IDs or affected tests (AGENTS.md Testing). ' +
         'A second full run in the same batch needs the user''s explicit instruction: -AllowRerun.')
     }
   }

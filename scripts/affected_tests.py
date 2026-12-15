@@ -1,7 +1,7 @@
 """Pick the pytest files affected by the current change, and optionally run them.
 
-Tier 1 of docs/references/testing-guide.md: iterate on affected tests only; the full
-suite (verify.ps1) runs once at a milestone. Selection is a static heuristic:
+Preview broad selections before running them (docs/references/testing-guide.md).
+Selection is a static heuristic:
 
 - a changed test file selects itself;
 - a changed src module selects tests that import it (--deep adds tests of src modules

@@ -1,12 +1,7 @@
-# Codex Project Guide
+# Codex 项目入口
 
-Codex loads `AGENTS.md` natively; it is the shared guide. This file adds only Codex steps.
+[AGENTS.md](AGENTS.md) 是共享执行规则。恢复会话先沿用已有验证和授权记录。无需逐份重读工具指南。
 
-1. Read root `STATUS.md`, then short `HANDOFF.md`; check `git status` and do not overwrite unrelated work.
-2. Pick one item. Write a sprint only for milestone-sized or blocked/multi-session work (`docs/references/development-agent-pipeline.md`); simple work stays single-agent.
-3. Record commands and outcomes in the commit message or the named sprint; update `STATUS.md` once at milestone or session end. When a module changes a progress node, refresh the dashboard in the same commit (`docs/references/progress-dashboard.md`). Do not append `progress.md`; `assignments.md` only for parallel writers.
-4. Follow the reporting rules and decision/authorization/blocker exceptions in `AGENTS.md`.
-5. Tests: follow `AGENTS.md` §Testing, including its batch boundary and full-rerun prohibition. Apply the same limits after resuming a chat; use failing node IDs/affected tests for repairs. Run them via `./scripts/quiet.ps1 test-affected|verify|pytest` and read only its summary; rerun failures with its failing-IDs file; do not tail or re-read full logs between steps.
-6. Routing: `docs/references/codex-agent-routing-guide.md` and `.codex/agents/*.toml`; verify execution metadata before claiming a model ran.
-
-A role's `sandbox_mode` can be overridden by the parent session's live permissions; state read-only limits in the task.
+- 准备委派时查[分工指南](docs/references/codex-agent-routing-guide.md)。父会话权限可能覆盖子任务默认沙箱，须在任务里明确只读限制或写入归属。
+- 查测试命令、失败清单或缓存时看[测试指南](docs/references/testing-guide.md)。文件归属放在任务消息里，结果写在提交或已有计划里。
+- 仅核对规则是否加载时，检查用户级与项目路径上的 `AGENTS.override.md`、`AGENTS.md` 和配置的候选名。修改后在新会话核对，不把本文当成必然自动加载的第二层规则。

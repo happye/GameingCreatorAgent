@@ -1,20 +1,13 @@
-# Codex 子 Agent 分工
+# Codex 子任务分工
 
-项目配置：`.codex/config.toml`（最多 3 个并行子 Agent，未指定时用 Terra／medium）和 `.codex/agents/*.toml`（每个角色一份，只有这一套）。使用现有 Codex 角色文件，排除 `muyun-` 开头的文件。
+主模型保持不变。按[根规则](../../AGENTS.md)主动分派有独立价值的任务，最多同时三个子任务。新任务只用内置类型、`fork_turns="none"` 和显式 `gpt-6.3-astra`。不使用自定义角色。用户本轮要求不委派时遵从。
 
-| 任务 | 角色 | 模型／推理 | 边界 |
-| --- | --- | --- | --- |
-| 查文件、入口、调用链 | task_explorer | gpt-6.1-terra／high | 只读，返回短结论和文件位置 |
-| 看长任务进度 | task_progress_monitor | gpt-6.1-terra／low | 只读日志和句柄，不重启 |
-| 落实已确认的方案 | task_developer | gpt-6.2-sol／medium | 写明文件归属，只跑相关测试 |
-| 一般代码审查 | task_reviewer | gpt-6.2-sol／medium | 只读，有证据才报问题 |
-| 费用、持久化、并发等关键审查 | task_quality_guard | gpt-6.2-sol／high | 和一般审查二选一 |
-| 跨模块设计 | task_architect | gpt-6.2-astra／low | 只读，已有方案不重新设计 |
-| 里程碑合同、实施、评估 | harness_planner／generator／evaluator | gpt-6.2-sol／medium | 只用于里程碑（`development-agent-pipeline.md`） |
+| 工作 | 类型 | 显式档位 |
+| --- | --- | --- |
+| 定位、只读盘点、监测 | default | low |
+| 实现、普通审查 | worker 或只读 default | medium |
+| 复杂设计、关键数据、费用、持久化、身份、并发 | 只读 default | high |
 
-规则：
-- 简单的一步操作由主 Agent 自己做；多开 Agent 会多花 token，不要为了并行而拆任务。
-- 委派时写明：目标、允许改的文件、验收命令，并告知对方“你不是唯一的开发者”。
-- 说某个模型跑过之前，先核实执行元数据；角色文件写好后，要新开会话才会加载。
-- Codex 的模型名不是 Claude 的别名。Claude 的角色在 `.claude/agents/`，对应关系见 `claude-agent-routing-guide.md`。
-- 2026-10 的安装和验证记录已移到 `docs/archive/`，默认不读。
+先看运行时支持列表。派发后按任务路径匹配执行记录，只取对应 `turn_context` 的 model、effort。核实后再派。不以代理自报代替。不可用、不符或无法核实时停止继续分派并说明，保留主控可做的工作，不替换模型。确因能力不足时附证据升档一次。
+
+委派时声明目标、验收和权限。写者须知道还有其他协作者，写明归属、保留他人改动并适配。只读者不改文件、不触发外部操作。默认不递归、不重复审查、不轮询未变的进度。Claude 角色由其自身工具管理。
