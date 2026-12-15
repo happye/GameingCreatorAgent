@@ -106,8 +106,14 @@ async def register_sources(root, sources):
         await store.close()
 
 
-def create_revision(base, sources, track, *, silent_only=False):
+def create_revision(base, sources, track, *, silent_only=False, retimed=False):
     runs = sources[1:] if silent_only else sources
+    if retimed:
+        runs = [
+            sources[0],
+            {**sources[1], "endUs": 1_000_000},
+            {**sources[0], "startUs": 500_000, "endUs": 1_500_000},
+        ]
     plan = done(base, "manual-plans", projectId=PROJECT, clips=runs, game="project")["jobId"]
     editor = http_json(base, f"/api/creation/jobs/{plan}/edit?planId=manual")
     clips = [
@@ -119,6 +125,10 @@ def create_revision(base, sources, track, *, silent_only=False):
         for c in editor["clips"]
     ]
     assert len(clips) == len(runs)
+    if retimed:
+        clips[1]["speed"] = {"numerator": 1, "denominator": 2}
+        clips[1]["transitionIn"] = {"type": "crossfade", "frames": 7}
+        clips[2]["transitionIn"] = {"type": "crossfade", "frames": 6}
     voice = done(base, "narrations", projectId=PROJECT, text="开头旁白。", voiceId=VOICE.voice_id)
     return done(
         base,
@@ -143,12 +153,14 @@ def create_revision(base, sources, track, *, silent_only=False):
     )["jobId"]
 
 
-def read_ui(page, base, revision):
+def download_timelines(page, base, revision):
     page.set_default_timeout(12000)
     page.goto(f"{base}/studio?project=artifacts%2Fproject&job={revision}")
     page.get_by_role("tab", name="剪辑", exact=True).click()
     page.get_by_role("tab", name="导出", exact=True).click()
-    pw.expect(page.get_by_text("原速直切会给无音轨的镜头留出静音。", exact=False)).to_be_visible()
+    pw.expect(
+        page.get_by_text("OTIO 和 Premiere XML 也不引用已确认缺失的原声轨", exact=False)
+    ).to_be_visible()
     with page.expect_download() as event:
         page.get_by_role("button", name="下载 FCPXML", exact=True).click()
     direct = event.value.path().read_bytes()
@@ -157,7 +169,11 @@ def read_ui(page, base, revision):
     interchange = event.value.path().read_bytes()
     with page.expect_download() as event:
         page.get_by_role("button", name="下载 Premiere XML", exact=True).click()
-    premiere = event.value.path().read_bytes()
+    return direct, interchange, event.value.path().read_bytes()
+
+
+def read_ui(page, base, revision):
+    direct, interchange, premiere = download_timelines(page, base, revision)
     page.locator(".subtitle-choice").select_option("sidecar")
     page.locator(".export-movie").click()
     pw.expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=45000)
@@ -287,3 +303,52 @@ def test_fcpxml_workbench_handoff_does_not_invent_source_audio(tmp_path, engine,
             browser.close()
         assert [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected] == before
         assert engine.synthesized == 1
+
+
+def test_workbench_retained_audio_starts_on_its_own_cut_after_retimed_silent_middle(
+    tmp_path, engine
+):
+    runs, track = seed(tmp_path)
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        revision = create_revision(base, runs, track, retimed=True)
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            _, otio, premiere = download_timelines(
+                browser.new_page(accept_downloads=True), base, revision
+            )
+        finally:
+            browser.close()
+
+    video, *tracks = json.loads(otio)["tracks"]["children"]
+    assert [row["OTIO_SCHEMA"] for row in video["children"]] == [
+        "Clip.2",
+        "Transition.1",
+        "Clip.2",
+        "Transition.1",
+        "Clip.2",
+    ]
+    middle = video["children"][2]
+    assert middle["effects"][0]["time_scalar"] == 0.5
+    assert middle["media_references"]["DEFAULT_MEDIA"]["target_url"].endswith("green.mp4")
+    assert [t["name"] for t in tracks if t["kind"] == "Audio"] == [
+        "A1",
+        "Narration (dry)",
+        "Music (dry)",
+    ]
+    children = tracks[0]["children"]
+    assert [c["source_range"]["duration"]["value"] for c in children] == [57, 53, 27]
+    assert [c["OTIO_SCHEMA"] for c in children] == ["Clip.2", "Gap.1", "Clip.2"]
+    assert "media_references" not in children[1]
+
+    root = ET.fromstring(premiere)
+    assert root.findtext("./sequence/duration") == "137"
+    pictures = root.find("./sequence/media/video/track")
+    assert len(pictures.findall("transitionitem")) == 2
+    assert pictures.find("./clipitem[@id='clip-2']/file/media/audio") is None
+    original, voice, music = root.findall("./sequence/media/audio/track")
+    assert [
+        (c.get("id"), c.findtext("start"), c.findtext("end")) for c in original.findall("clipitem")
+    ] == [("audio-1", "0", "57"), ("audio-3", "110", "137")]
+    assert voice.findtext("clipitem/name") == "Narration (dry)"
+    assert music.findall("clipitem")[-1].findtext("end") == "137"
+    assert engine.synthesized == 1

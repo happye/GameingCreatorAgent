@@ -273,9 +273,9 @@
    ]
   },
   "P033": {
-   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。OTIO 直切静音留等长空位。Premiere XML 直切省略静音段原声。",
+   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。",
    "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。",
-   "updated": "2026-12-15",
+   "updated": "2026-12-16",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"

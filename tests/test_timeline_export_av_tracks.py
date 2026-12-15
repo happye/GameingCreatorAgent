@@ -580,9 +580,24 @@ def _silence(row):
     return row["sourcePath"], row["sourceSha256"]
 
 
-def test_otio_known_silent_cuts_do_not_slide_source_sound_or_remove_independent_lanes() -> None:
-    silent = {**segment(5_000_000, 53, source="C:/footage/silent.mp4"), "sourceSha256": "b" * 64}
-    edit = {**EDL, "segments": [segment(0, 57), silent, segment(9_000_000, 27)]}
+def _silent_middle(retimed):
+    if retimed:
+        first = segment(0, 60)
+        silent = segment(5_000_000, 60, (2, 1), ("crossfade", 7), "C:/footage/silent.mp4")
+        last = segment(9_000_000, 30, transition=("crossfade", 6))
+    else:
+        first = segment(0, 57)
+        silent = segment(5_000_000, 53, source="C:/footage/silent.mp4")
+        last = segment(9_000_000, 27)
+    silent["sourceSha256"] = "b" * 64
+    return {**EDL, "segments": [first, silent, last]}, silent
+
+
+@pytest.mark.parametrize("retimed", [False, True], ids=["cuts", "speed-and-dissolves"])
+def test_otio_known_silent_cuts_do_not_slide_source_sound_or_remove_independent_lanes(
+    retimed,
+) -> None:
+    edit, silent = _silent_middle(retimed)
     options = dict(
         include_audio_track=True,
         captions=CAPTIONS,
@@ -623,18 +638,17 @@ def test_otio_ambiguous_shared_path_never_infers_silence() -> None:
     assert to_otio(
         conflict, "旧版", include_audio_track=True, known_silent_sources=known
     ) == to_otio(conflict, "旧版", include_audio_track=True)
-    assert to_otio(EDL, "转场", include_audio_track=True, known_silent_sources=known) == to_otio(
-        EDL, "转场", include_audio_track=True
-    )
 
 
 @pytest.mark.parametrize("fps", [24, 30, 60])
-def test_otio_reader_keeps_next_source_at_the_cut_after_a_silent_gap(fps) -> None:
+@pytest.mark.parametrize("retimed", [False, True], ids=["cuts", "speed-and-dissolves"])
+def test_otio_reader_keeps_next_source_at_the_cut_after_a_silent_gap(fps, retimed) -> None:
     otio = pytest.importorskip("opentimelineio")
-    silent = {**segment(5_000_000, 53, source="C:/footage/silent.mp4"), "sourceSha256": "b" * 64}
-    segments = [segment(0, 57), silent, segment(9_000_000, 27)]
+    edit, silent = _silent_middle(retimed)
+    segments = edit["segments"]
     for row in segments:
-        row["endUs"] = row["startUs"] + row["outputFrames"] * 1_000_000 // fps
+        speed = Fraction(row["speed"]["numerator"], row["speed"]["denominator"])
+        row["endUs"] = row["startUs"] + int(row["outputFrames"] * speed * 1_000_000 / fps)
     data = to_otio(
         {"fpsNumerator": fps, "segments": segments},
         "静音段时钟",
@@ -645,16 +659,19 @@ def test_otio_reader_keeps_next_source_at_the_cut_after_a_silent_gap(fps) -> Non
     video, sound = cut.tracks
     assert isinstance(sound[1], otio.schema.Gap)
     assert sound.duration() == video.duration() == otio.opentime.RationalTime(137, fps)
+    pictures = [item for item in video if isinstance(item, otio.schema.Clip)]
     for index, (offset, duration) in enumerate([(0, 57), (57, 53), (110, 27)]):
-        assert sound[index].range_in_parent() == video[index].range_in_parent()
+        assert sound[index].range_in_parent() == pictures[index].range_in_parent()
         assert sound[index].range_in_parent().start_time == otio.opentime.RationalTime(offset, fps)
         assert sound[index].duration() == otio.opentime.RationalTime(duration, fps)
-    assert sound[2].source_range.start_time == otio.opentime.RationalTime(9 * fps, fps)
+    assert sound[2].source_range.start_time == otio.opentime.RationalTime(
+        9 * fps + (3 if retimed else 0), fps
+    )
 
 
-def test_premiere_skips_silent_file_audio_and_keeps_offsets_and_dry_tracks() -> None:
-    silent = {**segment(5_000_000, 53, source="C:/footage/silent.mp4"), "sourceSha256": "b" * 64}
-    edit = {**EDL, "segments": [segment(0, 57), silent, segment(9_000_000, 27)]}
+@pytest.mark.parametrize("retimed", [False, True], ids=["cuts", "speed-and-dissolves"])
+def test_premiere_skips_silent_file_audio_and_keeps_offsets_and_dry_tracks(retimed) -> None:
+    edit, silent = _silent_middle(retimed)
     options = dict(
         include_audio_track=True,
         captions=CAPTIONS,
@@ -695,6 +712,3 @@ def test_premiere_skips_silent_file_audio_and_keeps_offsets_and_dry_tracks() -> 
     assert to_xmeml(edit, "旧版", known_silent_sources=unknown, **options) == to_xmeml(
         edit, "旧版", **options
     )
-    assert to_xmeml(
-        EDL, "转场", known_silent_sources=frozenset({_silence(EDL["segments"][0])}), **options
-    ) == to_xmeml(EDL, "转场", **options)

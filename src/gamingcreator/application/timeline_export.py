@@ -438,17 +438,6 @@ def _silent_paths(
     return silent_paths
 
 
-def _dry_track_silence(
-    placed: Sequence[dict[str, Any]], known_silent_sources: frozenset[tuple[str, str]]
-) -> set[str]:
-    """Skip an entirely silent original, or individual cuts on an unambiguous clock."""
-    silent_paths = _silent_paths(placed, known_silent_sources)
-    mixed = silent_paths and any(item["row"]["sourcePath"] not in silent_paths for item in placed)
-    if mixed and any(item["speed"] != 1 or item["transition"] for item in placed):
-        return set()  # Preserve the existing best-effort track for retimes and dissolves.
-    return silent_paths
-
-
 def to_fcpxml(
     edl: dict[str, Any],
     name: str,
@@ -714,7 +703,7 @@ def to_xmeml(
     live Premiere import of those extras is unverified.
     """
     placed = layout(edl)
-    silent_paths = _dry_track_silence(placed, known_silent_sources)
+    silent_paths = _silent_paths(placed, known_silent_sources)
     include_audio_track = include_audio_track and reference_mix is None
     fps = int(edl["fpsNumerator"])
     rate = f"<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>"
@@ -1156,7 +1145,7 @@ def to_otio(
     known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     placed = layout(edl)
-    silent_paths = _dry_track_silence(placed, known_silent_sources)
+    silent_paths = _silent_paths(placed, known_silent_sources)
     include_audio_track = (
         include_audio_track
         and reference_mix is None

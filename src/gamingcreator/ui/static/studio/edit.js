@@ -1008,7 +1008,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 <p class="hint">导出成片时用这个名字标记作品，并作为下载文件名。</p>
                 <div class="field"><div class="k">专业时间线</div>
                     <p class="hint">三种格式均可交接镜头、源音和已保存的旁白与配乐。配乐按整帧循环。Premiere XML 中的字幕是定位标记，可同时下载 SRT 交接字幕轨。剪辑软件中的导入和混音需复核。</p>
-                    <p class="hint">原速直切会给无音轨的镜头留出静音。混用有声和无声素材且有变速或叠化时，OTIO 和 Premiere XML 可能仍引用无声素材的原声，请对照成片核听。</p>
+                    <p class="hint">变速和叠化时，OTIO 和 Premiere XML 也不引用已确认缺失的原声轨；后续原声位置不变。</p>
                     <p class="hint">FCPXML 与 Premiere XML 分轨写入静态音量，OTIO 只记分贝值。原速直切、整帧入点且未自动压低时，时钟与增益可核对的 FCPXML 分轨还写入原声音量关键帧。导入效果未验证，自动压低与限幅请对照参考混音核听。</p>
                     ${hasTimelineMusic ? html`<label class="check"><input type="checkbox" checked=${includeTimelineMusic} disabled=${!!timelineReason || timelineBusy} onChange=${(event) => setTimelineWithoutMusic(event.currentTarget.checked ? "" : timelineSelection)} />包含已保存的配乐</label>` : null}
                     <div class="actions-row">${[["fcpxml", "下载 FCPXML"], ["otio", "下载 OTIO"], ["xmeml", "下载 Premiere XML"], ["srt", "下载字幕 SRT"]].map(([format, label]) => html`<button class="btn ghost" disabled=${!!timelineReason || timelineBusy} title=${timelineReason || "下载已保存版本"} onClick=${() => downloadTimeline(format)}>${label}</button>`)}</div>
