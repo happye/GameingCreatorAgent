@@ -1733,15 +1733,17 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 只在未选择套餐时默认 founder；已有本机选择损坏则拒绝读写，不覆盖原配置和用量，不接支付。docs/exec-plans/studio-feature-connection.md#plan-selection-integrity",
+    "tests/test_entitlement_selection.py",
     "2026-12-15: 本地评估用量坏账拒绝覆盖，异常时清除旧摘要，切换失败保留原套餐。未接支付。docs/exec-plans/studio-feature-connection.md#usage-integrity",
     "2026-11-01: local creator-plan entitlement model (founder default unlimited, Free/Creator/Pro) enforced at real entry points: monthly render quota metered from saved jobs, one platform package per publication on Free, activity-rule parsing, timeline export and sandbox publish gates; plan selection marked local evaluation; no payment, subscription, signed license or watermark",
     "2026-11-01: Free renders burn a top-right semi-transparent 'GamingCreator Free' mark via ASS; decided at registration and stored on the job, recorded in the render receipt and checked on verify; founder/creator/pro unmarked; real FFmpeg pixel test and job-level test; analysis-minute metering and payments still absent",
     "2026-11-20: Studio exposes local evaluation plan switching, render and preparation usage, and current-project completed source minutes. Preparation quota check and reservation share one lock at acceptance. Verified real Studio and isolated plan changes; analysis quota and billing remain pending.",
     "2026-11-21: Free local evaluation enforces 60 source minutes per UTC month at base analysis admission. Real Atom footage was prepared locally, then both a new analysis and a resume were blocked at capacity with zero provider invocations. Studio displays admitted usage separately from project completion and preparation."
    ],
-   "done": "本机套餐显示成片、准备和分析用量；Free 的分析额度已用代号 Atom 新分析及续跑验证，单项目完成统计可单独查看",
+   "done": "本机套餐显示成片、准备和分析用量；Free 的分析额度已用代号 Atom 新分析及续跑验证，单项目完成统计可单独查看。本机选择或账本损坏时停止读写，不默认为无限套餐。",
    "todo": "支付、订阅和签名许可证待交付",
-   "updated": "2026-11-21",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-creator-plans"
    ]
@@ -3103,7 +3105,7 @@ window.PROGRESS_DATA = {
   "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 修复压低丢尾音，P029 已测语种隔离和混合词句，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验肯定分句选镜、旧高光复核、定位与交叉剪辑排否定，实况保留跨镜整句，高光先保全再补前后镜及回收余帧；创意仍待人评。P053 全分析非手选 A/B/A 保开头旁白，按词换中镜并缩短或等长；选中、预览断点重开须重核。P033 另含直切 FCPXML 原声关键帧，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
-  "P008 缓存回查保序。P050 坏账不覆盖。P052 批次重开拒坏账、合计已验，实拍拒绝仍计缺口。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复、同作品原录音复用、跨页冲突止步；Linux 试点仅内部试听。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
+  "P008 缓存回查保序。P050 套餐、坏账不覆盖。P052 批次重开拒坏账、合计已验，实拍拒绝仍计缺口。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复、同作品原录音复用、跨页冲突止步；Linux 试点仅内部试听。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
   {

@@ -58,8 +58,12 @@ class EntitlementError(PermissionError):
 
 
 def plan_of(selection: dict[str, Any] | None) -> str:
-    plan = (selection or {}).get("plan", "founder")
-    return plan if plan in PLANS else "founder"
+    if selection is None:
+        return "founder"
+    plan = selection.get("plan")
+    if not isinstance(plan, str) or plan not in PLANS:
+        raise EntitlementError("无法核对本机套餐。")
+    return plan
 
 
 def require(selection: dict[str, Any] | None, feature: str) -> None:

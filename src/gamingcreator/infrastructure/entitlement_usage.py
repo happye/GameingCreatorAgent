@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -18,9 +19,9 @@ from pathlib import Path
 from typing import BinaryIO, TypedDict, cast
 
 from gamingcreator.application.entitlements import (
-    PLANS,
     EntitlementError,
     month_key,
+    plan_of,
     require_analysis_minutes,
     require_preparation_minutes,
 )
@@ -90,7 +91,10 @@ class _UsageLock:
 
 @contextmanager
 def _locked(creations_root: Path) -> Iterator[None]:
-    lock = _UsageLock(creations_root / LOCK_NAME)
+    path = creations_root / LOCK_NAME
+    if any(is_link(entry) for entry in (*reversed(path.parents), path)):
+        raise AppError("storage.entitlement_usage", "套餐用量锁不能使用链接。", ExitCode.STORAGE)
+    lock = _UsageLock(path)
     lock.acquire()
     try:
         yield
@@ -372,20 +376,43 @@ def analysis_usage_this_month(creations_root: Path, now: str) -> tuple[int, int]
         return _analysis_usage(_analysis_entries(document), month_key(now))
 
 
-def _analysis_plan(creations_root: Path) -> str:
+def _invalid_number(value: str) -> object:
+    raise ValueError("Invalid plan number.")
+
+
+def load_selection(creations_root: Path) -> dict[str, object] | None:
+    """Only a missing file means the founder default. Never repair on read."""
     path = creations_root / "entitlement.json"
-    if not path.exists():
-        return "founder"
     try:
-        selection = json.loads(read_bounded(path, 16_384))
-        plan = selection.get("plan") if isinstance(selection, dict) else None
-        if not isinstance(plan, str) or plan not in PLANS:
-            raise ValueError
-        return plan
-    except (ValueError, RecursionError) as error:
+        if any(is_link(entry) for entry in (*reversed(path.parents), path)):
+            raise ValueError("Linked plan.")
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+            raise ValueError("Invalid plan file.")
+        selection = json.loads(
+            read_bounded(path, 16_384).decode("utf-8-sig"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_invalid_number,
+        )
+        if type(selection) is not dict or selection.keys() - {"plan", "billing", "selectedAt"}:
+            raise ValueError("Invalid plan fields.")
+        plan_of(selection)
+        if selection.get("billing", "none-local-evaluation") != "none-local-evaluation":
+            raise ValueError("Invalid evaluation mode.")
+        if "selectedAt" in selection:
+            _entry_month(selection["selectedAt"])
+        return selection
+    except (OSError, ValueError, RecursionError, OverflowError):
         raise AppError(
-            "storage.entitlement_usage", "本机套餐记录无法核对。", ExitCode.STORAGE
-        ) from error
+            "storage.entitlement_usage", "本机套餐记录无法核对，请保留原文件并检查。", ExitCode.STORAGE
+        ) from None
+
+
+def _analysis_plan(creations_root: Path) -> str:
+    return plan_of(load_selection(creations_root))
 
 
 def admit_workspace_analysis(
@@ -406,6 +433,7 @@ def admit_workspace_analysis(
         scope = f"external:{os.path.normcase(str(project))}"
     key = f"{hashlib.sha256(scope.encode()).hexdigest()}:{run_id}"
     with _locked(creations):
+        plan = _analysis_plan(creations)
         path = usage_path(creations)
         document = _load_unlocked(path)
         entries = _analysis_entries(document)
@@ -421,7 +449,7 @@ def admit_workspace_analysis(
         stamp = datetime.now(UTC).isoformat()
         used, _ = _analysis_usage(entries, month_key(stamp))
         try:
-            require_analysis_minutes(_analysis_plan(creations), used, asset.duration_us)
+            require_analysis_minutes(plan, used, asset.duration_us)
         except EntitlementError as error:
             raise AppError(
                 "entitlement.analysis_minutes", str(error), ExitCode.BUDGET, run_id

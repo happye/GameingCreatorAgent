@@ -18,6 +18,7 @@ from gamingcreator.application.entitlements import EntitlementError
 from gamingcreator.application.media_batch import MediaBatchPlan
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.entitlement_usage import (
+    load_selection,
     preparation_key,
     probe_duration_seconds,
     record_preparation_if_new,
@@ -44,14 +45,7 @@ def _creations_root(repository: Path) -> Path:
 
 
 def _entitlement_selection(repository: Path) -> dict[str, object] | None:
-    path = _creations_root(repository) / "entitlement.json"
-    if not path.is_file():
-        return None
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    return raw if type(raw) is dict else None
+    return load_selection(_creations_root(repository))
 
 
 def _invalid(message: str = "请填写有效的项目、录像路径和准备参数。") -> AppError:

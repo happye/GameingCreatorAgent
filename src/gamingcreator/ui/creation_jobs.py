@@ -1652,8 +1652,9 @@ class CreationJobs:
         raise fail("enterprise.input", "审计导出格式只能是 json 或 csv。")
 
     def entitlement_selection(self) -> dict[str, Any] | None:
-        path = self.root / "entitlement.json"
-        return self.read(path) if path.is_file() else None
+        from gamingcreator.infrastructure.entitlement_usage import load_selection
+
+        return load_selection(self.root)
 
     def select_plan(self, plan: object) -> dict[str, Any]:
         from gamingcreator.application.entitlements import PLANS
@@ -1668,6 +1669,7 @@ class CreationJobs:
         with self.root_writer():
             # Materialize the response first: a broken usage ledger must not
             # leave a plan change behind an error response.
+            self.entitlement_selection()  # Never overwrite an unreadable prior selection.
             result = self._entitlement_snapshot(selection, None)
             self.save(self.root / "entitlement.json", selection)
             return result
