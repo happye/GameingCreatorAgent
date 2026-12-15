@@ -203,7 +203,8 @@ def sprints() -> list[dict[str, Any]]:
                 "title": title,
                 "ids": sorted(set(ID_RE.findall(head))),
                 "date": dates.get(path.stem, ""),
-                "bytes": path.stat().st_size,
+                # Count UTF-8 with LF as in Git, independent of local checkout line endings.
+                "bytes": len(text.encode("utf-8")),
             }
         )
     return rows
