@@ -574,3 +574,79 @@ def test_fcpxml_source_curve_excludes_wav_video_only_and_unsupported_points() ->
             to_fcpxml(edl, "x", include_audio_track=True, gains=gain, source_envelope=points)
             == expected
         )
+
+
+def _silence(row):
+    return row["sourcePath"], row["sourceSha256"]
+
+
+def test_otio_known_silent_cuts_do_not_slide_source_sound_or_remove_independent_lanes() -> None:
+    silent = {**segment(5_000_000, 53, source="C:/footage/silent.mp4"), "sourceSha256": "b" * 64}
+    edit = {**EDL, "segments": [segment(0, 57), silent, segment(9_000_000, 27)]}
+    options = dict(
+        include_audio_track=True,
+        captions=CAPTIONS,
+        narration=ExportNarration("voice.wav", 5, 48_000, 1, 2, 48_000),
+        music=ExportMusic("music.wav", "Tune", Fraction(2), 48_000, 2),
+        gains=ExportGains(-4, -6, -12),
+    )
+    legacy = json.loads(to_otio(edit, "音轨", **options))
+    timeline = json.loads(
+        to_otio(edit, "音轨", known_silent_sources=frozenset({_silence(silent)}), **options)
+    )
+    old, current = (data["tracks"]["children"] for data in (legacy, timeline))
+    assert [track["name"] for track in current] == [track["name"] for track in old]
+    assert current[:1] + current[2:] == old[:1] + old[2:]
+    assert current[1]["metadata"] == old[1]["metadata"]
+    first_clip, gap, last_clip = current[1]["children"]
+    assert first_clip == old[1]["children"][0] and last_clip == old[1]["children"][2]
+    assert gap["OTIO_SCHEMA"] == "Gap.1" and not gap["effects"] and "media_references" not in gap
+    assert [row["source_range"]["duration"]["value"] for row in current[1]["children"]] == [
+        57,
+        53,
+        27,
+    ]
+    all_silent = frozenset(_silence(row) for row in edit["segments"])
+    muted = json.loads(to_otio(edit, "音轨", known_silent_sources=all_silent, **options))
+    assert muted["metadata"]["gamingcreator"]["audioTrack"] == "none"
+    assert muted["tracks"]["children"] == old[:1] + old[2:]
+    reference = ExportReferenceMix(137 * 1600)
+    assert to_otio(
+        edit, "混音", reference_mix=reference, known_silent_sources=all_silent, **options
+    ) == to_otio(edit, "混音", reference_mix=reference, **options)
+
+
+def test_otio_ambiguous_shared_path_never_infers_silence() -> None:
+    first = segment(0, 60)
+    conflict = {**EDL, "segments": [first, {**segment(2_000_000, 52), "sourceSha256": "b" * 64}]}
+    known = frozenset({_silence(first)})
+    assert to_otio(
+        conflict, "旧版", include_audio_track=True, known_silent_sources=known
+    ) == to_otio(conflict, "旧版", include_audio_track=True)
+    assert to_otio(EDL, "转场", include_audio_track=True, known_silent_sources=known) == to_otio(
+        EDL, "转场", include_audio_track=True
+    )
+
+
+@pytest.mark.parametrize("fps", [24, 30, 60])
+def test_otio_reader_keeps_next_source_at_the_cut_after_a_silent_gap(fps) -> None:
+    otio = pytest.importorskip("opentimelineio")
+    silent = {**segment(5_000_000, 53, source="C:/footage/silent.mp4"), "sourceSha256": "b" * 64}
+    segments = [segment(0, 57), silent, segment(9_000_000, 27)]
+    for row in segments:
+        row["endUs"] = row["startUs"] + row["outputFrames"] * 1_000_000 // fps
+    data = to_otio(
+        {"fpsNumerator": fps, "segments": segments},
+        "静音段时钟",
+        include_audio_track=True,
+        known_silent_sources=frozenset({_silence(silent)}),
+    )
+    cut = otio.adapters.read_from_string(data, adapter_name="otio_json")
+    video, sound = cut.tracks
+    assert isinstance(sound[1], otio.schema.Gap)
+    assert sound.duration() == video.duration() == otio.opentime.RationalTime(137, fps)
+    for index, (offset, duration) in enumerate([(0, 57), (57, 53), (110, 27)]):
+        assert sound[index].range_in_parent() == video[index].range_in_parent()
+        assert sound[index].range_in_parent().start_time == otio.opentime.RationalTime(offset, fps)
+        assert sound[index].duration() == otio.opentime.RationalTime(duration, fps)
+    assert sound[2].source_range.start_time == otio.opentime.RationalTime(9 * fps, fps)

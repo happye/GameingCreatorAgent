@@ -170,6 +170,7 @@ def _documents(
             music=music,
             layers=layers,
             reference_mix=reference_mix,
+            known_silent_sources=_known_silent_sources(chain),
             gains=gains,
         ).encode("utf-8")
     if "xmeml" in formats:

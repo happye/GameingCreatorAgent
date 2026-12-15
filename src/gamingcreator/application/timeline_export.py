@@ -419,6 +419,36 @@ def _fcpxml_video_clip(
     return clip
 
 
+def _silent_paths(
+    placed: Sequence[dict[str, Any]], known_silent_sources: frozenset[tuple[str, str]]
+) -> set[str]:
+    # Resource IDs are shared by path. If a legacy row lacks an asset identity
+    # or path aliases conflict, keep the old declaration instead of guessing.
+    silent_paths = {item["row"]["sourcePath"] for item in placed}
+    seen: dict[str, str] = {}
+    for item in placed:
+        row = item["row"]
+        path, sha = row["sourcePath"], row.get("sourceSha256")
+        if (
+            not isinstance(sha, str)
+            or seen.setdefault(path, sha) != sha
+            or (path, sha) not in known_silent_sources
+        ):
+            silent_paths.discard(path)
+    return silent_paths
+
+
+def _dry_track_silence(
+    placed: Sequence[dict[str, Any]], known_silent_sources: frozenset[tuple[str, str]]
+) -> set[str]:
+    """Skip an entirely silent original, or individual cuts on an unambiguous clock."""
+    silent_paths = _silent_paths(placed, known_silent_sources)
+    mixed = silent_paths and any(item["row"]["sourcePath"] not in silent_paths for item in placed)
+    if mixed and any(item["speed"] != 1 or item["transition"] for item in placed):
+        return set()  # Preserve the existing best-effort track for retimes and dissolves.
+    return silent_paths
+
+
 def to_fcpxml(
     edl: dict[str, Any],
     name: str,
@@ -439,19 +469,7 @@ def to_fcpxml(
     fps = int(edl["fpsNumerator"])
     frame = Fraction(1, fps)
     sources = list(dict.fromkeys(item["row"]["sourcePath"] for item in placed))
-    # Resource IDs are shared by path. If a legacy row lacks an asset identity
-    # or path aliases conflict, keep the old declaration instead of guessing.
-    silent_paths = set(sources)
-    seen: dict[str, str] = {}
-    for item in placed:
-        row = item["row"]
-        path, sha = row["sourcePath"], row.get("sourceSha256")
-        if (
-            not isinstance(sha, str)
-            or seen.setdefault(path, sha) != sha
-            or (path, sha) not in known_silent_sources
-        ):
-            silent_paths.discard(path)
+    silent_paths = _silent_paths(placed, known_silent_sources)
     assets = []
     for index, source in enumerate(sources, 1):
         duration = max(
@@ -1130,9 +1148,15 @@ def to_otio(
     layers: Sequence[ExportLayer] = (),
     reference_mix: ExportReferenceMix | None = None,
     gains: ExportGains = _UNITY,
+    known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     placed = layout(edl)
-    include_audio_track = include_audio_track and reference_mix is None
+    silent_paths = _dry_track_silence(placed, known_silent_sources)
+    include_audio_track = (
+        include_audio_track
+        and reference_mix is None
+        and any(item["row"]["sourcePath"] not in silent_paths for item in placed)
+    )
     fps = int(edl["fpsNumerator"])
     children: list[dict[str, Any]] = []
     for item in placed:
@@ -1162,7 +1186,13 @@ def to_otio(
         }
     ]
     if include_audio_track:
-        audio_children = [_otio_source_clip(item, fps, audio=True) for item in placed]
+        # Track children are sequential: dropping a silent clip would slide later sound left.
+        audio_children = [
+            _otio_gap(Fraction(item["frames"], fps), fps)
+            if item["row"]["sourcePath"] in silent_paths
+            else _otio_source_clip(item, fps, audio=True)
+            for item in placed
+        ]
         tracks.append(
             {
                 "OTIO_SCHEMA": "Track.1",

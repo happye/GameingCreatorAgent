@@ -1,4 +1,4 @@
-"""Only already-registered audio streams are described in Studio's FCPXML."""
+"""Only already-registered audio streams are described in Studio timeline handoffs."""
 
 import asyncio
 import hashlib
@@ -151,12 +151,15 @@ def read_ui(page, base, revision):
     with page.expect_download() as event:
         page.get_by_role("button", name="下载 FCPXML", exact=True).click()
     direct = event.value.path().read_bytes()
+    with page.expect_download() as event:
+        page.get_by_role("button", name="下载 OTIO", exact=True).click()
+    interchange = event.value.path().read_bytes()
     page.locator(".subtitle-choice").select_option("sidecar")
     page.locator(".export-movie").click()
     pw.expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=45000)
     with page.expect_download(timeout=30000) as event:
         page.get_by_role("button", name="下载成片混音交接包", exact=True).click()
-    return direct, event.value.path()
+    return direct, interchange, event.value.path()
 
 
 def assert_bundle(files, direct, *, silent_only):
@@ -200,6 +203,30 @@ def assert_bundle(files, direct, *, silent_only):
     print("FCPXML SHA256 (direct / dry / mix)", *digests)
 
 
+def assert_otio(files, interchange, *, silent_only):
+    docs = [interchange, files.read("timeline.otio"), files.read("timeline-mix.otio")]
+    for index, document in enumerate(docs):
+        timeline = json.loads(document)
+        tracks = timeline["tracks"]["children"]
+        picture = tracks[0]
+        assert [clip["source_range"]["duration"]["value"] for clip in picture["children"]] == (
+            [60] if silent_only else [60, 60]
+        )
+        assert "这段录像没有原声" in json.dumps(tracks, ensure_ascii=False)
+        originals = [t for t in tracks if t["name"] == "A1"]
+        assert bool(originals) is (index < 2 and not silent_only)
+        if originals:
+            sound, gap = originals[0]["children"]
+            assert sound["media_references"]["DEFAULT_MEDIA"]["target_url"].endswith("red.mp4")
+            assert gap["OTIO_SCHEMA"] == "Gap.1" and "media_references" not in gap
+            assert gap["source_range"]["duration"]["value"] == 60
+            assert gap["source_range"]["duration"]["rate"] == 30
+        additional = [t for t in tracks if t["kind"] == "Audio" and t["name"] != "A1"]
+        assert [t["name"] for t in additional] == (
+            ["Narration (dry)", "Music (dry)"] if index < 2 else ["Rendered reference mix"]
+        )
+
+
 @pytest.mark.parametrize("silent_only", [False, True])
 def test_fcpxml_workbench_handoff_does_not_invent_source_audio(tmp_path, engine, silent_only):
     runs, track = seed(tmp_path)
@@ -213,9 +240,12 @@ def test_fcpxml_workbench_handoff_does_not_invent_source_audio(tmp_path, engine,
         before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected]
         browser = runtime.chromium.launch(headless=True)
         try:
-            direct, bundle = read_ui(browser.new_page(accept_downloads=True), base, revision)
+            direct, interchange, bundle = read_ui(
+                browser.new_page(accept_downloads=True), base, revision
+            )
             with ZipFile(bundle) as archive:
                 assert_bundle(archive, direct, silent_only=silent_only)
+                assert_otio(archive, interchange, silent_only=silent_only)
         finally:
             browser.close()
         assert [hashlib.sha256(path.read_bytes()).hexdigest() for path in protected] == before
