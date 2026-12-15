@@ -407,7 +407,7 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
     throw Error("该录像中没有未使用、时长足够且有采样帧的匹配画面。请换一个画面词或手动选镜。");
 }
 
-export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected) {
+export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected, onPicked) {
     const {index, before, voice, manifest, hash, proof, views} = await savedWindow(editing, context, locks, signal, command);
     const {clips, editor, base} = editing, old = clips[index];
     const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
@@ -420,6 +420,11 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial, expected))) {
         throw Error("版本、候选或采样帧已变化，请重新预览。");
     }
+    // All target and fallback identities are known; persist before the next
+    // network round-trip. A reload must not choose a new frame or spend a retry.
+    signal.throwIfAborted();
+    if (onPicked) await onPicked(trial);
+    signal.throwIfAborted();
     const proposal = await projectSwap(editing, revisionFields, signal, shots, index, candidate, hash);
     const target = {...candidate, clipId:old.clipId, speed:old.speed, transitionIn:old.transitionIn,
         startUs:shot.clip.startUs, endUs:shot.clip.endUs};

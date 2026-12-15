@@ -1218,7 +1218,7 @@ def _match_fixture(page, crosscut_media):
             editor:{parentJobId:"parent",planId:"plan",expectedParentReceiptSha256:"e".repeat(64),fps:30},
             audio:{narration,asset,mix:{}},overlays:[],subtitleOverrides:[],bounds};
         const context = {active:true,game:"a",planGame:"a",workId:"work",planJobId:"parent",runs};
-        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）") => {
+        window.checkMatch = async (expected,mutate=()=>{},timing="（等长）",picked) => {
             const command = savedMatchCommand("保留开头旁白，把第2镜换成采集"+timing);
             const fields = ({clips,candidateManifestSha256,replacements}) => {
                 const target = entries.find(e=>e.candidateId===replacements.c1);
@@ -1231,7 +1231,7 @@ def _match_fixture(page, crosscut_media):
                 mutate(copy);
                 return copy;
             };
-            try {return await trialMatch(editing,context,{},fields,new AbortController().signal,command,expected);}
+            try {return await trialMatch(editing,context,{},fields,new AbortController().signal,command,expected,picked);}
             catch (error) {return error.message;}
         };
     }""",
@@ -1417,3 +1417,80 @@ def test_visual_swap_and_trim_make_one_proposal_and_restore_only_exact_timing(
     assert "重新预览" in outcome["wrong"] and "未应用" in outcome["altered"]
     assert calls == [[{"targetClipId": "c1", "candidateId": "5" * 64}]] * 3
     assert not state["posts"]
+
+
+def test_picked_checkpoint_precedes_projection_and_keeps_the_exact_fallback(
+    crosscut, crosscut_media
+):
+    page, _, state = crosscut
+    calls, _, _ = _match_fixture(page, crosscut_media)
+    state["broken"] = [2]
+    result = page.evaluate("""async () => {
+        const {openMatch, updateMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const slot = await openMatch("interrupted");
+        const failed = await checkMatch(null,undefined,"并缩短1秒",async trial => {
+            await updateMatch(slot,trial,()=>true,()=>{},"picked");
+            throw Error("stop before projection");
+        });
+        return [failed,localStorage.getItem(slot.key)];
+    }""")
+    assert result[0] == "stop before projection" and not calls
+    raw = result[1]
+    record = json.loads(raw)["payload"]
+    assert record["phase"] == "picked" and len(record["attempts"]) == 2
+    assert not any(key in raw for key in ["采集木材", "保留开头", "evidence", "confirmed", RUN_B])
+    page.reload()
+    state["broken"] = []
+    calls, _, _ = _match_fixture(page, crosscut_media)
+    advanced = page.evaluate("""async () => {
+        const {openMatch, readMatch, previewMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const slot = await openMatch("interrupted");
+        const {expected} = await readMatch(slot,savedMatchCommand);
+        const data = await checkMatch(expected,undefined,"并缩短1秒");
+        let accepted = 0;
+        const advance = trial => previewMatch(slot, trial, ()=>true, ()=>accepted++);
+        const errors=[];
+        try {await advance({...data.trial,index:7});} catch(e){errors.push(e.message);}
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {throw new DOMException("quota", "QuotaExceededError");};
+        try {await advance(data.trial);} catch(e){errors.push(e.message);}
+        finally {Storage.prototype.setItem=set;}
+        await previewMatch(slot, data.trial, ()=>false, ()=>accepted++);
+        const unchanged = slot.raw === localStorage.getItem(slot.key);
+        const race = await Promise.allSettled([advance(data.trial),advance(data.trial)]);
+        return {errors, unchanged, accepted, statuses:race.map(r=>r.status).sort(),
+            raw:localStorage.getItem(slot.key)};
+    }""")
+    assert advanced["unchanged"] and advanced["accepted"] == 1 and len(advanced["errors"]) == 2
+    assert advanced["statuses"] == ["fulfilled", "rejected"]
+    assert json.loads(advanced["raw"])["payload"] == {**record, "phase": "preview"}
+    assert calls == [[{"targetClipId": "c1", "candidateId": "6" * 64}]]
+    assert not state["posts"]
+
+
+def test_legacy_preview_and_invalid_checkpoint_phases(crosscut, crosscut_media):
+    page, _, state = crosscut
+    _match_fixture(page, crosscut_media)
+    values = page.evaluate("""async () => {
+        const {openMatch,readMatch,updateMatch,previewMatch} = await import('/assets/studio/crosscut_drafts.js');
+        const {savedMatchCommand} = await import('/assets/studio/clipedit.js');
+        const {payloadHash} = await import('/assets/studio/clip_drafts.js');
+        const {trial} = await checkMatch(), slot = await openMatch("legacy");
+        await updateMatch(slot,trial,()=>true,()=>{});
+        const {payload} = JSON.parse(localStorage.getItem(slot.key));
+        const results = [];
+        for (const phase of [undefined, "approved", null, false]) {
+            payload.phase = phase;
+            const raw = JSON.stringify({payload,sha256:await payloadHash(payload)});
+            localStorage.setItem(slot.key,raw);
+            const saved = await openMatch("legacy");
+            try {
+                const {command} = await readMatch(saved,savedMatchCommand);
+                await previewMatch(saved,trial,()=>true,()=>{});
+                results.push([command.term, raw === localStorage.getItem(slot.key)]);
+            } catch {results.push(null);}
+        }
+        return results;
+    }""")
+    assert values == [["采集", True], None, None, None] and not state["posts"]

@@ -108,6 +108,13 @@ const changed = "其他页面已更新待核对换镜。未覆盖，请刷新后
 const temporary = "本页可预览和应用，但无法保存待核对换镜，刷新后不能接续。";
 const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
+// Display only: restoring still verifies the full checksum, parent and evidence.
+export function hasPickedMatch(slot) {
+    if (!slot?.raw || slot.raw.length > 4096) return false;
+    try { return JSON.parse(slot.raw)?.payload?.phase === "picked"; }
+    catch { return false; }
+}
+
 export async function openMatch(scope) {
     try {
         if (navigator.locks?.request && crypto.randomUUID) {
@@ -133,6 +140,7 @@ export async function readMatch(slot, parse) {
         if (!slot.raw || slot.raw.length > 4096) throw Error();
         const record = JSON.parse(slot.raw), {payload, sha256} = record;
         if (JSON.stringify(record) !== slot.raw || sha256 !== await payloadHash(payload)
+            || ![undefined,"picked","preview"].includes(payload.phase)
             || payload.key !== slot.key || !hash(payload.signature) || !Array.isArray(payload.attempts)
             || ![1,2].includes(payload.attempts.length) || !payload.attempts.every(hash)) throw Error();
         const {ordinal, term, trim, signature, attempts} = payload;
@@ -145,9 +153,9 @@ export async function readMatch(slot, parse) {
     }
 }
 
-async function encodeMatch(slot, trial) {
+async function encodeMatch(slot, trial, phase) {
     const {ordinal, term, trim} = trial.command;
-    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, term, trim,
+    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, term, trim, phase,
         attempts:await Promise.all(trial.attempts.map(pick => payloadHash(pick))),
         signature:await payloadHash(trial)};
     return JSON.stringify({payload, sha256:await payloadHash(payload)});
@@ -155,12 +163,34 @@ async function encodeMatch(slot, trial) {
 
 // Create, recheck (undefined) or clear (null). Keep comparison, update and
 // the final synchronous UI step in one origin lock, after all awaited reads.
-export async function updateMatch(slot, trial, active, commit) {
+export async function updateMatch(slot, trial, active, commit, phase = "preview") {
     if (!active()) return;
     checkMatchSlot(slot);
     if (!slot.key) return commit(slot);
     if (trial && slot.raw !== null) throw Error("本版已有待核对换镜，请先重新核对或放弃记录。");
-    const raw = trial ? await encodeMatch(slot, trial) : trial;
+    const raw = trial ? await encodeMatch(slot, trial, phase) : trial;
+    return writeMatch(slot, raw, active, commit);
+}
+
+// Existing previews (including legacy records with no phase) remain read-only.
+// A delayed projection may advance only the exact pick that was just verified.
+export async function previewMatch(slot, trial, active, commit) {
+    if (!active()) return;
+    checkMatchSlot(slot);
+    if (!hasPickedMatch(slot)) return updateMatch(slot, undefined, active, commit);
+    const {payload, sha256} = JSON.parse(slot.raw);
+    if (payload.key !== slot.key || sha256 !== await payloadHash(payload)
+        || payload.signature !== await payloadHash(trial)
+        || !["ordinal","term","trim"].every(key => payload[key] === trial.command[key])
+        || JSON.stringify(payload.attempts) !== JSON.stringify(await Promise.all(trial.attempts.map(pick => payloadHash(pick))))) {
+        throw Error("待核对候选已变化，请重新核对。");
+    }
+    const next = {...payload, phase:"preview"};
+    const raw = JSON.stringify({payload:next, sha256:await payloadHash(next)});
+    return writeMatch(slot, raw, active, commit);
+}
+
+function writeMatch(slot, raw, active, commit) {
     return navigator.locks.request(slot.key, () => {
         if (!active()) return;
         checkMatchSlot(slot);
@@ -171,7 +201,8 @@ export async function updateMatch(slot, trial, active, commit) {
                 else localStorage.setItem(slot.key, raw);
                 next = {scope:slot.scope, key:slot.key, raw};
             } catch {
-                if (!trial) throw Error("无法清除待核对换镜，未应用。请恢复存储权限后重试。");
+                if (raw === null) throw Error("无法清除待核对换镜，未应用。请恢复存储权限后重试。");
+                if (slot.raw !== null) throw Error("未能更新预览记录，已保留原候选。请恢复存储权限后重新核对。");
                 next = {...slot, raw:null, warning:temporary};
             }
         }
