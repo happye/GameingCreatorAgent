@@ -20,7 +20,7 @@ MODE_TEMPLATES = {
     "commentary": ("commentary-segments", "游戏解说"),
     "live_cut": ("live-cut", "实况精剪"),
     "highlight": ("highlight-climax", "高光"),
-    "ad": ("ad-hook", "广告/买量"),
+    "ad": ("ad-evidence-hook", "广告/买量"),
 }
 
 
@@ -53,10 +53,25 @@ def test_all_seven_modes_keep_their_own_template_first():
         plan = report["plans"][0]
         assert plan["id"] == identity
         assert plan["mode"] == kind and plan["modeLabel"] == label
-        assert any(p["id"] == identity for p in report["plans"])
+        if kind == "ad":
+            assert plan["segments"][0]["eventId"] == "e12"
+            assert plan["topicCoverage"] == [
+                {"topic": "新英雄", "status": "source-matched", "shotIndexes": [1]}
+            ]
         budget = duration * 30
         for row in report["plans"]:
             assert sum(segment["outputFrames"] for segment in row["segments"]) <= budget
+
+
+@pytest.mark.parametrize("topics", [(), ("新英雄",)])
+def test_no_requested_affirmed_selling_point_keeps_generic_ad_template(topics):
+    footage = material([["未出现新英雄"], ["其他镜头"], ["结尾"]])
+    report = plan_creation(brief("ad", 15, topics), footage, 30)
+    fallback = report["plans"][0]
+    assert fallback["id"] == "ad-hook"
+    assert fallback["mode"] == "ad" and fallback["modeLabel"] == "广告/买量"
+    assert all("topicUses" not in row for row in fallback["segments"])
+    assert not any(p["id"].startswith("ad-evidence-") for p in report["plans"])
 
 
 def test_source_observation_stays_inside_selected_ranges():
