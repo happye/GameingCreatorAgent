@@ -7,6 +7,17 @@ import {asrWordsPayload} from "./word_highlights.js";
 export {WordHighlightSwitch, wordHighlightDraft, setWordHighlightDraft, asrWordsPayload} from "./word_highlights.js";
 const html = htm.bind(h);
 
+function previewStatus(result) {
+    let status = result.cues.length ? "字幕内容与时机预览（字体排版以导出为准）" : "当前没有字幕";
+    if (result.subtitleSource === "fallback") status = "整句回退预览（此处无完整词时间）";
+    else if (result.subtitleSource === "mixed") status = "逐词高亮预览（缺有效时间的段落保留整句）";
+    else if (result.wordHighlights) status = "逐词高亮预览（定位与暂停跟输出时钟走）";
+    if (result.narrationOmitted === "too-long") {
+        return "旁白超出片长，暂不显示旁白字幕。原录音未改。" + (result.cues.length ? status : "当前没有镜头字幕。");
+    }
+    return status;
+}
+
 export function useSubtitlePreview(project, editing, clips, mode, wordDraft, projection) {
     const kept = new Set((clips || []).map(c => c.clipId));
     const swaps = (projection?.replacements || Object.entries(editing.replacements || {}).map(([targetClipId, candidateId]) => ({targetClipId, candidateId})))
@@ -23,9 +34,10 @@ export function useSubtitlePreview(project, editing, clips, mode, wordDraft, pro
         clips: clips.map(({clipId, startUs, endUs, speed, transitionIn}) => ({clipId, startUs, endUs, speed, transitionIn})),
         subtitleOverrides: overrides.filter(o => kept.has(o.clipId)),
         ...(narration !== undefined ? {narration} : {}),
+        ...(narration !== null ? {allowSourceOnlyOnOverflow: true} : {}),
         ...(manifest ? {candidateManifestSha256: manifest, replacements: swaps} : {}),
         ...(insertions != null ? {insertions} : {}),
-        ...asrWordsPayload(wordDraft),
+        ...(mode === "burn" ? asrWordsPayload(wordDraft) : {}),
     } : null;
     const key = JSON.stringify(payload), sequence = useRef(0);
     const [state, setState] = useState({key: null, cues: [], status: ""});
@@ -35,7 +47,7 @@ export function useSubtitlePreview(project, editing, clips, mode, wordDraft, pro
         const timer = setTimeout(async () => {
             try {
                 const result = await api("/api/creation/subtitle-preview", {}, {body: payload, signal: controller.signal});
-                if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: result.cues, status: result.subtitleSource === "fallback" ? "整句回退预览（此处无完整词时间）" : result.subtitleSource === "mixed" ? "逐词高亮预览（缺有效时间的段落保留整句）" : result.wordHighlights ? "逐词高亮预览（定位与暂停跟输出时钟走）" : result.cues.length ? "字幕内容与时机预览（字体排版以导出为准）" : "当前没有字幕", subtitleSource: result.subtitleSource, wordHighlights: !!result.wordHighlights});
+                if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: result.cues, status: previewStatus(result), subtitleSource: result.subtitleSource, wordHighlights: !!result.wordHighlights});
             } catch (error) {
                 if (!controller.signal.aborted && serial === sequence.current) setState({key, cues: [], status: `字幕预览失败：${error.message}`});
             }
@@ -55,9 +67,20 @@ const CUE_STYLES = {
 
 const CUE_FONTS = {yahei: '"Microsoft YaHei", sans-serif', simsun: '"SimSun", serif'};
 
-export function SubtitlePreview({cues, outUs, styleName = "standard", font = "", color = "white", wordHighlights = false, subtitleSource = "segment"}) {
+export function SubtitlePreview({cues, outUs, sidecarClips = null, styleName = "standard", font = "", color = "white", wordHighlights = false, subtitleSource = "segment"}) {
     const look = CUE_STYLES[styleName] || CUE_STYLES.standard;
+    // SRT entries are never split. Stack only what's visible now, keeping
+    // narration at the bottom and later clips below earlier ones as in ASS.
+    const active = cues.filter(c => c.startUs <= outUs && outUs < c.endUs);
+    if (sidecarClips && active.length > 1) {
+        const order = cue => cue.source === "narration" ? Infinity
+            : sidecarClips.findIndex(c => c.clipId === cue.clipId);
+        active.sort((a,b) => order(b) - order(a));
+    }
     return html`<div aria-label="字幕预览" data-subtitle-style=${styleName} data-word-highlights=${wordHighlights ? "true" : "false"} data-subtitle-source=${subtitleSource} style=${{position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4}}>
-        ${cues.filter(c => c.startUs <= outUs && outUs < c.endUs).map(c => html`<div style=${{position: "absolute", bottom: c.lifted ? (12.5 * (c.lane || 1)) + "%" : "1%", width: "100%", textAlign: "center", whiteSpace: "pre-line", color, fontFamily: CUE_FONTS[font]}}><span style=${{...look, display: "inline-block"}}>${c.text}</span></div>`)}
+        ${active.map((c, index) => {
+            const lane = sidecarClips ? index : c.lifted ? c.lane || 1 : 0;
+            return html`<div style=${{position: "absolute", bottom: lane ? (12.5 * lane) + "%" : "1%", width: "100%", textAlign: "center", whiteSpace: "pre-line", color, fontFamily: CUE_FONTS[font]}}><span style=${{...look, display: "inline-block"}}>${c.text}</span></div>`;
+        })}
     </div>`;
 }

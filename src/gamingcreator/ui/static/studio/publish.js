@@ -17,6 +17,13 @@ const html = htm.bind(h);
 const PLATFORMS = {bilibili: "B站", douyin: "抖音", kuaishou: "快手", xiaohongshu: "小红书"};
 const CHECKS = {audioCodecs: "AAC 音轨", width: "视频宽度", height: "视频高度", codec: "编码", pixelFormat: "像素格式", frames: "帧数", fps: "帧率", maxBytes: "文件大小", minDurationMs: "最短时长", maxDurationMs: "最长时长", titleMaxChars: "标题字数", descriptionMaxChars: "简介字数", tagMaxCount: "标签数量", requiredTags: "必需标签"};
 const STATUS = {pass: "通过", fail: "未通过", unknown: "未知", not_configured: "未配置"};
+const DOUYIN_SINGLE_FILE = {
+    single: "这个视频的大小和时长符合本机整文件条件。",
+    single_recommend_chunked: "视频大于 50 MB，仍在本机整文件上限内，但建议分片。本项目尚未接入分片。",
+    single_unsupported: "视频超过 300 MB，本机整文件方式不支持。分片尚未接入。",
+    reject_duration: "视频超过 15 分钟，不符合本机整文件条件。",
+    invalid: "视频大小或帧率无法核对。",
+};
 const jobPath = (id) => `/api/creation/jobs/${encodeURIComponent(id)}`;
 const when = (iso) => new Date(iso).toLocaleString("zh-CN", {hour12: false});
 const parseTags = (text) => text.split(/[,，\n]/).map((tag) => tag.trim()).filter(Boolean);
@@ -482,6 +489,15 @@ function PlatformAccounts({platforms}) {
     </details>`;
 }
 
+// Saved user intent (including no selection) outranks historical campaign
+// advice. Only an unspecified platform may use the legacy rule-based default.
+export function initialPlatformSelection(available, requested, allowed, saved) {
+    const explicit = saved ?? (requested.length ? requested : null);
+    if (explicit) return [...new Set(explicit)].filter(id => available.includes(id));
+    const fallback = allowed.length ? allowed.find(id => available.includes(id)) : available[0];
+    return fallback ? [fallback] : [];
+}
+
 export function PublishWorkspace({project, workId, works, open, leave, onWorksChanged, layout, active = true, filterControls = null, onDirtyChange = () => {}, onOpenReference = () => {}}) {
     const renders = works.filter((j) => j.kind === "render" && j.status === "completed");
     const savedPublications = workId ? works.filter(job => job.kind === "publication" && job.status === "completed") : [];
@@ -523,6 +539,9 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
     const draftKey = publicationDraftKey(project, pub);
     const selectionKey = draftKey || (project && pub ? JSON.stringify([project, pub.renderJobId]) : "");
     const selectionReady = !!selectionKey && defaultedRender.current === selectionKey;
+    const campaignPlatforms = pub?.campaignRules?.fields?.platforms?.map(item => item.value) || [];
+    const campaignPlatformConflict = selectionReady && campaignPlatforms.length > 0
+        && selected.some(id => !campaignPlatforms.includes(id));
 
     useEffect(() => {
         let active = true;
@@ -538,15 +557,8 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
         if (!selectionKey || selectionReady || !profiles.length) return;
         defaultedRender.current = selectionKey;
         const available = profiles.map(p => p.Platform);
-        const allowed = pub.campaignRules?.fields.platforms?.map(item => item.value) || [];
         const requested = pub.targetPlatforms?.length ? pub.targetPlatforms : [pub.campaignPlatform].filter(Boolean);
-        const picked = [...new Set(requested)].filter(key => available.includes(key) && (!allowed.length || allowed.includes(key)));
-        if (!picked.length) {
-            const fallback = allowed.length ? allowed.find(key => available.includes(key))
-                : requested.length ? undefined : available[0];
-            if (fallback) picked.push(fallback);
-        }
-        const selection = draftSelection.current?.filter(id => available.includes(id) && (!allowed.length || allowed.includes(id))) ?? picked;
+        const selection = initialPlatformSelection(available, requested, campaignPlatforms, draftSelection.current);
         if (draftSelection.current) draftSelection.current = selection;
         setSelected(selection);
     }, [selectionKey, selectionReady, profiles, pub]);
@@ -954,6 +966,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${profileError && html`<span role="alert">本机平台预设暂不可用，已生成的包仍可查看。
                             <button type="button" class="btn ghost" onClick=${() => setProfileTry(n => n + 1)}>重新加载平台预设</button></span>`}
                     </div>
+                    ${campaignPlatformConflict && html`<p class="hint warn" role="status" aria-label="活动平台差异">所选平台与已保存的活动条款不同。不会替你改选；本机打包不代表符合活动资格或已投稿。</p>`}
                     ${saved && selectionReady && chosen.map(profile => {
                         const id = profile.Platform;
                         return html`<${PlatformSpecEditor} key=${draftKey + id} name=${PLATFORMS[id]}
@@ -1008,6 +1021,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                         ${["failed", "interrupted"].includes(pkg.status) && html`<button class="btn ghost" disabled=${!!busy || !saved} onClick=${() => buildPackage(pkg)}>重试此平台</button>`}
                         ${pkg.generationStatus === "completed" && !pkg.error && html`<div>
                         <p class="v">${PLATFORMS[pkg.profile?.Platform] || ""}：${pkg.generationStatus === "completed" ? "已生成" : "未完成"}；本地检查${STATUS[pkg.localChecks] || "未知"}${pkg.publicationEligibility === "blocked" ? "；发布受阻（含仅供测试的音乐等）" : ""}${pkg.watermark ? "；含水印" : ""}。平台官方规则、素材权利尚未核实。</p>
+                        ${pkg.douyinSingleFile && html`<p class=${pkg.douyinSingleFile === "single" ? "hint" : "hint warn"} aria-label="抖音本机整文件检查">抖音本机整文件检查：${DOUYIN_SINGLE_FILE[pkg.douyinSingleFile]} 没有上传，不代表具备投稿资格。</p>`}
                         ${pkg.validation?.checks?.audioCodecs === "fail" && html`<p class="hint warn">${pkg.validation.facts?.audioCodecs?.length
                             ? "平台包应只有一条 AAC 音轨，请检查转码结果。" : "平台包缺少原成片的混音音轨。"}本机模拟发布已阻止。</p>`}
                         ${pkg.validation?.checks?.audioCodecs === "unknown" && html`<p class="hint warn">此包未确认音轨。可下载原件，请重新生成并核对后再模拟发布。</p>`}

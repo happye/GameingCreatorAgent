@@ -516,6 +516,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 新准备批次先拒绝显式 UNC、设备命名空间与 URL，不探测、计量或排队。docs/exec-plans/studio-feature-connection.md#local-source-path",
                 "tests/test_media_preparation_jobs.py",
                 "tests/test_studio_import_visibility.py",
                 "tests/test_studio_media_preparation_browser.py",
@@ -536,6 +537,8 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 批任务在受理和执行前复核窗口，不能将零个有效命中当作没有历史调用。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
+                "2026-12-15: 工作台批次只读查同源窗口，完整、部分命中和未核清项转单条重核；缺窗仅列明细。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 混合命中只读列缺窗、采样点与含重叠帧次。仅本机价表匹配且无相关未知费用才给每缺窗一次的参考预留；无补发凭据。docs/exec-plans/studio-feature-connection.md#mixed-window-preflight",
                 "2026-12-15: 无缓存指针按原视觉响应顺序回查 SQLite。三窗同起点多事件保持整组核对摘要，目标视觉调用为零。docs/exec-plans/studio-feature-connection.md#reuse-response-order",
                 "src/gamingcreator/infrastructure/render_limits.py",
@@ -563,6 +566,8 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: Added a separate Windows Server check for the production Windows.Media.Ocr adapter and one synthetic English PNG. The check fails closed without en-US or exact HUD words. Wiring and refusal tests only; no Chinese or prepared-media workflow claim.",
+                "2026-12-15: Studio can explicitly scan a prepared-only recording before visual analysis. Bound source clock, frame IDs, media and manifest hashes isolate verified reports from legacy caches. Chromium and FFmpeg exercised a synthetic HUD with an OCR fixture, search and seek, stale source and frame refusal; this is not Windows OCR quality evidence.",
                 "2026-11-01: offline hard-case fixture catalog (tests/fixtures/ocr-hard-cases) synthesizes byte-capped PNGs for plain_control / low_contrast / stylized_title; regression smokes Windows OCR without claiming accuracy, human review, or F006; retrieval integration still open",
                 "2026-11-22: Studio Assets scanned 48 source frames with local Chinese and English Windows OCR. The verified cache returned 17 literal JUMP/SHUEISHA matches in Comic Stars, sought to 6.000 seconds, and exported a run-bound JSON result without rerunning OCR."
             ],
@@ -925,6 +930,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 增加独立 Windows en-US SAPI 检查，要求生产合成器逐句生成有声 PCM、时间连续且回执回读一致，缺语言时明确未验证。检查本身不代表已运行或中文效果达标。",
                 "2026-12-14 · 仅默认选可用本机音色，缺失提示安装并可重查；恢复草稿不自动选择付费声音。关闭背景压低也可按镜头出片，见 docs/exec-plans/studio-feature-connection.md#narration-voices。",
                 "2026-10-31 R2-I: local Windows SAPI narration asset jobs, preview, output-frame attachment with gain/ducking, inherit/remove/ancestor restore, three-way mix render; 165 targeted tests (.cache/narration-main.xml), real Huihui 5.688s voice located at 3.000s in a 360-frame MP4 (.cache/narration-real-render.json), Bilibili seven-file package from the narrated render; code-quality-guard PASS; voice license unknown",
                 "docs/exec-plans/sprint-studio-narration-revision.md",
@@ -984,6 +990,8 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 转场链完成下一次合成后回收上一个中间文件。8 镜 246 帧夹具采样峰值约降 49%，各帧时钟和成片、PCM、字幕摘要未变；不代表纯直切提速，见 docs/exec-plans/studio-feature-connection.md#rolling-join",
+                "2026-12-15: 方案或修订版导出时，原工作台可显示实际已处理镜头数、最终合成与编码、核验阶段；进度不作完成凭据。见 docs/exec-plans/studio-feature-connection.md#render-stage",
                 "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
                 "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
                 "2026-12-15: 按样本同步两路音频后再做旁白和音乐压低。复验 75 帧、120000 样本及末段声道、声量与三种频率，不补静音或放宽成片校验。见 docs/exec-plans/studio-feature-connection.md#paired-ducking",
@@ -1033,6 +1041,9 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
+                "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
+                "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
                 "2026-12-15: 本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。docs/exec-plans/studio-feature-connection.md#local-asr-language",
                 "2026-12-15: 真实《42 中队》本机中文识别 18 词与 26 段整句回退；工作台复用校对码导出混排和纯回退两段。保留原 SRT，未验证识别准确率。docs/exec-plans/studio-feature-connection.md#mixed-asr",
                 "2026-12-15: Linux 仅用项目隔离环境和已安装的固定模型；实测四段原片，缺词时不保存残缺结果，0 词不自动填码。合成中文正控实导 7 词与 180 帧，非质量验收。docs/exec-plans/studio-feature-connection.md#asr-linux",
@@ -1081,6 +1092,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 两种本机合成试音，确认后以授权未知登记、手选混入，真实浏览器和双声道回读见 docs/exec-plans/studio-feature-connection.md#music-sketches",
                 "2026-12-14: Local music matching respects the exclusive MP4 end across loops. Verified 12 measured HTTP boundaries and six seconds of looped audio. See docs/exec-plans/studio-feature-connection.md#audible-beats",
                 "docs/exec-plans/sprint-creation-audio-mix.md",
                 "docs/exec-plans/sprint-ad-rhythm-matching.md",
@@ -1124,6 +1136,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 已保存整片粗剪可预览并成组添加定稿游戏名条，只采文件名直命中，不采用排除法推测；另存重开与原生出片见 docs/exec-plans/studio-feature-connection.md#script-nameplates",
                 "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
                 "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
                 "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
@@ -1169,6 +1182,9 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: Premiere XML 原速直切跳过无声原片音轨，后段保留绝对帧，独立旁白与配乐仍交接。 docs/exec-plans/studio-feature-connection.md#silent-premiere",
+                "2026-12-15: OTIO 无声原片按原速直切的镜长写空位，整部无原声不建 A1。保留字幕、配音与配乐。 docs/exec-plans/studio-feature-connection.md#silent-otio",
+                "2026-12-15: FCPXML 跳过已知无声原片的声道及音量效果；全无原声不再宣称已写原声自动化。 docs/exec-plans/studio-feature-connection.md#silent-fcp",
                 "2026-12-15 · 原速直切等可核对条件下，分轨 FCPXML 按各镜本地时间写入原声音量曲线，混音包注明范围；八组下载与包核对，未验实际导入。docs/exec-plans/studio-feature-connection.md#fcpxml-envelope",
                 "2026-12-15: Premiere XML 写入原声、旁白和配乐各段静态线性音量，兼容短尾循环，参考混音不重复调音。未验 Premiere 导入。docs/exec-plans/studio-feature-connection.md#premiere-levels",
                 "2026-12-14: Mix handoff now carries exact output-frame source envelope offsets and identified sidechain recipes in a versioned companion, linked to the verified WAV. No synthetic ducking intervals or native automation claims. See docs/exec-plans/studio-feature-connection.md#timeline-mix-automation",
@@ -1332,6 +1348,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 方案时间轴按实际刻度位置定位，四档缩放、横向滚动及拖动已验。docs/exec-plans/studio-feature-connection.md#ruler-source",
                 "2026-12-15: 进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。docs/exec-plans/studio-feature-connection.md#verified-link",
                 "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
                 "docs/exec-plans/sprint-creation-workspace.md",
@@ -1433,6 +1450,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 历史条款只提示差异，不再悄悄改选平台。合成素材 B站本机 180 帧 ZIP、重新勾选及清空重开均通过。docs/exec-plans/studio-feature-connection.md#explicit-package-platform",
                 "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
                 "2026-11-01: campaign mode (opening, mandatory-topic clips in topic order, highlights, closing; missing topic stays a gap) real instance with topic 贝多芬 -> MP4 390 frames -> Bilibili package passing configured checks; activity rule parsing (P020) not done",
@@ -1536,6 +1554,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 广告批量下载保留服务器中文名，缺少附名时使用 package.zip，文件摘要相同。docs/exec-plans/studio-feature-connection.md#ad-package-name",
                 "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
                 "2026-11-01: ad/UA mode template (hook, up to three selling points preferring mandatory topics, call to action) real instance -> 270-frame MP4 -> Bilibili package; ad performance unknown",
@@ -1604,6 +1623,8 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 未付费目标在接单和轮到本条时重新核对同源同配置历史。完整或部分命中、已付、未结或损坏均不发，目标报价摘要相同也不例外。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
+                "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
                 "2026-12-15: v1 历史批次按串行顺序、身份和费用约束只读核对，未确认费用不清零；坏记录拒绝展示，不重发。docs/exec-plans/studio-feature-connection.md#analysis-batch-history",
                 "tests/test_analysis_batch_validation.py",
@@ -1633,6 +1654,10 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
+                "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
+                "2026-12-15: 单镜换词预览绑定三镜原帧和替代帧摘要、观察、候选和时钟；旧记录需重新预览。见 docs/exec-plans/studio-feature-connection.md#single-witnesses",
+                "2026-12-15: 五镜双替时第 4 镜首选与第 2 镜重复或重叠，可核对一次备选，连同跳过的候选重核，见 docs/exec-plans/studio-feature-connection.md#pair-avoidance",
                 "2026-12-15: 已存全分析非手选 A/B/A/B/A 的第 2、4 镜可按两个不同原词同时等长替换，七帧重核，同一预览和草稿，见 docs/exec-plans/studio-feature-connection.md#paired-swap",
                 "2026-12-15: 已保存双源中的原画面词命中 2–6 镜时，按成片时钟和实际观察明确点选，未选不投影；重查整组、原帧字节和候选，见 docs/exec-plans/studio-feature-connection.md#saved-visual-choice",
                 "2026-12-15: 双源已保存五镜中按原画面唯一肯定描述定位中镜，预览前和采用前复核原镜及新候选；支持等长或缩时，见 docs/exec-plans/studio-feature-connection.md#saved-visual-target",
@@ -1654,7 +1679,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜仅限五镜直切第 2、4 镜等长。开放式跨版本多步修正与新证据补采待做。",
+            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
             "batches": [
                 "1.3",
                 "2",
@@ -1668,6 +1693,11 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-15: 整片粗剪可选择只读原片本机分片报告，避让一处已标黑场；只移同源同长的粗排镜，原旁白和时钟不变。docs/exec-plans/studio-feature-connection.md#rough-black-avoid",
+                "2026-12-15: 按稿自动取景不把长句中的名词片段或独立标签当成动作证据；无肯定观察时留空。真实审片与定向复现见 docs/exec-plans/studio-feature-connection.md#script-phrase-evidence",
+                "2026-12-15: 整片粗剪可选只读已准备录像的识字报告。锁稿中原样命中且只有一个采样时点时可据此取景，在原方案中保存报告及采样帧摘要。不是动作理解；替身和边界测试见 docs/exec-plans/studio-feature-connection.md#script-text-clues",
+                "2026-12-15: 工作台申报逐镜方法，服务端按已核本机旁白逐句重算帧数并复核原片区间，查看原始方案可回查；不证明无人参与，见 docs/exec-plans/studio-feature-connection.md#script-origin",
+                "2026-12-15: 选整部原片与目标秒数，按已核命中、章节文件名线索与空余时间自动粗剪，支持确认整版后加入本机合成配乐；不代表理解画面，见 docs/exec-plans/studio-feature-connection.md#script-assembly",
                 "2026-12-15: 按稿首版可明确追加一镜无旁白原片补至指定整数秒，保留逐句时钟、已有画面和字幕，见 docs/exec-plans/studio-feature-connection.md#script-ending",
                 "2026-12-15: 未分析录像可按勾选顺序和原片范围补齐实测旁白空镜，不改已有选择；显式采用前核对时钟、源和草稿，见 docs/exec-plans/studio-feature-connection.md#script-ordered-fill",
                 "2026-12-15: 隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。docs/exec-plans/studio-feature-connection.md#internal-piper",

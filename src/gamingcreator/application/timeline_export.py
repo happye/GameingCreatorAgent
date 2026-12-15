@@ -419,6 +419,25 @@ def _fcpxml_video_clip(
     return clip
 
 
+def _silent_paths(
+    placed: Sequence[dict[str, Any]], known_silent_sources: frozenset[tuple[str, str]]
+) -> set[str]:
+    # Resource IDs are shared by path. If a legacy row lacks an asset identity
+    # or path aliases conflict, keep the old declaration instead of guessing.
+    silent_paths = {item["row"]["sourcePath"] for item in placed}
+    seen: dict[str, str] = {}
+    for item in placed:
+        row = item["row"]
+        path, sha = row["sourcePath"], row.get("sourceSha256")
+        if (
+            not isinstance(sha, str)
+            or seen.setdefault(path, sha) != sha
+            or (path, sha) not in known_silent_sources
+        ):
+            silent_paths.discard(path)
+    return silent_paths
+
+
 def to_fcpxml(
     edl: dict[str, Any],
     name: str,
@@ -432,12 +451,14 @@ def to_fcpxml(
     reference_mix: ExportReferenceMix | None = None,
     gains: ExportGains = _UNITY,
     source_envelope: tuple[GainPoint, ...] = (),
+    known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     placed = layout(edl)
     source_curve = fcpxml_source_curve(edl, source_envelope, gains.source_db)
     fps = int(edl["fpsNumerator"])
     frame = Fraction(1, fps)
     sources = list(dict.fromkeys(item["row"]["sourcePath"] for item in placed))
+    silent_paths = _silent_paths(placed, known_silent_sources)
     assets = []
     for index, source in enumerate(sources, 1):
         duration = max(
@@ -447,7 +468,8 @@ def to_fcpxml(
         )
         assets.append(
             f'    <asset id="a{index}" name={quoteattr(Path(source).name)} start="0s" '
-            f'duration="{_seconds(duration)}" hasVideo="1" hasAudio="1" format="r1">\n'
+            f'duration="{_seconds(duration)}" hasVideo="1" hasAudio="{int(source not in silent_paths)}" '
+            'format="r1">\n'
             f'      <media-rep kind="original-media" src={quoteattr(_uri(source))}/>\n    </asset>'
         )
     total_frames = sum(item["frames"] for item in placed)
@@ -469,14 +491,15 @@ def to_fcpxml(
                 f'duration="{_seconds(frames * frame)}"/>'
             )
         asset = f"a{sources.index(row['sourcePath']) + 1}"
+        silent = row["sourcePath"] in silent_paths
         spine.append(
             _fcpxml_video_clip(
                 item,
                 asset,
                 frame,
-                include_audio_track and reference_mix is None,
+                include_audio_track and reference_mix is None and not silent,
                 anchors.get(item["offset"], []),
-                video_only=reference_mix is not None,
+                video_only=reference_mix is not None or silent,
                 gain_db=gains.source_db,
                 source_envelope=source_curve,
             )
@@ -669,6 +692,7 @@ def to_xmeml(
     reference_mix: ExportReferenceMix | None = None,
     canvas: tuple[int, int] | None = None,
     gains: ExportGains = _UNITY,
+    known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     """Final Cut Pro 7 XML (xmeml v4), which Premiere Pro often imports.
 
@@ -679,6 +703,7 @@ def to_xmeml(
     live Premiere import of those extras is unverified.
     """
     placed = layout(edl)
+    silent_paths = _silent_paths(placed, known_silent_sources)
     include_audio_track = include_audio_track and reference_mix is None
     fps = int(edl["fpsNumerator"])
     rate = f"<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>"
@@ -707,10 +732,11 @@ def to_xmeml(
         else:
             declared.add(file_id)
             duration = int(Fraction(row["sourceDurationUs"], 1_000_000) * fps)
+            source_audio = "" if source in silent_paths else "<audio/>"
             file_xml = (
                 f'<file id="{file_id}"><name>{escape(Path(source).name)}</name>'
                 f"<pathurl>{escape(_uri(source))}</pathurl>{rate}<duration>{duration}</duration>"
-                "<media><video/><audio/></media></file>"
+                f"<media><video/>{source_audio}</media></file>"
             )
         remap = _xmeml_timeremap(item["frames"], item["speed"])
         items.append(
@@ -726,6 +752,8 @@ def to_xmeml(
         for index, item in enumerate(placed, 1):
             row = item["row"]
             source = row["sourcePath"]
+            if source in silent_paths:
+                continue  # Clip offsets are absolute; later original sound stays on its cut.
             file_id = f"file-{sources.index(source) + 1}"
             source_in = int(item["sourceStart"] * fps)
             span = int(item["frames"] * item["speed"])
@@ -750,7 +778,7 @@ def to_xmeml(
         "\n    <audio><numOutputChannels>2</numOutputChannels><track>\n"
         + "\n".join(audio_items)
         + "\n    </track></audio>"
-        if include_audio_track
+        if audio_items
         else ""
     )
     extra_tracks = _xmeml_extra_audio(narration, music, reference_mix, fps, total, rate, gains)
@@ -1114,9 +1142,15 @@ def to_otio(
     layers: Sequence[ExportLayer] = (),
     reference_mix: ExportReferenceMix | None = None,
     gains: ExportGains = _UNITY,
+    known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     placed = layout(edl)
-    include_audio_track = include_audio_track and reference_mix is None
+    silent_paths = _silent_paths(placed, known_silent_sources)
+    include_audio_track = (
+        include_audio_track
+        and reference_mix is None
+        and any(item["row"]["sourcePath"] not in silent_paths for item in placed)
+    )
     fps = int(edl["fpsNumerator"])
     children: list[dict[str, Any]] = []
     for item in placed:
@@ -1146,7 +1180,13 @@ def to_otio(
         }
     ]
     if include_audio_track:
-        audio_children = [_otio_source_clip(item, fps, audio=True) for item in placed]
+        # Track children are sequential: dropping a silent clip would slide later sound left.
+        audio_children = [
+            _otio_gap(Fraction(item["frames"], fps), fps)
+            if item["row"]["sourcePath"] in silent_paths
+            else _otio_source_clip(item, fps, audio=True)
+            for item in placed
+        ]
         tracks.append(
             {
                 "OTIO_SCHEMA": "Track.1",

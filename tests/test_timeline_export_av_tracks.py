@@ -574,3 +574,141 @@ def test_fcpxml_source_curve_excludes_wav_video_only_and_unsupported_points() ->
             to_fcpxml(edl, "x", include_audio_track=True, gains=gain, source_envelope=points)
             == expected
         )
+
+
+def _silence(row):
+    return row["sourcePath"], row["sourceSha256"]
+
+
+def _silent_middle(retimed):
+    if retimed:
+        first = segment(0, 60)
+        silent = segment(5_000_000, 60, (2, 1), ("crossfade", 7), "C:/footage/silent.mp4")
+        last = segment(9_000_000, 30, transition=("crossfade", 6))
+    else:
+        first = segment(0, 57)
+        silent = segment(5_000_000, 53, source="C:/footage/silent.mp4")
+        last = segment(9_000_000, 27)
+    silent["sourceSha256"] = "b" * 64
+    return {**EDL, "segments": [first, silent, last]}, silent
+
+
+@pytest.mark.parametrize("retimed", [False, True], ids=["cuts", "speed-and-dissolves"])
+def test_otio_known_silent_cuts_do_not_slide_source_sound_or_remove_independent_lanes(
+    retimed,
+) -> None:
+    edit, silent = _silent_middle(retimed)
+    options = dict(
+        include_audio_track=True,
+        captions=CAPTIONS,
+        narration=ExportNarration("voice.wav", 5, 48_000, 1, 2, 48_000),
+        music=ExportMusic("music.wav", "Tune", Fraction(2), 48_000, 2),
+        gains=ExportGains(-4, -6, -12),
+    )
+    legacy = json.loads(to_otio(edit, "音轨", **options))
+    timeline = json.loads(
+        to_otio(edit, "音轨", known_silent_sources=frozenset({_silence(silent)}), **options)
+    )
+    old, current = (data["tracks"]["children"] for data in (legacy, timeline))
+    assert [track["name"] for track in current] == [track["name"] for track in old]
+    assert current[:1] + current[2:] == old[:1] + old[2:]
+    assert current[1]["metadata"] == old[1]["metadata"]
+    first_clip, gap, last_clip = current[1]["children"]
+    assert first_clip == old[1]["children"][0] and last_clip == old[1]["children"][2]
+    assert gap["OTIO_SCHEMA"] == "Gap.1" and not gap["effects"] and "media_references" not in gap
+    assert [row["source_range"]["duration"]["value"] for row in current[1]["children"]] == [
+        57,
+        53,
+        27,
+    ]
+    all_silent = frozenset(_silence(row) for row in edit["segments"])
+    muted = json.loads(to_otio(edit, "音轨", known_silent_sources=all_silent, **options))
+    assert muted["metadata"]["gamingcreator"]["audioTrack"] == "none"
+    assert muted["tracks"]["children"] == old[:1] + old[2:]
+    reference = ExportReferenceMix(137 * 1600)
+    assert to_otio(
+        edit, "混音", reference_mix=reference, known_silent_sources=all_silent, **options
+    ) == to_otio(edit, "混音", reference_mix=reference, **options)
+
+
+def test_otio_ambiguous_shared_path_never_infers_silence() -> None:
+    first = segment(0, 60)
+    conflict = {**EDL, "segments": [first, {**segment(2_000_000, 52), "sourceSha256": "b" * 64}]}
+    known = frozenset({_silence(first)})
+    assert to_otio(
+        conflict, "旧版", include_audio_track=True, known_silent_sources=known
+    ) == to_otio(conflict, "旧版", include_audio_track=True)
+
+
+@pytest.mark.parametrize("fps", [24, 30, 60])
+@pytest.mark.parametrize("retimed", [False, True], ids=["cuts", "speed-and-dissolves"])
+def test_otio_reader_keeps_next_source_at_the_cut_after_a_silent_gap(fps, retimed) -> None:
+    otio = pytest.importorskip("opentimelineio")
+    edit, silent = _silent_middle(retimed)
+    segments = edit["segments"]
+    for row in segments:
+        speed = Fraction(row["speed"]["numerator"], row["speed"]["denominator"])
+        row["endUs"] = row["startUs"] + int(row["outputFrames"] * speed * 1_000_000 / fps)
+    data = to_otio(
+        {"fpsNumerator": fps, "segments": segments},
+        "静音段时钟",
+        include_audio_track=True,
+        known_silent_sources=frozenset({_silence(silent)}),
+    )
+    cut = otio.adapters.read_from_string(data, adapter_name="otio_json")
+    video, sound = cut.tracks
+    assert isinstance(sound[1], otio.schema.Gap)
+    assert sound.duration() == video.duration() == otio.opentime.RationalTime(137, fps)
+    pictures = [item for item in video if isinstance(item, otio.schema.Clip)]
+    for index, (offset, duration) in enumerate([(0, 57), (57, 53), (110, 27)]):
+        assert sound[index].range_in_parent() == pictures[index].range_in_parent()
+        assert sound[index].range_in_parent().start_time == otio.opentime.RationalTime(offset, fps)
+        assert sound[index].duration() == otio.opentime.RationalTime(duration, fps)
+    assert sound[2].source_range.start_time == otio.opentime.RationalTime(
+        9 * fps + (3 if retimed else 0), fps
+    )
+
+
+@pytest.mark.parametrize("retimed", [False, True], ids=["cuts", "speed-and-dissolves"])
+def test_premiere_skips_silent_file_audio_and_keeps_offsets_and_dry_tracks(retimed) -> None:
+    edit, silent = _silent_middle(retimed)
+    options = dict(
+        include_audio_track=True,
+        captions=CAPTIONS,
+        narration=ExportNarration("voice.wav", 5, 48_000, 1, 2, 48_000),
+        music=ExportMusic("music.wav", "Tune", Fraction(2), 48_000, 2),
+        gains=ExportGains(-4, -6, -12),
+    )
+    legacy = ElementTree.fromstring(to_xmeml(edit, "轨道", **options))
+    root = ElementTree.fromstring(
+        to_xmeml(edit, "轨道", known_silent_sources=frozenset({_silence(silent)}), **options)
+    )
+    assert root.findtext("./sequence/duration") == "137"
+    video = root.findall("./sequence/media/video/track/clipitem")
+    assert [item.find("file").get("id") for item in video] == ["file-1", "file-2", "file-1"]
+    assert video[0].find("file/media/audio") is not None
+    assert (
+        video[1].find("file/media/audio") is None and video[1].find("file/media/video") is not None
+    )
+    audio = root.findall("./sequence/media/audio/track")
+    clips = audio[0].findall("clipitem")
+    assert [(c.get("id"), c.findtext("start"), c.findtext("end")) for c in clips] == [
+        ("audio-1", "0", "57"),
+        ("audio-3", "110", "137"),
+    ]
+    assert all(c.find("file").get("id") == "file-1" for c in clips)
+    old = legacy.findall("./sequence/media/audio/track")
+    assert list(map(ElementTree.tostring, old[1:])) == list(map(ElementTree.tostring, audio[1:]))
+    assert list(map(ElementTree.tostring, legacy.findall("./sequence/marker"))) == list(
+        map(ElementTree.tostring, root.findall("./sequence/marker"))
+    )
+    known = frozenset(_silence(row) for row in edit["segments"])
+    all_silent = ElementTree.fromstring(
+        to_xmeml(edit, "静音", known_silent_sources=known, include_audio_track=True)
+    )
+    assert all_silent.find(".//audio") is None
+    assert len(all_silent.findall("./sequence/media/video/track/clipitem")) == 3
+    unknown = frozenset({_silence({**silent, "sourceSha256": "f" * 64})})
+    assert to_xmeml(edit, "旧版", known_silent_sources=unknown, **options) == to_xmeml(
+        edit, "旧版", **options
+    )

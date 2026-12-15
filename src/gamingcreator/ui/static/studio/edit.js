@@ -171,12 +171,23 @@ export function renderRate(jobs = []) {
     return rates.length ? rates[Math.floor((rates.length - 1) / 2)] : null; // lower median
 }
 
+function renderStage(job) {
+    if (job.kind !== "render" || job.status !== "running") return "";
+    const {stage, completedClips:n, totalClips:total} = job.renderProgress || {};
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(total) || total <= 0 || n < 0 || n > total) return "";
+    if (stage === "clips") return `已处理镜头 ${n}/${total}，`;
+    if (n !== total) return "";
+    if (stage === "encoding") return `镜头 ${n}/${total}，正在合成与编码，`;
+    if (stage === "verifying") return "正在核验成片音画和来源，";
+    return "";
+}
+
 function renderWaiting(job, rate = null, outputSeconds = 0) {
     const seconds = Math.max(0, Math.round((Date.now() - Date.parse(job.createdAt)) / 1000));
     const used = Number.isFinite(seconds) ? seconds : 0;
     const estimate = rate && outputSeconds > 0 ? Math.max(5, Math.round(rate * outputSeconds)) : null;
     const hint = estimate == null ? "" : used > estimate * 2 ? "，比平时慢，仍在处理" : `，按本机以往约需 ${estimate} 秒`;
-    return `正在生成成片（已用 ${used} 秒${hint}），可以先去别处，回来会接着显示。`;
+    return `正在生成成片（${renderStage(job)}已用 ${used} 秒${hint}），可以先去别处，回来会接着显示。`;
 }
 
 function lastJob(project, value) {
@@ -756,7 +767,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         let source = {planJobId: planJob.jobId, planId: plan.id};
         if (editable && dirty) { const id = await saveVersion(); if (!id) return; source = {revisionJobId: id}; }
         else if (editable && editing.base?.kind === "revision") source = {revisionJobId: editing.base.jobId};
-        setBusy("render"); setMessage("正在生成成片，60 秒的视频大约需要一分钟…"); player.stop();
+        setBusy("render"); setMessage("正在提交成片任务…"); player.stop();
         try {
             const accepted = await client.submit("render", {
                 ...source, width, height, subtitleMode: subtitles,
@@ -764,8 +775,8 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     subtitleStyle,
                     ...(subtitleFont ? {subtitleFont} : {}),
                     ...(subtitleColor !== "#ffffff" ? {subtitleColor} : {}),
+                    ...asrWordsPayload(wordHighlight),
                 } : {}),
-                ...(subtitles !== "none" ? asrWordsPayload(wordHighlight) : {}),
             });
             if (!alive.current) return;
             // Naming is a label only; a failure here never blocks the render.
@@ -807,7 +818,11 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 return;
             }
             if (mode !== "plan" || !items.length) return;
-            if (event.key === " " && !event.target.closest("[data-duration-complete]")) { event.preventDefault(); player.toggle(); }
+            if (event.key === " ") {
+                if (event.defaultPrevented || event.target.closest('button, a[href], summary, [role="button"]')) return;
+                event.preventDefault();
+                player.toggle();
+            }
             if ((event.key === "Delete" || event.key === "Backspace") && editing.selectedId && editable) {
                 event.preventDefault();
                 // Match the inspector: never change the version being saved or rendered.
@@ -914,7 +929,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     <div class="program-frame" hidden=${previewingProposal || mode !== "plan" || !items.length} style=${{position: "absolute", overflow: "hidden", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${canvas.width}px`, height: `${canvas.height}px`}}>
                     <video ref=${planVideo} hidden=${mode !== "plan" || !items.length} playsinline preload="metadata" onClick=${() => { if (!previewProblem) player.toggle(); }}></video><video ref=${planVideoNext} hidden=${mode !== "plan" || !items.length} playsinline preload="auto" onClick=${() => { if (!previewProblem) player.toggle(); }}></video>${sound}
                     ${editable ? html`<div class="overlay-scale" style=${{position: "absolute", pointerEvents: "none", left: 0, top: 0, width: `${canvasWidth}px`, height: `${canvasHeight}px`, transform: `scale(${canvas.scale})`}}>
-                        <${SubtitlePreview} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
+                        <${SubtitlePreview} sidecarClips=${subtitles === "sidecar" ? shownClips : null} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
                             font=${subtitles === "burn" ? subtitleFont : undefined} color=${subtitles === "burn" ? subtitleColor : undefined}
                             wordHighlights=${captionPreview.wordHighlights} subtitleSource=${captionPreview.subtitleSource} />
                         <${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />
@@ -966,7 +981,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 onTrim=${editable && !editing.pendingManualSwap && !commandPreview && !busy ? (id, field, seconds) => editing.ops.trim(id, field, seconds) : null}
                 project=${project} sourceGainDb=${editable ? editing.audio?.mix?.sourceGainDb ?? 0 : 0}
                 envelope=${editable && !editing.pendingManualSwap && !commandPreview && !busy ? {points: editing.audio.mix.sourceEnvelope || [], fps, totalFrames: Math.round(player.totalUs * fps / 1e6), onChange: editing.ops.envelope} : null}
-                fps=${fps} cues=${captionPreview.cues} captionStatus=${captionPreview.status}
+                fps=${fps} sidecar=${subtitles === "sidecar"} cues=${captionPreview.cues} captionStatus=${captionPreview.status}
                 onSeek=${(us) => { setMode("plan"); void player.seek(us, false); }}
                 onOpenCaption=${(clipId, source) => { setInspTab(source === "narration" ? "sound" : "shot"); setMode("plan"); if (clipId) editing.setSelectedId(clipId); }}
                 narrationMove=${editable && !editing.pendingManualSwap && !commandPreview && !busy && editing.status === "ready" && editing.audio?.narration && editing.audio?.asset ? {startFrame: editing.audio.narration.startFrame, durationSeconds: editing.audio.asset.durationSeconds, sampleCount: editing.audio.asset.sampleCount, sampleRate: editing.audio.asset.sampleRate, problem: narrationProblem(editing.audio, player.totalUs, fps), onMove: (frame) => editing.ops.narrationStart(frame), onStopPlayer: () => player.stop(), onCommitPreview: (frame) => void player.seek((frame / fps) * 1e6, true), editEpoch: editing.editEpoch, assetJobId: editing.audio.asset.assetJobId, receiptSha256: editing.audio.asset.receiptSha256, status: editing.status} : null}
@@ -997,6 +1012,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 <p class="hint">导出成片时用这个名字标记作品，并作为下载文件名。</p>
                 <div class="field"><div class="k">专业时间线</div>
                     <p class="hint">三种格式均可交接镜头、源音和已保存的旁白与配乐。配乐按整帧循环。Premiere XML 中的字幕是定位标记，可同时下载 SRT 交接字幕轨。剪辑软件中的导入和混音需复核。</p>
+                    <p class="hint">变速和叠化时，OTIO 和 Premiere XML 也不引用已确认缺失的原声轨；后续原声位置不变。</p>
                     <p class="hint">FCPXML 与 Premiere XML 分轨写入静态音量，OTIO 只记分贝值。原速直切、整帧入点且未自动压低时，时钟与增益可核对的 FCPXML 分轨还写入原声音量关键帧。导入效果未验证，自动压低与限幅请对照参考混音核听。</p>
                     ${hasTimelineMusic ? html`<label class="check"><input type="checkbox" checked=${includeTimelineMusic} disabled=${!!timelineReason || timelineBusy} onChange=${(event) => setTimelineWithoutMusic(event.currentTarget.checked ? "" : timelineSelection)} />包含已保存的配乐</label>` : null}
                     <div class="actions-row">${[["fcpxml", "下载 FCPXML"], ["otio", "下载 OTIO"], ["xmeml", "下载 Premiere XML"], ["srt", "下载字幕 SRT"]].map(([format, label]) => html`<button class="btn ghost" disabled=${!!timelineReason || timelineBusy} title=${timelineReason || "下载已保存版本"} onClick=${() => downloadTimeline(format)}>${label}</button>`)}</div>
@@ -1014,7 +1030,8 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                         <label class="form-row">尺寸<select class="select" value=${size} onChange=${(e) => setSize(e.currentTarget.value)}><option value="1280,720">横屏 1280×720</option><option value="720,1280">竖屏 720×1280</option></select></label>
                         <p role="status" aria-label="字幕预览状态">${captionPreview.status}</p>
                         <label class="form-row">字幕<select class="select subtitle-choice" value=${subtitles} onChange=${(e) => setSubtitles(e.currentTarget.value)}><option value="none">不加字幕</option><option value="sidecar">导出 SRT</option><option value="burn">烧入并导出 SRT</option></select></label>
-                        ${subtitles !== "none" ? html`<${WordHighlightSwitch} project=${project} runs=${runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
+                        ${subtitles === "sidecar" && html`<p class="hint">SRT 导出整段字幕。要在画面上逐词显示，请选“烧入并导出 SRT”。</p>`}
+                        ${subtitles === "burn" ? html`<${WordHighlightSwitch} project=${project} runs=${runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
                         ${subtitles === "burn" ? html`
                             <label class="form-row">字幕样式<select class="select" value=${subtitleStyle} onChange=${(e) => setSubtitleStyle(e.currentTarget.value)}><option value="standard">标准（细描边）</option><option value="large">大字（手机更清楚）</option><option value="boxed">半透明底框</option></select></label>
                             <label class="form-row">字幕字体<select class="select" value=${subtitleFont} onChange=${(e) => setSubtitleFont(e.currentTarget.value)}><option value="">默认</option><option value="yahei">微软雅黑</option><option value="simsun">宋体</option></select></label>
@@ -1051,7 +1068,8 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
                 <div hidden=${inspTab !== "sound"} inert=${editing.pendingManualSwap || undefined}>
-                ${editable ? html`<${AudioPanel} workId=${workId} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
+                ${editable ? html`<${AudioPanel} sketchActive=${active && layout.insp && inspTab === "sound" && !player.playing && !editing.pendingManualSwap}
+                    workId=${workId} commandPreview=${commandPreview} musicSuggestion=${musicSuggestion}
                     shotNarrationDisabled=${!!busy || overlayBusy || !matchesAdoptedEditor}
                     musicSuggestionsDisabled=${!!busy} projectLibraryDisabled=${!!busy || commandPreview || !matchesAdoptedEditor} editing=${editing} project=${project}
                     game=${planJob?.brief?.game || ""} fps=${fps} totalUs=${player.totalUs} music=${music} onBusy=${setAudioBusy} />
@@ -1060,6 +1078,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 </div>
                 <div hidden=${inspTab !== "overlay"} inert=${editing.pendingManualSwap || undefined}>
                 ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} timeline=${items} fps=${fps} totalFrames=${totalFrames}
+                    scriptPlan=${plan} runs=${availableRuns}
                     referenceRender=${!dirty && !audioBusy && !editing.pendingManualSwap ? referenceRender : null}
                     onCards=${frame => { setMode("plan"); setProposalView(null); void player.seek(frame * 1e6 / fps, false); }} canvasWidth=${canvasWidth} canvasHeight=${canvasHeight} onBusy=${setOverlayBusy} disabled=${!!busy || commandPreview || !matchesAdoptedEditor} />`
                     : html`<p class="note">选中可编辑的方案后，可以添加定时文字或PNG图片。</p>`}
@@ -1175,6 +1194,27 @@ export function gapTopics(plan, mandatoryTopics = []) {
 }
 const canCompleteDuration = (plan) => plan?.ready && plan.id.startsWith("dynamic-") && plan.actualFrames < plan.targetFrames;
 
+function AssemblyHistory({plan, fps}) {
+    const origin = plan.scriptOrigin;
+    if (!origin || origin.schemaVersion !== "script-first-origin-v1"
+        || origin.verification !== "registered-intervals-and-narration-clock-v1") return null;
+    const labels = {matched:"按词命中", screenText:"画面文字线索", filename:"文件名线索", inferred:"排除法推测", duration:"仅按时长"};
+    const counts = Object.entries(labels).map(([method, label]) =>
+        label + " " + origin.methods.filter(m => m === method).length + " 镜").join(" · ");
+    return html`<details class="group">
+        <summary>首版取景记录 · 按稿自动粗剪</summary>
+        <p class="hint">工作台申报：${counts}。仅记录初始方案，后续修订可能不同。</p>
+        <p class="hint">服务端核对原片区间与本机旁白逐句时钟，未复算取景算法或验证画面含义。
+            共 ${origin.outputFrames} 帧，含无旁白收尾 ${origin.tailFrames} 帧。${origin.methods.includes("inferred") ? "排除法推测可能不符，请回看原片。" : ""}</p>
+        ${origin.screenText && html`<p class="hint">以下是建立初版时核对的同一原片时钟文字，不是动作理解，也不代表缓存仍存在。</p>
+            ${origin.screenText.witnesses.map(hit => html`<p key=${hit.index}>第 ${hit.index + 1} 镜 · 「${hit.word}」·
+                ${(hit.frameUs / 1e6).toFixed(3)} 秒 · 采样帧 ${hit.frameSha256.slice(0,10)} · 报告 ${hit.reportSha256.slice(0,10)}</p>`)}`}
+        <ol>${plan.segments.map((item,i) => html`<li key=${i}>${timecode(item.outputStartFrame / fps * 1e6)} ·
+            ${labels[origin.methods[i]]} · 原片 ${item.sourceSha256.slice(0,10)} ·
+            ${(item.startUs/1e6).toFixed(3)}–${(item.endUs/1e6).toFixed(3)} 秒</li>`)}</ol>
+    </details>`;
+}
+
 function PlanCard({plan, mandatoryTopics, fps, active, thumb, recommended, onPick, onFind, onComplete, durationBlocked, durationMessage}) {
     const items = timeline(plan.segments || [], fps), groups = shots(items);
     const topics = gapTopics(plan, mandatoryTopics);
@@ -1186,8 +1226,8 @@ function PlanCard({plan, mandatoryTopics, fps, active, thumb, recommended, onPic
         <span class="plan-meta">${secondsText(total)}${short ? ` · 目标 ${(plan.targetFrames / fps).toFixed(1)} 秒` : ""} · ${groups.length} 个镜头${groups.length !== items.length ? `（${items.length} 段）` : ""} · 平均 ${(total / 1e6 / Math.max(1, groups.length)).toFixed(1)} 秒</span>
         <span class="strip">${groups.slice(0, 8).map((g) => { const src = thumb(g.items[0]); return html`<span style=${{backgroundImage: src ? `url("${src}")` : "none"}}></span>`; })}</span>
         ${!plan.ready && html`<span class="plan-gap">缺口：${(plan.gaps || []).join("；")}</span>`}
-    </button>${short || durationMessage ? html`<div class="plan-duration">
-        ${short && html`<button type="button" class="btn ghost" data-duration-complete
+    </button><${AssemblyHistory} plan=${plan} fps=${fps} />${short || durationMessage ? html`<div class="plan-duration">
+        ${short && html`<button type="button" class="btn ghost"
             aria-label=${`${title} · 补时后使用`} title="用已保存的本地候选补时" disabled=${durationBlocked} onClick=${onComplete}>补时后使用</button>`}
         <div role="status">${durationMessage && html`<p class="hint">${durationMessage}</p>`}</div>
     </div>` : null}
@@ -1222,5 +1262,6 @@ function PlanInspector({plan, groups, count, totalUs, shot}) {
         ${shot ? html`<div class="field"><div class="k">选中镜头 · 成片 ${timecode(shot.outStartUs)} 起 ${(shot.outDurUs / 1e6).toFixed(1)} 秒</div>
             <ul class="facts">${shot.items.map((i) => html`<li>${i.role ? `【${i.role}】` : ""}原片 ${(i.startUs / 1e6).toFixed(1)} 秒：${i.scriptDraft || "无描述"}</li>`)}</ul></div>`
         : html`<p class="note">点下方时间轴上的镜头，查看它取自原片哪里、描述是什么。</p>`}
-        <p class="note">${plan.id === "manual" ? "这些是你选的原片区间。导出前可在时间轴上预览和调整。" : "方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。"}</p>`;
+        <p class="note">${plan.scriptOrigin ? "此方案来自整片粗剪流程，原片区间与初始旁白逐句时长已核对，画面含义请自行回看。"
+            : plan.id === "manual" ? "此方案使用已登记的原片区间，未记录选段方式。导出前可在时间轴上预览和调整。" : "方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。"}</p>`;
 }

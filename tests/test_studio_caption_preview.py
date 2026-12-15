@@ -217,7 +217,7 @@ def test_same_draft_real_srt_and_burn_timing(revisions, tmp_path, mode):
     assert any(v > 100 for v in pixels) == (mode == "burn")
 
 
-def test_replaced_run_transcript_speed_and_overlap_lane(replacements, tmp_path, monkeypatch):
+def test_replaced_run_transcript_speed_and_overlap_lane(replacements, tmp_path):
     from test_clip_replacement_jobs import replacement_request
 
     from gamingcreator.domain.models import TranscriptSegment
@@ -265,7 +265,7 @@ def test_replaced_run_transcript_speed_and_overlap_lane(replacements, tmp_path, 
     assert any(c["text"] == "后镜手写" and not c["lifted"] and c["startUs"] == 400000 for c in cues)
 
     real_draft = _v4_draft_chain(jobs, payload)
-    actual_ass = _render_draft_video(real_draft, tmp_path, monkeypatch)
+    actual_ass = _render_draft_video(real_draft, tmp_path)
     _assert_ass_preview(actual_ass, cues)
     saved = parse_srt((tmp_path / "v4-burn/subtitles.srt").read_text(encoding="utf-8"))
     sidecar = preview(jobs, {**payload, "subtitleMode": "sidecar"})["cues"]
@@ -311,22 +311,11 @@ def _v4_draft_chain(jobs, payload):
     )
 
 
-def _render_draft_video(chain, tmp_path, monkeypatch):
-    import gamingcreator.infrastructure.ffmpeg_render as native
-
+def _render_draft_video(chain, tmp_path):
     source = tmp_path / "black.mp4"
     run_tool(
         ["-f", "lavfi", "-i", "color=c=black:s=320x180:r=30:d=30", "-c:v", "libx264", str(source)]
     )
-    documents = []
-    original = native._burn_ass
-
-    def capture(*args):
-        result = original(*args)
-        documents.append(result)
-        return result
-
-    monkeypatch.setattr(native, "_burn_ass", capture)
 
     async def scenario():
         context = CancellationContext("preview-v4-real", 60)
@@ -346,7 +335,7 @@ def _render_draft_video(chain, tmp_path, monkeypatch):
         )
 
     asyncio.run(scenario())
-    return documents[0]
+    return (tmp_path / "v4-burn/captions.ass").read_text(encoding="utf-8-sig")
 
 
 def _assert_ass_preview(document, cues):
@@ -431,7 +420,7 @@ def test_narration_caption_samples_follow_draft_placement_and_export(
     assert all(row["source"] == "narration" for row in result if "clipId" not in row)
     assert any(row["text"] == "手写字幕" and row["lifted"] for row in result)
     assert all("clipId" in row for row in preview(jobs, {**request, "narration": None})["cues"])
-    with pytest.raises(ValueError, match="SHA256"):
+    with pytest.raises(ValueError, match=r"^Narration receipt differs from the completed job\.$"):
         preview(jobs, {**request, "narration": {**request["narration"], "receiptSha256": "0" * 64}})
     revised = revise(jobs, root, "e", narration=request["narration"])
     chain = load_chain(jobs, revised["jobId"], "hook-first")

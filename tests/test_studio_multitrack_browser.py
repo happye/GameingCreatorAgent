@@ -48,6 +48,44 @@ def _select_shot(page):
     return field
 
 
+def test_space_activates_focused_workbench_controls_before_toggling_preview(studio_audio):
+    page = studio_audio
+    player = page.get_by_role("button", name="预览方案", exact=True)
+    expect(player).to_be_visible()
+    status = page.get_by_role("status", name="版本保存状态")
+    saved = status.inner_text()
+    zoom = page.get_by_role("button", name="4倍", exact=True)
+    page.get_by_role("button", name="2倍", exact=True).focus()
+    page.keyboard.press("Tab")
+    expect(zoom).to_be_focused()
+    page.keyboard.press("Space")
+    expect(zoom).to_have_attribute("aria-pressed", "true")
+    expect(player).to_be_visible()
+
+    page.get_by_role("tab", name="导出", exact=True).click()
+    summary = page.locator("summary").filter(has_text="逐镜保护")
+    expect(summary).to_be_visible()
+    summary.focus()
+    page.keyboard.press("Space")
+    expect(summary.locator("..")).to_have_attribute("open", "")
+    expect(player).to_be_visible()
+    expect(status).to_have_text(saved)
+
+    player.focus()
+    page.keyboard.press("Space")
+    playing = page.get_by_role("button", name="暂停", exact=True)
+    expect(playing).to_be_visible()
+    page.keyboard.press("Space")
+    expect(player).to_be_visible()
+
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("Space")
+    expect(playing).to_be_visible()
+    page.keyboard.press("Space")
+    expect(player).to_be_visible()
+    expect(status).to_have_text(saved)
+
+
 def test_multitrack_zoom_narration_undo_save_and_ffmpeg(studio_audio, tmp_path):
     page = studio_audio
     # G01 / G03: fixed Chinese lane names; revision clips stay visible.
@@ -155,8 +193,8 @@ def test_multitrack_zoom_narration_undo_save_and_ffmpeg(studio_audio, tmp_path):
 
     with page.expect_download(timeout=120000) as pending:
         page.get_by_role("button", name="导出成片", exact=True).click()
-        expect(page.locator("a[download]")).to_be_visible(timeout=120000)
-        page.locator("a[download]").click()
+        expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=120000)
+        page.get_by_role("link", name="下载 MP4").click()
     download = pending.value
     assert download.suggested_filename.endswith(".mp4")
     dest = tmp_path / download.suggested_filename

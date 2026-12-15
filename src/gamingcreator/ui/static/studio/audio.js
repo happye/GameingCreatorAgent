@@ -6,6 +6,7 @@ import {envelopeDb} from "./waveform.js";
 import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
+import {MusicSketches} from "./music_sketches.js";
 import {AudioPreviewGraph} from "./audio-preview-graph.js";
 import {CitationCheck, KnowledgePanel} from "./knowledge.js";
 import {useNarrationAI} from "./narration_ai.js";
@@ -675,7 +676,7 @@ function ShotNarration({editing, project, segment, scope, voices, defaultVoiceId
     </div>`;
 }
 
-export function AudioPanel({workId = null, commandPreview = false, musicSuggestion, musicSuggestionsDisabled = false, projectLibraryDisabled = false, shotNarrationDisabled = false,
+export function AudioPanel({sketchActive = false, workId = null, commandPreview = false, musicSuggestion, musicSuggestionsDisabled = false, projectLibraryDisabled = false, shotNarrationDisabled = false,
     editing, project, game = "", fps, totalUs, music, onBusy}) {
     const {audio} = editing;
     const [voices, setVoices] = useState([]);
@@ -1422,6 +1423,8 @@ export function AudioPanel({workId = null, commandPreview = false, musicSuggesti
                     onChange=${(e) => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
             </div>
             <p class="hint">配乐从成片开头播放。音乐较短时会循环。</p>
+            <${MusicSketches} key=${projectLibraryScope} music=${music} readBase64=${readBase64}
+                disabled=${!sketchActive || libraryDisabled} />
             ${project && html`<${ProjectMusicLibrary} key=${project} project=${project} music=${music}
                 selectedKey=${bgm && musicReceiptKey(bgm)} disabled=${libraryDisabled} onSelect=${track => {
                     if (mounted.current && !libraryTarget.current.disabled && libraryTarget.current.scope === projectLibraryScope) selectMusic(track);

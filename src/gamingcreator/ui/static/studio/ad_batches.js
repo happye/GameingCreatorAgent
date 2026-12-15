@@ -247,7 +247,7 @@ function BatchItem({item, project}) {
             ${render?.status === "completed" && render.jobId && html`<a class="btn ghost" href=${studioJobLink(project, render.jobId)} target="_blank" rel="noopener">打开成片</a>`}
             ${pkg?.status === "completed" && pkg.jobId && html`
                 <a class="btn ghost" href=${studioJobLink(project, pkg.jobId)} target="_blank" rel="noopener">打开平台包</a>
-                <a class="btn ghost" href=${`/api/creation/jobs/${encodeURIComponent(pkg.jobId)}/package-files/package.zip?download=1`} download>下载 ZIP</a>`}
+                <a class="btn ghost" href=${`/api/creation/jobs/${encodeURIComponent(pkg.jobId)}/package-files/package.zip?download=1`} download="package.zip">下载 ZIP</a>`}
         </div>
     </li>`;
 }

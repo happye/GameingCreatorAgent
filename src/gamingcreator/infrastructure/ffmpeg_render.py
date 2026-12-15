@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from collections.abc import Iterator, Sequence
+import logging
+from collections.abc import Callable, Iterator, Sequence
 from fractions import Fraction
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from gamingcreator.domain.creation_presentation import (
     safe_area_crop_filter,
 )
 from gamingcreator.domain.creation_subtitles import SubtitleCue, quantize_srt, serialize_srt
-from gamingcreator.infrastructure.crossfade_render import compose_transitions
+from gamingcreator.infrastructure.crossfade_render import compose_transitions, try_reclaim_join
 from gamingcreator.infrastructure.ffmpeg_filters import filter_path, paired_ducking_inputs
 from gamingcreator.infrastructure.ffmpeg_media import hash_source
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
@@ -325,8 +326,20 @@ def _verify_output_audio(
 
 
 class FfmpegCreationRenderer:
-    def __init__(self, repository: Path) -> None:
+    def __init__(
+        self, repository: Path, *, progress: Callable[[str, int, int], None] | None = None
+    ) -> None:
         self.bin = repository.resolve() / ".tools/ffmpeg/bin"
+        self._progress = progress
+
+    def _report(self, stage: str, completed: int, total: int) -> None:
+        if self._progress is not None:
+            try:
+                self._progress(stage, completed, total)
+            except Exception:
+                # Observation must never change the FFmpeg outcome or its receipt.
+                self._progress = None
+                logging.getLogger(__name__).warning("Render progress observer unavailable.")
 
     async def render(
         self,
@@ -475,6 +488,7 @@ class FfmpegCreationRenderer:
         ffmpeg = str(self.bin / "ffmpeg.exe")
         parts: list[Path] = []
         try:
+            self._report("clips", 0, len(plan.clips))
             for index, clip in enumerate(plan.clips):
                 part = target / f"part-{index:06d}.nut"
                 part_limit = render_output_limit(part, clip.output_frames, plan.fps, width, height)
@@ -509,6 +523,8 @@ class FfmpegCreationRenderer:
                     output_limit=part_limit,
                 )
                 parts.append(part)
+                self._report("clips", len(parts), len(plan.clips))
+            self._report("encoding", len(parts), len(plan.clips))
             manifest = target / "parts.txt"
             manifest.write_text(
                 "".join(
@@ -549,9 +565,10 @@ class FfmpegCreationRenderer:
                     overlay_prefix,
                     video_filter[len(overlay_prefix) :],
                 )
-            graph = ";".join(
-                part for part in (audio_filter if has_mix else "", video_graph) if part
-            )
+            # The latency-compensated limiters can leave gaps between final frame PTS.
+            # Stamp this already-mixed PCM in sample order without resampling or padding it.
+            audio_graph = audio_filter + ";[mixed]asettb=1/48000,asetpts=N[encode-audio]"
+            graph = ";".join(part for part in (audio_graph if has_mix else "", video_graph) if part)
             try:
                 pending = target / "render.partial.mp4"
                 final_limit = render_output_limit(pending, plan.frames, plan.fps, width, height)
@@ -598,7 +615,7 @@ class FfmpegCreationRenderer:
                         "-map",
                         "[overlay-video]" if overlays.items else "0:v:0",
                         "-map",
-                        "[mixed]" if has_mix else "0:a:0",
+                        "[encode-audio]" if has_mix else "0:a:0",
                         *([] if overlays.items else ["-vf", video_filter]),
                         "-r",
                         str(plan.fps),
@@ -625,6 +642,7 @@ class FfmpegCreationRenderer:
                     context,
                     output_limit=final_limit,
                 )
+                self._report("verifying", len(parts), len(plan.clips))
                 probed = await run_media_process(
                     [
                         str(self.bin / "ffprobe.exe"),
@@ -763,7 +781,7 @@ class FfmpegCreationRenderer:
                             for clip in plan.clips
                         ],
                     }
-                # Remove only our deterministic temporary files, after validation, before completion.
+                # Remove the retained temporary files after validation, before completion.
                 for part in [*parts, *joined_parts]:
                     part.unlink()
                 manifest.unlink()
@@ -781,14 +799,14 @@ class FfmpegCreationRenderer:
                 return {"output": str(target), "video": str(final), **result}
             finally:
                 for part in joined_parts:
-                    part.unlink(missing_ok=True)
+                    try_reclaim_join(part)
         finally:
             # Every name is generated in this exclusive output directory, including
             # a part whose process failed before it could be appended to parts.
             for index in range(len(plan.clips)):
                 (target / f"part-{index:06d}.nut").unlink(missing_ok=True)
                 if index:
-                    (target / f"join-{index:06d}.nut").unlink(missing_ok=True)
+                    try_reclaim_join(target / f"join-{index:06d}.nut")
             (target / "parts.txt").unlink(missing_ok=True)
             (target / "render.partial.mp4").unlink(missing_ok=True)
             ass_path.unlink(missing_ok=True)

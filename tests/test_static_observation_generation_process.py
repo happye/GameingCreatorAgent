@@ -160,17 +160,21 @@ def dispatch_arguments(project: Path, proposal: Path, authorization: Path) -> li
     ]
 
 
-def protected_hashes() -> dict[str, str]:
+def protected_hashes() -> dict[str, str | None]:
     root = repository()
-    return {
+    hashes: dict[str, str | None] = {
         str(path): sha(path)
         for path in (
             root / "feature_list.json",
-            root / "原片标注记录.json",
             root / "src" / "gamingcreator" / "infrastructure" / "deepseek_vision.py",
             root / "src" / "gamingcreator" / "application" / "static_observations.py",
         )
     }
+    # This user-local inventory is deliberately absent from a clean checkout.
+    # An absent inventory must stay absent; there is no need to seed private data.
+    inventory = root / "原片标注记录.json"
+    hashes[str(inventory)] = sha(inventory) if inventory.is_file() else None
+    return hashes
 
 
 def test_two_processes_share_one_request_and_never_send_twice(

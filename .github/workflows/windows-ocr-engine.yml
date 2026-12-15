@@ -1,0 +1,35 @@
+name: Windows OCR engine
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-ocr-engine.yml'
+      - 'scripts/check_windows_ocr.py'
+      - 'src/gamingcreator/infrastructure/windows_ocr.py'
+      - 'src/gamingcreator/infrastructure/windows_job.py'
+      - 'src/gamingcreator/infrastructure/media_process.py'
+      - 'src/gamingcreator/domain/ocr_frames.py'
+      - 'src/gamingcreator/application/ocr_frames.py'
+permissions:
+  contents: read
+jobs:
+  english-hud:
+    name: Read an English HUD with the installed Windows.Media.Ocr engine
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check one local PNG without installing tools, fonts or language packs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cache = Join-Path $env:RUNNER_TOOL_CACHE 'Python'
+          $installed = Get-ChildItem -LiteralPath $cache -Directory |
+            Where-Object { $_.Name -match '^3\.13\.\d+$' -and (Test-Path (Join-Path $_.FullName 'x64/python.exe')) } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (-not $installed) { throw 'UNVERIFIED: no preinstalled x64 Python 3.13.' }
+          $python = Join-Path $installed.FullName 'x64/python.exe'
+          & $python -I -S -B .\scripts\check_windows_ocr.py
+          if ($LASTEXITCODE -ne 0) { throw 'UNVERIFIED: no confirmed English HUD reading.' }

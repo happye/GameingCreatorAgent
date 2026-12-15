@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-15",
+ "nodesUpdated": "2026-12-16",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -249,14 +249,15 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 新准备批次先拒绝显式 UNC、设备命名空间与 URL，不探测、计量或排队。docs/exec-plans/studio-feature-connection.md#local-source-path",
     "tests/test_media_preparation_jobs.py",
     "tests/test_studio_import_visibility.py",
     "tests/test_studio_media_preparation_browser.py",
     "docs/exec-plans/studio-feature-connection.md"
    ],
-   "done": "登记即列出文件名。准备时可移除本次导入，刷新后仍可恢复。已验两段实拍准备和预览、同源版本隔离、停止后接续原批次。",
+   "done": "登记即列出文件名。准备时可移除本次导入，刷新后仍可恢复。已验两段实拍准备和预览、同源版本隔离、停止后接续原批次。新批次拒绝显式网络和设备路径，先于时长探测与计量。",
    "todo": "验证更多格式和长片的中断续作。内容分析另见 P052。",
-   "updated": "2026-12-12",
+   "updated": "2026-12-15",
    "sprints": []
   },
   {
@@ -277,6 +278,8 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 批任务在受理和执行前复核窗口，不能将零个有效命中当作没有历史调用。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
+    "2026-12-15: 工作台批次只读查同源窗口，完整、部分命中和未核清项转单条重核；缺窗仅列明细。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
     "2026-12-15: 混合命中只读列缺窗、采样点与含重叠帧次。仅本机价表匹配且无相关未知费用才给每缺窗一次的参考预留；无补发凭据。docs/exec-plans/studio-feature-connection.md#mixed-window-preflight",
     "2026-12-15: 无缓存指针按原视觉响应顺序回查 SQLite。三窗同起点多事件保持整组核对摘要，目标视觉调用为零。docs/exec-plans/studio-feature-connection.md#reuse-response-order",
     "src/gamingcreator/infrastructure/render_limits.py",
@@ -287,7 +290,7 @@ window.PROGRESS_DATA = {
     "docs/archive/sprints/sprint-t17-window-segment-cache.md",
     "tests/test_window_segment_cache.py"
    ],
-   "done": "Studio 素材卡可本机复用全部已核对的视觉窗口。漫画群星实拍 24 窗，发送 0 次，刷新可见原分析，采样帧定位后可入篮直接剪辑。删除缓存指针后，按响应顺序恢复同起点事件和核对摘要。部分命中列出缺窗采样点与帧次；有未核清视觉费用时不估价。",
+   "done": "Studio 素材卡可本机复用全部已核对的视觉窗口。漫画群星实拍 24 窗，发送 0 次，刷新可见原分析，采样帧定位后可入篮直接剪辑。删除缓存指针后，按响应顺序恢复同起点事件和核对摘要。部分命中列出缺窗采样点与帧次；有未核清视觉费用时不估价。批量核价将全中、混合及无法核实的素材分开，单条复核。新批接单和逐项执行前重查。",
    "todo": "仅为只读参考，混合命中后针对缺窗的授权、执行与实测未交付。",
    "updated": "2026-12-15",
    "sprints": [
@@ -311,12 +314,14 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: Added a separate Windows Server check for the production Windows.Media.Ocr adapter and one synthetic English PNG. The check fails closed without en-US or exact HUD words. Wiring and refusal tests only; no Chinese or prepared-media workflow claim.",
+    "2026-12-15: Studio can explicitly scan a prepared-only recording before visual analysis. Bound source clock, frame IDs, media and manifest hashes isolate verified reports from legacy caches. Chromium and FFmpeg exercised a synthetic HUD with an OCR fixture, search and seek, stale source and frame refusal; this is not Windows OCR quality evidence.",
     "2026-11-01: offline hard-case fixture catalog (tests/fixtures/ocr-hard-cases) synthesizes byte-capped PNGs for plain_control / low_contrast / stylized_title; regression smokes Windows OCR without claiming accuracy, human review, or F006; retrieval integration still open",
     "2026-11-22: Studio Assets scanned 48 source frames with local Chinese and English Windows OCR. The verified cache returned 17 literal JUMP/SHUEISHA matches in Comic Stars, sought to 6.000 seconds, and exported a run-bound JSON result without rerunning OCR."
    ],
-   "done": "Studio 可本机 OCR、搜索、高亮、定位及导出 JSON。漫画群星实拍命中第 6 秒，入篮刷新后直接打开原片 5–8 秒的剪辑",
-   "todo": "风格化文字识别质量待人评；旧无校验报告需显式重新识别",
-   "updated": "2026-12-02",
+   "done": "Studio 可本机 OCR、搜索、高亮、定位及导出 JSON。漫画群星实拍命中第 6 秒，入篮刷新后直接打开原片 5–8 秒的剪辑。仅已准备的录像也能手动识字、搜索定位；独立缓存核对原片时钟和取帧，未标作已分析",
+   "todo": "新入口已用替身验证；Windows 英文引擎另有独立检查，中文、完整新路径及风格化文字质量待验；旧无校验报告需显式重扫",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-ocr-frames"
    ]
@@ -830,6 +835,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 增加独立 Windows en-US SAPI 检查，要求生产合成器逐句生成有声 PCM、时间连续且回执回读一致，缺语言时明确未验证。检查本身不代表已运行或中文效果达标。",
     "2026-12-14 · 仅默认选可用本机音色，缺失提示安装并可重查；恢复草稿不自动选择付费声音。关闭背景压低也可按镜头出片，见 docs/exec-plans/studio-feature-connection.md#narration-voices。",
     "2026-10-31 R2-I: local Windows SAPI narration asset jobs, preview, output-frame attachment with gain/ducking, inherit/remove/ancestor restore, three-way mix render; 165 targeted tests (.cache/narration-main.xml), real Huihui 5.688s voice located at 3.000s in a 360-frame MP4 (.cache/narration-real-render.json), Bilibili seven-file package from the narrated render; code-quality-guard PASS; voice license unknown",
     "docs/exec-plans/sprint-studio-narration-revision.md",
@@ -838,8 +844,8 @@ window.PROGRESS_DATA = {
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
    "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致",
-   "todo": "当前环境只用离线测试音，Windows 安装体验、真实音色和创作听感待人评",
-   "updated": "2026-12-14",
+   "todo": "Windows 英文 SAPI 另有两句独立检查。中文实机、安装体验、真实音色和创作听感待验",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",
@@ -912,6 +918,8 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "已核跨录像、受保护字幕、混合帧率与变速淡化。更广泛的真实创作质量待人评。",
    "evidence": [
+    "2026-12-15: 转场链完成下一次合成后回收上一个中间文件。8 镜 246 帧夹具采样峰值约降 49%，各帧时钟和成片、PCM、字幕摘要未变；不代表纯直切提速，见 docs/exec-plans/studio-feature-connection.md#rolling-join",
+    "2026-12-15: 方案或修订版导出时，原工作台可显示实际已处理镜头数、最终合成与编码、核验阶段；进度不作完成凭据。见 docs/exec-plans/studio-feature-connection.md#render-stage",
     "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
     "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
     "2026-12-15: 按样本同步两路音频后再做旁白和音乐压低。复验 75 帧、120000 样本及末段声道、声量与三种频率，不补静音或放宽成片校验。见 docs/exec-plans/studio-feature-connection.md#paired-ducking",
@@ -942,7 +950,7 @@ window.PROGRESS_DATA = {
     "tests/test_overlay_composition.py",
     "tests/test_studio_overlays_browser.py"
    ],
-   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码。开场标题、游戏名和烧录字幕在导出 MP4 中的像素已核。左侧滑入名条与透明 MOV 实测位移一致",
+   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码。开场标题、游戏名和烧录字幕在导出 MP4 中的像素已核。左侧滑入名条与透明 MOV 实测位移一致。导出时原服务可显示已处理镜头数、合成编码或核验阶段。转场中间文件滚动回收，8 镜夹具峰值下降约 49%，成片摘要不变。",
    "todo": "更大范围真实作品和创作质量待人评",
    "updated": "2026-12-15",
    "sprints": [
@@ -969,6 +977,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "混合词句及只裁到回退整句的工作台烧录已验。全段缺时仍拒绝逐词，不虚构时钟。真实多语种人声准确率、逐帧同步质量、跨设备字体和样式往返待验。",
    "evidence": [
+    "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
+    "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
+    "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
     "2026-12-15: 本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。docs/exec-plans/studio-feature-connection.md#local-asr-language",
     "2026-12-15: 真实《42 中队》本机中文识别 18 词与 26 段整句回退；工作台复用校对码导出混排和纯回退两段。保留原 SRT，未验证识别准确率。docs/exec-plans/studio-feature-connection.md#mixed-asr",
     "2026-12-15: Linux 仅用项目隔离环境和已安装的固定模型；实测四段原片，缺词时不保存残缺结果，0 词不自动填码。合成中文正控实导 7 词与 180 帧，非质量验收。docs/exec-plans/studio-feature-connection.md#asr-linux",
@@ -999,7 +1010,7 @@ window.PROGRESS_DATA = {
     "2026-11-20: verified narration intervals follow draft and saved audio placement in Studio, SRT, FFmpeg burn-in and FCPXML. Four real narration captions exported on a 60-second Comic Stars video and carried into the local Bilibili package. See sprint-narration-captions.",
     "2026-11-21: Studio independently downloaded the saved Comic Stars revision's SRT and FFprobe read five cues beginning at 2.5 seconds. OTIO, FCPXML and Premiere XML retained the five corresponding frame intervals."
    ],
-   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。",
+   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。",
    "todo": "真人词级同步、跨设备字体与样式往返待验",
    "updated": "2026-12-15",
    "sprints": [
@@ -1028,6 +1039,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 两种本机合成试音，确认后以授权未知登记、手选混入，真实浏览器和双声道回读见 docs/exec-plans/studio-feature-connection.md#music-sketches",
     "2026-12-14: Local music matching respects the exclusive MP4 end across loops. Verified 12 measured HTTP boundaries and six seconds of looped audio. See docs/exec-plans/studio-feature-connection.md#audible-beats",
     "docs/exec-plans/sprint-creation-audio-mix.md",
     "docs/exec-plans/sprint-ad-rhythm-matching.md",
@@ -1037,9 +1049,9 @@ window.PROGRESS_DATA = {
     "tests/test_creation_audio_jobs.py",
     "tests/test_creation_audio_browser.py"
    ],
-   "done": "七种模式按节奏与切点推荐本机曲目，试听、重开和出包已验。仅命中成片内可听拍点，含循环末拍边界",
+   "done": "七种模式按节奏与切点推荐本机曲目，试听、重开和出包已验。仅命中成片内可听拍点，含循环末拍边界。本机可试听两首合成曲，登记后手选，不自动改片",
    "todo": "风格理解、响度与听感待人评；商用授权由创作者核实",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-creation-audio-mix",
     "sprint-ad-rhythm-matching",
@@ -1095,6 +1107,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 已保存整片粗剪可预览并成组添加定稿游戏名条，只采文件名直命中，不采用排除法推测；另存重开与原生出片见 docs/exec-plans/studio-feature-connection.md#script-nameplates",
     "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
     "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
     "2026-12-15: 工作台原生开场标题和选中镜头游戏名条，按输出帧淡化，复用可撤销图层、另存和本机导出，已核实字卡与烧录字幕像素；不自动识别游戏或跟踪镜头，见 docs/exec-plans/studio-feature-connection.md#native-cards",
@@ -1124,7 +1137,7 @@ window.PROGRESS_DATA = {
     "tests/test_studio_clip_drafts_browser.py",
     "2026-11-15: per-work browser-local clip snapshots with parent receipt and whole-payload hash, explicit cross-refresh restore and real revision save; clip-only backup visibly freezes when unsupported edits occur. Full project operation replay and human usability remain unassessed."
    ],
-   "done": "剪辑、裁剪、换镜、改字幕、换配乐、快照恢复和重渲染已核。保存或渲染期间禁止键盘误删；空闲后删除、撤销恢复正常。可手动套开场标题与本镜游戏名，按添加时的成片时间保存，后续移镜不会自动跟随。可选左侧滑入，短于 5 帧仅可用普通名条。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。",
+   "done": "剪辑、裁剪、换镜、改字幕、换配乐、快照恢复和重渲染已核。保存或渲染期间禁止键盘误删；空闲后删除、撤销恢复正常。可手动套开场标题与本镜游戏名，按添加时的成片时间保存，后续移镜不会自动跟随。可选左侧滑入，短于 5 帧仅可用普通名条。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。已保存粗剪可预览及成组添加文件名直命中的定稿游戏名条，不充作证据章卡。",
    "todo": "完整工程操作回放和整体易用性待人评；本机恢复依赖原作品及资产仍可读",
    "updated": "2026-12-15",
    "sprints": [
@@ -1154,6 +1167,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
    "evidence": [
+    "2026-12-15: Premiere XML 原速直切跳过无声原片音轨，后段保留绝对帧，独立旁白与配乐仍交接。 docs/exec-plans/studio-feature-connection.md#silent-premiere",
+    "2026-12-15: OTIO 无声原片按原速直切的镜长写空位，整部无原声不建 A1。保留字幕、配音与配乐。 docs/exec-plans/studio-feature-connection.md#silent-otio",
+    "2026-12-15: FCPXML 跳过已知无声原片的声道及音量效果；全无原声不再宣称已写原声自动化。 docs/exec-plans/studio-feature-connection.md#silent-fcp",
     "2026-12-15 · 原速直切等可核对条件下，分轨 FCPXML 按各镜本地时间写入原声音量曲线，混音包注明范围；八组下载与包核对，未验实际导入。docs/exec-plans/studio-feature-connection.md#fcpxml-envelope",
     "2026-12-15: Premiere XML 写入原声、旁白和配乐各段静态线性音量，兼容短尾循环，参考混音不重复调音。未验 Premiere 导入。docs/exec-plans/studio-feature-connection.md#premiere-levels",
     "2026-12-14: Mix handoff now carries exact output-frame source envelope offsets and identified sidechain recipes in a versioned companion, linked to the verified WAV. No synthetic ducking intervals or native automation claims. See docs/exec-plans/studio-feature-connection.md#timeline-mix-automation",
@@ -1173,9 +1189,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。",
+   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。",
    "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。",
-   "updated": "2026-12-15",
+   "updated": "2026-12-16",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"
@@ -1234,9 +1250,9 @@ window.PROGRESS_DATA = {
     "2026-11-22: per-platform title, description and tags are frozen with the package profile and used for local checks, ZIP and download filename. Real Atom Bilibili and Douyin packages verified after closing and reopening Studio.",
     "tests/test_studio_multi_platform.py"
    ],
-   "done": "同版可分别出全长和拼接短版，时长上限按精确帧率判断。重开实导 B 站 277 帧与抖音 123 帧，文案、画面和音轨独立，原件不变",
+   "done": "同版可分别出全长和拼接短版，时长上限按精确帧率判断。重开实导 B 站 277 帧与抖音 123 帧；从成片中段出短版已核起末帧和原帧率，原件不变。",
    "todo": "主题排序召回、创意质量和真实平台资格待验",
-   "updated": "2026-12-14",
+   "updated": "2026-12-16",
    "sprints": [
     "sprint-platform-theme-ranking",
     "sprint-platform-joined-cut",
@@ -1329,9 +1345,9 @@ window.PROGRESS_DATA = {
     "2026-12-14: One local simulation per immutable package, read-only recovery on lost acknowledgement, restart and concurrent replay checked; real accounts not connected. See docs/exec-plans/studio-feature-connection.md#sandbox-replay",
     "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
    ],
-   "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性；坏记录拒绝重写，刷新不沿用旧成功。审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。抖音包可做内部离线协议核对，不连接平台，不能查询公开状态。",
+   "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性；坏记录拒绝重写，刷新不沿用旧成功。审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。抖音包可做内部离线协议核对，发布页按包内视频实测显示整文件离线核对，不上传、不连接平台，不能查询公开状态。",
    "todo": "未接真实平台；官方接口、账号授权和你的单独同意均不可省略",
-   "updated": "2026-12-15",
+   "updated": "2026-12-16",
    "sprints": [
     "sprint-sandbox-publish"
    ]
@@ -1392,6 +1408,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 方案时间轴按实际刻度位置定位，四档缩放、横向滚动及拖动已验。docs/exec-plans/studio-feature-connection.md#ruler-source",
     "2026-12-15: 进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。docs/exec-plans/studio-feature-connection.md#verified-link",
     "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
     "docs/exec-plans/sprint-creation-workspace.md",
@@ -1401,9 +1418,9 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed.",
     "docs/exec-plans/studio-feature-connection.md"
    ],
-   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。失败任务回原版，刷新保留目标且不重发。46 张卡已点查，16 项遇到前提。进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。",
+   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。失败任务回原版，刷新保留目标且不重发。46 张卡已点查，16 项遇到前提。进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。剪辑刻度原点与轨道对齐；90 秒合成片四档缩放共 12 次定位到预期帧。空格不再抢当前按钮或展开项；无控件焦点仍可预览。",
    "todo": "补齐前提后复验，补素材盘点及共用画面入口。两段实拍时间轴已验。",
-   "updated": "2026-12-15",
+   "updated": "2026-12-16",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -1545,15 +1562,16 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 历史条款只提示差异，不再悄悄改选平台。合成素材 B站本机 180 帧 ZIP、重新勾选及清空重开均通过。docs/exec-plans/studio-feature-connection.md#explicit-package-platform",
     "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
     "2026-11-01: campaign mode (opening, mandatory-topic clips in topic order, highlights, closing; missing topic stays a gap) real instance with topic 贝多芬 -> MP4 390 frames -> Bilibili package passing configured checks; activity rule parsing (P020) not done",
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: sample campaign rules and original Comic Stars footage reached a checked 720x1280 Douyin package with its required hashtag. See sprint-campaign-submission."
    ],
-   "done": "有已存活动规则的作品，按各平台导出画幅、实际选段帧数和独立标签预估，出包后显示实测；无效设置不误判。备忘仍需人工核对。",
+   "done": "有已存活动规则的作品，按各平台导出画幅、实际选段帧数和独立标签预估，出包后显示实测；无效设置不误判。明确选择及手动清空优先于历史平台条款，冲突有提示；备忘仍需人工核对。",
    "todo": "当前活动规则、创意质量、投稿资格和正式投稿待核验。",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-campaign-submission",
     "sprint-content-modes",
@@ -1584,9 +1602,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: requested guide steps reference saved visual observations and follow current edit order in draft narration and chapters. Verified on a real narrated Comic Stars video and Bilibili package. See sprint-guide-evidence."
    ],
-   "done": "顺序攻略在预览、检查器、重开和打包同步显示当前步骤，章节跟随转场后的起帧；实导 292/472 帧通过。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。",
+   "done": "顺序攻略在预览、检查器、重开和打包同步显示当前步骤，章节跟随转场后的起帧；实导 292/472 帧通过。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。新发布稿和本机旁白不写已裁去画面依据或同一观察中互相矛盾的主题，同镜其他证据保留，不改剪辑、旧稿或配音。",
    "todo": "操作因果、知识正确性和正式攻略质量待人评。",
-   "updated": "2026-12-15",
+   "updated": "2026-12-16",
    "sprints": [
     "sprint-guide-evidence",
     "sprint-content-modes"
@@ -1704,6 +1722,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 广告批量下载保留服务器中文名，缺少附名时使用 package.zip，文件摘要相同。docs/exec-plans/studio-feature-connection.md#ad-package-name",
     "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
     "2026-11-01: ad/UA mode template (hook, up to three selling points preferring mandatory topics, call to action) real instance -> 270-frame MP4 -> Bilibili package; ad performance unknown",
@@ -1715,9 +1734,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Ad music suggestions rank declared local tracks by measured beat proximity to output cuts and selected pace. An Atom edit previewed and reopened the chosen 150 BPM verification track, then produced a Douyin package with the same measured audio. See sprint-ad-rhythm-matching.",
     "2026-11-21: Studio persists creator mood, energy and drop markers with each local track. Mood and drop preferences moved the 80 BPM verification track to the top for the Atom edit, with a 50 ms drop gap. The chosen audio was verified in the reopened revision's render and seven-file Douyin package. See sprint-ad-rhythm-matching."
    ],
-   "done": "卖点版、演示版按完整来源核实卖点，新旧版重出不把明确否定作为卖点。双版包装、节奏配乐及水印通过本地核验。",
+   "done": "卖点版、演示版按完整来源核实卖点，新旧版重出不把明确否定作为卖点。双版包装、节奏配乐及水印通过本地核验。广告批量 ZIP 失去响应文件名时仍有可用名称。",
    "todo": "实际投放资格、效果、曲目权利与成片质量待核验；旧包及历史映射不会改写。",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-ad-rhythm-matching",
     "sprint-ad-variant-batches",
@@ -1806,6 +1825,8 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
    "evidence": [
+    "2026-12-15: 未付费目标在接单和轮到本条时重新核对同源同配置历史。完整或部分命中、已付、未结或损坏均不发，目标报价摘要相同也不例外。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
+    "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
     "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
     "2026-12-15: v1 历史批次按串行顺序、身份和费用约束只读核对，未确认费用不清零；坏记录拒绝展示，不重发。docs/exec-plans/studio-feature-connection.md#analysis-batch-history",
     "tests/test_analysis_batch_validation.py",
@@ -1818,8 +1839,8 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/studio/batch-analysis.js",
     "docs/exec-plans/studio-review-v3.1.md"
    ],
-   "done": "逐条确认后顺序分析，失败继续下一条。新批次可翻查历史和费用。未知项先核对。可暂不补窗并继续用已核验画面。批次历史核对状态、费用和原任务；损坏记录只读拒绝，不自动重发。确认逐条绑定项目、来源、配置、上限和任务快照；排队后变更也不发送。",
-   "todo": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
+   "done": "逐条确认后顺序分析，失败继续下一条。新批次可翻查历史和费用。未知项先核对。可暂不补窗并继续用已核验画面。批次历史核对状态、费用和原任务；损坏记录只读拒绝，不自动重发。确认逐条绑定项目、来源、配置、上限和任务快照；排队后变更也不发送。未调用任务核价前读本机命中，不把缺窗预留当整段报价。接单、分派前再核，发现同源同配置已付、未结或不可读时停止该项。",
+   "todo": "未授权补窗实测；不得将离线拒发验证视为实拍复验。",
    "updated": "2026-12-15",
    "sprints": []
   },
@@ -1839,8 +1860,12 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜仅限五镜直切第 2、4 镜等长。开放式跨版本多步修正与新证据补采待做。",
+   "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
    "evidence": [
+    "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
+    "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
+    "2026-12-15: 单镜换词预览绑定三镜原帧和替代帧摘要、观察、候选和时钟；旧记录需重新预览。见 docs/exec-plans/studio-feature-connection.md#single-witnesses",
+    "2026-12-15: 五镜双替时第 4 镜首选与第 2 镜重复或重叠，可核对一次备选，连同跳过的候选重核，见 docs/exec-plans/studio-feature-connection.md#pair-avoidance",
     "2026-12-15: 已存全分析非手选 A/B/A/B/A 的第 2、4 镜可按两个不同原词同时等长替换，七帧重核，同一预览和草稿，见 docs/exec-plans/studio-feature-connection.md#paired-swap",
     "2026-12-15: 已保存双源中的原画面词命中 2–6 镜时，按成片时钟和实际观察明确点选，未选不投影；重查整组、原帧字节和候选，见 docs/exec-plans/studio-feature-connection.md#saved-visual-choice",
     "2026-12-15: 双源已保存五镜中按原画面唯一肯定描述定位中镜，预览前和采用前复核原镜及新候选；支持等长或缩时，见 docs/exec-plans/studio-feature-connection.md#saved-visual-target",
@@ -1858,7 +1883,7 @@ window.PROGRESS_DATA = {
     "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
    ],
-   "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。五镜 A/B/A/B/A 可按两词等长替换第 2、4 镜，整组重核与应用。",
+   "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。单替绑定原三帧和新帧字节，旧记录须重做预览。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。长版可按镜号与两个词等长替换两处不相邻的 A/B/A 中镜，后者遇重叠可核对一次备选，整组复核与应用。旧五镜断点仍可复核。等长换一镜或两镜也可明确保留整段本机旁白，重核逐句时间。",
    "todo": "超过 6 镜请写镜号，不自动猜测。任意旧时间线、开放式多步局部修正及自动补采仍待做。",
    "updated": "2026-12-15",
    "sprints": []
@@ -1879,6 +1904,11 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "当前限同一浏览器站点、一万字、100 镜。更长稿件需拆分；真实创作质量和配音听感待人评。现有按镜头导稿归 P025。",
    "evidence": [
+    "2026-12-15: 整片粗剪可选择只读原片本机分片报告，避让一处已标黑场；只移同源同长的粗排镜，原旁白和时钟不变。docs/exec-plans/studio-feature-connection.md#rough-black-avoid",
+    "2026-12-15: 按稿自动取景不把长句中的名词片段或独立标签当成动作证据；无肯定观察时留空。真实审片与定向复现见 docs/exec-plans/studio-feature-connection.md#script-phrase-evidence",
+    "2026-12-15: 整片粗剪可选只读已准备录像的识字报告。锁稿中原样命中且只有一个采样时点时可据此取景，在原方案中保存报告及采样帧摘要。不是动作理解；替身和边界测试见 docs/exec-plans/studio-feature-connection.md#script-text-clues",
+    "2026-12-15: 工作台申报逐镜方法，服务端按已核本机旁白逐句重算帧数并复核原片区间，查看原始方案可回查；不证明无人参与，见 docs/exec-plans/studio-feature-connection.md#script-origin",
+    "2026-12-15: 选整部原片与目标秒数，按已核命中、章节文件名线索与空余时间自动粗剪，支持确认整版后加入本机合成配乐；不代表理解画面，见 docs/exec-plans/studio-feature-connection.md#script-assembly",
     "2026-12-15: 按稿首版可明确追加一镜无旁白原片补至指定整数秒，保留逐句时钟、已有画面和字幕，见 docs/exec-plans/studio-feature-connection.md#script-ending",
     "2026-12-15: 未分析录像可按勾选顺序和原片范围补齐实测旁白空镜，不改已有选择；显式采用前核对时钟、源和草稿，见 docs/exec-plans/studio-feature-connection.md#script-ordered-fill",
     "2026-12-15: 隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。docs/exec-plans/studio-feature-connection.md#internal-piper",
@@ -1889,9 +1919,9 @@ window.PROGRESS_DATA = {
     "2026-12-13: Studio P054 matched a two-line script to two recordings using one measured local voice. Verified preview, missing shots, re-selection, named work, lost revision response and a 104-frame MP4. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Unanalysed recordings can fill every measured slot manually. Verified exact start, duration, overlap refusal, no analysis request and a two-source export of 111 frames from prepared-only footage."
    ],
-   "done": "按实测录音逐句找片，手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。可按勾选顺序和范围补空镜，跳过已用区间；只对齐时长，不推断画面语义。首版可选一镜无旁白原片补至指定整数秒，不改原录音与字幕。",
-   "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。真实语义与配音听感待人评。",
-   "updated": "2026-12-15",
+   "done": "按实测录音逐句找片；自动匹配完整短语和肯定画面观察，弱子串和标签不计证据；手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。可按勾选顺序和范围补空镜，跳过已用区间；只对齐时长，不推断画面语义。首版可选一镜无旁白原片补至指定整数秒。整片自动粗剪保留已核画面，按章节线索与时长补空，可加本机试音配乐，也可仅读已存报告避让一处黑场。新首版可回查取景方式申报，服务端核原片区间和逐句录音帧。可选已保存的画面文字整行线索；只读已准备报告，保留采样帧和报告凭据，多源或多时点不采。待补句可按原句查片，逐条试用本机模型看帧，确认后记为手选。",
+   "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。本机 2B 在原片反例误判，不默认采用；真实语义与配音听感待人评。",
+   "updated": "2026-12-16",
    "sprints": []
   },
   {
@@ -2044,7 +2074,7 @@ window.PROGRESS_DATA = {
     "id": "3",
     "name": "稿件与素材双向创作",
     "status": "active",
-    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。自主导演与实拍质量另验。"
+    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。待补句可查整句候选，按需试验本机模型看图，已有误判，仍需手动确认。自主导演与实拍质量另验。"
    },
    {
     "id": "4",
@@ -3118,11 +3148,11 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "继续按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 的 B 至 G 组推进。按编号查[联通清单](docs/exec-plans/studio-feature-connection.md)中的实测、反例与未验范围。本次开发流程调整不改变任何产品结论。",
-  "素材页可查对白、校对、回放、入篮、跨录像剪辑及导出 SRT。P014 模拟 2 万事件与 5 千句对白，热检索中位 0.794 秒，目标 0.5 秒。P015 十槽与计时可恢复半填评审，独立人评 0/8。[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)",
-  "P016–018 可查同版观察、知识原件及引用版本，真实模型引用和长库质量待验。P019 已测改口、时长与冲突。P028 修复丢尾音，P029 混合词句已测，准确率待验。P032 已实导，P033 直切 FCPXML 原声关键帧待实导。",
-  "P034–038 已做本机出包、审核绑包与抖音离线核对，未实发。P039 待干净机，P040 异常回原版，P041 复杂实模质量待验，P042 手录表现可影响下次推荐。P043–049 已验选镜、否定排除、整句及高光保全，创意待人评。",
-  "P008 缺窗只读预检，P050–052 已验坏账保护、审计隔离与确认绑快照。真实补窗及《蓝色星原：旅谣》无新增发送许可。P053 已验手动续查、按词换镜与双替，跨版本多步恢复待验。P054 录音复用、顺序填空与定长收尾，Linux 音色仅内测。P055 支持逐镜锁定与局部重排。"
+  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 的 B 至 G 组推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 已验 P028 尾音、进度和转场回收，P030 试音，P029 语种、混排、SRT 重叠与超长旁白，准确率待验；E 组 P034–037 本机出包检查已测，P035 中段短版已核末帧，P038 审核绑包、过期拦截、抖音包显示整文件离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；刻度与空格焦点已验。P041 已核本机换镜及口语裁切，复杂实模未验。P042 手录表现可影响下一份推荐；未实发。G 组已验否定过滤、实况跨镜、高光回收；P045 新稿剔除缺证或矛盾主张；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入与定稿名条及证据章卡。P033 变速叠化不造原声，修复成片音轨时钟后混音包已核，实导待验。",
+  "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
+  "P016–018 可查同版观察、知识原件及引用版本。P009 英文识字、P026 英文语音已核。模拟 2 万事件和 5 千句对白，热检索中位 0.794 秒，未达 0.5 秒；真实长库和模型引文待验。关键句取景、节奏和字卡优先级见[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。",
+  "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 [待补句查片、可选本机模型复看](docs/exec-plans/studio-feature-connection.md#script-visual-review)；2B 有误判，仍需手选。粗剪可选文字、配乐或只读报告避让一处黑场，取景可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
  ],
  "sprints": [
   {

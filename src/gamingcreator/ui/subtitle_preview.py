@@ -15,6 +15,7 @@ from gamingcreator.domain.creation_subtitles import quantize_srt
 from gamingcreator.infrastructure.ffmpeg_render import escape_ass_text
 from gamingcreator.ui import narration_jobs
 from gamingcreator.ui.revision_jobs import (
+    Chain,
     load_chain,
     prepare_revision,
     replacement_clip_ids,
@@ -40,8 +41,12 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
         "insertions",
         "wordHighlights",
         "asrWords",
+        "allowSourceOnlyOnOverflow",
     }
     if not isinstance(request, dict) or not required <= request.keys() or request.keys() - allowed:
+        raise ValueError("Expected draft subtitle preview fields")
+    allow_source_only = request.get("allowSourceOnlyOnOverflow", False)
+    if type(allow_source_only) is not bool:
         raise ValueError("Expected draft subtitle preview fields")
     word_on = request.get("wordHighlights", False)
     asr_words = request.get("asrWords")
@@ -95,36 +100,11 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
             chain.root_sha,
         )
     overrides = resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
-    narration, artifact = chain.narration, chain.narration_asset
-    if "narration" in request:
-        narration = narration_jobs.resolve(
-            jobs,
-            request,
-            chain.narration,
-            chain.project_id,
-            plan.frames,
-            plan.fps,
-            read_only=True,
-            placement_context=(chain.digest, chain.plan_id, chain.root_sha, revised),
-        )
-        if narration != chain.narration:
-            artifact = (
-                None
-                if narration is None
-                else narration_jobs.asset(jobs, narration, chain.project_id, read_only=True)
-            )
-    cues = revision_subtitles(
-        replace(
-            chain,
-            edl=revised,
-            plan=plan,
-            timelines=timelines,
-            subtitle_overrides=overrides,
-            narration=narration,
-            narration_asset=artifact,
-        ),
-        mode,
+    draft = replace(
+        chain, edl=revised, plan=plan, timelines=timelines, subtitle_overrides=overrides
     )
+    projected, omitted = _project_narration(jobs, request, draft, allow_source_only)
+    cues = revision_subtitles(projected, mode)
     replacements = replacement_clip_ids(revised)
     reserved = [
         index
@@ -136,7 +116,9 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
     words = None
     sidecar_available = False
     per_clip = None
-    if mode != "none" and word_on and asr_words is not None:
+    # Word timing is a burn effect only. Even older clients may send a valid
+    # binding with SRT, but that export uses the saved segment track.
+    if mode == "burn" and word_on and asr_words is not None:
         import asyncio
 
         from gamingcreator.infrastructure.asr_words import bound_clip_speech, load_trusted_asr_words
@@ -171,9 +153,11 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
         return {"clipId": clip_ids[index]}
 
     scale = 100 if mode == "burn" else 1000
+    # ASS changes lanes at overlap edges. SRT has no layout: each entry
+    # must stay intact for the clickable timeline, including narration.
     events = (
         subtitle_layout(saved, scale)
-        if mode == "burn" or any(cue.clip_index is None for cue in saved)
+        if mode == "burn"
         else ((cue.start, cue.end, cue, 0) for cue in saved)
     )
     result = [
@@ -190,7 +174,44 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
     ]
     return {
         "cues": result,
+        **({"narrationOmitted": "too-long"} if omitted else {}),
         "mode": mode,
         "subtitleSource": presentation.source,
         "wordHighlights": presentation.word_highlights,
     }
+
+
+def _project_narration(
+    jobs: Any, request: dict[str, Any], draft: Chain, allow_source_only: bool
+) -> tuple[Chain, bool]:
+    parent = draft.narration
+    if "narration" not in request and not (allow_source_only and parent is not None):
+        return draft, False
+    try:
+        narration = narration_jobs.resolve(
+            jobs,
+            request,
+            parent,
+            draft.project_id,
+            draft.plan.frames,
+            draft.plan.fps,
+            read_only=True,
+            placement_context=(draft.digest, draft.plan_id, draft.root_sha, draft.edl),
+        )
+    except narration_jobs.NarrationOverrun:
+        # Only omit an untouched, verified parent binding from this projection.
+        if (
+            not allow_source_only
+            or parent is None
+            or ("narration" in request and request["narration"] != parent.to_json())
+        ):
+            raise
+        return replace(draft, narration=None, narration_asset=None), True
+    if narration == parent:
+        return draft, False
+    artifact = (
+        None
+        if narration is None
+        else narration_jobs.asset(jobs, narration, draft.project_id, read_only=True)
+    )
+    return replace(draft, narration=narration, narration_asset=artifact), False

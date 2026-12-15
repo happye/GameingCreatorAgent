@@ -16,6 +16,11 @@ from test_creation_revision_jobs import payload, revisions  # noqa: F401
 
 from gamingcreator.application.narration import LocalVoice
 from gamingcreator.domain.creation_audio import AudioMix
+from gamingcreator.domain.creation_narration import (
+    NarrationOverflowError,
+    NarrationSelection,
+    validate_narration_fit,
+)
 from gamingcreator.domain.errors import AppError
 from gamingcreator.infrastructure import sapi_narration as sapi
 from gamingcreator.infrastructure.ffmpeg_media import hash_file
@@ -805,3 +810,14 @@ def test_local_segment_attaches_then_splices_with_saved_shot_identity(narrated, 
     assert jobs.get(original["jobId"])["narrationAsset"]["text"] == "舊句。"
     assert CreationJobs(jobs.repository).get(result["jobId"])["narrationAsset"] == asset
     assert engine.synthesized == 2
+
+
+def test_only_valid_clocks_can_signal_a_narration_overrun():
+    selection = NarrationSelection("a" * 32, "b" * 64, 59, -6, "off")
+    validate_narration_fit(selection, 1600, 48_000, 60, 30)
+    with pytest.raises(NarrationOverflowError):
+        validate_narration_fit(selection, 1601, 48_000, 60, 30)
+    for counts in ((1601, 0, 60, 30), (1601, 48_000, False, 30), (1601, 48_000, 60, 0)):
+        with pytest.raises(ValueError) as failure:
+            validate_narration_fit(selection, *counts)
+        assert not isinstance(failure.value, NarrationOverflowError)

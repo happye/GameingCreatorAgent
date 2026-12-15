@@ -214,7 +214,7 @@ function SearchTiming({elapsed, timing}) {
     </details>`;
 }
 
-async function sentenceHits(project, runs, query, signal) {
+export async function sentenceHits(project, runs, query, signal) {
     const result = await client.searchProject(project, runs.map((run) => run.id), query, SENTENCE_TOP, signal);
     const ranked = rankedCandidates(result, project, runs, query);
     if (signal.aborted) return null;

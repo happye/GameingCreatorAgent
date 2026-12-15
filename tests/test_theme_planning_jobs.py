@@ -75,7 +75,7 @@ def test_legacy_topics_keep_request_hash_replay_and_adoption(planning, knowledge
     assert ctx.transport.calls[0]["max_tokens"] == 2048
 
 
-def test_v3_knowledge_selected_ranges_adopt_and_read_back(planning, monkeypatch):  # noqa: F811
+def test_current_topic_references_adopt_selected_ranges_and_read_back(planning, monkeypatch):  # noqa: F811
     ctx = planning
     from gamingcreator.ui import creation_jobs
 
@@ -101,20 +101,23 @@ def test_v3_knowledge_selected_ranges_adopt_and_read_back(planning, monkeypatch)
     prep = ctx.reasoning.prepare_plan(ctx.root)
     record = ctx.reasoning._prepared(prep["preparedHash"])
     snapshot = ctx.reasoning._current(record)
-    assert record["request"]["prompt_version"] == "plan-reasoning-prompt-v3"
+    assert record["request"]["prompt_version"] == "plan-reasoning-prompt-v5"
     assert snapshot.payload["knowledge"]
     value = output(snapshot, ((2, 1),))
-    value["schemaVersion"] = "plan-proposal-v3"
+    value["schemaVersion"] = "plan-proposal-v4"
     value["plans"][0]["knowledgeUses"] = []
+    expected_quotes = []
     for shot in value["plans"][0]["shots"]:
         candidate = next(
             c for c in snapshot.payload["candidates"] if c["candidateId"] == shot["candidateId"]
         )
+        assert candidate["observationRefs"]["fact:1"] == candidate["facts"][0]
+        expected_quotes.append(candidate["facts"][0])
         shot["topicUses"] = [
             {
                 "topic": "角色介绍",
                 "rationale": "用这段画面介绍角色，需预览核对",
-                "observationQuote": candidate["facts"][0],
+                "observationRef": "fact:1",
             }
         ]
     ctx.transport.content = value
@@ -125,6 +128,7 @@ def test_v3_knowledge_selected_ranges_adopt_and_read_back(planning, monkeypatch)
     assert finish(ctx.jobs, adopted["jobId"])["status"] == "completed"
     report = ctx.jobs.plan_report(ctx.jobs.directory(adopted["jobId"]))
     plan = report["plans"][0]
+    assert [s["topicUses"][0]["observationQuote"] for s in plan["segments"]] == expected_quotes
     assert plan["topicCoverage"] == result["planPreview"]["plans"][0]["topicCoverage"]
     assert plan["topicCoverage"][1]["status"] == "missing"
     assert report["understandingVerified"] is False and plan["ready"]

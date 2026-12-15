@@ -82,6 +82,8 @@ class ScreenTextReportRead:
     ok: bool
     reason: str
     report: LoadedScreenTextReport | None
+    report_sha256: str | None = None
+    prepared_media_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,9 +181,8 @@ def _bound_evidence(
     instants: Sequence[tuple[str, int]],
     unique_times: dict[int, str],
 ) -> str | None:
-    registered = set(instants)
     if frame.evidence_id:
-        return frame.evidence_id if (frame.evidence_id, frame.time_us) in registered else None
+        return frame.evidence_id if (frame.evidence_id, frame.time_us) in instants else None
     return unique_times.get(frame.time_us)
 
 
@@ -381,7 +382,15 @@ def read_screen_text_report(path: Path) -> ScreenTextReportRead:
         return _fail("报告整体校验回执无法读取。")
     if not _is_sha(expected) or expected != hashlib.sha256(raw).hexdigest():
         return _fail("报告正文与整体校验回执不一致。")
-    return ScreenTextReportRead(True, "", replace(parsed.report, content_verified=True))
+    # Only the bytes checked against this receipt may supply a prepared-source binding.
+    proof = payload.get("preparedMediaSha256")
+    return ScreenTextReportRead(
+        True,
+        "",
+        replace(parsed.report, content_verified=True),
+        expected,
+        proof if isinstance(proof, str) and _is_sha(proof) else None,
+    )
 
 
 def check_frames_digest(

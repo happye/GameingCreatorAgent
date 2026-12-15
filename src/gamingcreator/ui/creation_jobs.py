@@ -23,6 +23,7 @@ from gamingcreator.application.creation_feedback import (
     plan_preferences,
     summarize_feedback,
 )
+from gamingcreator.application.douyin_contract import single_policy
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.application.manual_selection import (
     MANUAL_FPS,
@@ -50,7 +51,14 @@ from gamingcreator.infrastructure.local_reports import require_unchanged_source
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
-from gamingcreator.ui import narration_jobs, package_jobs, package_reviews, publication_jobs
+from gamingcreator.ui import (
+    narration_jobs,
+    package_jobs,
+    package_reviews,
+    publication_jobs,
+    script_origin,
+    script_text,
+)
 from gamingcreator.ui.creation_work_catalog import jobs_in_work, recovery_targets
 from gamingcreator.ui.media import MediaResource, VerifiedMediaCache
 from gamingcreator.ui.revision_jobs import (
@@ -150,6 +158,8 @@ class CreationJobs:
         ] = {}
         self.narration_cancel_requests: set[str] = set()
         self.narration_lock = threading.Lock()
+        self._render_lock = threading.Lock()
+        self._render_progress: dict[str, dict[str, str | int]] = {}
         self.cache = VerifiedMediaCache()
         from gamingcreator.ui.ad_batches import AdBatches
         from gamingcreator.ui.package_batches import PackageBatches
@@ -201,7 +211,7 @@ class CreationJobs:
         return project
 
     def submit_manual_plan(self, value: object) -> dict[str, object]:
-        if not isinstance(value, dict) or set(value) - {"workId"} != {
+        if not isinstance(value, dict) or set(value) - {"workId", "scriptOrigin"} != {
             "requestId",
             "projectId",
             "clips",
@@ -213,12 +223,21 @@ class CreationJobs:
             raise ValueError("项目名称须为 1 至 100 个字符。")
         clips = normalize_manual_clips(value["clips"])
         duration = sum(clip["endUs"] - clip["startUs"] for clip in clips)
+        seconds = (duration + 999_999) // 1_000_000
+        origin = {}
+        if "scriptOrigin" in value:
+            record = script_origin.describe(self, value["projectId"], clips, value["scriptOrigin"])
+            if "screenText" in record:
+                asyncio.run(script_text.recheck(self, value["projectId"], record))
+            seconds = record["outputFrames"] // MANUAL_FPS
+            origin = {"scriptOrigin": value["scriptOrigin"]}
         return self.submit(
             "plan",
             {
                 "requestId": value["requestId"],
                 "projectId": value["projectId"],
                 "manualClips": clips,
+                **origin,
                 **({"workId": value["workId"]} if "workId" in value else {}),
                 "runIds": list(dict.fromkeys(clip["runId"] for clip in clips)),
                 "fps": MANUAL_FPS,
@@ -226,8 +245,8 @@ class CreationJobs:
                     "game": game.strip(),
                     "contentType": "feature_showcase",
                     "platforms": ["bilibili"],
-                    "targetDuration": (duration + 999_999) // 1_000_000,
-                    "objective": "按手动选段顺序剪辑",
+                    "targetDuration": seconds,
+                    "objective": script_origin.TITLE if origin else "按手动选段顺序剪辑",
                     "audience": "玩家",
                     "tone": "自然",
                     "mandatoryTopics": [],
@@ -253,7 +272,7 @@ class CreationJobs:
         if manual:
             if kind != "plan":
                 raise ValueError("手动选段只能创建剪辑方案。")
-            expected |= {"manualClips"}
+            expected |= {"manualClips"} | ({"scriptOrigin"} & request.keys())
         if kind == "narration":
             expected = {"requestId", "projectId", "text", "voiceId"}
         if kind == "revision":
@@ -728,6 +747,9 @@ class CreationJobs:
                     asset, context, "原片位置或内容已变动，请重新添加素材。"
                 )
                 checked.add(key)
+        if "screenText" in request.get("scriptOrigin", {}):
+            await script_text.recheck(self, request["projectId"], request["scriptOrigin"])
+        script_origin.bind(self, request, report, creating=True)
         write_creation(directory / "result", {"plans.json": report}, (project,))
 
     def plan_report(self, directory: Path) -> dict[str, Any]:
@@ -780,6 +802,7 @@ class CreationJobs:
                 raise ValueError("Result source mode differs from the persisted request")
             if "manualClips" in request:
                 self._verify_manual_segments(report, request)
+                script_origin.bind(self, request, report)
                 state["sourceMode"] = "manual"
             if "localCompletion" in request:
                 from gamingcreator.ui.plan_reasoning_jobs import verified_completion
@@ -976,6 +999,28 @@ class CreationJobs:
         state["resultReceiptSha256"] = digest
         return state
 
+    def render_engine(self, directory: Path) -> FfmpegCreationRenderer:
+        # Ephemeral only: a poll on another server, or after a restart, has no
+        # observer. The OS writer lock and normal receipt checks remain authoritative.
+        def report(stage: str, completed: int, total: int) -> None:
+            if (
+                stage not in ("clips", "encoding", "verifying")
+                or type(completed) is not int
+                or type(total) is not int
+                or not 0 <= completed <= total
+                or total == 0
+                or (stage != "clips" and completed != total)
+            ):
+                return
+            with self._render_lock:
+                self._render_progress[directory.name] = {
+                    "stage": stage,
+                    "completedClips": completed,
+                    "totalClips": total,
+                }
+
+        return FfmpegCreationRenderer(self.repository, progress=report)
+
     def execute(
         self,
         directory: Path,
@@ -1094,7 +1139,7 @@ class CreationJobs:
                         project,
                         directory / "selection",
                         directory / "result",
-                        FfmpegCreationRenderer(self.repository),
+                        self.render_engine(directory),
                         request["width"],
                         request["height"],
                         subtitle_mode=request.get("subtitleMode", "none"),
@@ -1155,6 +1200,8 @@ class CreationJobs:
                 else:
                     self.save(directory / "status.json", state)
             finally:
+                with self._render_lock:
+                    self._render_progress.pop(directory.name, None)
                 owner.close()
 
     def get(self, job_id: str, *, include_receipt: bool = False) -> dict[str, Any]:
@@ -1205,6 +1252,12 @@ class CreationJobs:
                 state.pop("package", None)
                 state.pop("publication", None)
                 state.pop("publicationArtifacts", None)
+        state.pop("renderProgress", None)
+        if state["status"] == "running" and state["kind"] == "render" and state["jobId"] == job_id:
+            with self._render_lock:
+                progress = self._render_progress.get(job_id)
+                if progress is not None:
+                    state["renderProgress"] = progress.copy()
         if state["status"] == "completed" and (
             include_receipt or (state["kind"] == "plan" and state["brief"]["contentType"] == "ad")
         ):
@@ -1325,7 +1378,17 @@ class CreationJobs:
                     True,
                 )
             raise ValueError("Package unavailable")
-        return dict(state["package"])
+        package = dict(state["package"])
+        if package["profile"]["Platform"] == "douyin":
+            facts = package["validation"]["facts"]
+            size = package["artifacts"]["video.mp4"]["sizeBytes"]
+            rate = facts["fps"]
+            package["douyinSingleFile"] = (
+                single_policy(size, facts["frames"], rate["numerator"], rate["denominator"])
+                if type(facts["sizeBytes"]) is int and size == facts["sizeBytes"]
+                else "invalid"
+            )
+        return package
 
     def package_file(self, job_id: str, name: str) -> MediaResource:
         return package_jobs.resource(self, job_id, name)
@@ -1929,14 +1992,19 @@ class CreationJobs:
         knowledge = search(
             KnowledgeStore(self.repository).entries(), brief.game, knowledge_query(brief)
         )[:3]
+        guide = chain.plan_id == "guide-evidence"
+        clips = version_clips(chain.edl, chain.root_sha)
+        if guide:
+            timelines = () if chain.edl.get("sourceMode") == "manual" else chain.timelines
+            clips = publication_jobs.guide_evidenced_segments(clips, timelines)
         return build_narration_script(
             brief,
-            version_clips(chain.edl, chain.root_sha),
+            clips,
             chain.plan.frames,
             chain.plan.fps,
             knowledge,
             prefer_showcase_topics=chain.plan_id == "showcase",
-            evidenced_guide=chain.plan_id == "guide-evidence",
+            evidenced_guide=guide,
             evidenced_commentary=chain.plan_id == "commentary-evidence",
             ad_plan=chain.plan_id,
         )

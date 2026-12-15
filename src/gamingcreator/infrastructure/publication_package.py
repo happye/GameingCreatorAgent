@@ -76,6 +76,7 @@ async def encode(
     variant = fields.get("variant")
     ranges = variant.get("ranges") if variant else None
     trim_args = []
+    rate_args = ["-fps_mode", "passthrough"]
     if variant and not ranges:
         if duration is None or duration <= 0:
             raise ValueError("Short package requires a valid output duration")
@@ -86,9 +87,13 @@ async def encode(
                 raise ValueError("Offset package requires a verified output clock")
             frames, fps = output_clock
             end = start + frames
+            # Match the joined export clock: MP4 passthrough can put the final
+            # packet at the exclusive track end, where decoders discard it.
             video_filter = (
-                f"trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS,{transform(field)}"
+                f"trim=start_frame={start}:end_frame={end},"
+                f"settb=1/{fps.numerator},setpts=N*{fps.denominator},{transform(field)}"
             )
+            rate_args = ["-r", str(fps), "-fps_mode", "cfr"]
             audio_filter = (
                 f"atrim=start={float(start / fps):.12f}:end={float(end / fps):.12f},"
                 "asetpts=PTS-STARTPTS"
@@ -131,8 +136,7 @@ async def encode(
                 "-vf",
                 video_filter,
                 *trim_args,
-                "-fps_mode",
-                "passthrough",
+                *rate_args,
             ]
         return await _encode(repository, video, cover, target, profile, media_args, cover_card)
     finally:

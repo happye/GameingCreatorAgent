@@ -6,10 +6,14 @@ import * as client from "./api.js";
 import {openDraft, storeDraft, checkedRecording, checkedClip, savedRecordingSource, assertCurrentDraft} from "./script_drafts.js";
 import {payloadHash} from "./clip_drafts.js";
 import {orderedFill, ScriptFill, endingRow, ScriptTail} from "./script_fill.js";
+import {assemblyRows, assemblySources, avoidOneBlack, movableRoughRow, ScriptAssembly} from "./script_assembly.js";
+import {checkedReport} from "./shot-boundaries.js";
+import {prepareSketch, registeredSketch, registerSketch, scoreForSpeech} from "./music_sketches.js";
 import {preferLocal, readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {SourcePreview} from "./proposal.js";
+import {ScriptVisual} from "./script_visual.js";
 import {groupRecordings} from "./recordings.js";
 
 const html = htm.bind(h);
@@ -21,7 +25,7 @@ const noSources = "请先添加至少一段可预览的原片。";
 const timingHash = timing => payloadHash([timing.sampleRate, timing.sampleCount,
     timing.spans.map(span => [span.startSample, span.endSample, span.text])]);
 
-function measuredRows(timing, asset, project) {
+export function measuredRows(timing, asset, project) {
     const {sampleRate, sampleCount, spans} = timing;
     if (timing.projectId !== project || timing.assetJobId !== asset.assetJobId
         || timing.receiptSha256 !== asset.receiptSha256 || sampleRate !== asset.sampleRate
@@ -72,7 +76,7 @@ async function measure(project, text, voiceId, signal, check) {
 }
 
 // Rebind the selection against current evidence rather than trusting cached facts or media paths.
-async function recoverChoice(project, pick, row, runs, sources, occupied, signal) {
+async function recoverChoice(project, pick, row, runs, sources, occupied, signal, fingerprint = false) {
     const checked = checkedClip(pick, row, runs, occupied, fps);
     if (!checked) return null;
     const {run, clip} = checked;
@@ -81,12 +85,13 @@ async function recoverChoice(project, pick, row, runs, sources, occupied, signal
             manual: true, sequential:pick.sequential === true, eventId: JSON.stringify(clip)};
     }
     const view = sources.find(source => source.run.id === run.id)?.view;
-    if (!view || !matchingTerms(row.text, row.keyword, [{view}]).includes(pick.term)) return null;
-    for (const hit of candidates(project, run, view, pick.term, clip.endUs - clip.startUs, null, "")) {
+    if (!view || !matchingTerms(row).includes(pick.term)) return null;
+    for (const hit of scriptCandidates(project, run, view, row, pick.term, clip.endUs - clip.startUs)) {
         if (hit.eventId !== pick.eventId || hit.frameUs !== pick.frameUs || hit.clip.startUs !== clip.startUs) continue;
-        try { await verifyFrame(hit, signal); }
-        catch { signal.throwIfAborted(); return null; }
-        return {...hit, url: view.media.videoUrl, clock: run.sourceClock};
+        try {
+            const imageHash = await verifyFrame(hit, signal, fingerprint);
+            return {...hit, imageHash, url: view.media.videoUrl, clock: run.sourceClock};
+        } catch { signal.throwIfAborted(); return null; }
     }
     return null;
 }
@@ -180,26 +185,23 @@ async function inspections(project, runs, signal) {
     return sources;
 }
 
-// Exact keywords override the automatic common-phrase search, never the locked narration.
-function matchingTerms(text, keyword, sources) {
-    if (keyword.trim()) return [keyword.trim()];
-    const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-    const terms = new Set();
-    for (const word of words) {
-        for (let n = Math.min(8, word.length); n >= 2; n--) {
-            for (let i = 0; i + n <= word.length; i++) terms.add(word.slice(i, i + n));
-        }
-    }
-    const corpus = sources.map(({view}) => view.timeline.flatMap(row =>
-        [...(row.displayFacts || row.observableFacts || []), ...(row.mechanicTags || [])]).join("\n")).join("\n").toLowerCase();
-    return [...terms].filter(term => corpus.includes(term)).sort((a, b) => b.length - a.length);
+// Keep whole phrases from the locked speech; a shared noun isn't evidence
+// for the action in a longer phrase. Explicit object searches still work.
+function matchingTerms(row) {
+    if (row.keyword.trim()) return [row.keyword.trim()];
+    const phrases = row.text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[ \t]+[\p{L}\p{N}]+)*/gu) || [];
+    return [...new Set(phrases)].filter(term => term.length >= 2).sort((a, b) => b.length - a.length);
+}
+
+function scriptCandidates(project, run, view, row, term, duration) {
+    return candidates(project, run, view, term, duration, null, "", {requireConsistent: !row.keyword.trim()});
 }
 
 async function matchRow(project, sources, row, occupied, signal) {
     const duration = Math.ceil(row.frames * 1e6 / fps);
-    for (const term of matchingTerms(row.text, row.keyword, sources)) {
+    for (const term of matchingTerms(row)) {
         for (const {view, run} of sources) {
-            for (const hit of candidates(project, run, view, term, duration, null, "")) {
+            for (const hit of scriptCandidates(project, run, view, row, term, duration)) {
                 if (occupied.some(other => other && other.clip.sourceSha256 === hit.clip.sourceSha256
                     && other.clip.startUs < hit.clip.endUs && other.clip.endUs > hit.clip.startUs)) continue;
                 try { await verifyFrame(hit, signal); }
@@ -220,9 +222,9 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-async function createVersion(project, workId, game, {rows, asset, fromVersion}, signal, check) {
+async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
-    const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips};
+    const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips, ...(scriptOrigin ? {scriptOrigin} : {})};
     const scope = "script-first:" + await payloadHash([asset.assetJobId, payload]);
     check();
     const accepted = await client.submit("manual-plan", payload, scope);
@@ -246,7 +248,7 @@ async function createVersion(project, workId, game, {rows, asset, fromVersion}, 
     signal.throwIfAborted();
     const narration = {assetJobId: asset.assetJobId, receiptSha256: asset.receiptSha256,
         startFrame: 0, gainDb: 0, ducking: "narration-v1"};
-    const revision = {revisionGuard: "new",
+    const revision = {revisionGuard: "new", ...(audioMix ? {audioMix} : {}),
         parentJobId: job.jobId, planId: "manual", expectedParentReceiptSha256: editor.expectedParentReceiptSha256,
         clips: editor.clips.map(({clipId, startUs, endUs}) => ({clipId, startUs, endUs,
             speed: {numerator: 1, denominator: 1}, transitionIn: {type: "cut", frames: 0}})), narration,
@@ -263,6 +265,8 @@ async function createVersion(project, workId, game, {rows, asset, fromVersion}, 
     const child = await client.api(`/api/creation/jobs/${done.jobId}/edit`, {planId: "manual"}, {signal});
     if (child.parentJobId !== done.jobId || child.planId !== "manual" || child.fps !== fps
         || Object.keys(narration).some(key => child.narration?.[key] !== narration[key])
+        || (audioMix && (audioMix.sourceGainDb !== child.audioMix?.sourceGainDb || audioMix.ducking !== child.audioMix?.ducking
+            || Object.keys(audioMix.bgm).some(key => child.audioMix?.bgm?.[key] !== audioMix.bgm[key])))
         || child.clips.length !== rows.length || child.clips.some((clip, i) =>
             clip.outputFrames !== rows[i].frames || clip.outputStartFrame !== rows[i].startFrame
             || Object.keys(clips[i]).some(key => clips[i][key] !== clip[key]))) {
@@ -342,7 +346,7 @@ function ManualPicker({runs, rows, index, busy, update, onClose}) {
     </div>`;
 }
 
-function ScriptShot({runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
+function ScriptShot({project, sources, guarded, runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
     const manual = picking === index;
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
@@ -356,10 +360,12 @@ function ScriptShot({runs, rows, row, index, update, find, busy, automatic, pick
             <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.sequential ? "顺序填空（非语义）" : hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
-        : html`<p class="note">待补画面。${automatic ? "改用画面里的动作或物品搜索，也可直接手选。" : "请从原片手动选择，不需要分析。"}</p>`}
+        : html`<p class="note">待补画面。${automatic ? "没有找到有画面依据的完整短语，可以另填关键词或手选。" : "请从原片手动选择，不需要分析。"}</p>`}
         ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
             onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
+        ${automatic && !manual && !hit && html`<${ScriptVisual} project=${project} sources=${sources}
+            rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`}
         ${automatic && !manual && html`<div class="actions-row script-query">
             <input class="input" aria-label=${`第 ${number} 段画面关键词`} placeholder="换个关键词，留空按原文匹配"
                 disabled=${busy} value=${row.keyword} onInput=${e => update({...row, keyword: e.currentTarget.value, choice: null})} />
@@ -409,7 +415,7 @@ function useScriptTask(slot, warning) {
         active.current?.abort();
         active.current = null;
         setBusy("");
-        setNote("已停止等待，保留当前稿件。已提交的本机录音可能仍在完成。");
+        setNote("已停止等待，保留当前稿件。已提交的本机录音或看图核对可能仍在完成。");
     };
     // The slot is mutable. Capture the exact project/work draft at the click,
     // then recheck after asynchronous work, immediately before each side effect.
@@ -452,6 +458,127 @@ async function recheckFill(project, workId, text, source, result, selected, prev
         || orderedFill(rows, fresh.runs, selected, fps).identity !== preview.identity) {
         throw Error("来源或可用区间已变化，请刷新后重新预览。");
     }
+}
+
+async function savedText(project, selected, {rows, asset}, signal) {
+    const runs = selected.map(r => r.id).sort();
+    const narration = asset.assetJobId, receipt = asset.receiptSha256;
+    const data = await client.api("/api/script-text-clues", {project, runs:runs.join(","), narration, receipt}, {signal});
+    const sha = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+    if (data?.schemaVersion !== "script-text-clues-v1" || data.project !== project || data.narration !== narration
+        || data.receipt !== receipt || JSON.stringify(data.runIds) !== JSON.stringify(runs) || !sha(data.digest)
+        || !Number.isInteger(data.reports) || data.reports < 0 || data.reports > runs.length
+        || !Number.isInteger(data.ambiguous) || data.ambiguous < 0 || data.ambiguous > rows.length
+        || !Array.isArray(data.matches) || data.matches.length !== rows.length
+        || data.matches.some((hit,i) => hit !== null && (hit.index !== i || !runs.includes(hit.runId)
+            || !data.reports || !sha(hit.reportSha256) || !sha(hit.frameSha256)
+            || typeof hit.frameId !== "string" || !hit.frameId || !Number.isSafeInteger(hit.frameUs)
+            || typeof hit.word !== "string" || !hit.word || !rows[i].text.includes(hit.word)
+            || !selected.some(r => r.preparedPreview && r.status === "pending" && r.id === hit.runId && r.sourceSha256 === hit.sourceSha256
+                && r.sourceClock.videoStartUs <= hit.frameUs && hit.frameUs < r.sourceClock.videoEndUs)))) {
+        throw Error("识字报告与原片或定稿不一致，未采用。");
+    }
+    return data;
+}
+
+async function adjustSavedBlack(project, rows, selected, signal) {
+    const eligible = new Set(rows.filter(movableRoughRow).map(row => row.choice.clip.runId));
+    const reports = new Map();
+    for (const {id, mediaId, sourceSha256, durationUs} of selected) {
+        if (!eligible.has(id)) continue;
+        const data = await client.shotBoundaries(project, id, signal);
+        const view = {runId:id, media:{id:mediaId, sha256:sourceSha256, durationUs}};
+        reports.set(id, checkedReport(data, project, view, false));
+    }
+    const receipt = [...reports].map(([id, report]) =>
+        [id, report ? [report.timelineDigest, report.blackIntervals] : null]);
+    const adjustment = {total:reports.size, available:[...reports.values()].filter(Boolean).length,
+        change:avoidOneBlack(rows, selected, reports, fps)};
+    return {receipt, adjustment};
+}
+
+async function checkedAssembly(context, options, signal) {
+    const {project, workId, text, result, source, runs} = context;
+    const {ids, target} = options;
+    const {identity} = assemblySources(runs, ids);
+    const fresh = await client.runs(project, signal);
+    const bound = assemblySources(fresh.runs, ids);
+    if (identity !== bound.identity) throw Error("整片来源或时钟已变化，请刷新后重新选择。");
+    await recheckSpeech(project, workId, text, source, result, signal);
+    const hashes = new Set(bound.selected.map(run => run.sourceSha256));
+    const complete = ids.length === runs.length && !fresh.runs.some(run => !run.removed
+        && (run.completedEligible || run.preparedPreview) && !hashes.has(run.sourceSha256));
+    const clues = options.useText ? await savedText(project, bound.selected, result, signal) : null;
+    const rows = assemblyRows(result.rows, bound.selected, target, fps, complete, clues);
+    const black = options.avoidBlack ? await adjustSavedBlack(project, rows, bound.selected, signal) : null;
+    const matched = bound.selected.filter(run => rows.some(row => row.choice.term && row.choice.clip.runId === run.id));
+    const sources = await inspections(project, matched, signal);
+    const witnesses = [];
+    for (const row of rows) {
+        const pick = row.choice;
+        if (pick.screenText) {
+            const {runId, frameId, frameSha256} = pick.screenText;
+            const thumb = client.evidenceUrl(project, runId, frameId);
+            if (await verifyFrame({thumb}, signal, true) !== frameSha256) {
+                throw Error("画面文字对应的采样帧已变化，请重新预览。");
+            }
+        }
+        if (!pick.term) continue;
+        const hit = await recoverChoice(project, pick, row, bound.selected, sources, [], signal, true);
+        if (!hit || pick.fact !== hit.fact || (pick.frameId && pick.frameId !== hit.frameId)) {
+            throw Error("已有画面证据无法核对，未改用按时长取景。");
+        }
+        witnesses.push([hit.term, hit.eventId, hit.frameId, hit.frameUs, hit.fact, hit.imageHash]);
+    }
+    const hash = await payloadHash([identity, rows.map(row => row.choice.clip), witnesses, result.clockHash, clues, black?.receipt]);
+    return {rows, hash, clues, adjustment:black?.adjustment};
+}
+
+async function assemblyMusic(preview, signal, check) {
+    const {song, sketch} = preview;
+    const {tracks} = await client.api("/api/creation/music", {}, {signal});
+    const existing = registeredSketch(tracks, sketch);
+    const track = existing || await registerSketch(song, sketch, readBase64, check);
+    check("试音配乐已登记，未保存版本。");
+    if (!existing && typeof BroadcastChannel === "function") {
+        const updates = new BroadcastChannel("studio-music-catalog");
+        updates.postMessage("updated");
+        updates.close();
+    }
+    return {sourceGainDb:-18, ducking:"off",
+        bgm:{trackId:track.trackId, trackReceiptSha256:track.trackReceiptSha256, gainDb:-12}};
+}
+
+function assemblyActions(context, guarded, commit) {
+    const preview = (options, show) => guarded("正在核对整片来源与配音…", async (signal, check) => {
+        const checked = await checkedAssembly(context, options, signal);
+        const song = options.score ? scoreForSpeech(context.result.asset) : null;
+        const sketch = song && await prepareSketch(song, () => !signal.aborted);
+        check();
+        show({...options, ...checked, song, sketch});
+    });
+    const approve = proposal => guarded("正在登记整片粗剪与本机声音…", async (signal, check) => {
+        const fresh = await checkedAssembly(context, proposal, signal);
+        if (fresh.hash !== proposal.hash) throw Error("画面或配音与预览不一致，请重新预览。");
+        check();
+        const audioMix = proposal.song ? await assemblyMusic(proposal, signal, check) : null;
+        const scriptOrigin = {
+            schemaVersion:"script-first-origin-v1", selectionClaim:"whole-recording-v1",
+            narrationAssetJobId:context.result.asset.assetJobId,
+            narrationReceiptSha256:context.result.asset.receiptSha256,
+            methods:fresh.rows.map(({choice}) => choice.term ? "matched" : choice.screenText ? "screenText" :
+                choice.inferred ? "inferred" : choice.chapter ? "filename" : "duration"),
+        };
+        const witnesses = fresh.rows.map(row => row.choice.screenText).filter(Boolean);
+        if (witnesses.length) {
+            const {digest, runIds} = fresh.clues;
+            scriptOrigin.screenText = {digest, runIds, witnesses};
+        }
+        const next = {...context.result, rows:fresh.rows, audioMix, scriptOrigin};
+        try { await commit(next, signal, check); }
+        catch (reason) { throw Error((audioMix ? "试音配乐已在本机曲库。" : "") + reason.message); }
+    });
+    return {preview, approve};
 }
 
 function slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote}) {
@@ -545,15 +672,19 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         if (!choice && alternate) setNote("没有找到其他不重叠的候选，已保留原画面。");
         else update(index, {...row, choice});
     });
-    const save = () => guarded("正在登记镜头并附加本机录音…", async (signal, check) => {
-        if (result.fromVersion || result.tailSeconds) await recheckSpeech(project, workId, text, source, result, signal);
-        const done = await createVersion(project, workId, game, result, signal, check);
+    const commit = async (next, signal, check) => {
+        const done = await createVersion(project, workId, game, next, signal, check);
         check("带旁白首版已生成，未自动打开。");
         const problem = storeDraft(slot, "");
         if (problem) throw Error("带旁白首版已生成，未自动打开。" + problem);
         onOpen(done);
+    };
+    const assembly = assemblyActions({project, workId, text, source, result, runs}, guarded, commit);
+    const save = () => guarded("正在登记镜头并附加本机录音…", async (signal, check) => {
+        if (result.fromVersion || result.tailSeconds) await recheckSpeech(project, workId, text, source, result, signal);
+        await commit(result, signal, check);
     });
-    return {busy, stop, note, text, setText: value => remember(value), result, voices, voice, setVoice,
+    return {busy, stop, note, text, guarded, assembly, setText: value => remember(value), result, voices, voice, setVoice,
         voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, tail, find, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
@@ -590,7 +721,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${!result && state.pending && html`<button class="btn ghost" disabled=${!!busy || !runs.length}
             onClick=${state.restore}>恢复并核对已选画面</button>`}
         ${!runs.length && html`<p class="note">${noSources}</p>`}
-        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面，或按时长顺序填空。要自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
+        ${!!runs.length && !analysed && html`<p class="note">暂无可用的画面分析结果。旁白计时后仍可逐句手动选画面，或用整片自动粗剪按时长补画面。要按画面描述自动查找，请到「素材」选择「分析素材」，先核对发送范围与费用；这里不会自动提交分析。</p>`}
         ${!result && html`<label class="field">导入定稿 · TXT / MD / PDF / DOCX
             <input type="file" accept=".txt,.md,.pdf,.docx" disabled=${!!busy} onChange=${e => {
                 const file = e.currentTarget.files[0]; e.currentTarget.value = ""; if (file) state.loadFile(file);
@@ -615,10 +746,12 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${result && html`<p>已锁定 · 旁白 ${(result.asset.sampleCount / result.asset.sampleRate).toFixed(2)} 秒 · ${result.rows.length} 镜 · 待补 ${gaps} 镜</p>
             <div class="actions-row"><audio controls src=${audio} aria-label="试听定稿旁白"></audio>
             <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${state.unlock}>解锁并修改稿件</button></div>
+            <${ScriptAssembly} runs=${runs} result=${result} disabled=${!!busy || blocked || picking !== null}
+                onPreview=${state.assembly.preview} onApprove=${state.assembly.approve} />
             <${ScriptTail} result=${result} fps=${fps} disabled=${!!busy || blocked || picking !== null} onSet=${state.tail} />
             ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
                 disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}
-            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
+            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
                 picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>

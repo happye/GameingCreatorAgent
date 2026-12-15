@@ -149,7 +149,7 @@ export function WordHighlightSwitch({project, draft, onChange, disabled, runs = 
     const current = draft || wordHighlightDraft(project);
     const change = (patch) => onChange(setWordHighlightDraft(project, patch));
     return html`<div>
-        <label class="form-row"><input type="checkbox" aria-label="逐词高亮预览" disabled=${!!disabled} checked=${!!current.enabled} onChange=${(event) => change({enabled: event.currentTarget.checked})} />逐词高亮预览</label>
+        <label class="form-row"><input type="checkbox" aria-label="逐词高亮预览" disabled=${!!disabled} checked=${!!current.enabled} onChange=${(event) => change({enabled: event.currentTarget.checked})} />逐词高亮预览（只影响画面，SRT 仍为整段）</label>
         ${current.enabled ? html`
             <label class="form-row">识别任务<input class="input" aria-label="词级结果任务" value=${current.runId} onInput=${(event) => change({runId: event.currentTarget.value.trim(), resultHash: ""})} /></label>
             <label class="form-row">已核对结果<input class="input" aria-label="词级结果校对码" value=${current.resultHash} onInput=${(event) => change({resultHash: event.currentTarget.value.trim()})} /></label>

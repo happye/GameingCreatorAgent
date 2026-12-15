@@ -29,7 +29,7 @@ function parseRequest(text) {
     return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
 }
 
-export function* candidates(project, run, view, term, duration, previous, order, allWitnesses = false) {
+export function* candidates(project, run, view, term, duration, previous, order, {allWitnesses = false, requireConsistent = false} = {}) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
     if (!run.sourceClock) return;
     const min = run.sourceClock.videoStartUs;
@@ -37,7 +37,7 @@ export function* candidates(project, run, view, term, duration, previous, order,
     const events = order ? [...view.timeline].sort((a, b) =>
         (order === "最晚" ? -1 : 1) * (a.startUs - b.startUs || a.endUs - b.endUs)) : view.timeline;
     for (const event of events) {
-        const fact = supportedFact(event, term);
+        const fact = supportedFact(event, term, requireConsistent);
         if (!fact) continue;
         if (!event.eventId || !Number.isSafeInteger(event.startUs) || !Number.isSafeInteger(event.endUs)
             || event.startUs < min || event.endUs > max || event.startUs >= event.endUs || duration > max - min) {
@@ -121,7 +121,7 @@ async function* findShots(project, pair, trial, signal, update, report, failed, 
             if (coverage) report(coverage);
         }
         const duration = (i ? 3 - trim : 3) * 1e6;
-        const matches = candidates(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "", true);
+        const matches = candidates(project, run, views[i], terms[i], duration, i ? null : shots[0], i ? order : "", {allWitnesses: true});
         if (i && !order) options = matches;
         const step = trial.steps[shots.length];
         const saved = step.pick;

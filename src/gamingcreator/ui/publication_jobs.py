@@ -3,6 +3,7 @@
 import asyncio
 import json
 import unicodedata
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,12 @@ from gamingcreator.application.creation_modes import MODE_LABELS, commentary_rol
 from gamingcreator.application.highlight_cut import retained_highlight_topics
 from gamingcreator.application.showcase_topics import (
     asserted_clause,
+    denied_mention,
     supported_phrase,
     supported_step,
 )
+from gamingcreator.application.storage import StoredTimeline
+from gamingcreator.domain.models import SemanticEvent
 from gamingcreator.domain.publication import user_input_message as user_input_message  # noqa: F401
 from gamingcreator.domain.publication import validate_metadata
 from gamingcreator.domain.time import SourceInstant, SourceRange
@@ -94,9 +98,18 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         raise ValueError("Render selection changed")
     brief = report["brief"]
     fps = receipt["fpsNumerator"] / receipt["fpsDenominator"]
+    guide = edl.get("selectedPlan") == "guide-evidence"
+    segments = edl.get("segments") or []
+    if guide:
+        timelines = (
+            []
+            if edl.get("sourceMode") == "manual"
+            else asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
+        )
+        segments = guide_evidenced_segments(segments, timelines)
     copy = draft_copy(
         brief,
-        edl.get("segments") or [],
+        segments,
         fps,
         evidenced_showcase=edl.get("selectedPlan") == "showcase"
         and any(
@@ -104,7 +117,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
             for plan in report["plans"]
         ),
         sequential_plan=edl.get("selectedPlan", ""),
-        evidenced_guide=edl.get("selectedPlan") == "guide-evidence",
+        evidenced_guide=guide,
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
         evidenced_highlight=brief.get("contentType") == "highlight",
         ad_plan=edl.get("selectedPlan", ""),
@@ -191,37 +204,87 @@ async def content_shots(project: Path, edl: dict[str, Any]) -> list[dict[str, An
     if edl.get("sourceMode") == "manual":
         return []
     rows = edl["segments"]
+    return _content_shots(rows, await _source_timelines(project, rows))
+
+
+async def _source_timelines(project: Path, rows: Sequence[dict[str, Any]]) -> list[StoredTimeline]:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
-        timelines = [
+        return [
             await store.load_completed_timeline(run)
             for run in dict.fromkeys(row["runId"] for row in rows)
         ]
     finally:
         await store.close()
-    evidence = {item.evidence_id: item.source_time for t in timelines for item in t.evidence}
+
+
+def guide_evidenced_segments(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> list[dict[str, Any]]:
+    """Suppress missing or conflicting step evidence in new template inputs only."""
+    supported = {
+        row["outputStartFrame"]: event
+        for row, event in _observed_shots(rows, timelines, require_image=True)
+    }
+    projected = []
+    for row in rows:
+        event = supported.get(row["outputStartFrame"])
+        if event is None:
+            projected.append({**row, "guideStep": ""})
+            continue
+        if not row.get("guideStep"):
+            projected.append(row)
+            continue
+        findings = (*event.observable_facts, *event.mechanic_tags)
+        uses = row.get("topicUses", [])
+        kept = [
+            use for use in uses if not any(denied_mention(fact, use["topic"]) for fact in findings)
+        ]
+        projected.append(
+            {**row, "topicUses": kept, "guideStep": "、".join(use["topic"] for use in kept)}
+            if len(kept) != len(uses)
+            else row
+        )
+    return projected
+
+
+def _content_shots(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "startFrame": row["outputStartFrame"],
+            "endFrame": row["outputStartFrame"] + row["outputFrames"],
+            "description": _clean("；".join(event.observable_facts), 300),
+        }
+        for row, event in _observed_shots(rows, timelines)
+    ]
+
+
+def _observed_shots(
+    rows: Sequence[dict[str, Any]],
+    timelines: Sequence[StoredTimeline],
+    *,
+    require_image: bool = False,
+) -> Iterator[tuple[dict[str, Any], SemanticEvent]]:
+    evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
-    shots = []
     for row in rows:
         event = events.get(row["eventId"])
         if (
             event is None
             or not event.evidence_ids
             or not all(
-                key in evidence and _within(evidence[key], row["startUs"], row["endUs"])
+                key in evidence and _within(evidence[key].source_time, row["startUs"], row["endUs"])
                 for key in event.evidence_ids
+            )
+            or (
+                require_image
+                and not any(evidence[key].kind == "image" for key in event.evidence_ids)
             )
         ):
             continue
-        start = row["outputStartFrame"]
-        shots.append(
-            {
-                "startFrame": start,
-                "endFrame": start + row["outputFrames"],
-                "description": _clean("；".join(event.observable_facts), 300),
-            }
-        )
-    return shots
+        yield row, event
 
 
 HIGHLIGHT_LIMIT = 6

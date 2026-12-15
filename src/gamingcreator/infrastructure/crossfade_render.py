@@ -1,5 +1,6 @@
 """Bounded two-input lossless composition on the shared frame layout."""
 
+import logging
 from fractions import Fraction
 from pathlib import Path
 
@@ -7,6 +8,18 @@ from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.rendering import RenderPlan
 from gamingcreator.infrastructure.media_process import run_media_process
 from gamingcreator.infrastructure.render_limits import render_output_limit
+
+
+def try_reclaim_join(path: Path) -> bool:
+    """Best-effort cleanup of an owned join without hiding a render failure."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        logging.getLogger(__name__).warning(
+            "Cannot reclaim temporary transition %s (%s).", path.name, type(error).__name__
+        )
+        return False
+    return True
 
 
 async def compose_transitions(
@@ -92,9 +105,14 @@ async def compose_transitions(
                 context,
                 output_limit=output_limit,
             )
+            # Only the immediately preceding join can be referenced by FFmpeg.
+            # Its handle is closed after the supervised process finishes. Never
+            # unlink the first input part here; the renderer owns those files.
+            if index > 1 and try_reclaim_join(current):
+                temporary.remove(current)
             current = output
     except BaseException:
         for path in temporary:
-            path.unlink(missing_ok=True)
+            try_reclaim_join(path)
         raise
     return current, temporary

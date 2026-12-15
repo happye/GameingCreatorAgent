@@ -36,7 +36,7 @@ from gamingcreator.infrastructure.proxy_inventory import (
 )
 from gamingcreator.infrastructure.proxy_lease import proxy_lease
 from gamingcreator.infrastructure.windows_ocr import WindowsOcrEngine
-from gamingcreator.ui import package_jobs
+from gamingcreator.ui import package_jobs, script_text
 from gamingcreator.ui.analysis_jobs import AnalysisJobs
 from gamingcreator.ui.asr_words_jobs import AsrWordsJobs
 from gamingcreator.ui.benchmark_workflow import BenchmarkWorkflows
@@ -156,7 +156,15 @@ ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/studio/planning.js": ("studio/planning.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/script_visual.js": (
+        "studio/script_visual.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/script-first.js": ("studio/script-first.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/script_assembly.js": (
+        "studio/script_assembly.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/script_fill.js": ("studio/script_fill.js", "text/javascript; charset=utf-8"),
     "/assets/studio/script_drafts.js": (
         "studio/script_drafts.js",
@@ -197,6 +205,10 @@ ASSETS = {
     "/assets/studio/overlays.js": ("studio/overlays.js", "text/javascript; charset=utf-8"),
     "/assets/studio/narration_ai.js": ("studio/narration_ai.js", "text/javascript; charset=utf-8"),
     "/assets/studio/audio.js": ("studio/audio.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/music_sketches.js": (
+        "studio/music_sketches.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/studio/crosscut.js": ("studio/crosscut.js", "text/javascript; charset=utf-8"),
     "/assets/studio/crosscut_bridge.js": (
         "studio/crosscut_bridge.js",
@@ -862,6 +874,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/match-details",
                     "/api/draft-detail-query",
                     "/api/search-project",
+                    "/api/script-visual-review",
                     "/api/match-project-details",
                     "/api/match-search-details",
                     "/api/prepare-media-batch",
@@ -1464,6 +1477,23 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     raise ValueError("Expected exact cancellation identity.")
                 self._json(200, self.preparation_jobs.cancel(value["project"], value["job"]))
                 return
+            if path == "/api/script-visual-review":
+                from gamingcreator.infrastructure.script_visual import review_candidate
+
+                if (
+                    not isinstance(value, dict)
+                    or set(value) != {"project", "searchId", "searchSha256", "candidateId"}
+                    or not all(isinstance(item, str) and item for item in value.values())
+                ):
+                    raise ValueError("Expected a saved ranking and one candidate.")
+                project = resolve_project(self.repository, value["project"])
+                review = asyncio.run(
+                    review_candidate(
+                        project, value["searchId"], value["searchSha256"], value["candidateId"]
+                    )
+                )
+                self._json(200, review)
+                return
             if path == "/api/search-project":
                 allowed = {
                     "project",
@@ -1546,8 +1576,12 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path == "/api/ocr-frames":
                 if (
                     type(value) is not dict
-                    or set(value) != {"project", "run", "density"}
+                    or set(value) - {"mediaProof"} != {"project", "run", "density"}
                     or any(type(value[key]) is not str or not value[key] for key in value)
+                    or (
+                        "mediaProof" in value
+                        and not re.fullmatch(r"[a-f0-9]{64}", value["mediaProof"])
+                    )
                     or value["density"] not in DENSITIES
                 ):
                     raise ValueError("Invalid on-screen text request.")
@@ -1563,6 +1597,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             WindowsOcrEngine(self.repository / ".cache" / "ocr-frames"),
                             density=value["density"],
                             project_reference=value["project"],
+                            media_proof=value.get("mediaProof"),
                         )
                     ),
                 )
@@ -2354,6 +2389,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 "/api/coverage-gap-report",
                 "/api/shot-boundaries",
                 "/api/frame-text",
+                "/api/script-text-clues",
                 "/api/inspect",
                 "/api/media",
                 "/api/evidence",
@@ -2429,6 +2465,21 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         )
                     ),
                 )
+            elif path == "/api/script-text-clues":
+                if set(query) != {"project", "runs", "narration", "receipt"}:
+                    raise ValueError("Expected recordings and locked narration.")
+                self._json(
+                    200,
+                    asyncio.run(
+                        script_text.clues(
+                            self.creation_jobs,
+                            query["project"],
+                            query["runs"].split(","),
+                            query["narration"],
+                            query["receipt"],
+                        )
+                    ),
+                )
             elif path == "/api/frame-text":
                 self._json(
                     200,
@@ -2439,6 +2490,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                             self.repository,
                             WindowsOcrEngine(self.repository / ".cache" / "ocr-frames"),
                             project_reference=query.get("project", ""),
+                            prepared=query.get("prepared") == "1",
                         )
                     ),
                 )

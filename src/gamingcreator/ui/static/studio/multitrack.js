@@ -2,14 +2,14 @@
 // Zoom and scrolling only change the view; clip trims and narration starts still
 // go through the existing editor operations and the output clock.
 import {h} from "../vendor/preact.module.js";
-import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
+import {useEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import {WaveLane} from "./waveform.js";
 import {maxNarrationStart} from "./audio.js";
 
 const html = htm.bind(h);
 const ZOOM = [["fit", "适应窗口"], ["2", "2倍"], ["4", "4倍"], ["8", "8倍"]];
-const NAME_GUTTER = 36;
+const NAME_GUTTER = 40;
 const TRACK_LABELS = {picture: "画面", source: "原声", voice: "旁白", music: "配乐", caption: "字幕"};
 
 function timecode(us) {
@@ -26,14 +26,6 @@ function clampOut(us, totalUs, fps) {
     const max = Math.max(0, (totalUs || 0) - 1);
     const snapped = Math.round((us || 0) / step) * step;
     return Math.max(0, Math.min(max, snapped));
-}
-
-// Time 0 lives in the content column, after the 36px name gutter. Use the
-// scrolled .track-scroll box so padding and scrollLeft are not double-counted.
-function contentX(event, scroller) {
-    const row = scroller?.querySelector?.(".track-scroll");
-    const origin = (row || scroller).getBoundingClientRect().left + NAME_GUTTER;
-    return event.clientX - origin;
 }
 
 function trimDrag(event, item, field, scale, onTrim) {
@@ -315,16 +307,43 @@ function MusicTrack({music, scale, totalUs, onLane, playhead}) {
     </${TrackRow}>`;
 }
 
-function CaptionTrack({cues, captionStatus, items, scale, totalUs, fps, onSeek, onOpenCaption, playhead}) {
+function captionTime(us) {
+    return timecode(us) + "." + String(Math.floor(us / 1000) % 1000).padStart(3, "0");
+}
+
+// SRT is start-sorted; reuse a line when its previous interval has ended.
+// Keep a whole cue on one line even when another caption starts inside it.
+function captionLines(cues, scale) {
+    const ends = [];
+    const slots = cues.map(cue => {
+        const start = cue.startUs * scale;
+        const free = ends.findIndex(end => end <= start);
+        const line = free < 0 ? ends.length : free;
+        ends[line] = Math.max(start + 3, cue.endUs * scale);
+        return line;
+    });
+    return {count:ends.length, slots};
+}
+
+function CaptionTrack({cues, sidecar, captionStatus, items, scale, totalUs, fps, onSeek, onOpenCaption, playhead}) {
+    const lines = useMemo(() => sidecar && scale ? captionLines(cues, scale) : null, [sidecar, cues, scale]);
     return html`<${TrackRow} track="caption" name=${TRACK_LABELS.caption}>
         <div class="lane-slot">
-            <div class="lane caption-lane" aria-label="字幕轨">
-                ${cues.length ? cues.map((cue) => html`<button type="button" class="caption-block" style=${{left: `${cue.startUs * scale}px`, width: `${Math.max(3, (cue.endUs - cue.startUs) * scale)}px`}}
-                    title=${`${timecode(cue.startUs)}–${timecode(cue.endUs)} · ${cue.text || ""}`}
+            <div class="lane caption-lane" aria-label="字幕轨" style=${lines?.count > 1 ? {height:`${lines.count * 20}px`} : null}>
+                ${cues.length ? cues.map((cue, index) => html`<button type="button" class="caption-block" style=${{
+                    left: `${cue.startUs * scale}px`, width: `${Math.max(3, (cue.endUs - cue.startUs) * scale)}px`,
+                    ...(sidecar && (cue.endUs - cue.startUs) * scale < 11 ? {padding:0} : {}),
+                    ...(lines?.count > 1 ? {top:`${lines.slots[index] * 20}px`,height:"20px"} : {}),
+                }}
+                    title=${`${captionTime(cue.startUs)}–${captionTime(cue.endUs)} · ${cue.text || ""}`}
                     data-clip-id=${cue.clipId || ""}
                     onClick=${(e) => {
                         e.stopPropagation();
-                        onSeek?.(clampOut(cue.startUs, totalUs, fps));
+                        // SRT starts can fall between frames. Rounding down
+                        // would pause before the selected text is visible.
+                        const first = Math.ceil(cue.startUs * fps / 1e6) * 1e6 / fps;
+                        const at = first < cue.endUs ? first : cue.startUs;
+                        onSeek?.(sidecar ? at : clampOut(cue.startUs, totalUs, fps));
                         const clip = clipForCue(items, cue);
                         onOpenCaption?.(clip?.clipId || null, cue.source);
                     }}>${shortCue(cue.text)}</button>`)
@@ -338,12 +357,17 @@ function CaptionTrack({cues, captionStatus, items, scale, totalUs, fps, onSeek, 
 function seekAtEvent(event, onSeek, scale, area, totalUs, fps) {
     if (!onSeek || !scale || !area.current) return;
     if (event.target.closest?.(".clip, .trim-handle, .lane .bar, .caption-block, .zoom-controls, .envelope")) return;
-    onSeek(clampOut(contentX(event, area.current) / scale, totalUs, fps));
+    // Read the painted origin after horizontal scrolling, including any
+    // panel padding. The grid and scale share a single label-column width.
+    const ruler = area.current.querySelector(".track-scroll .ruler");
+    if (!ruler) return;
+    const x = event.clientX - ruler.getBoundingClientRect().left;
+    onSeek(clampOut(x / scale, totalUs, fps));
 }
 
 export function ProgramTrack({
     items, totalUs, outUs, thumb, selectedId, changed, preview, lanes = [], onLane, onPick, onTrim = null,
-    project = "", sourceGainDb = 0, envelope = null, fps = 30, cues = [], captionStatus = "",
+    project = "", sourceGainDb = 0, envelope = null, fps = 30, cues = [], sidecar = false, captionStatus = "",
     onSeek = null, onOpenCaption = null, narrationMove = null, scope = "",
 }) {
     const area = useRef(null);
@@ -370,15 +394,15 @@ export function ProgramTrack({
         <div class="panel-head">时间轴<span class="track-label">${items.length ? hint : ""}</span>
             ${items.length ? html`<${ZoomControls} zoom=${zoom} onZoom=${setZoom} />` : null}
         </div>
-        <div class="track-area" ref=${area} onClick=${(e) => seekAtEvent(e, onSeek, scale, area, totalUs, fps)}>
-            ${items.length ? html`<div class="track-scroll" data-scale=${scale} data-total-us=${totalUs} data-fps=${fps} style=${{width: `${contentWidth + NAME_GUTTER}px`}}>
+        <div class="track-area" style=${sidecar ? {overflowY:"auto"} : null} ref=${area} onClick=${(e) => seekAtEvent(e, onSeek, scale, area, totalUs, fps)}>
+            ${items.length ? html`<div class="track-scroll" data-scale=${scale} data-total-us=${totalUs} data-fps=${fps} style=${{"--track-name-width":`${NAME_GUTTER}px`, width: `${contentWidth + NAME_GUTTER}px`}}>
                 <${RulerTrack} totalUs=${totalUs} scale=${scale} contentWidth=${contentWidth} playhead=${playhead}
                     onScrub=${onSeek && (event => seekAtEvent(event, onSeek, scale, area, totalUs, fps))} />
                 <${PictureTrack} items=${items} thumb=${thumb} changed=${changed} selectedId=${selectedId} scale=${scale} onPick=${onPick} chosen=${chosen} onTrim=${onTrim} playhead=${playhead} />
                 <${SourceTrack} project=${project} items=${items} scale=${scale} sourceGainDb=${sourceGainDb} envelope=${envelope} playhead=${playhead} />
                 <${VoiceTrack} voice=${voice} voiceDurUs=${voiceDurUs} voiceStartUs=${voiceStartUs} canDragNarration=${canDragNarration} startFrame=${startFrame} scale=${scale} totalUs=${totalUs} problem=${narrationMove?.problem} onLane=${onLane} startNarrationDrag=${startNarrationDrag} nudgeNarration=${nudgeNarration} playhead=${playhead} />
                 <${MusicTrack} music=${music} scale=${scale} totalUs=${totalUs} onLane=${onLane} playhead=${playhead} />
-                <${CaptionTrack} cues=${cues} captionStatus=${captionStatus} items=${items} scale=${scale} totalUs=${totalUs} fps=${fps} onSeek=${onSeek} onOpenCaption=${onOpenCaption} playhead=${playhead} />
+                <${CaptionTrack} sidecar=${sidecar} cues=${cues} captionStatus=${captionStatus} items=${items} scale=${scale} totalUs=${totalUs} fps=${fps} onSeek=${onSeek} onOpenCaption=${onOpenCaption} playhead=${playhead} />
             </div>` : html`<p class="note">选中方案后，镜头按成片顺序排在这里。</p>`}
         </div>
     </section>`;

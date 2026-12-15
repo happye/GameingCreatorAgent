@@ -29,7 +29,9 @@ PREVIEW = "/api/creation/draft-restore-preview"
 COMMAND = "保留开头旁白，第2镜换成采集，第4镜换成潜水（等长）"
 
 
-async def seed(root):
+async def seed(root, with_alternative=False):
+    jump = "跳跃拾取木材" if with_alternative else "跳跃"
+    last = "潜水后跳跃拾取木材" if with_alternative else "潜水"
     project = root / PROJECT
     store = await SqliteTimelineStore.open(project)
     evidence = []
@@ -39,7 +41,7 @@ async def seed(root):
             (
                 RUN_B,
                 "blue",
-                [(2, "地图"), (6, "背包"), (10, "采集木材"), (11, "跳跃"), (14, "潜水")],
+                [(2, "地图"), (6, "背包"), (10, "采集木材"), (11, jump), (14, last)],
             ),
         ):
             source = root / "sources" / f"{color}.mp4"
@@ -212,7 +214,7 @@ def reject_conflicting_observation(page):
         response = route.fetch()
         data = response.json()
         if data["runId"] == RUN_B:
-            target = next(e for e in data["timeline"] if "潜水" in e["displayFacts"])
+            target = next(e for e in data["timeline"] if e["displayFacts"][0].startswith("潜水"))
             target["displayFacts"].append("实际未潜水")
         route.fulfill(response=response, json=data)
 
@@ -227,7 +229,42 @@ def reject_conflicting_observation(page):
         page.unroute("**/api/inspect?*", alter)
 
 
-def check_pair(page, base, parent, posts, root, evidence):
+def check_pair(page, base, parent, posts, root, evidence, alternative):
+    dock = page.locator(".dock.assistant")
+    msg = dock.locator(".dock-msg")
+    save = page.get_by_role("button", name="保存版本", exact=True)
+    original = snapshot(root)
+    reject_conflicting_observation(page)
+    assert not posts
+    # Even with a third "木材" hit, the first two conflict. Stop after one correction.
+    for word in ("木材",) if alternative else ("木材", "跳跃"):
+        page.get_by_label("一句话修改镜头", exact=True).fill(COMMAND.replace("潜水", word))
+        dock.get_by_role("button", name="预览改动").click()
+        pw.expect(msg).to_contain_text("重复或区间重叠")
+        pw.expect(save).to_be_disabled()
+        assert not posts and not pending(page)
+    command = COMMAND.replace("潜水", "跳跃") if alternative else COMMAND
+    # All five original frames, including both old targets and their shared
+    # neighbour, plus the two distinct replacement frames.
+    # Also change one candidate's evidence list under its original ID, with
+    # every original frame still readable and byte-identical.
+    # A corrected pair must recheck the discarded overlap as well as its replacement.
+    witnesses = (
+        (evidence[6], evidence[7])
+        if alternative
+        else (*(evidence[i] for i in (0, 1, 2, 3, 4, 5, 7)), None)
+    )
+    for witness in witnesses:
+        page.get_by_label("一句话修改镜头", exact=True).fill(command)
+        dock.get_by_role("button", name="预览改动").click()
+        pw.expect(msg).to_contain_text("第 4 镜")
+        reject_changed_evidence(page, witness, posts)
+        assert [path for path, _ in posts] == [PREVIEW] and snapshot(root) == original
+        posts.clear()
+    confirm_pair(page, base, parent, posts, root, command, alternative)
+
+
+def confirm_pair(page, base, parent, posts, root, command, alternative):
     dock = page.locator(".dock.assistant")
     msg = dock.locator(".dock-msg")
     apply = dock.get_by_role("button", name="应用", exact=True)
@@ -235,30 +272,14 @@ def check_pair(page, base, parent, posts, root, evidence):
     save = page.get_by_role("button", name="保存版本", exact=True)
     original = snapshot(root)
     old = editor(base, parent)
-    reject_conflicting_observation(page)
-    assert not posts
-    for word in ("木材", "跳跃"):
-        page.get_by_label("一句话修改镜头", exact=True).fill(COMMAND.replace("潜水", word))
-        dock.get_by_role("button", name="预览改动").click()
-        pw.expect(msg).to_contain_text("重复或区间重叠")
-        pw.expect(save).to_be_disabled()
-        assert not posts and not pending(page)
-    # All five original frames, including both old targets and their shared
-    # neighbour, plus the two distinct replacement frames.
-    # Also change one candidate's evidence list under its original ID, with
-    # every original frame still readable and byte-identical.
-    for witness in [*(evidence[i] for i in (0, 1, 2, 3, 4, 5, 7)), None]:
-        page.get_by_label("一句话修改镜头", exact=True).fill(COMMAND)
-        dock.get_by_role("button", name="预览改动").click()
-        pw.expect(msg).to_contain_text("第 4 镜")
-        reject_changed_evidence(page, witness, posts)
-        assert [path for path, _ in posts] == [PREVIEW] and snapshot(root) == original
-        posts.clear()
-    page.get_by_label("一句话修改镜头", exact=True).fill(COMMAND)
+    page.get_by_label("一句话修改镜头", exact=True).fill(command)
     dock.get_by_role("button", name="预览改动").click()
     pw.expect(msg).to_contain_text("第 4 镜")
     assert len(posts) == 1 and posts[0][0] == PREVIEW and len(posts[0][1]["replacements"]) == 2
     assert len(pending(page)) == 1
+    if alternative:
+        pw.expect(msg).to_contain_text("第 4 镜首选（9.500–12.500 秒）")
+        pw.expect(msg).to_contain_text("已核对下一处匹配")
     consent.check()
     open_parent(page, base, parent)
     dock.get_by_role("button", name="重新核对换镜预览").click()
@@ -271,6 +292,7 @@ def check_pair(page, base, parent, posts, root, evidence):
     assert [endpoint for endpoint, _ in posts] == [PREVIEW] * 3
     assert posts[0][1] == posts[1][1] == posts[2][1]
     revised = editor(base, save_captions(page))
+    last = "潜水后跳跃拾取木材" if alternative else "潜水"
     assert [endpoint for endpoint, _ in posts].count("/api/creation/revisions") == 1
     assert editor(base, parent) == old
     for key in (
@@ -285,15 +307,17 @@ def check_pair(page, base, parent, posts, root, evidence):
     for i, clip in enumerate(revised["clips"]):
         if i in (1, 3):
             assert clip["outputFrames"] == 90 and clip["outputStartFrame"] == i * 90
-            assert clip["scriptDraft"] == ("采集木材" if i == 1 else "潜水")
+            assert clip["scriptDraft"] == ("采集木材" if i == 1 else last)
+            assert clip["startUs"] == (8_500_000 if i == 1 else 12_500_000)
         else:
             assert clip == old["clips"][i]
 
 
-def test_confirm_two_as_one(tmp_path, engine, monkeypatch):
+@pytest.mark.parametrize("alternative", [False, True])
+def test_confirm_two_as_one(tmp_path, engine, monkeypatch, alternative):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
-    evidence = asyncio.run(seed(tmp_path))
+    evidence = asyncio.run(seed(tmp_path, alternative))
     with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
         parent = saved_five(base)
         browser = runtime.chromium.launch(headless=True)
@@ -309,7 +333,7 @@ def test_confirm_two_as_one(tmp_path, engine, monkeypatch):
                 ),
             )
             open_parent(page, base, parent)
-            check_pair(page, base, parent, posts, tmp_path, evidence)
+            check_pair(page, base, parent, posts, tmp_path, evidence, alternative)
             assert engine.synthesized == 1 and len(evidence) == 8
         finally:
             browser.close()

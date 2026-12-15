@@ -50,7 +50,7 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
     expect(page.locator(".subtitle-choice")).to_be_focused()
     palette(page, "P012").press("Enter")
     highlight = page.get_by_label("逐词高亮预览", exact=True)
-    if page.locator(".subtitle-choice").input_value() == "none":
+    if page.locator(".subtitle-choice").input_value() != "burn":
         expect(page.locator(".topbar .status")).to_contain_text("先选择导出字幕")
         expect(page.locator(".subtitle-choice")).to_be_focused()
     else:

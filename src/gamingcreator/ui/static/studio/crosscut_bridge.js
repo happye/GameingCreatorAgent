@@ -274,6 +274,7 @@ async function locateSavedFact(editing, context, views, signal, term) {
         if (event.modality === "audio") continue;
         const fact = supportedFact({...event, mechanicTags:[]}, term);
         if (!fact) continue;
+        if (supportedFact(event, term, true) !== fact) throw Error("原画面描述相互矛盾，请按成片镜号指定。");
         if (event.uncertainty) throw Error("原画面的描述不确定，请按成片镜号指定。");
         const {runId, sourceSha256, eventId, startUs, endUs} = clip;
         hits.push({ordinal:index + 1, fact, runId, sourceSha256, eventId, startUs, endUs});
@@ -305,10 +306,10 @@ async function verifySavedClip(editing, context, clip, manifest, signal, views, 
         frameId:frame.id, frameUs:frame.startUs, ...(frameSha256 ? {frameSha256} : {})};
 }
 
-async function windowEvidence(editing, context, index, manifest, signal, views, verified) {
+async function windowEvidence(editing, context, index, manifest, signal, views, verified, fingerprint) {
     const proof = [];
     for (const clip of editing.clips.slice(index - 1, index + 2)) {
-        proof.push(verified.get(clip) ?? await verifySavedClip(editing, context, clip, manifest, signal, views, verified.size > 0));
+        proof.push(verified.get(clip) ?? await verifySavedClip(editing, context, clip, manifest, signal, views, fingerprint));
     }
     if (proof[0].eventId === proof[2].eventId) throw Error("首尾不能使用同一事件。");
     return proof;
@@ -441,10 +442,62 @@ async function resolveHit(hits, editing, context, locks, signal, views, manifest
     return hits.find(hit => hit.ordinal === row.ordinal);
 }
 
+// Full narration is a separate, equal-length-only contract. A signed replay
+// re-reads the actual local recording, never just the cached duration.
+async function matchVoice(editing, command, index, before, signal) {
+    if (!command.wholeVoice) return {voice:preserveIntro(editing, index, command.keepVoice, before)};
+    const {editor, clips, audio, overlays, subtitleOverrides} = editing;
+    const {asset, narration, mix} = audio;
+    if (command.wholeVoice !== true || !command.keepVoice || !command.term || command.trim
+        || command.sourceTerm || !command.ordinal || editing.base.planId === "manual"
+        || clips.some(c => c.speed.numerator !== c.speed.denominator
+            || c.transitionIn.type !== "cut" || c.transitionIn.frames !== 0)) {
+        throw Error("整段旁白只支持已分析方案的原速直切、按镜号等长换镜。");
+    }
+    if (!narration || !asset || !equal(asset, editor.narrationAsset) || !equal(narration, editor.narration)
+        || !equal(mix, editor.audioMix) || !equal(subtitleOverrides, editor.subtitleOverrides)
+        || !equal(overlays, editor.overlays?.items || []) || narration.assetJobId !== asset.assetJobId
+        || narration.receiptSha256 !== asset.receiptSha256 || !digest(asset.receiptSha256)
+        || ![asset.sampleCount, asset.sampleRate, editor.fps].every(v => Number.isSafeInteger(v) && v > 0)) {
+        throw Error("整段旁白须有本版已保存的本机配音、混音、图层与字幕。");
+    }
+    const start = narration.startFrame, last = before.at(-1), end = last.outStartFrame + last.outFrames;
+    if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end)
+        || BigInt(start) * BigInt(asset.sampleRate) + BigInt(asset.sampleCount) * BigInt(editor.fps)
+            > BigInt(end) * BigInt(asset.sampleRate)) throw Error("本版不能完整容纳整段旁白。");
+    const timing = await client.api(`/api/creation/jobs/${asset.assetJobId}/narration-timing`,
+        {project:editing.project,receipt:asset.receiptSha256}, {signal});
+    let sample = 0;
+    if (timing.projectId !== editing.project || timing.assetJobId !== asset.assetJobId
+        || timing.receiptSha256 !== asset.receiptSha256 || timing.sampleCount !== asset.sampleCount
+        || timing.sampleRate !== asset.sampleRate || !Array.isArray(timing.spans)
+        || timing.spans.map(s => s.text).join("") !== asset.text
+        || timing.spans.filter(s => s.text.trim()).length !== asset.captionCueCount) {
+        throw Error("无法核对本机整段旁白的文本或逐句时间。");
+    }
+    for (const span of timing.spans) {
+        if (span.startSample !== sample || !Number.isSafeInteger(span.endSample) || span.endSample <= sample) {
+            throw Error("整段旁白缺少连续的逐句时间。");
+        }
+        sample = span.endSample;
+    }
+    if (sample !== asset.sampleCount) throw Error("旁白时间未覆盖整段录音。");
+    const voiceSnapshot = await payloadHash([timing, narration, mix, overlays, subtitleOverrides]);
+    return {voiceSnapshot, voice:`保留整段旁白（${asset.captionCueCount} 句），字幕、图层与混音设置不变。换镜会更换原声，请回看画面与台词是否相符。`};
+}
+
+function checkSourceDialogue(view, old, pick) {
+    if (!Array.isArray(view.transcripts) || view.transcripts.some(s =>
+        !Number.isSafeInteger(s.startUs) || !Number.isSafeInteger(s.endUs) || s.startUs >= s.endUs
+        || [old, pick].some(c => c.startUs < s.endUs && s.startUs < c.endUs))) {
+        throw Error("换入或换出区间含原片对白，无法保证字幕不变。请手动核对。");
+    }
+}
+
 async function savedWindow(editing, context, locks, signal, command) {
     requireEditable(editing, context, locks, !!command.sourceTerm);
     const {clips, editor, base} = editing;
-    const {keepVoice, second} = command;
+    const {second} = command;
     if (command.term && (base.planId === "manual" || !clips.every(clip => clip.eventId &&
         context.runs.some(run => run.id === clip.runId && run.sourceSha256 === clip.sourceSha256 && run.completedEligible)))) {
         throw Error("按描述换镜需要全程已分析的非手选方案。");
@@ -461,15 +514,15 @@ async function savedWindow(editing, context, locks, signal, command) {
     const index = savedTrialIndex(clips, original?.ordinal ?? command.ordinal);
     if (second && index !== 1) throw Error("试剪中镜不是成片第二镜，请明确说“中间缩短”。");
     requireWindow(editing, locks, index);
-    const voice = preserveIntro(editing, index, keepVoice, before);
+    const {voice, voiceSnapshot} = await matchVoice(editing, command, index, before, signal);
     if (!original) await checkSavedWork(editing, context, signal);
     manifest ??= await savedManifest(editing, signal);
     const hash = manifest.candidateManifestSha256;
     if (original && savedCandidate(clips[index], manifest).uncertainty) {
         throw Error("原画面候选尚不确定，请先回看。");
     }
-    const proof = await windowEvidence(editing, context, index, manifest, signal, views, verified);
-    return {index, before, voice, manifest, hash, proof, views, original};
+    const proof = await windowEvidence(editing, context, index, manifest, signal, views, verified, !!command.term);
+    return {index, before, voice, voiceSnapshot, manifest, hash, proof, views, original};
 }
 
 export async function trialTrim(editing, context, locks, revisionFields, signal, command, expected) {
@@ -497,9 +550,21 @@ export async function trialTrim(editing, context, locks, revisionFields, signal,
             + voice + `后续镜头与原声提前 ${trim} 秒，配乐不移位，请回看声画。`};
 }
 
+const pairConflict = "两处候选重复或区间重叠，未应用。请指定两个不同画面。";
+
+// Source time is local to recording bytes, not to the run or either output
+// track. Two analyses of identical bytes still share one half-open clock.
+export function pairSourceConflict(left, right) {
+    return left.candidateId === right.candidateId
+        || (left.runId === right.runId && left.eventId === right.eventId)
+        || (left.sourceSha256 === right.sourceSha256
+            && left.startUs < right.endUs && right.startUs < left.endUs);
+}
+
+
 // A decoded-file failure may use one alternative during preview only. At confirmation
 // re-read the same pair of identities and decode only the exact selected frame.
-async function matchingShot(editing, run, view, manifest, old, command, signal, expected) {
+async function matchingShot(editing, run, view, manifest, old, command, signal, expected, conflicts = null) {
     const {term, trim} = command;
     const length = trim === undefined ? old.endUs - old.startUs : trimmedLength(old, trim, editing.editor.fps);
     const rows = new Map(manifest.candidates.filter(row => sameSource(row, old)).map(row => [row.eventId, row]));
@@ -511,10 +576,19 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
             && !used.some(clip => clip.eventId === event.eventId);
     }).map(event => ({...event, mechanicTags:[]}));
     const attempts = [];
-    for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, "", true)) {
+    let skipped;
+    for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, "", {allWitnesses: true})) {
         const candidate = rows.get(shot.eventId);
         if (!candidate.evidenceIds?.includes(shot.frameId)
             || used.some(clip => clip.startUs < shot.clip.endUs && shot.clip.startUs < clip.endUs)) continue;
+        // Only a valid but conflicting later target can spend this correction.
+        // Ignore other witnesses of that same event, not a second distinct event.
+        if (skipped && shot.eventId === skipped.shot.eventId) continue;
+        if (conflicts?.(shot, candidate)) {
+            if (skipped) throw Error(pairConflict);
+            skipped = {shot, candidate, frameSha256:await verifyFrame(shot, signal, true)};
+            continue;
+        }
         attempts.push(identity(shot));
         if (expected) {
             const pick = expected.signature ? await payloadHash(attempts.at(-1)) : attempts.at(-1);
@@ -522,24 +596,27 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
             if (attempts.length < expected.attempts.length) continue;
         }
         try {
-            const frameSha256 = await verifyFrame(shot, signal, !!command.choice || !!command.secondTerm);
-            return {shot, candidate, attempts, frameSha256};
+            const frameSha256 = await verifyFrame(shot, signal, true);
+            return {shot, candidate, attempts, frameSha256, skipped};
         } catch (error) {
             signal.throwIfAborted();
             if (!(error instanceof FrameDecodeError) || expected || command.secondTerm || attempts.length === 2) throw error;
         }
     }
     if (expected) throw Error("原候选或采样帧已变化，请重新预览。");
+    if (skipped) throw Error(pairConflict);
     if (attempts.length) throw Error("匹配的画面采样帧不可用，未找到可核对的备用帧。");
     throw Error("该录像中没有未使用、时长足够且有采样帧的匹配画面。请换一个画面词或手动选镜。");
 }
 
-// Both windows share one neighbour and the same candidate list. Bind the
-// evidence actually read for all seven events, not only their server IDs.
+// Bind every original and replacement observation, not just its server ID.
 // Only the digest is included in the trial; the checkpoint stores no facts.
-async function pairState(manifest, views, proof, picks, locks, editor) {
+async function swapEvidence(manifest, views, proof, picks, locks, editor, skipped) {
+    const subject = picks.length === 2 ? "双镜" : "换镜";
     const witnesses = proof.concat(picks.map(p => ({candidate:p.candidate.candidateId,
         frameId:p.shots[1].frameId, term:p.shots[1].term, fact:p.shots[1].fact})));
+    if (skipped) witnesses.push({candidate:skipped.candidate.candidateId, frameId:skipped.shot.frameId,
+        term:skipped.shot.term, fact:skipped.shot.fact});
     const rows = witnesses.map(({candidate:id, frameId, term, fact}) => {
         const found = manifest.candidates.filter(row => row.candidateId === id);
         const candidate = found[0], view = views.get(candidate?.runId);
@@ -548,11 +625,11 @@ async function pairState(manifest, views, proof, picks, locks, editor) {
         if (found.length !== 1 || events?.length !== 1 || frames?.length !== 1
             || !candidate.sourceClock || !equal(candidate.sourceClock, view.media.sourceClock)
             || candidate.uncertainty || events[0].uncertainty) {
-            throw Error("双镜候选、时钟或原画面不确定，无法核对。");
+            throw Error(subject + "候选、时钟或原画面不确定，无法核对。");
         }
         const event = events[0];
         if (term && supportedFact(event, term, true) !== fact) {
-            throw Error("双镜候选有相互矛盾的画面描述，请核对原片。");
+            throw Error(subject + "候选有相互矛盾的画面描述，请核对原片。");
         }
         return [candidate, event.startUs, event.endUs, event.modality, event.uncertainty,
             event.displayFacts, event.observableFacts, event.evidenceIds, frames[0]];
@@ -561,47 +638,67 @@ async function pairState(manifest, views, proof, picks, locks, editor) {
 }
 
 // A single atomic proposal for two explicit, non-adjacent indices. Each
-// target gets one verified pick, not an independent fallback or edit.
+// target gets one verified pick. Only the later target may avoid one verified
+// collision; no retry on a bad observation, failed frame or clock.
 async function trialPair(editing, context, locks, revisionFields, signal, command, expected, onPicked) {
     requireEditable(editing,context,locks);
     const {clips,base,editor} = editing;
-    if (clips.length !== 5 || base.planId === "manual" || !clips.every((clip,i) =>
-        clip.eventId && sameSource(clip,clips[i%2])) || command.ordinal !== 2 || !command.keepVoice
-        || command.trim || command.sourceTerm || command.choice) {
-        throw Error("双镜等长替换仅支持已分析的非手选五镜 A/B/A/B/A。");
+    if (base.planId === "manual" || !command.keepVoice || command.trim || command.sourceTerm || command.choice
+        || !clips.every(clip => clip.eventId && context.runs.some(run => run.completedEligible
+            && run.id === clip.runId && run.sourceSha256 === clip.sourceSha256))) {
+        throw Error("双镜等长替换需要已保存、全部分析且非手选的方案。");
     }
-    for (const i of [1,3]) requireWindow(editing,locks,savedTrialIndex(clips,i+1));
-    const before = editTimeline(clips,editor.fps), voice = preserveIntro(editing,1,true,before);
+    const ordinals = [command.ordinal, command.secondOrdinal ?? 4];
+    if (!ordinals.every(n => Number.isSafeInteger(n) && n >= 2 && n < clips.length)
+        || ordinals[1] - ordinals[0] < 2) {
+        throw Error("请从小到大指定两个不相邻的中镜，不支持首尾镜。");
+    }
+    const indices = ordinals.map(ordinal => savedTrialIndex(clips,ordinal));
+    for (const index of indices) requireWindow(editing,locks,index);
+    const before = editTimeline(clips,editor.fps);
+    const {voice, voiceSnapshot} = await matchVoice(editing, command, indices[0], before, signal);
     await checkSavedWork(editing,context,signal);
     const manifest = await savedManifest(editing,signal), hash = manifest.candidateManifestSha256;
-    const proof = [], views = new Map();
-    for (const clip of clips) {
+    const proof = [], views = new Map(), witnesses = new Map();
+    // The two windows may share a saved neighbour. Decode it once and use
+    // the same receipt in both projections. Ordered union preserves old 2/4 signatures.
+    const positions = [...new Set(indices.flatMap(i => [i-1,i,i+1]))].sort((a,b) => a-b);
+    for (const position of positions) {
+        const clip = clips[position];
         const evidence = await verifySavedClip(editing,context,clip,manifest,signal,views,true);
         if (proof.some(row => row.eventId === evidence.eventId && row.runId === clip.runId)) {
             throw Error("原版有重复事件，请改用单镜指令。");
         }
-        proof.push({...evidence, runId:clip.runId, startUs:clip.startUs, endUs:clip.endUs});
+        const witness = {...evidence, runId:clip.runId, startUs:clip.startUs, endUs:clip.endUs};
+        proof.push(witness);
+        witnesses.set(position,witness);
     }
-    const run = context.runs.find(item => item.id === clips[1].runId && item.sourceSha256 === clips[1].sourceSha256);
     const picks = [], attempts = [], details = [];
-    for (const index of [1,3]) {
+    let skipped;
+    for (const index of indices) {
         const k = picks.length, old = clips[index], term = k ? command.secondTerm : command.term;
+        const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
         const prior = expected && {signature:expected.signature, attempts:[expected.attempts[k]]};
-        const item = await matchingShot(editing,run,views.get(run.id),manifest,old,{...command,term},signal,prior);
+        const windowFor = shot => [index-1,index,index+1].map(position =>
+            position === index ? shot : {...witnesses.get(position),clip:clips[position]});
+        const conflicts = (shot, candidate) => {
+            if (middleCandidate(clips,windowFor(shot),manifest) !== candidate) throw Error(pairConflict);
+            return picks.some(pick => pairSourceConflict(
+                {...pick.candidate, ...pick.shots[1].clip}, {...candidate, ...shot.clip}));
+        };
+        const item = await matchingShot(editing,run,views.get(run.id),manifest,old,{...command,term},signal,prior,conflicts);
         const {shot,candidate} = item;
-        const shots = proof.slice(index-1,index+2).map((row,n) => n === 1 ? shot : {...row,clip:clips[index+n-1]});
-        if (middleCandidate(clips,shots,manifest) !== candidate || picks.some(pick =>
-            pick.candidate.candidateId === candidate.candidateId || pick.candidate.eventId === candidate.eventId
-            || (pick.shots[1].clip.startUs < shot.clip.endUs && shot.clip.startUs < pick.shots[1].clip.endUs))) {
-            throw Error("两处候选重复或区间重叠，未应用。请指定两个不同画面。");
-        }
-        picks.push({index,shots,candidate,frameSha256:item.frameSha256});
+        if (voiceSnapshot) checkSourceDialogue(views.get(run.id), old, shot.clip);
+        skipped = item.skipped;
+        picks.push({index,shots:windowFor(shot),candidate,frameSha256:item.frameSha256});
         attempts.push(identity(shot));
         details.push(`第 ${index+1} 镜（${shot.name}，${seconds(old.startUs)}–${seconds(old.endUs)} → ${seconds(shot.clip.startUs)}–${seconds(shot.clip.endUs)} 秒）：${shot.fact}；核对帧 ${seconds(shot.frameUs)} 秒`);
     }
-    const trial = {command, index:1, proof, attempts, manifest:hash, receipt:editor.expectedParentReceiptSha256,
+    const trial = {command, index:indices[0], proof, attempts, manifest:hash, receipt:editor.expectedParentReceiptSha256,
+        ...(voiceSnapshot ? {voiceSnapshot} : {}),
         parent:base.jobId, plan:base.planId, work:context.workId,
-        evidence:await pairState(manifest, views, proof, picks, locks, editor),
+        evidence:await swapEvidence(manifest, views, proof, picks, locks, editor, skipped),
+        ...(skipped ? {collision:[identity(skipped.shot),skipped.frameSha256]} : {}),
         picks:picks.map(p => [p.candidate.candidateId,p.frameSha256,p.shots[1].fact])};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial,expected))) {
         throw Error("双镜候选、原画面或版本已变化，请重新预览。");
@@ -609,7 +706,11 @@ async function trialPair(editing, context, locks, revisionFields, signal, comman
     signal.throwIfAborted();
     if (onPicked) await onPicked(trial);
     signal.throwIfAborted();
-    const proposal = await projectSwap(editing,revisionFields,signal,picks[0].shots,1,picks[0].candidate,hash,picks[1]);
+    if (skipped) {
+        const {startUs, endUs} = skipped.shot.clip;
+        details.push(`第 ${ordinals[1]} 镜首选（${seconds(startUs)}–${seconds(endUs)} 秒）与第 ${ordinals[0]} 镜重复或重叠，已核对下一处匹配`);
+    }
+    const proposal = await projectSwap(editing,revisionFields,signal,picks[0].shots,indices[0],picks[0].candidate,hash,picks[1]);
     const after = editTimeline(proposal.clips,editor.fps);
     if (!after.every((row,i) => row.outStartFrame === before[i].outStartFrame && row.outFrames === before[i].outFrames
         && row.outStartFrame === clips[i].outputStartFrame && row.outFrames === clips[i].outputFrames)) {
@@ -621,18 +722,23 @@ async function trialPair(editing, context, locks, revisionFields, signal, comman
 
 export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected, onPicked) {
     if (command.secondTerm) return trialPair(editing,context,locks,revisionFields,signal,command,expected,onPicked);
-    const {index, before, voice, manifest, hash, proof, views, original} = await savedWindow(editing, context, locks, signal, command);
+    const {index, before, voice, voiceSnapshot, manifest, hash, proof, views, original} = await savedWindow(editing, context, locks, signal, command);
     const {clips, editor, base} = editing, old = clips[index];
     const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
     const {shot, candidate, attempts, frameSha256} = await matchingShot(editing, run, views.get(run.id), manifest,
         old, command, signal, expected);
     const shots = proof.map((item, i) => i === 1 ? shot : {...item, clip:clips[index + i - 1]});
     if (middleCandidate(clips, shots, manifest, false, command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
-    const trial = {command, index, proof, attempts, ...(original ? {original} : {}), ...(frameSha256 ? {frameSha256} : {}),
+    if (voiceSnapshot) checkSourceDialogue(views.get(run.id), old, shot.clip);
+    const trial = {command, index, proof, attempts, ...(original ? {original} : {}), frameSha256,
+        ...(voiceSnapshot ? {voiceSnapshot} : {}),
+        evidence:await swapEvidence(manifest, views, proof, [{candidate, shots}], locks, editor),
         fact:shot.fact, manifest:hash, candidate:candidate.candidateId,
         parent:base.jobId, receipt:editor.expectedParentReceiptSha256, plan:base.planId, work:context.workId};
     if (expected && (expected.signature ? await payloadHash(trial) !== expected.signature : !equal(trial, expected))) {
-        throw Error("版本、候选或采样帧已变化，请重新预览。");
+        throw Error(expected.signature
+            ? "原记录缺少完整核验或画面已变化。请放弃换镜记录后重新预览。"
+            : "版本、候选或采样帧已变化，请重新预览。");
     }
     // All target and fallback identities are known; persist before the next
     // network round-trip. A reload must not choose a new frame or spend a retry.
@@ -646,6 +752,11 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     if (!equal(proposal.narrationAsset, editing.audio.asset) || !equal(proposal.bounds, bounds)
         || !equal(proposal.clips, clips.with(index, target))) {
         throw Error("核对时发现来源、取材范围或旁白发生额外变化，未应用。");
+    }
+    if (voiceSnapshot && !editTimeline(proposal.clips, editor.fps).every((row, i) =>
+        row.outStartFrame === before[i].outStartFrame && row.outFrames === before[i].outFrames
+        && row.outStartFrame === clips[i].outputStartFrame && row.outFrames === clips[i].outputFrames)) {
+        throw Error("镜头时间发生变化，未应用。");
     }
     const span = clip => `${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒`;
     let timing = "总时长不变。";

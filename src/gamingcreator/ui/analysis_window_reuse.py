@@ -19,7 +19,7 @@ from gamingcreator.application.analysis_reliability import (
     verified_reused_events,
     window_event_digest,
 )
-from gamingcreator.application.analysis_reuse import stored_identity
+from gamingcreator.application.analysis_reuse import paid_calls, stored_identity
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import (
@@ -31,6 +31,7 @@ from gamingcreator.application.providers import (
 from gamingcreator.application.storage import (
     InvocationStatus,
     RunStatus,
+    RunTaskSnapshot,
     StageStatus,
     StoredRun,
     StoredTimeline,
@@ -277,6 +278,66 @@ async def reuse_plan(store: SqliteTimelineStore, project: Path, run_id: str) -> 
     return ReusePlan(
         target, resume_snapshot_sha256(snapshot), len(windows), origins, tuple(missing)
     )
+
+
+async def require_fresh_batch_item(
+    store: SqliteTimelineStore, project: Path, snapshot: RunTaskSnapshot
+) -> None:
+    """Early refusal, not a replacement for the writer-locked resume checks."""
+    if paid_calls(snapshot.invocations):
+        return  # Existing paid continuation: ordinary per-task rules still apply.
+    target = snapshot.run
+    wanted = stored_identity(target.configuration)
+    unavailable = AppError(
+        "analysis.batch_history_unavailable",
+        "无法核对同源窗口或历史费用，本条未发送。请先核对原任务。",
+        ExitCode.INPUT,
+        target.run_id,
+    )
+    try:
+        # Legacy prompts without cross-run support still require a clean ledger.
+        plan = (
+            await reuse_plan(store, project, target.run_id)
+            if supports_cross_run_reuse(target.configuration.analysis)
+            else None
+        )
+        # The cache tolerates unreadable origins. Zero verified hits is NOT proof
+        # of zero calls. Include stopped attempts with no committed window too.
+        history = await store.same_source_invocations(target.asset.sha256)
+    except (AppError, OSError, ValueError, ArithmeticError) as error:
+        raise unavailable from error
+    if plan is not None:
+        if plan.snapshot_sha256 != resume_snapshot_sha256(snapshot) or not plan.total:
+            raise unavailable
+        if plan.origins:
+            raise AppError(
+                "analysis.batch_reuse_available",
+                f"本机已有 {len(plan.origins)}/{plan.total} 个可复用窗口，本条未发送。请单独核对。",
+                ExitCode.INPUT,
+                target.run_id,
+            )
+    found = False
+    for run, attempts in history:
+        if run.run_id == target.run_id:
+            if run != target or attempts != snapshot.invocations:
+                raise unavailable
+            found = True
+        if stored_identity(run.configuration) != wanted:
+            continue
+        if run.error_code == "storage.integrity":
+            raise unavailable
+        if run.status == RunStatus.COMPLETED or any(
+            attempt.stage_id != "asr" or attempt.metadata.provider != "faster-whisper-local"
+            for attempt in attempts
+        ):
+            raise AppError(
+                "analysis.batch_previous_analysis",
+                "同源同配置已有完成结果或调用记录，可能已计费。本条未发送，请先核对原任务。",
+                ExitCode.INPUT,
+                target.run_id,
+            )
+    if not found:
+        raise unavailable
 
 
 class _OfflineVision:

@@ -16,7 +16,7 @@ from gamingcreator.infrastructure.local_paths import resolve_existing
 MAX_RECORD_BYTES = 8 * 1024 * 1024
 
 
-def _directory(project: Path, search_id: str) -> Path:
+def search_directory(project: Path, search_id: str) -> Path:
     if not re.fullmatch(r"[a-f0-9]{32}", search_id):
         raise AppError("input.project_search", "查询记录身份无效。", ExitCode.INPUT)
     # resolve_existing, not resolve(): a concurrent search may be creating the shared
@@ -52,7 +52,7 @@ def write_project_search(project: Path, document: dict[str, object]) -> Path:
     search_id = document.get("searchId")
     if type(search_id) is not str or document.get("schemaVersion") != "project-search-v1":
         raise AppError("input.project_search", "查询记录版本／身份无效。", ExitCode.INPUT)
-    directory = _directory(project, search_id)
+    directory = search_directory(project, search_id)
     try:
         data = _bytes(document)
         directory.mkdir(parents=True)
@@ -77,7 +77,7 @@ def write_project_search(project: Path, document: dict[str, object]) -> Path:
 
 
 def read_project_search(project: Path, search_id: str) -> dict[str, object]:
-    directory = _directory(project, search_id)
+    directory = search_directory(project, search_id)
     try:
         documents = []
         for name in ("result.json", "receipt.json"):

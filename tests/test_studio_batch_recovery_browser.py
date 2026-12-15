@@ -164,6 +164,19 @@ def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tm
         if request.method != "GET":
             writes.append((url.path, request.post_data_json))
             return route.fulfill(status=403, json={"message": "模拟确认已收到"})
+        if url.path == "/api/analyze-reuse":
+            return route.fulfill(
+                json={
+                    "schemaVersion": "analysis-window-reuse-quote-v1",
+                    "project": project,
+                    "runId": parse_qs(url.query)["run"][0],
+                    "sourceSha256": "a" * 64,
+                    "eligible": False,
+                    "quoteSha256": None,
+                    "windows": 1,
+                    "matchedWindows": 0,
+                }
+            )
         if url.path != "/api/tasks":
             return route.fulfill(status=404)
         run = parse_qs(url.query)["run"][0]
@@ -172,6 +185,7 @@ def test_exact_batch_consent_excludes_invalid_caps_and_posts_original_strings(tm
             "sourceName": "same.mp4" if run[0] in "ab" else run + ".mp4",
             "sourceSha256": "a" * 64,
             "phase": "media_prepared",
+            "cost": {"remoteRequests": 0},
             "nextAction": "analyze",
             "requiresRetryConfirmation": False,
             "continuationBlockers": [],

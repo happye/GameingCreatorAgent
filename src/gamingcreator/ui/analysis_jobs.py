@@ -39,7 +39,12 @@ from gamingcreator.infrastructure.analysis_runtime import execute_analyze
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui.analysis_gap_repair import execute_gap_repair, get_repair_state
-from gamingcreator.ui.analysis_window_reuse import execute_reuse, missing_preview, reuse_plan
+from gamingcreator.ui.analysis_window_reuse import (
+    execute_reuse,
+    missing_preview,
+    require_fresh_batch_item,
+    reuse_plan,
+)
 
 SCHEMA_VERSION = "analysis-job-v1"
 TERMINAL = frozenset({"finished", "failed", "cancelled"})
@@ -204,6 +209,8 @@ async def _prepare_item(
             raise _input(
                 "素材、配置或费用记录已变化，请重新核对后再确认。", "analysis.batch_quote_changed"
             )
+        if quote is not None:
+            await require_fresh_batch_item(store, project, snapshot)
     finally:
         await store.close()
     prepared = PreparedAnalyze(
@@ -544,6 +551,7 @@ class AnalysisJobs:
                     "sourceSha256": plan.target.asset.sha256,
                     "eligible": quote is not None,
                     "windows": plan.total,
+                    "matchedWindows": matched,
                     "quoteSha256": quote,
                     "message": ""
                     if quote

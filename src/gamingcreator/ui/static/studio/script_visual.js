@@ -1,0 +1,102 @@
+// V3.1 C is an explicit comparison, never the default cut or a substitute for review.
+import {h} from "../vendor/preact.module.js";
+import {useState} from "../vendor/hooks.module.js";
+import htm from "../vendor/htm.module.js";
+import {api, evidenceUrl} from "./api.js";
+import {sentenceHits} from "./basket.js";
+import {verifyFrame} from "./crosscut.js";
+import {SourcePreview} from "./proposal.js";
+import {checkedClip} from "./script_drafts.js";
+
+const html = htm.bind(h);
+const seconds = us => (us / 1e6).toFixed(3);
+const labels = {support:"画面支持", contradict:"画面冲突", insufficient:"证据不足"};
+
+function checkedReview(answer, search, candidate, view) {
+    if (answer?.schemaVersion !== "script-visual-review-v1"
+        || answer.searchSha256 !== search.searchSha256 || answer.searchId !== search.searchId
+        || answer.query !== search.query || !Object.hasOwn(labels, answer.verdict)
+        || ["candidateId", "eventId", "runId", "sourceSha256", "startUs", "endUs"].some(k => candidate[k] !== answer[k])) {
+        throw Error("看图结果与这句口播或原片不符，请重新找片。");
+    }
+    const frames = new Map(view.evidence.filter(f => f.kind === "image").map(f => [f.id, f.startUs]));
+    const cited = answer.frames.filter(f => answer.frameIds.includes(f.id));
+    if (cited.length !== answer.frameIds.length || cited.some(f => !frames.has(f.id) || f.sourceUs !== frames.get(f.id))
+        || (answer.verdict !== "insufficient" && !cited.some(f => f.sourceUs >= candidate.startUs && f.sourceUs < candidate.endUs))) {
+        throw Error("模型引用的画面无法对上原片，请回看核对。");
+    }
+    return {...answer, cited};
+}
+
+function proposedClip(answer, run, row, rows, fps) {
+    if (answer?.verdict !== "support") return null;
+    const duration = Math.ceil(row.frames * 1e6 / fps);
+    const first = answer.cited[0].sourceUs, last = answer.cited.at(-1).sourceUs;
+    const startUs = Math.max(run.sourceClock.videoStartUs, Math.min(run.sourceClock.videoEndUs - duration,
+        Math.floor((first + last - duration) / 2)));
+    if (first < startUs || last >= startUs + duration) return null;
+    const clip = {runId:run.id, sourceSha256:run.sourceSha256, startUs, endUs:startUs + duration};
+    return checkedClip({clip}, row, [run], rows.flatMap(r => r.choice ? [r.choice.clip] : []), fps)?.clip;
+}
+
+function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, update}) {
+    const {run, candidate} = hit;
+    const {project, searchId, searchSha256} = search;
+    const [answer, setAnswer] = useState(null);
+    const [preview, setPreview] = useState(false);
+    const clip = proposedClip(answer, run, row, rows, fps);
+    const review = () => guarded("本机模型正在按时间顺序看图…", async (signal, check) => {
+        const result = await api("/api/script-visual-review", {}, {signal,
+            body:{project, searchId, searchSha256, candidateId:candidate.candidateId}});
+        check();
+        setAnswer(checkedReview(result, search, candidate, view));
+        setPreview(false);
+    });
+    const adopt = () => guarded("正在核对引用帧和取景区间…", async (signal, check) => {
+        for (const frame of answer.cited) {
+            if (await verifyFrame({thumb:evidenceUrl(project, run.id, frame.id)}, signal, true) !== frame.sha256)
+                throw Error("引用帧已变化，未选用。请重新找片。");
+        }
+        check();
+        // Save a confirmed manual selection only. Never persist a model guess as an observed fact.
+        update({...row, choice:{clip, name:run.sourceName, clock:run.sourceClock, url:run.videoUrl,
+            manual:true, eventId:JSON.stringify(clip)}});
+    });
+    const source = {name:run.sourceName, clock:run.sourceClock, url:run.videoUrl, ...(clip || candidate)};
+    return html`<div class="field" data-visual-rank=${candidate.rank}>
+        <strong>第 ${candidate.rank} 名 · ${run.sourceName} · ${seconds(candidate.startUs)}–${seconds(candidate.endUs)} 秒</strong>
+        <p class="hint">${candidate.displayFacts?.[0] || candidate.observableFacts?.[0]}</p>
+        <div class="actions-row">
+            <button class="btn ghost" onClick=${() => setPreview(true)}>${clip ? "预览实际选段" : "回看候选原片"}</button>
+            ${!answer && html`<button class="btn ghost" disabled=${busy} onClick=${review}>本机看图核对</button>`}
+        </div>
+        ${answer && html`<p role="status">模型判断：${labels[answer.verdict]} · ${answer.reason}（${answer.model}）</p>
+            <div class="actions-row">${answer.cited.map(f => html`<span><img width="100" alt="引用帧"
+                src=${evidenceUrl(project, run.id, f.id)} /><br />${seconds(f.sourceUs)} 秒</span>`)}</div>`}
+        ${preview && html`<${SourcePreview} source=${source} onClose=${() => setPreview(false)} />`}
+        ${clip ? html`<p class="hint">请先预览核实动作。按旁白取 ${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒，确认后记为手动选段。</p>
+            <button class="btn" disabled=${busy} onClick=${adopt}>确认选用这段</button>`
+            : answer?.verdict === "support" && html`<p class="note">取景无法容纳引用帧或与已选画面重叠，请手动选择。</p>`}
+    </div>`;
+}
+
+export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, update}) {
+    const [result, setResult] = useState(null);
+    const search = () => guarded("正在本机按整句检索…", async (signal, check) => {
+        setResult(null);
+        const ranked = await sentenceHits(project, sources.map(source => source.run), row.text.trim(), signal);
+        check();
+        if (!ranked?.review) throw Error("没有可核对的本机检索记录，请重新找片。");
+        const hits = ranked.hits.filter(hit => hit.candidate.eventId !== null).slice(0, 3).filter(hit => !hit.unavailable);
+        setResult({hits, search:ranked.review});
+    });
+    return html`<div class="field">
+        <button class="btn ghost" disabled=${busy} onClick=${search}>按这句找片</button>
+        ${result && (result.hits.length ? html`<p class="hint">按已有文字检索，最多展示前三条画面候选，不自动选用。
+            「本机看图核对」为试验功能，每次只把这句口播与该处采样帧交给本机服务。请仅配置可信、不会转发的离线模型。</p>
+            ${result.hits.map(hit => html`<${VisualCandidate} key=${result.search.searchId + hit.candidate.candidateId}
+                hit=${hit} view=${sources.find(s => s.run.id === hit.run.id).view} search=${result.search} row=${row}
+                rows=${rows} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`)}`
+            : html`<p class="note">没有能核对的画面候选，仍待补。可手动选画面。</p>`)}
+    </div>`;
+}
