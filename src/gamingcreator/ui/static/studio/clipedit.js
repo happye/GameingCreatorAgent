@@ -576,6 +576,13 @@ export function savedTrimCommand(text) {
 // This is a bounded local visual lookup, not a free-form editing instruction.
 export function savedMatchCommand(text) {
     if (/\d\s+\d/.test(text)) return null;
+    const pair = /^(?:请|帮我)?保留开头旁白[，,](?:把)?第2镜换成([\p{Script=Han}a-zA-Z0-9]{1,24})[，,](?:把)?第4镜换成([\p{Script=Han}a-zA-Z0-9]{1,24})(?:（等长）|\(等长\))[。！!]?$/u.exec(text.replace(/\s+/g, ""));
+    if (pair) {
+        const first = savedMatchCommand(`保留开头旁白，第2镜换成${pair[1]}（等长）`);
+        const second = savedMatchCommand(`保留开头旁白，第4镜换成${pair[2]}（等长）`);
+        if (!first || !second || first.term.toLowerCase() === second.term.toLowerCase()) return null;
+        return {...first,secondTerm:second.term};
+    }
     const match = /^(?:请|帮我)?保留开头旁白[，,、]?(?:(?:把|将)?第([0-9一二三四五六七八九十百]+)(?:镜|个?镜头)|(?:把|将)([\p{Script=Han}a-zA-Z0-9]{1,24}?)的?画面)换成([\p{Script=Han}a-zA-Z0-9]{1,24})(?:（等长）|\(等长\)|[，,]?等长|[，,]?并缩短([一二两12])秒)[。！!]?$/u.exec(text.replace(/\s+/g, ""));
     if (!match) return null;
     const [,number,sourceTerm,term,trim] = match;
@@ -661,7 +668,8 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 if (applyNow) {
                     editing.ops.applyProposal(data.proposal, draft.result.epoch);
                     setText("");
-                    draft.clear(`仅已修改本机第 ${data.trial.index + 1} 镜草稿，可撤销。请回看后另存版本。`);
+                    draft.clear(data.trial.command?.secondTerm ? "仅已修改本机第 2、4 镜草稿，可一起撤销。请回看后另存版本。"
+                        : `仅已修改本机第 ${data.trial.index + 1} 镜草稿，可撤销。请回看后另存版本。`);
                 } else {
                     const note = next ? next.warning || "已在本机暂存画面词和校验摘要。取消或应用后清除。" : "";
                     draft.preview(data, data.detail + note);
@@ -752,7 +760,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             title=${trialScope ? "已保存的 A/B/A 可输入：保留开头旁白，中间缩短1秒（或2秒）。多组请按成片编号指定，例如“保留开头旁白，第4镜缩短1秒”。" : ""}
             placeholder=${ready ? "一句话修改，例如：删掉第3个镜头、第2个镜头慢放、前5秒太慢" : "选中方案后可以用一句话修改镜头"} aria-label="一句话修改镜头" />
         ${pendingTrial && html`<label class="check"><input type="checkbox" disabled=${checking} checked=${confirmed}
-            onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command?.trim && pendingTrial.command?.term ? "已核对替换镜头和缩短时长" : pendingTrial.command?.trim ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
+            onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.command?.secondTerm ? "已核对第 2、4 镜等长替换" : pendingTrial.command?.trim && pendingTrial.command?.term ? "已核对替换镜头和缩短时长" : pendingTrial.command?.trim ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
         ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" disabled=${checking && !!pendingTrial?.command?.term} onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
@@ -780,7 +788,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。只按原词匹配成片中的肯定描述，不猜同义词。多处命中时请点选，超过 6 镜请指定镜号。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。已分析的 A/B/A/B/A 五镜也可说「保留开头旁白，第2镜换成采集，第4镜换成潜水（等长）」。只按原词匹配成片中的肯定描述，不猜同义词。多处命中时请点选，超过 6 镜请指定镜号。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
     </form>`;
 }
 
