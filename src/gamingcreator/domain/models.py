@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
@@ -59,10 +61,16 @@ class EmbeddingSpace:
 class Embedding:
     subject_id: str
     space: EmbeddingSpace
-    vector: tuple[float, ...]
+    vector: tuple[float, ...] | memoryview[float]
     text_hash: str
 
     def __post_init__(self) -> None:
+        if isinstance(self.vector, memoryview) and (
+            not isinstance(self.vector.obj, bytes)
+            or self.vector.format != "d"
+            or self.vector.ndim != 1
+        ):
+            raise ValueError("Packed vectors must use immutable float64 storage.")
         if len(self.vector) != self.space.dimension:
             raise ValueError("Vector dimension does not match its space.")
         if any(type(value) not in (int, float) or not isfinite(value) for value in self.vector):

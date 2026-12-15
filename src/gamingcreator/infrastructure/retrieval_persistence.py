@@ -352,7 +352,7 @@ def persist_embedding(
         embedding.space,
         embedding.text_hash,
         subject_kind,
-        embedding.vector,
+        tuple(embedding.vector),
     )
 
 

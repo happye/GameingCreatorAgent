@@ -24,6 +24,7 @@ from gamingcreator.application.retrieval import (
     _documents,
     _interval_matches,
     _lexical_scores,
+    _project_documents,
     assert_search_result_contract,
     search_timeline,
 )
@@ -560,3 +561,38 @@ def test_sparse_bm25_counts_all_tokens_and_documents_but_only_matching_rows_scor
     }
     assert _lexical_scores(docs, "gem") == expected
     assert _lexical_scores(docs, "ruby") == {}
+
+
+def test_project_projection_changes_with_evidence_and_words_under_the_same_run():
+    data = timeline()
+    original = _project_documents((data,))
+    event = replace(data.events[0], observable_facts=("采集宝石",))
+    edited = replace(data, events=(event,))
+    changed = _project_documents((edited,))
+    assert changed != original
+    assert _lexical_scores(changed, "宝石")
+    assert not _lexical_scores(original, "宝石")
+    with pytest.raises(AppError, match="证据"):
+        _project_documents((replace(edited, evidence=()),))
+
+
+def test_large_float64_corpus_keeps_scalar_scores_for_packed_and_unpacked_rows():
+    from gamingcreator.infrastructure.studio_passages import _retain
+
+    rng = random.Random(1216)
+    space = replace(SPACE, dimension=384)
+    vector = tuple(rng.uniform(-1, 1) for _ in range(384))
+    query = Embedding("query", space, vector, "q")
+    rows = tuple(
+        Embedding(str(i), space, (math.nextafter(vector[0], float(i)), *vector[1:]), "p")
+        for i in (-1, 1)
+    ) + (Embedding("other", space, tuple(reversed(vector)), "p"),)
+    expected = [_cosine(query, row) for row in rows] * 2731
+    passages = rows * 2731
+    packed = _retain(passages)
+    assert isinstance(packed[0].vector, memoryview) and packed[0].vector.readonly
+    assert tuple(packed[1].vector) == rows[1].vector
+    assert _cosine_scores(query, passages) == expected
+    assert _cosine_scores(query, packed) == expected
+    with pytest.raises(AppError, match="检索向量"):
+        _cosine_scores(query, (*packed[:-1], replace(rows[0], vector=(0.0,) * 384)))

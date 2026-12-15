@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import lru_cache
 from itertools import repeat
 from operator import mul, truediv
 from typing import Literal
@@ -2199,6 +2200,11 @@ def _denied_action_documents(documents: tuple[_Document, ...], query: str) -> fr
     return frozenset(denied)
 
 
+@lru_cache(maxsize=1)
+def _corpus_tokens(texts: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
+    return tuple(_tokens(_neutralize_title_brands(text)) for text in texts)
+
+
 def _lexical_scores(documents: tuple[_Document, ...], query: str) -> dict[str, float]:
     terms = frozenset(_tokens(_lexical_query(query)))
     if not terms or not documents:
@@ -2206,8 +2212,12 @@ def _lexical_scores(documents: tuple[_Document, ...], query: str) -> dict[str, f
     total_length = 0
     matches = []
     document_frequency: Counter[str] = Counter()
-    for document in documents:
-        tokens = _tokens(_neutralize_title_brands(document.text))
+    texts = tuple(document.text for document in documents)
+    rows = _corpus_tokens(texts) if sum(map(len, texts)) <= 1_000_000 else None
+    for index, document in enumerate(documents):
+        tokens = (
+            rows[index] if rows is not None else _tokens(_neutralize_title_brands(document.text))
+        )
         total_length += len(tokens)
         if terms.isdisjoint(tokens):
             continue
@@ -2262,6 +2272,8 @@ def _cosine_scores(query: Embedding, passages: Sequence[Embedding]) -> list[floa
     if not norm or not math.isfinite(norm):
         raise _fail("retrieval.embedding_invalid", "检索向量不能为空。")
     unit = tuple(value / norm for value in query.vector)
+    if len(passages) > 8192 and len(unit) == 384:
+        return _long_cosines(unit, passages)
     scores = []
     for passage in passages:
         length = math.hypot(*passage.vector)
@@ -2270,6 +2282,34 @@ def _cosine_scores(query: Embedding, passages: Sequence[Embedding]) -> list[floa
         normalized = map(truediv, passage.vector, repeat(length))
         score = math.fsum(map(mul, unit, normalized))
         scores.append(max(-1.0, min(1.0, score)))
+    return scores
+
+
+def _long_cosines(unit: tuple[float, ...], passages: Sequence[Embedding]) -> list[float]:
+    # E5's retrieval extra includes NumPy. Only batch the elementwise operations:
+    # matrix dot products change reduction order and can invert near ties.
+    try:
+        import numpy as np
+    except ImportError as error:
+        raise AppError(
+            "retrieval.embedding_missing",
+            "长时间轴语义检索需要本机检索组件 NumPy。",
+            ExitCode.ENVIRONMENT,
+        ) from error
+
+    scores: list[float] = []
+    query = np.asarray(unit, dtype=np.float64)
+    for start in range(0, len(passages), 256):
+        rows = [item.vector for item in passages[start : start + 256]]
+        lengths = [math.hypot(*row) for row in rows]
+        if any(len(row) != len(unit) for row in rows) or not all(
+            value and math.isfinite(value) for value in lengths
+        ):
+            raise _fail("retrieval.embedding_invalid", "检索向量为空或维度不一致。")
+        values = np.array(rows, dtype=np.float64)
+        values /= np.asarray(lengths)[:, None]
+        values *= query
+        scores.extend(max(-1.0, min(1.0, math.fsum(row.tolist()))) for row in values)
     return scores
 
 
@@ -2410,6 +2450,12 @@ async def search_timelines(
     return project
 
 
+@lru_cache(maxsize=1)
+def _project_documents(timelines: tuple[StoredTimeline, ...]) -> tuple[_Document, ...]:
+    # Compare the complete immutable timelines, including evidence and source clocks.
+    return tuple(row for timeline in timelines for row in _documents(timeline, namespace=True))
+
+
 async def _search_documents(
     run_id: str,
     timelines: tuple[StoredTimeline, ...],
@@ -2449,9 +2495,12 @@ async def _search_documents(
         raise _fail("retrieval.configuration", "语义检索分差阈值无效。")
     if not isinstance(query, str) or len(query) > 4096:
         raise _fail("retrieval.query", "查询须为不超过4096字符的文本。")
-    documents = tuple(
-        document for timeline in timelines for document in _documents(timeline, namespace=namespace)
-    )
+    if namespace and sum(len(t.events) + len(t.transcripts) for t in timelines) <= 25_000:
+        documents = _project_documents(timelines)
+    else:
+        documents = tuple(
+            row for timeline in timelines for row in _documents(timeline, namespace=namespace)
+        )
     facets: tuple[SemanticFacet, ...] = supplement.semantic_facets if supplement else ()
     grouped = supplement is not None and supplement.projection_version == "saved-detail-text-v3"
     if supplement is not None:

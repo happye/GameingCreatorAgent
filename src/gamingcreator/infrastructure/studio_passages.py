@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from array import array
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock
@@ -16,9 +17,18 @@ from gamingcreator.application.providers import (
 from gamingcreator.domain.models import Embedding, EmbeddingSpace
 from gamingcreator.infrastructure.local_embeddings import LocalEmbeddingProvider
 
-# One retained corpus per process. At 384 Python floats per row, allow 16 KiB
-# per embedding including tuple, hashes and identifiers (128 MiB retained budget).
-MAX_PASSAGES = 8192
+# One retained corpus per process. For long timelines use 3 KiB of float64 data
+# per row plus identifiers and metadata, within the 128 MiB passage budget.
+MAX_PASSAGES = 25_000
+
+
+def _retain(passages: tuple[Embedding, ...]) -> tuple[Embedding, ...]:
+    if len(passages) <= 8192:
+        return passages
+    return tuple(
+        replace(item, vector=memoryview(array("d", item.vector).tobytes()).cast("d"))
+        for item in passages
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +116,11 @@ class StudioEmbeddings:
         if result.status == ProviderStatus.COMPLETED and result.output is not None:
             self.cache.publish(
                 _Snapshot(
-                    local.repository, self.project, request.run_id, local.space, result.output[1:]
+                    local.repository,
+                    self.project,
+                    request.run_id,
+                    local.space,
+                    _retain(result.output[1:]),
                 )
             )
         return result
