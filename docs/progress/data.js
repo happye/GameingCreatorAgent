@@ -1719,6 +1719,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 广告批量下载保留服务器中文名，缺少附名时使用 package.zip，文件摘要相同。docs/exec-plans/studio-feature-connection.md#ad-package-name",
     "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
     "2026-11-01: ad/UA mode template (hook, up to three selling points preferring mandatory topics, call to action) real instance -> 270-frame MP4 -> Bilibili package; ad performance unknown",
@@ -1730,9 +1731,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Ad music suggestions rank declared local tracks by measured beat proximity to output cuts and selected pace. An Atom edit previewed and reopened the chosen 150 BPM verification track, then produced a Douyin package with the same measured audio. See sprint-ad-rhythm-matching.",
     "2026-11-21: Studio persists creator mood, energy and drop markers with each local track. Mood and drop preferences moved the 80 BPM verification track to the top for the Atom edit, with a 50 ms drop gap. The chosen audio was verified in the reopened revision's render and seven-file Douyin package. See sprint-ad-rhythm-matching."
    ],
-   "done": "卖点版、演示版按完整来源核实卖点，新旧版重出不把明确否定作为卖点。双版包装、节奏配乐及水印通过本地核验。",
+   "done": "卖点版、演示版按完整来源核实卖点，新旧版重出不把明确否定作为卖点。双版包装、节奏配乐及水印通过本地核验。广告批量 ZIP 失去响应文件名时仍有可用名称。",
    "todo": "实际投放资格、效果、曲目权利与成片质量待核验；旧包及历史映射不会改写。",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-ad-rhythm-matching",
     "sprint-ad-variant-batches",
@@ -3142,7 +3143,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音、进度与转场回收、P030 试音已验，P029 已测语种、混排与 SRT 重叠定位，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验否定过滤、实况跨镜整句、高光保全及余帧回收；P044 历史条款不替换指定平台；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入名条和证据章卡。P033 三格式核直切无声原片，实导待验。",
+  "按 B 至 G 推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 组 P028 尾音、进度与转场回收、P030 试音已验，P029 已测语种、混排与 SRT 重叠定位，准确率与 P033 实导待验；E 组 P034–037 本机出包检查已测，P038 审核绑包、过期拦截、抖音离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；链接核对前不显示旧版。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验否定过滤、实况跨镜整句、高光保全及余帧回收；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入名条和证据章卡。P033 三格式核直切无声原片，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "P009 识字、P026 配音各设英文检查。多帧联查、跨集合检索回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 整片粗剪可选文字线索与配乐，首版可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
