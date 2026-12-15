@@ -2,12 +2,12 @@
 
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from gamingcreator.application.creation_modes import StructureAllocation
-from gamingcreator.application.observation_assertions import denied
+from gamingcreator.application.observation_assertions import clauses, denied
 from gamingcreator.application.showcase_topics import observed_topic
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.models import TranscriptSegment
@@ -59,7 +59,7 @@ def _idle_reason(facts: str, tags: set[str]) -> str:
     return ""
 
 
-def _observed(pattern: re.Pattern[str], facts: str, tags: set[str]) -> bool:
+def _observed(pattern: re.Pattern[str], facts: str, tags: Collection[str] = ()) -> bool:
     # Treat tags only as a fallback when the observations say nothing about this signal.
     mentioned = False
     for hit in pattern.finditer(facts):
@@ -91,9 +91,16 @@ def _signals(
         or any(observed_topic(clip.event, t) for t in topics)
     )
     reason = "" if key else _idle_reason(facts, tags)
-    travel = not key and bool(_TRAVEL.search(facts)) and tags <= _TRAVEL_TAGS
+    # Broad motion patterns must not stitch unrelated observations together.
+    # Tags alone cannot prove continuity between adjacent shots.
+    parts = clauses(facts) if not key and tags <= _TRAVEL_TAGS else ()
+    travel = any(_observed(_TRAVEL, part) for part in parts)
     frames = (framing.end_us - framing.start_us) * fps // 1_000_000
-    repeating = bool(_CONTINUING_TRAVEL.search(facts)) and not _SCENE_CUT.search(facts)
+    repeating = (
+        travel
+        and any(_observed(_CONTINUING_TRAVEL, part) for part in parts)
+        and not _observed(_SCENE_CUT, facts)
+    )
     return Moment(clip, frames, dialogue, utterances, key), reason, travel, repeating
 
 

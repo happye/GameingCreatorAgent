@@ -1271,6 +1271,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 本机模拟拒绝重复字段、无效摘要与超限记录，保留原件；刷新失败不再沿用旧的完成状态。未连接实际平台。docs/exec-plans/studio-feature-connection.md#sandbox-integrity",
                 "2026-12-15: 沙箱状态和历史只读，显式单步复验套餐、审核和归档，同一预期的重试不重复推进。未接真实账户。docs/exec-plans/studio-feature-connection.md#sandbox-step",
                 "2026-12-14: One local simulation per immutable package, read-only recovery on lost acknowledgement, restart and concurrent replay checked; real accounts not connected. See docs/exec-plans/studio-feature-connection.md#sandbox-replay",
                 "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
@@ -1290,6 +1291,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 便携预检补齐工具链清单、包内解释器、虚拟环境和 Studio 入口；文本比对迁移风险，不访问旧路径，不代表真实启动。docs/exec-plans/studio-feature-connection.md#portable-evidence",
                 "2026-12-15: 便携版独立只读检查构建和安装回执、自检记录、启动器与工具、模型文件大小和 SHA、许可缺口；离线输出中文或 JSON。签名、许可审阅、干净 Windows J3 未验。docs/exec-plans/studio-feature-connection.md#portable-evidence",
                 "2026-12-14: Defer the installable marker and upgrade receipt until requested smoke succeeds. Preserve user data, restore prior program and receipt on launch failure. PowerShell 7.6.9 Linux transaction fixtures only, not a Windows/WebView2 release check. docs/exec-plans/studio-feature-connection.md#portable-smoke",
                 "2026-11-01: thin Windows desktop host EXE built with the Windows-bundled C# compiler; single instance, random 127.0.0.1 port, kill-on-close Job Object stops the service tree, Edge app-mode window with a dedicated profile; smoke and real window-close tests leave no service processes; WebView2 embedding awaits SDK download approval; installer/clean-machine/signing not done",
@@ -1476,6 +1478,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-15: 相邻同源移动在肯定分句内才可判重复；否定、不确定、跨句或已切场的反例得到保留。docs/exec-plans/studio-feature-connection.md#live-travel",
                 "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 区分明确否定、肯定事实和独立转写，恢复实况镜号及逐镜章节。docs/exec-plans/studio-feature-connection.md#live-denials",
                 "2026-11-01: live-cut mode template (ordered ~1.5s segments, best-scored clip near each slot) real instance -> 445-frame MP4 -> Bilibili package passing configured checks",

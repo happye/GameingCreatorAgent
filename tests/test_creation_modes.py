@@ -402,6 +402,33 @@ def test_highlight_keeps_observation_with_context_and_removes_trimmed_claims():
     assert plan_creation(req, negative, 30)["plans"][0]["id"] == "highlight-climax"
 
 
+@pytest.mark.parametrize(
+    "previous,current,omit",
+    [
+        ("角色沿道路奔跑", ["没有继续沿道路奔跑，镜头转向新出现的宝箱"], False),
+        ("角色沿道路奔跑", ["角色继续沿道路奔跑，未进入新区域"], True),
+        ("角色未奔跑", ["角色继续沿道路奔跑"], False),
+        ("角色沿道路奔跑", ["可能继续沿道路奔跑"], False),
+        ("角色沿道路奔跑", ["角色继续沿道路奔跑，随后抵达村庄"], False),
+        ("角色沿道路奔跑", ["角色继续沿道路奔跑，未抵达，随后进入新区域"], False),
+        ("角色沿道路奔跑", ["角色继续沿道路奔跑，随后拾取道具"], False),
+        ("角色沿道路奔跑", ["继续沿道路观察，另一人奔跑"], False),
+        ("角色沿道路奔跑", ["继续沿道路观察", "另一人奔跑"], False),
+        ("角色沿道路奔跑", ["角色未奔跑，随后继续沿道路奔跑"], True),
+    ],
+)
+def test_live_cut_repetition_requires_affirmed_travel_in_both_shots(previous, current, omit):
+    clips = material([[previous], current, ["最后一幕"]])
+    clips = tuple(replace(c, event=replace(c.event, mechanic_tags=("移动",))) for c in clips)
+    report = plan_creation(brief("live_cut"), clips, 30)
+    live = plan(report, "live-cut")
+    assert [row["eventId"] for row in live["segments"]] == (
+        ["e0", "e2"] if omit else ["e0", "e1", "e2"]
+    )
+    assert any("重复移动 1 段" in note for note in live["advisories"]) is omit
+    assert all(row["outputFrames"] == 120 for row in live["segments"])
+
+
 def test_live_cut_keeps_contiguous_speech_and_skips_observed_idle():
     facts = [
         ["画面切换到加载界面"],

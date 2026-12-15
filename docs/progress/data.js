@@ -1312,13 +1312,14 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 本机模拟拒绝重复字段、无效摘要与超限记录，保留原件；刷新失败不再沿用旧的完成状态。未连接实际平台。docs/exec-plans/studio-feature-connection.md#sandbox-integrity",
     "2026-12-15: 沙箱状态和历史只读，显式单步复验套餐、审核和归档，同一预期的重试不重复推进。未接真实账户。docs/exec-plans/studio-feature-connection.md#sandbox-step",
     "2026-12-14: One local simulation per immutable package, read-only recovery on lost acknowledgement, restart and concurrent replay checked; real accounts not connected. See docs/exec-plans/studio-feature-connection.md#sandbox-replay",
     "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
    ],
-   "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性",
+   "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性；坏记录拒绝重写，刷新不沿用旧成功。",
    "todo": "未接真实平台；官方接口、账号授权和你的单独同意均不可省略",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-sandbox-publish"
    ]
@@ -1339,6 +1340,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "License/gap visibility after build/install/smoke is present; clean-machine test, code signing, and resolving gaps.json redistribution questions remain.",
    "evidence": [
+    "2026-12-15: 便携预检补齐工具链清单、包内解释器、虚拟环境和 Studio 入口；文本比对迁移风险，不访问旧路径，不代表真实启动。docs/exec-plans/studio-feature-connection.md#portable-evidence",
     "2026-12-15: 便携版独立只读检查构建和安装回执、自检记录、启动器与工具、模型文件大小和 SHA、许可缺口；离线输出中文或 JSON。签名、许可审阅、干净 Windows J3 未验。docs/exec-plans/studio-feature-connection.md#portable-evidence",
     "2026-12-14: Defer the installable marker and upgrade receipt until requested smoke succeeds. Preserve user data, restore prior program and receipt on launch failure. PowerShell 7.6.9 Linux transaction fixtures only, not a Windows/WebView2 release check. docs/exec-plans/studio-feature-connection.md#portable-smoke",
     "2026-11-01: thin Windows desktop host EXE built with the Windows-bundled C# compiler; single instance, random 127.0.0.1 port, kill-on-close Job Object stops the service tree, Edge app-mode window with a dedicated profile; smoke and real window-close tests leave no service processes; WebView2 embedding awaits SDK download approval; installer/clean-machine/signing not done",
@@ -1351,9 +1353,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T27: build-app/install-app (+Smoke) print reminder to read licenses/THIRD-PARTY-NOTICES.md and licenses/gaps.json; no download to fill gaps",
     "2026-11-22: unpacked portable installer works without a source argument and preserves data on upgrade/uninstall. An installed copy with bundled preparation profiles prepared real Comic Stars footage on the development host without a model call or reservation."
    ],
-   "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据",
+   "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据。只读检查随包解释器和 Studio 入口，提示旧路径风险。",
    "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载，签名、第三方许可待确认",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-desktop-host"
    ]
@@ -1622,15 +1624,16 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-15: 相邻同源移动在肯定分句内才可判重复；否定、不确定、跨句或已切场的反例得到保留。docs/exec-plans/studio-feature-connection.md#live-travel",
     "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 区分明确否定、肯定事实和独立转写，恢复实况镜号及逐镜章节。docs/exec-plans/studio-feature-connection.md#live-denials",
     "2026-11-01: live-cut mode template (ordered ~1.5s segments, best-scored clip near each slot) real instance -> 445-frame MP4 -> Bilibili package passing configured checks",
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: live-cut keeps chronological event runs, skips evidenced idle, and prioritizes saved utterances. Verified real Atom footage, original audio and a local Bilibili package. See sprint-live-cut-continuity."
    ],
-   "done": "原序保留连续事件和有转写的语音。局部否定不再因标签误判为重点，逐镜编号与转场章节通过混合源实导。",
+   "done": "原序保留连续事件和有转写的语音。局部否定不再因标签误判为重点，逐镜编号与转场章节通过混合源实导。重复移动须有相邻两镜肯定依据，不跨句拼接，区分已切场与未切场。",
    "todo": "真人对话和主播情绪、实况节奏仍需带转写的真实录制和人评。",
-   "updated": "2026-12-14",
+   "updated": "2026-12-15",
    "sprints": [
     "sprint-live-cut-continuity",
     "sprint-content-modes"
@@ -3080,7 +3083,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和付费调用仍各自需要你明确授权。"
  ],
  "now": [
-  "按 B 至 G 推进。B 组 P015 单段更正、拒绝过期提交与评分报告重核已测，独立人评 0/8；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P028 修复压低丢尾音，P029 已验混合词句，准确率与 P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 回滚与只读报告已测，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位和交叉剪辑忽略否定项；创意质量仍待人评。P053 唯一窗口等时换镜，多组试剪可按成片镜号保留旁白缩时，手选须全分析。P033 另含直切 FCPXML 原声关键帧，实导待验。",
+  "按 B 至 G 推进。B 组 P015 单段更正、拒绝过期提交与评分报告重核已测，独立人评 0/8；C 组 P019 分秒和平台排除已测，实模与多步恢复待验；D 组 P028 修复压低丢尾音，P029 已验混合词句，准确率与 P033 外部剪辑器往返待验；E 组 P034–037 本机出包检查已测，P038 本机单步复验，坏记录不覆盖、不报完成，未实发。各项证据与限制见[联通清单](docs/exec-plans/studio-feature-connection.md)。F 组 P039 已测回滚、入口预查与迁移提醒，待干净 Windows。P040 总览异常任务回原版，不重发。P041 本机换镜及口语裁切已核，复杂实模质量未验。P042 手录表现可影响下一份推荐；未实发。G 组 P043–049 已验按肯定分句选镜与生成草稿，旧高光新稿复核原证据，时间定位、交叉剪辑和实况去重忽略否定项；创意质量仍待人评。P053 唯一窗口等时换镜，多组试剪可按成片镜号保留旁白缩时，手选须全分析。P033 另含直切 FCPXML 原声关键帧，实导待验。",
   "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
   "多帧核对联通相邻画面、转录与画面文字。静态观察可跨同版集合检索，实机 Atom 回看 28.500 秒。新单帧只报价。素材页可独立打开知识库，重开真实资料两版并复制出处。策划和旁白可查当时的引用全文，后续修订单列。模拟 2 万事件与 5 千句对白按时间匹配，复用查询归一化和精简关键词统计后热检索中位 0.794 秒，未达 0.5 秒。本机知识层已工程交付，旧稿可回查超出检索窗口的原件。真实长库、模型引文和独立时间标注待验。",
   "其他批次保留既有成果。P050 用量坏账不覆盖。P052 批次可重开，已验按精确金额确认，实拍拒绝窗口仍按缺口处理。P053 三镜试剪坏帧可手动续查，首末次严格停。P054 百镜恢复，复用同作品原录音，遇跨页冲突止步。P055 可逐镜锁定并按本机规则局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
