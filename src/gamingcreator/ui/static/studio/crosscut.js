@@ -29,14 +29,17 @@ function parseRequest(text) {
     return {terms, trim, order: ordinal ? (ordinal[1] === "最后一次" ? "最晚" : "最早") : ""};
 }
 
+export function orderedEvents(timeline, order) {
+    return order ? [...timeline].sort((a, b) =>
+        (order === "最晚" ? -1 : 1) * (a.startUs - b.startUs || a.endUs - b.endUs)) : timeline;
+}
+
 export function* candidates(project, run, view, term, duration, previous, order, {allWitnesses = false, requireConsistent = false} = {}) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
     if (!run.sourceClock) return;
     const min = run.sourceClock.videoStartUs;
     const max = Math.min(run.durationUs, run.sourceClock?.videoEndUs ?? run.durationUs);
-    const events = order ? [...view.timeline].sort((a, b) =>
-        (order === "最晚" ? -1 : 1) * (a.startUs - b.startUs || a.endUs - b.endUs)) : view.timeline;
-    for (const event of events) {
+    for (const event of orderedEvents(view.timeline, order)) {
         const fact = supportedFact(event, term, requireConsistent);
         if (!fact) continue;
         if (!event.eventId || !Number.isSafeInteger(event.startUs) || !Number.isSafeInteger(event.endUs)

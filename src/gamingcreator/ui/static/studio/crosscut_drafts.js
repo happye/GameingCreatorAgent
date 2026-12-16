@@ -156,7 +156,7 @@ export async function readMatch(slot, parse) {
             || ![undefined,"picked","preview"].includes(payload.phase)
             || payload.key !== slot.key || !hash(payload.signature) || !Array.isArray(payload.attempts)
             || ![1,2].includes(payload.attempts.length) || !payload.attempts.every(hash)) throw Error();
-        const {ordinal, sourceTerm, term, order, secondTerm, secondOrdinal, trim, signature, attempts, choice} = payload;
+        const {ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, signature, attempts, choice} = payload;
         const timing = trim === undefined ? "（等长）" : `并缩短${trim}秒`;
         const target = sourceTerm === undefined ? `第${ordinal}镜` : `${sourceTerm}画面`;
         const pair = secondTerm !== undefined;
@@ -166,10 +166,11 @@ export async function readMatch(slot, parse) {
         if (!pair && secondOrdinal !== undefined) throw Error();
         const prefix = payload.wholeVoice ? "保留整段旁白" : "保留开头旁白";
         const text = pair ? `${prefix}，第${ordinal}镜换成${term}，第${secondOrdinal ?? 4}镜换成${secondTerm}（等长）`
+            : flankTerm ? `${prefix}，把${flankTerm}和最后一次${term}交叉剪在一起，第二段短${trim}秒`
             : `${prefix}，把${target}换成${order ? "最后一次" : ""}${term}${timing}`;
         const command = parse(text);
         if (!command || command.ordinal !== ordinal || command.sourceTerm !== sourceTerm
-            || command.term !== term || command.order !== order || command.trim !== trim || command.secondTerm !== secondTerm
+            || command.term !== term || command.flankTerm !== flankTerm || command.order !== order || command.trim !== trim || command.secondTerm !== secondTerm
             || command.secondOrdinal !== secondOrdinal || command.wholeVoice !== payload.wholeVoice) throw Error();
         if (choice !== undefined) {
             if (!sourceTerm || !Number.isSafeInteger(choice?.ordinal) || choice.ordinal < 2
@@ -183,8 +184,8 @@ export async function readMatch(slot, parse) {
 }
 
 async function encodeMatch(slot, trial, phase) {
-    const {ordinal, sourceTerm, term, order, secondTerm, secondOrdinal, trim, choice} = trial.command;
-    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, sourceTerm, term, order, secondTerm, secondOrdinal, trim, choice, phase,
+    const {ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, choice} = trial.command;
+    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, choice, phase,
         ...(trial.command.wholeVoice ? {wholeVoice:true} : {}),
         attempts:await Promise.all(trial.attempts.map(pick => payloadHash(pick))),
         signature:await payloadHash(trial)};

@@ -29,14 +29,14 @@ PREVIEW = "/api/creation/draft-restore-preview"
 COMMAND = "保留开头旁白，第2镜换成采集，第4镜换成潜水（等长）"
 
 
-async def seed(root, with_alternative=False):
+async def seed(root, with_alternative=False, *, observations=None):
     jump = "跳跃拾取木材" if with_alternative else "跳跃"
     last = "潜水后跳跃拾取木材" if with_alternative else "潜水"
     project = root / PROJECT
     store = await SqliteTimelineStore.open(project)
     evidence = []
     try:
-        for run, color, descriptions in (
+        for run, color, descriptions in observations or (
             (RUN_A, "red", [(2, "起跑"), (6, "过桥"), (10, "回城")]),
             (
                 RUN_B,
@@ -99,7 +99,7 @@ def editor(base, job):
     return http_json(base, f"/api/creation/jobs/{job}/edit?planId=chronological")
 
 
-def saved_five(base):
+def saved_edit(base, names=("起跑", "地图", "过桥", "背包", "回城")):
     def post(kind, **kwargs):
         return http_json(base, "/api/creation/" + kind, {"requestId": uuid4().hex, **kwargs})
 
@@ -140,7 +140,7 @@ def saved_five(base):
             speed={"numerator": 1, "denominator": 1},
             transitionIn={"type": "cut", "frames": 0},
         )
-        for row in (by_fact[name] for name in ["起跑", "地图", "过桥", "背包", "回城"])
+        for row in (by_fact[name] for name in names)
     ]
     return run(
         "revisions",
@@ -158,9 +158,9 @@ def snapshot(root):
     return {f: hashlib.sha256(f.read_bytes()).digest() for f in store.rglob("*") if f.is_file()}
 
 
-def open_parent(page, base, parent):
+def open_parent(page, base, parent, count=5):
     page.goto(f"{base}/studio?project=artifacts%2Fproject&job={parent}")
-    pw.expect(page.locator('section[aria-label="方案时间轴"] .clip')).to_have_count(5)
+    pw.expect(page.locator('section[aria-label="方案时间轴"] .clip')).to_have_count(count)
     page.get_by_role("tab", name="剪辑", exact=True).click()
 
 
@@ -319,7 +319,7 @@ def test_confirm_two_as_one(tmp_path, engine, monkeypatch, alternative):
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     evidence = asyncio.run(seed(tmp_path, alternative))
     with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
-        parent = saved_five(base)
+        parent = saved_edit(base)
         browser = runtime.chromium.launch(headless=True)
         posts = []
         try:
@@ -339,23 +339,43 @@ def test_confirm_two_as_one(tmp_path, engine, monkeypatch, alternative):
             browser.close()
 
 
-def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch):
+@pytest.mark.parametrize("scenario", ["numbered", "crosscut", "retain"])
+def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch, scenario):
+    crosscut, retained = scenario != "numbered", scenario == "retain"
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
-    # Three unused B events mention 木材, with witnesses at 10, 11 and 14 seconds.
-    evidence = asyncio.run(seed(tmp_path, with_alternative=True))
+    if crosscut:
+        facts = (
+            (RUN_A, "red", [(2, "起跑失败"), (6, "过桥失败")]),
+            (RUN_B, "blue", [(2, "地图"), (10, "采集成功"), (14, "潜水成功")]),
+        )
+        evidence = asyncio.run(seed(tmp_path, observations=facts))
+        command = "保留开头旁白，把失败和最后一次成功交叉剪在一起，第二段短两秒"
+    else:
+        # Three unused B events mention 木材, with witnesses at 10, 11 and 14 seconds.
+        evidence = asyncio.run(seed(tmp_path, with_alternative=True))
+        command = "保留开头旁白，把第2镜换成最后一次木材并缩短2秒"
     with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
-        parent = saved_five(base)
+        parent = (
+            saved_edit(base, ["起跑失败", "潜水成功" if retained else "地图", "过桥失败"])
+            if crosscut
+            else saved_edit(base)
+        )
         old, original = editor(base, parent), snapshot(tmp_path)
+        count = len(old["clips"])
         browser = runtime.chromium.launch(headless=True)
         try:
             page = browser.new_page()
-            open_parent(page, base, parent)
+            open_parent(page, base, parent, count)
             dock = page.locator(".dock.assistant")
             msg = dock.locator(".dock-msg")
-            page.get_by_label("一句话修改镜头", exact=True).fill(
-                "保留开头旁白，把第2镜换成最后一次木材并缩短2秒"
-            )
+            field = page.get_by_label("一句话修改镜头", exact=True)
+            if crosscut:
+                field.fill(command.replace("失败", "起跑失败"))
+                dock.get_by_role("button", name="预览改动").click()
+                pw.expect(msg).to_contain_text("第 3 镜缺少明确的「起跑失败」")
+                assert not pending(page) and snapshot(tmp_path) == original
+            field.fill(command)
 
             def missing_latest(route):
                 if parse_qs(urlsplit(route.request.url).query).get("id") == [evidence[-1]]:
@@ -370,7 +390,9 @@ def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch):
             dock.get_by_role("button", name="预览改动").click()
             pw.expect(msg).to_contain_text("最晚")
             pw.expect(msg).to_contain_text("13.500–14.500 秒")
-            open_parent(page, base, parent)
+            if crosscut:
+                pw.expect(msg).to_contain_text("起跑失败（2.000 秒）、过桥失败（6.000 秒）")
+            open_parent(page, base, parent, count)
             dock.get_by_role("button", name="重新核对换镜预览").click()
             pw.expect(msg).to_contain_text("13.500–14.500 秒")
             apply = dock.get_by_role("button", name="应用", exact=True)
@@ -384,10 +406,11 @@ def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch):
             for key in ("narration", "narrationAsset", "audioMix"):
                 assert revised[key] == old[key]
             clips = revised["clips"]
-            assert [c["outputFrames"] for c in clips] == [90, 30, 90, 90, 90]
+            assert [c["outputFrames"] for c in clips] == [90, 30] + [90] * (count - 2)
             assert (clips[1]["startUs"], clips[1]["endUs"]) == (13_500_000, 14_500_000)
+            assert (clips[1]["eventId"] == old["clips"][1]["eventId"]) is retained
             assert clips[1]["evidenceIds"] == [evidence[-1]]
-            for i in (0, 2, 3, 4):
+            for i in (0, *range(2, count)):
                 offset = old["clips"][i]["outputStartFrame"] - (60 if i else 0)
                 assert clips[i] == {**old["clips"][i], "outputStartFrame": offset}
         finally:
