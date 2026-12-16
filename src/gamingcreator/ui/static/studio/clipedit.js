@@ -607,9 +607,9 @@ export function savedMatchCommand(text) {
 
 const pairLabel = command => `第 ${command.ordinal}、${command.secondOrdinal ?? 4} 镜`;
 
-function usePendingMatch(editing, trial, manual) {
+function usePendingMatch(editing, trial) {
     const {project, base, editor} = editing;
-    const scope = !manual && trial?.active && base && editor && editing.clips.length >= 3
+    const scope = trial?.active && base && editor && editing.clips.length >= 3
         ? JSON.stringify([project, trial.workId, base.jobId, base.planId, editor.expectedParentReceiptSha256]) : null;
     const [slot, setSlot] = useState(null);
     useLayoutEffect(() => {
@@ -639,7 +639,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             trial.runs.map(r => [r.id, r.sourceSha256, r.completedEligible])] : null;
     const draft = useTimelinePreview(editing, [text, blocked, follow, locks, trialScope], onPreview);
     const pendingTrial = draft.result?.data.trial;
-    const [slot, setSlot] = usePendingMatch(editing, trial, manual);
+    const [slot, setSlot] = usePendingMatch(editing, trial);
     const bringForward = async () => {
         const scope = draft.active.current;
         try {
@@ -672,7 +672,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             const {trialReplacement, trialTrim, trialMatch} = await import("./crosscut_bridge.js");
             let expected = applyNow ? pendingTrial : null;
             if (restore) ({command, expected} = await readMatch(slot, savedMatchCommand));
-            else if (command?.term && !manual) {
+            else if (command?.term) {
                 checkMatchSlot(slot);
                 if (!applyNow && slot.raw !== null) throw Error("请先重新核对或放弃上次换镜记录。");
             }
@@ -823,7 +823,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
         ${checking && html`<span>正在核对试剪与当前版本…</span>`}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
-        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。试剪换镜仅限全部已分析、前后精确对应、原中镜归属唯一的方案。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。如需保留跨镜的本机配音，请用「保留整段旁白，第2镜换成采集（等长）」，只按镜号换一处或两处。已保存的全分析版也可按从小到大指定两个不相邻的 A/B/A 中镜，例如「保留开头旁白，第3镜换成采集，第5镜换成潜水（等长）」。只按原词匹配成片中的肯定描述，不猜同义词。多处命中时请点选，超过 6 镜请指定镜号。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
+        <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。已保存且全部分析的 A/B/A 手选版可说「保留开头旁白，第2镜换成采集（等长）」。仅换一处，三镜需各有唯一的原片事件。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。如需保留跨镜的本机配音，请用「保留整段旁白，第2镜换成采集（等长）」，只按镜号换一处或两处。已保存的全分析版也可按从小到大指定两个不相邻的 A/B/A 中镜，例如「保留开头旁白，第3镜换成采集，第5镜换成潜水（等长）」。只按原词匹配成片中的肯定描述，不猜同义词。多处命中时请点选，超过 6 镜请指定镜号。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。仅在本镜录像的已有画面描述中查找，不支持首末次。"}</p>
     </form>`;
 }
 

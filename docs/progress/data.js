@@ -1860,8 +1860,9 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版须原素材已分析，按词组合操作不支持手选。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
+   "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版按词换镜限全分析、明确镜号、开头旁白和单镜等长，不支持按词缩时或换两处。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
    "evidence": [
+    "2026-12-16: 已保存的全分析手选 A/B/A 版可按明确镜号与画面词等长换一处中镜，保留开头旁白。见 docs/exec-plans/studio-feature-connection.md#manual-match",
     "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
     "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
     "2026-12-15: 单镜换词预览绑定三镜原帧和替代帧摘要、观察、候选和时钟；旧记录需重新预览。见 docs/exec-plans/studio-feature-connection.md#single-witnesses",
@@ -1883,9 +1884,9 @@ window.PROGRESS_DATA = {
     "2026-12-12: Studio P053 opens a local A-B-A trial on two analysed recordings. Verified three decoded evidence frames, bounded review, cancellation, missing evidence and confirmation before plan registration. Edge exported a seven-second two-source cut. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
    ],
-   "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。单替绑定原三帧和新帧字节，旧记录须重做预览。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。长版可按镜号与两个词等长替换两处不相邻的 A/B/A 中镜，后者遇重叠可核对一次备选，整组复核与应用。旧五镜断点仍可复核。等长换一镜或两镜也可明确保留整段本机旁白，重核逐句时间。",
+   "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析手选 A/B/A 可按镜号与画面词等长换一处中镜，保留开头旁白。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。单替绑定原三帧和新帧字节，旧记录须重做预览。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。长版可按镜号与两个词等长替换两处不相邻的 A/B/A 中镜，后者遇重叠可核对一次备选，整组复核与应用。旧五镜断点仍可复核。等长换一镜或两镜也可明确保留整段本机旁白，重核逐句时间。",
    "todo": "超过 6 镜请写镜号，不自动猜测。任意旧时间线、开放式多步局部修正及自动补采仍待做。",
-   "updated": "2026-12-15",
+   "updated": "2026-12-16",
    "sprints": []
   },
   {

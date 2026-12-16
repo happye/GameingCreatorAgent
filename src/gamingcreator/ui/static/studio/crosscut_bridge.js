@@ -498,9 +498,13 @@ async function savedWindow(editing, context, locks, signal, command) {
     requireEditable(editing, context, locks, !!command.sourceTerm);
     const {clips, editor, base} = editing;
     const {second} = command;
-    if (command.term && (base.planId === "manual" || !clips.every(clip => clip.eventId &&
-        context.runs.some(run => run.id === clip.runId && run.sourceSha256 === clip.sourceSha256 && run.completedEligible)))) {
-        throw Error("按描述换镜需要全程已分析的非手选方案。");
+    if (command.term && base.planId === "manual") {
+        if (!command.ordinal || command.trim || command.wholeVoice) {
+            throw Error("手选版按词换镜只支持明确镜号、保留开头旁白并等长替换一处中镜。");
+        }
+    } else if (command.term && !clips.every(clip => clip.eventId &&
+        context.runs.some(run => run.id === clip.runId && run.sourceSha256 === clip.sourceSha256 && run.completedEligible))) {
+        throw Error("按描述换镜需要全程已分析的方案。");
     }
     const views = new Map(), verified = new Map();
     const before = editTimeline(clips, editor.fps);
@@ -728,7 +732,7 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     const {shot, candidate, attempts, frameSha256} = await matchingShot(editing, run, views.get(run.id), manifest,
         old, command, signal, expected);
     const shots = proof.map((item, i) => i === 1 ? shot : {...item, clip:clips[index + i - 1]});
-    if (middleCandidate(clips, shots, manifest, false, command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
+    if (middleCandidate(clips, shots, manifest, base.planId === "manual", command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
     if (voiceSnapshot) checkSourceDialogue(views.get(run.id), old, shot.clip);
     const trial = {command, index, proof, attempts, ...(original ? {original} : {}), frameSha256,
         ...(voiceSnapshot ? {voiceSnapshot} : {}),
