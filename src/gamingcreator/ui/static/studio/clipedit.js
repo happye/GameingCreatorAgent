@@ -72,7 +72,7 @@ function composedInsertions(state, clips) {
     return operations.length ? operations : state.editor.insertions ?? null;
 }
 
-function revisionFields(state) {
+export function revisionFields(state) {
     const {editor, base, clips, audio, replacements, overlays, subtitleOverrides} = state;
     const kept = new Set(clips.map((c) => c.clipId));
     const swaps = Object.entries(replacements).filter(([id]) => kept.has(id))
