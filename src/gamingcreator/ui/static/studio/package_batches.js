@@ -14,12 +14,12 @@ async function requestId(body) {
     return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
-export function usePackageBatches({project, pub, enabled = true, profiles, selected, disabled, startBlocked, onChanged}) {
+export function usePackageBatches({project, pub, packages, enabled = true, profiles, selected, disabled, startBlocked, onChanged}) {
     const key = JSON.stringify([project, pub?.publicationJobId, pub?.publicationReceiptSha256]);
-    const [state, setState] = useState({key, batches: [], busy: false, error: ""});
+    const [state, setState] = useState({key, batches: null, busy: false, error: ""});
     const latest = useRef(null), refresh = useRef(null), signature = useRef("");
     latest.current = {key, disabled, startBlocked, onChanged};
-    useLayoutEffect(() => { signature.current = ""; setState({key, batches: [], busy: false, error: ""}); }, [key]);
+    useLayoutEffect(() => { signature.current = ""; setState({key, batches: null, busy: false, error: ""}); }, [key]);
     useEffect(() => {
         if (!enabled || !pub?.publicationJobId) return;
         const controller = new AbortController(); let stopped = false, timer;
@@ -51,17 +51,21 @@ export function usePackageBatches({project, pub, enabled = true, profiles, selec
         } catch (e) { if (latest.current.key === key) setState(s => ({...s, error: `${e.message}；可从队列记录恢复，请勿重复创建。`})); }
         finally { if (latest.current.key === key) setState(s => ({...s, busy: false})); }
     };
-    const batches = state.key === key ? state.batches : [];
+    const batches = state.key === key && state.batches || [];
+    const legacyIds = new Set(packages.filter(pkg => pkg.generationStatus === "completed"
+        && pkg.receiptSchemaVersion === "creation-package-receipt-v1").map(pkg => pkg.jobId));
     const start = async () => {
         const body = {projectId: project, publicationJobId: pub.publicationJobId,
             expectedPublicationReceiptSha256: pub.publicationReceiptSha256,
             profiles: profiles.filter(p => selected.includes(p.Platform))};
-        // A deliberate new build must not reopen a pre-audio-check batch.
         const id = await requestId({preflight: "creation-package-receipt-v2", ...body});
-        await run(path, {requestId: id, ...body});
+        // Earlier v2 batches could still bind a v1 ZIP. Keep retries on one new ID.
+        const previous = batches.find(b => b.batchId === id && b.status === "completed");
+        const legacy = previous?.items.some(item => legacyIds.has(item.jobId));
+        await run(path, {requestId: legacy ? await requestId({rebuild: id}) : id, ...body});
     };
     const command = (id, action) => run(`${path}/${encodeURIComponent(id)}/${action}`, {projectId: project});
-    return {start, busy: state.key === key && state.busy, running: batches.some(active),
+    return {start, checkingLegacy: !state.batches && legacyIds.size > 0, busy: state.key === key && state.busy, running: batches.some(active),
         view: html`<${BatchRecords} batches=${batches} error=${state.key === key ? state.error : ""} fps=${pub?.fps?.numerator / pub?.fps?.denominator}
             disabled=${disabled || state.busy} onCommand=${command} />`};
 }

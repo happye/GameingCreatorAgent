@@ -895,7 +895,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
             closing: draft.closing?.trim() ? draft.closing : copy.closing,
         });
     };
-    const queue = usePackageBatches({project, pub, enabled: active, profiles: chosen, selected, disabled: !!busy || !saved, startBlocked: !selectionReady || !!packageError,
+    const queue = usePackageBatches({project, pub, packages, enabled: active, profiles: chosen, selected, disabled: !!busy || !saved, startBlocked: !selectionReady || !!packageError,
         onChanged: () => { const generation = epoch.current; if (pub?.publicationJobId) void restore(pub, generation).catch(e => { if (epoch.current === generation) setMessage(e.message); }); }});
     const coverSrc = pub?.publicationJobId && !coverChanged ? `${jobPath(pub.publicationJobId)}/publication-files/cover.png` : null;
     const localCover = coverPreview?.src === videoSrc && coverPreview.frame === form.coverFrame ? coverPreview.url : "";
@@ -962,7 +962,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                             draftSelection.current = next;
                             setSelected(next);
                         }} />${PLATFORMS[p.Platform] || p.Platform}${selectionReady && selected.includes(p.Platform) && !packages.some((r) => r.profile?.Platform === p.Platform) ? " · 尚未提交" : ""}</label>`)}
-                        <button class="btn" disabled=${!selectionReady || !saved || !!busy || queue.busy || queue.running || !selected.length || !!packageError} onClick=${queue.start}>${queue.busy ? "正在加入队列…" : "生成平台包"}</button>
+                        <button class="btn" disabled=${!selectionReady || !saved || !!busy || queue.busy || queue.running || queue.checkingLegacy || !selected.length || !!packageError} onClick=${queue.start}>${queue.checkingLegacy ? "正在核对旧包…" : queue.busy ? "正在加入队列…" : "生成平台包"}</button>
                         ${pub?.publicationJobId && html`<button class="btn ghost" type="button" disabled=${!!busy}
                             onClick=${refreshPackages}>重新读取本版平台包</button>`}
                         ${saved && !selected.length ? html`<span class="hint" role="status" aria-label="平台包状态">至少勾选一个平台</span>` : null}

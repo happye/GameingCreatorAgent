@@ -232,6 +232,7 @@ def verify(
     if selection_digest != render["creationReceiptSha256"]:
         raise ValueError("Render selection changed")
     state["package"] = {
+        "receiptSchemaVersion": receipt["schemaVersion"],
         "publicationJobId": request["publicationJobId"],
         "expectedPublicationReceiptSha256": request["expectedPublicationReceiptSha256"],
         "profile": profile,

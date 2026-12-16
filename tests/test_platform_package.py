@@ -1,4 +1,5 @@
 import json
+import time
 import zipfile
 from pathlib import Path
 from uuid import uuid4
@@ -489,15 +490,28 @@ def test_legacy_package_without_watermark_field_still_verifies(rendered, monkeyp
         return await original(ROOT, *args)
 
     monkeypatch.setattr(package_jobs, "encode", encode)
-    req = dict(
-        requestId=uuid4().hex,
-        publicationJobId=pub_id,
-        expectedPublicationReceiptSha256=snap["publicationReceiptSha256"],
-        profile=profile,
-    )
-    job = jobs.submit("package", req)["jobId"]
-    done = finish(jobs, job)
-    assert done["status"] == "completed"
+    project = jobs.get(pub_id)["projectId"]
+
+    def enqueue(request_id):
+        batch = jobs.package_batches.submit(
+            dict(
+                requestId=request_id,
+                projectId=project,
+                publicationJobId=pub_id,
+                expectedPublicationReceiptSha256=snap["publicationReceiptSha256"],
+                profiles=[profile],
+            )
+        )
+        for _ in range(200):
+            if batch["status"] not in {"pending", "running"}:
+                break
+            time.sleep(0.05)
+            batch = jobs.package_batches.get(request_id, project)
+        assert batch["status"] == "completed", batch
+        return batch["items"][0]["jobId"]
+
+    first = uuid4().hex
+    job = enqueue(first)
     directory = jobs.directory(job)
     receipt_path = directory / "result/receipt.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
@@ -526,9 +540,13 @@ def test_legacy_package_without_watermark_field_still_verifies(rendered, monkeyp
     assert restored["validation"]["checks"]["audioCodecs"] == "unknown"
     assert legacy["localChecks"] == "pass"
     assert hash_file(target / "package.zip") == receipt["files"]["package.zip"]
-    req["requestId"] = uuid4().hex
-    new_id = jobs.submit("package", req)["jobId"]
-    assert finish(jobs, new_id)["package"]["localChecks"] == "pass"
+    assert enqueue(first) == job
+    new_id = enqueue(uuid4().hex)
+    assert new_id != job
+    assert jobs.package(new_id)["validation"]["checks"]["audioCodecs"] == "pass"
+    assert enqueue(uuid4().hex) == new_id
+    assert jobs.package(job)["localChecks"] == "unknown"
+    assert hash_file(target / "package.zip") == receipt["files"]["package.zip"]
     catalog = CreationJobs(jobs.repository).packages(pub_id, state["projectId"])
     assert {row["jobId"] for row in catalog["jobs"]} == {job, new_id}
 

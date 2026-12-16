@@ -302,6 +302,11 @@ class PackageBatches:
                 and child["projectId"] == state["projectId"]
                 and child["status"] in {"completed", "pending", "running"}
             ):
+                if (
+                    child["status"] == "completed"
+                    and child["package"]["receiptSchemaVersion"] == package_jobs.LEGACY_RECEIPT
+                ):
+                    continue
                 return str(directory.name)
         return None
 
