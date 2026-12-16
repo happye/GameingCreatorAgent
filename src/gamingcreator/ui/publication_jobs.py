@@ -99,23 +99,23 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
     brief = report["brief"]
     fps = receipt["fpsNumerator"] / receipt["fpsDenominator"]
     guide = edl.get("selectedPlan") == "guide-evidence"
+    showcase = edl.get("selectedPlan") == "showcase" and any(
+        plan.get("id") == "showcase" and plan.get("topicCoverageBasis") == "source-matched"
+        for plan in report["plans"]
+    )
     segments = edl.get("segments") or []
-    if guide:
+    if guide or showcase:
         timelines = (
             []
             if edl.get("sourceMode") == "manual"
             else asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
         )
-        segments = guide_evidenced_segments(segments, timelines)
+        segments = evidenced_segments(segments, timelines, showcase=showcase)
     copy = draft_copy(
         brief,
         segments,
         fps,
-        evidenced_showcase=edl.get("selectedPlan") == "showcase"
-        and any(
-            plan.get("id") == "showcase" and plan.get("topicCoverageBasis") == "source-matched"
-            for plan in report["plans"]
-        ),
+        evidenced_showcase=showcase,
         sequential_plan=edl.get("selectedPlan", ""),
         evidenced_guide=guide,
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
@@ -218,14 +218,22 @@ async def _source_timelines(project: Path, rows: Sequence[dict[str, Any]]) -> li
         await store.close()
 
 
-def guide_evidenced_segments(
-    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+def evidenced_segments(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline], *, showcase: bool
 ) -> list[dict[str, Any]]:
-    """Suppress missing or conflicting step evidence in new template inputs only."""
+    """Project retained showcase topics or guide steps into new template inputs only."""
     supported = {
         row["outputStartFrame"]: event
         for row, event in _observed_shots(rows, timelines, require_image=True)
     }
+    if showcase:
+        # With no supported topic left, narration otherwise reads the old scene summary.
+        return [
+            {**row, "topicUses": [], "scriptDraft": ""}
+            if row.get("topicUses") and row["outputStartFrame"] not in supported
+            else row
+            for row in rows
+        ]
     projected = []
     for row in rows:
         event = supported.get(row["outputStartFrame"])

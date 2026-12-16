@@ -1993,17 +1993,18 @@ class CreationJobs:
             KnowledgeStore(self.repository).entries(), brief.game, knowledge_query(brief)
         )[:3]
         guide = chain.plan_id == "guide-evidence"
+        showcase = chain.plan_id == "showcase"
         clips = version_clips(chain.edl, chain.root_sha)
-        if guide:
+        if guide or (showcase and brief.mandatory_topics):
             timelines = () if chain.edl.get("sourceMode") == "manual" else chain.timelines
-            clips = publication_jobs.guide_evidenced_segments(clips, timelines)
+            clips = publication_jobs.evidenced_segments(clips, timelines, showcase=showcase)
         return build_narration_script(
             brief,
             clips,
             chain.plan.frames,
             chain.plan.fps,
             knowledge,
-            prefer_showcase_topics=chain.plan_id == "showcase",
+            prefer_showcase_topics=showcase,
             evidenced_guide=guide,
             evidenced_commentary=chain.plan_id == "commentary-evidence",
             ad_plan=chain.plan_id,

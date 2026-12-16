@@ -41,7 +41,7 @@ def movies(tmp_path, monkeypatch):
             return state["jobId"]
 
         def make(mode, topics=TOPICS):
-            plan_id = mode + "-evidence"
+            plan_id = "showcase" if mode == "feature_showcase" else mode + "-evidence"
             plan = submit(
                 "plans",
                 {
@@ -211,10 +211,11 @@ def test_commentary_evidence_is_required_even_after_a_completed_render(movies):
 
 
 @pytest.mark.browser
-def test_fresh_guide_drafts_use_only_witnesses_inside_the_rendered_clips(movies):
+@pytest.mark.parametrize("mode", ["guide", "feature_showcase"])
+def test_fresh_drafts_use_only_witnesses_inside_the_rendered_clips(movies, mode):
     pw = pytest.importorskip("playwright.sync_api")
     base, jobs, make = movies
-    original, query = make("guide", TOPICS[:3])
+    original, query = make(mode, TOPICS[:3] if mode == "guide" else ["旋转", "开门"])
     original_draft = jobs.publication(original)
     assert "旋转" in original_draft["title"] and "旋转" in original_draft["tags"]
     manual_title = "我的手写攻略：旋转"
@@ -239,7 +240,7 @@ def test_fresh_guide_drafts_use_only_witnesses_inside_the_rendered_clips(movies)
         jobs.directory(query["parentJobId"]) / "result/plans.json",
     ]
     preserved = {path: hash_file(path) for path in protected}
-    plan_id = "guide-evidence"
+    plan_id = query["planId"]
 
     def cut_and_render(parent, start_us, end_us):
         editor = mixed.http_json(base, f"/api/creation/jobs/{parent}/edit?planId={plan_id}")
@@ -252,7 +253,7 @@ def test_fresh_guide_drafts_use_only_witnesses_inside_the_rendered_clips(movies)
             for row in editor["clips"]
         ]
         motion = [
-            index for index, row in enumerate(editor["clips"]) if row.get("guideStep") == "旋转"
+            index for index, row in enumerate(editor["clips"]) if "旋转" in row["scriptDraft"]
         ]
         (index,) = motion
         clips[index].update(startUs=start_us, endUs=end_us)
@@ -314,22 +315,30 @@ def test_fresh_guide_drafts_use_only_witnesses_inside_the_rendered_clips(movies)
                 assert ("旋转" in title.input_value()) is motion_retained
                 assert ("旋转" in copy["tags"]) is motion_retained
                 assert ("旋转" in copy["description"]) is motion_retained
-                assert copy["description"].partition("本期内容：\n")[2].splitlines() == chapters
+                if mode == "guide":
+                    assert copy["description"].partition("本期内容：\n")[2].splitlines() == chapters
+                else:
+                    assert "开门" in copy["tags"] and "开门" in copy["description"]
 
-            script = _local_guide_draft(browser, pw, base, lost_edit, plan_id)
-            assert script["text"] == "第1步，开门。第2步，拾取道具。"
-            editor = mixed.http_json(base, f"/api/creation/jobs/{lost_edit}/edit?planId={plan_id}")
-            assert [(line["clipId"], line["outputStartFrame"]) for line in script["lines"]] == [
-                (editor["clips"][0]["clipId"], 0),
-                (editor["clips"][2]["clipId"], 99),
-            ]
+            script = _local_narration_draft(browser, pw, base, lost_edit, plan_id)
+            if mode == "feature_showcase":
+                assert script["text"] == "测试玩法速览。开门。"
+            else:
+                assert script["text"] == "第1步，开门。第2步，拾取道具。"
+                editor = mixed.http_json(
+                    base, f"/api/creation/jobs/{lost_edit}/edit?planId={plan_id}"
+                )
+                assert [(line["clipId"], line["outputStartFrame"]) for line in script["lines"]] == [
+                    (editor["clips"][0]["clipId"], 0),
+                    (editor["clips"][2]["clipId"], 99),
+                ]
         finally:
             browser.close()
     assert jobs.publication(old_publication)["title"] == manual_title
     assert {path: hash_file(path) for path in preserved} == preserved
 
 
-def _local_guide_draft(browser, pw, base, edit, plan_id):
+def _local_narration_draft(browser, pw, base, edit, plan_id):
     rejected = []
 
     def local_template_only(route):
@@ -412,7 +421,7 @@ def test_fresh_guide_drafts_keep_independent_topic_from_conflicted_event(movies)
                 "src", draft["videoUrl"]
             )
             pw.expect(page.locator(".publication-title")).to_have_value(draft["title"])
-            voiced = _local_guide_draft(browser, pw, base, edited, plan_id)
+            voiced = _local_narration_draft(browser, pw, base, edited, plan_id)
             assert "隐藏结局" not in voiced["text"]
             assert voiced["lines"][0] == {
                 "clipId": first["clipId"],
