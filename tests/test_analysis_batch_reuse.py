@@ -1,6 +1,7 @@
 """Fresh batches cannot treat missing evidence as permission to pay again."""
 
 import asyncio
+import base64
 import json
 import sqlite3
 import threading
@@ -24,12 +25,14 @@ from gamingcreator.application.analysis import (
     prepare_media,
     run_new_analysis,
 )
+from gamingcreator.application.asr import LocalAsrSettings
 from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import ProviderStatus
 from gamingcreator.application.storage import InvocationStatus, RunStatus
 from gamingcreator.domain.errors import AppError
+from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.analysis_batch_files import receipt_paths
 from gamingcreator.infrastructure.deepseek_vision import (
     DeepSeekVisionProvider,
@@ -158,6 +161,79 @@ def test_unsent_quote_excludes_paid_window_and_expires_on_unknown_attempt(tmp_pa
         refreshed = json.loads(get(base, url)[2])
         assert "missingQuote" not in refreshed and refreshed["missing"]["unknownAttempts"] == 1
         assert post(base, "/api/analyze-reuse", body)[0] == 400
+
+
+def test_approved_missing_only_sends_unseen_windows(tmp_path, monkeypatch):
+    asyncio.run(candidates(tmp_path, partial=True))
+    calls = []
+
+    async def send(self, payload, timeout_seconds):
+        blocks = payload["messages"][1]["content"][1:]
+        calls.append(
+            [
+                (
+                    json.loads(frame["text"])["sourceUs"],
+                    base64.b64decode(image["image_url"]["url"].split(",")[1]),
+                )
+                for frame, image in zip(blocks[::2], blocks[1::2], strict=True)
+            ]
+        )
+        return response()
+
+    # Keep the real worker and payload builder; no network, credentials or ASR install.
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(analysis_runtime.HttpxVisionTransport, "post", send)
+    monkeypatch.setattr(
+        analysis_runtime,
+        "pinned_asr_settings",
+        lambda root: LocalAsrSettings(root, "local", "a" * 40, ()),
+    )
+    url = f"/api/analyze-reuse?project=project&run={FULL}"
+    with workspace(tmp_path) as base:
+        offer = json.loads(get(base, url)[2])["missingQuote"]
+        assert offer["maxCostCny"] == "4.032768"
+        body = dict(
+            project="project",
+            runId=FULL,
+            consent=True,
+            missingQuoteSha256=offer["quoteSha256"],
+            confirmedMaxCny=offer["maxCostCny"],
+        )
+        status, _, raw = post(base, "/api/analyze-reuse", body)
+        job = json.loads(raw)
+        assert status == 202 and job["mode"] == "missing"
+        finished = _wait(base, "project", job["jobId"])
+        assert finished["status"] == "finished", finished["error"]
+        assert finished["result"]["eventCount"] == 3
+        cost = finished["task"]["cost"]
+        assert (cost["remoteRequests"], cost["remoteFrames"]) == (2, 10)
+        assert cost["committedCny"] == "0.000052" and cost["unknownAttempts"] == 0
+        assert post(base, "/api/analyze-reuse", body)[0] == 400
+
+    # Windows overlap at one boundary frame. No image exclusive to window 1 is resent.
+    media = tmp_path / "project" / "runs" / FULL / "media"
+    assert calls == [
+        [
+            (i * 300_000, (media / f"frame-{i:06d}.jpg").read_bytes())
+            for i in range(start, start + 5)
+        ]
+        for start in (4, 8)
+    ]
+
+    async def verify():
+        store = await SqliteTimelineStore.open(tmp_path / "project", read_only=True)
+        try:
+            timeline = await store.load_completed_timeline(FULL)
+            origin = await store.load_window_reuse(FULL, "vision-000000")
+            assert origin.source_run_id == RUN_ID and origin.source_stage_id == "vision-000000"
+            assert [call.stage_id for call in timeline.invocations if call.stage_id != "asr"] == [
+                "vision-000001",
+                "vision-000002",
+            ]
+        finally:
+            await store.close()
+
+    asyncio.run(verify())
 
 
 def reviewed(root, *runs):
