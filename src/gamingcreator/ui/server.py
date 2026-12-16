@@ -1490,18 +1490,27 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 self._json(200, self.preparation_jobs.cancel(value["project"], value["job"]))
                 return
             if path == "/api/script-visual-review":
-                from gamingcreator.infrastructure.script_visual import review_candidate
+                from gamingcreator.infrastructure.script_visual import (
+                    DENSE_SAMPLING,
+                    review_candidate,
+                )
 
                 if (
                     not isinstance(value, dict)
-                    or set(value) != {"project", "searchId", "searchSha256", "candidateId"}
+                    or set(value) - {"sampling"}
+                    != {"project", "searchId", "searchSha256", "candidateId"}
+                    or ("sampling" in value and value["sampling"] != DENSE_SAMPLING)
                     or not all(isinstance(item, str) and item for item in value.values())
                 ):
                     raise ValueError("Expected a saved ranking and one candidate.")
                 project = resolve_project(self.repository, value["project"])
                 review = asyncio.run(
                     review_candidate(
-                        project, value["searchId"], value["searchSha256"], value["candidateId"]
+                        project,
+                        value["searchId"],
+                        value["searchSha256"],
+                        value["candidateId"],
+                        dense="sampling" in value,
                     )
                 )
                 self._json(200, review)

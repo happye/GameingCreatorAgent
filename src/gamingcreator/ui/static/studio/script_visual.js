@@ -13,8 +13,10 @@ const html = htm.bind(h);
 const seconds = us => (us / 1e6).toFixed(3);
 const labels = {support:"画面支持", contradict:"画面冲突", insufficient:"证据不足"};
 
-function checkedReview(answer, search, candidate, view) {
-    if (answer?.schemaVersion !== "script-visual-review-v1"
+const denseSampling = "registered-dense-v1";
+
+function checkedReview(answer, search, candidate, view, sampling) {
+    if (answer?.schemaVersion !== "script-visual-review-v1" || answer.sampling !== sampling
         || answer.searchSha256 !== search.searchSha256 || answer.searchId !== search.searchId
         || answer.query !== search.query || !Object.hasOwn(labels, answer.verdict)
         || ["candidateId", "eventId", "runId", "sourceSha256", "startUs", "endUs"].some(k => candidate[k] !== answer[k])) {
@@ -34,7 +36,7 @@ async function downloadReview(answer) {
     const frames = answer.frames.map(({id, sourceUs, position, sha256}) =>
         ({sourceUs, position, sha256, cited:answer.frameIds.includes(id)}));
     const record = {schemaVersion:"script-visual-audit-v1", model, verdict, sourceSha256, startUs, endUs,
-        queryJsonSha256:await payloadHash(answer.query), promptSha256, searchSha256, callId, frames};
+        sampling:answer.sampling ?? "standard", queryJsonSha256:await payloadHash(answer.query), promptSha256, searchSha256, callId, frames};
     const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + "\n"], {type:"application/json;charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url;
@@ -57,14 +59,19 @@ function proposedClip(answer, run, row, rows, fps) {
 function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, update}) {
     const {run, candidate} = hit;
     const {project, searchId, searchSha256} = search;
-    const [answer, setAnswer] = useState(null);
+    const inside = view.evidence.filter(f => f.kind === "image" && candidate.startUs <= f.startUs && f.startUs < candidate.endUs);
+    const more = new Set(inside.map(f => f.startUs)).size > 7 && inside.some(f => hit.event.evidenceIds.includes(f.id));
+    const [dense, setDense] = useState(false);
+    const [answers, setAnswers] = useState({});
+    const sampling = dense ? denseSampling : undefined;
+    const answer = answers[sampling ?? "standard"];
     const [preview, setPreview] = useState(false);
     const clip = proposedClip(answer, run, row, rows, fps);
     const review = () => guarded("本机模型正在按时间顺序看图…", async (signal, check) => {
         const result = await api("/api/script-visual-review", {}, {signal,
-            body:{project, searchId, searchSha256, candidateId:candidate.candidateId}});
+            body:{project, searchId, searchSha256, candidateId:candidate.candidateId, sampling}});
         check();
-        setAnswer(checkedReview(result, search, candidate, view));
+        setAnswers({...answers, [sampling ?? "standard"]:checkedReview(result, search, candidate, view, sampling)});
         setPreview(false);
     });
     const adopt = () => guarded("正在核对引用帧和取景区间…", async (signal, check) => {
@@ -81,6 +88,9 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
     return html`<div class="field" data-visual-rank=${candidate.rank}>
         <strong>第 ${candidate.rank} 名 · ${run.sourceName} · ${seconds(candidate.startUs)}–${seconds(candidate.endUs)} 秒</strong>
         <p class="hint">${candidate.displayFacts?.[0] || candidate.observableFacts?.[0]}</p>
+        ${more && html`<label class="check"><input type="checkbox" aria-label="更多已登记帧" checked=${dense}
+            disabled=${busy} onChange=${e => { setDense(e.currentTarget.checked); setPreview(false); }} />
+            更多已登记帧（区间内最多 12 张）。不重新抽帧或分析原片，切换后点核对才调用本机模型。</label>`}
         <div class="actions-row">
             <button class="btn ghost" onClick=${() => setPreview(true)}>${clip ? "预览实际选段" : "回看候选原片"}</button>
             ${!answer && html`<button class="btn ghost" disabled=${busy} onClick=${review}>本机看图核对</button>`}
