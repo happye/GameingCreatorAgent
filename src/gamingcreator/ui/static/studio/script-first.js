@@ -369,7 +369,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
         ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
             onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
-        ${automatic && !manual && !hit && html`<${ScriptVisual} project=${project} sources=${sources}
+        ${automatic && !manual && !hit?.manual && html`<${ScriptVisual} key=${hit?.eventId} project=${project} sources=${sources}
             rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`}
         ${automatic && !manual && html`<div class="actions-row script-query">
             <input class="input" aria-label=${`第 ${number} 段画面关键词`} placeholder="换个关键词，留空按原文匹配"

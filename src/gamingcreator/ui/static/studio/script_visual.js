@@ -36,7 +36,7 @@ function proposedClip(answer, run, row, rows, fps) {
         Math.floor((first + last - duration) / 2)));
     if (first < startUs || last >= startUs + duration) return null;
     const clip = {runId:run.id, sourceSha256:run.sourceSha256, startUs, endUs:startUs + duration};
-    return checkedClip({clip}, row, [run], rows.flatMap(r => r.choice ? [r.choice.clip] : []), fps)?.clip;
+    return checkedClip({clip}, row, [run], rows.flatMap(r => r !== row && r.choice ? [r.choice.clip] : []), fps)?.clip;
 }
 
 function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, update}) {
@@ -92,11 +92,11 @@ export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, u
     });
     return html`<div class="field">
         <button class="btn ghost" disabled=${busy} onClick=${search}>按这句找片</button>
-        ${result && (result.hits.length ? html`<p class="hint">按已有文字检索，最多展示前三条画面候选，不自动选用。
+        ${result && (result.hits.length ? html`<p class="hint">按整句检索，最多展示前三条画面候选。${row.choice ? "确认选用前保留原画面。" : "不自动选用。"}
             「本机看图核对」为试验功能，每次只把这句口播与该处采样帧交给本机服务。请仅配置可信、不会转发的离线模型。</p>
             ${result.hits.map(hit => html`<${VisualCandidate} key=${result.search.searchId + hit.candidate.candidateId}
                 hit=${hit} view=${sources.find(s => s.run.id === hit.run.id).view} search=${result.search} row=${row}
                 rows=${rows} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`)}`
-            : html`<p class="note">没有能核对的画面候选，仍待补。可手动选画面。</p>`)}
+            : html`<p class="note">没有能核对的画面候选，${row.choice ? "已保留原画面" : "仍待补"}。可手动选画面。</p>`)}
     </div>`;
 }

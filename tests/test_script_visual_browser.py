@@ -26,7 +26,7 @@ pytestmark = pytest.mark.browser
 
 
 @pytest.fixture
-def crosscut_media(tmp_path, monkeypatch):
+def crosscut_media(tmp_path, monkeypatch, request):
     """Use the script fixture's fake narration, but serve actual runs, retrieval and frame bytes."""
     source = tmp_path / "synthetic.mp4"
     _ffmpeg(
@@ -52,7 +52,7 @@ def crosscut_media(tmp_path, monkeypatch):
                 bundle.asset.media_id,
                 RUN_A,
                 SourceRange(1_000_000, 4_000_000, bundle.asset.duration_us),
-                ("驾驶舱附近出现角色。",),
+                (request.param,),
                 (),
                 tuple(item.evidence_id for item in bundle.images[1:4]),
                 "visual",
@@ -69,7 +69,17 @@ def crosscut_media(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("script_first", ["visual"], indirect=True)
-def test_one_sentence_reviews_original_order_and_waits_for_confirmation(script_first, monkeypatch):
+@pytest.mark.parametrize(
+    ("crosscut_media", "initial"),
+    [
+        pytest.param("驾驶舱附近出现角色。", "待补画面", id="gap"),
+        pytest.param("角色离开驾驶舱。", "1.750–3.250 秒 · 匹配「离开驾驶舱」", id="matched"),
+    ],
+    indirect=["crosscut_media"],
+)
+def test_one_sentence_reviews_original_order_and_waits_for_confirmation(
+    script_first, monkeypatch, initial
+):
     page, images, posts, _ = script_first
     monkeypatch.setenv("GCA_VISION_MODEL", "fixture")
     monkeypatch.setenv("GCA_VISION_PORT", "12123")
@@ -101,16 +111,18 @@ def test_one_sentence_reviews_original_order_and_waits_for_confirmation(script_f
     dialog.get_by_label("定稿正文").fill(ACTION_SCRIPT)
     dialog.get_by_role("button", name="锁定稿件并找画面").click()
     row = dialog.locator("[data-script-shot='2']")
-    expect(row).to_contain_text("待补画面")
+    expect(row).to_contain_text(initial)
+    expect(row.get_by_text("按这句找片", exact=True)).to_be_visible()
     row.get_by_text("按这句找片", exact=True).click()
     expect(row.get_by_text("本机看图核对", exact=True)).to_be_visible()
     assert not calls and [url for url, _ in posts] == [NARRATIONS]
     row.get_by_text("本机看图核对", exact=True).click()
     expect(row).to_contain_text("画面支持")
-    expect(row).to_contain_text("待补画面")
+    expect(row).to_contain_text(initial)
     row.get_by_text("确认选用这段", exact=True).click()
     expect(row).to_contain_text("0.750–2.250 秒 · 手动选段")
     expect(dialog.locator("[data-script-shot='1']")).to_contain_text("待补画面")
+    expect(row.get_by_text("按这句找片", exact=True)).to_have_count(0)
     assert calls == [ACTION]
     assert [url for url, _ in posts] == [NARRATIONS]
 
