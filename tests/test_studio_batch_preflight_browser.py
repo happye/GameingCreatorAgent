@@ -1,13 +1,19 @@
 """Batch cost review: actual window-reuse queries and ledger, never a paid POST."""
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from test_analysis_batch_reuse import FRESH, FULL, MIXED, candidates
-from test_inspection_http import workspace
+from test_analysis_batch_reuse import FRESH, FULL, MIXED, candidates, post_batch
+from test_analysis_reliability import response
+from test_inspection_http import get, workspace
 from test_material_tasks_http import unknown_attempt
+
+from gamingcreator.application.asr import LocalAsrSettings
+from gamingcreator.infrastructure import analysis_runtime
+from gamingcreator.infrastructure.http_transport import HttpResponse
 
 pw = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
@@ -19,6 +25,13 @@ def open_batch(page, base, runs, *, select_all=True):
         lambda route: route.fulfill(body="<main></main>", content_type="text/html"),
     )
     page.goto(base + "/batch-test")
+    dialog = mount_batch(page, runs)
+    if select_all:
+        dialog.get_by_role("button", name="全选待分析").click()
+    return dialog
+
+
+def mount_batch(page, runs):
     page.evaluate(
         """async runs => {
         const {h,render}=await import('/assets/vendor/preact.module.js');
@@ -27,10 +40,7 @@ def open_batch(page, base, runs, *, select_all=True):
     }""",
         runs,
     )
-    dialog = page.get_by_role("dialog", name="批量分析")
-    if select_all:
-        dialog.get_by_role("button", name="全选待分析").click()
-    return dialog
+    return page.get_by_role("dialog", name="批量分析")
 
 
 def test_batch_preflight_full_mixed_zero_and_failed_then_rechecked(tmp_path):
@@ -128,5 +138,73 @@ def test_missing_windows_consent_is_scoped_and_stale_quote_is_refused(tmp_path):
             dialog.get_by_role("button", name="核对所选素材（1）").click()
             pw.expect(dialog).to_contain_text("1 次视觉调用费用未确认")
             pw.expect(start).to_have_count(0)
+        finally:
+            browser.close()
+
+
+def test_unknown_missing_window_reply_cannot_resend_after_refresh(tmp_path, monkeypatch):
+    runs, _ = asyncio.run(candidates(tmp_path, partial=True))
+    replied = json.loads(response().body)
+    del replied["usage"]  # Real response shape, but no usage to verify its cost.
+    frames_sent = []
+
+    async def unknown_cost(self, payload, timeout_seconds):
+        frames = payload["messages"][1]["content"][1::2]
+        frames_sent.append([json.loads(frame["text"])["sourceUs"] for frame in frames])
+        return HttpResponse(200, json.dumps(replied).encode())
+
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(analysis_runtime.HttpxVisionTransport, "post", unknown_cost)
+    monkeypatch.setattr(
+        analysis_runtime,
+        "pinned_asr_settings",
+        lambda root: LocalAsrSettings(root, "local", "a" * 40, ()),
+    )
+
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            dialog = open_batch(page, base, runs, select_all=False)
+            dialog.locator(f'label[title="{FULL}"] input').check()
+            dialog.get_by_role("button", name="核对所选素材（1）").click()
+            dialog.get_by_role("checkbox", name="同意分析以上素材，确认合计最高 ¥4.032768").check()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/analyze-batch")
+            ) as sent:
+                dialog.get_by_role("button", name="开始批量分析").click()
+            assert sent.value.status == 202
+            original = sent.value.request.post_data_json
+            assert len(original["items"][0]["missingQuoteSha256"]) == 64
+            pw.expect(dialog.get_by_role("status")).to_contain_text("1 段失败")
+            pw.expect(dialog).to_contain_text("1 次费用未确认")
+
+            db = tmp_path / "project" / "timeline.sqlite3"
+            saved = db.read_bytes()
+            page.reload()
+            restored = mount_batch(page, runs)
+            pw.expect(restored.get_by_role("status")).to_contain_text("1 段失败")
+            pw.expect(restored).to_contain_text("1 次费用未确认")
+            restored.get_by_role("button", name="查看接续选项").click()
+            task = restored.get_by_label("单条录像的分析接续")
+            pw.expect(task).to_contain_text("1 次费用未确认")
+            pw.expect(task.get_by_role("button", name="只分析缺少的 2 窗")).to_have_count(0)
+            pw.expect(task.get_by_role("button", name="开始分析")).to_have_count(0)
+
+            old_item = original["items"][0]
+            assert post_batch(base, original)[0] == 400
+            raw = json.dumps({**old_item, "project": "project", "consent": True}).encode()
+            assert (
+                get(
+                    base,
+                    "/api/analyze-reuse",
+                    data=raw,
+                    method="POST",
+                    headers={"Content-Type": "application/json", "Origin": base},
+                )[0]
+                == 400
+            )  # Same captured missing-only quote, via the single-recording route.
+            assert frames_sent == [[1_200_000, 1_500_000, 1_800_000, 2_100_000, 2_400_000]]
+            assert db.read_bytes() == saved
         finally:
             browser.close()

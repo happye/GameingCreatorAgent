@@ -535,8 +535,9 @@
             "group": "A",
             "name": "分析窗口缓存与复用",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：原卡三项工程验收完成：按原片／配置／帧来源核复用，只对未发缺窗核价并执行，真实工作台刷新保留未知费用且原报价无法重发。见 docs/exec-plans/studio-feature-connection.md#window-reuse-delivery。",
                 "2026-12-15: 批任务在受理和执行前复核窗口，不能将零个有效命中当作没有历史调用。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
                 "2026-12-15: 工作台批次只读查同源窗口，完整、部分命中和未核清项转单条重核；缺窗仅列明细。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 混合命中只读列缺窗、采样点与含重叠帧次。仅本机价表匹配且无相关未知费用才给每缺窗一次的参考预留；无补发凭据。docs/exec-plans/studio-feature-connection.md#mixed-window-preflight",
@@ -557,7 +558,8 @@
                 "1.2",
                 "1.4",
                 "4"
-            ]
+            ],
+            "remaining": "真实外部模型的扣款、回执和画面效果须在明确授权后单独验收；封闭替身测试未外发、未产生费用。"
         },
         {
             "id": "P009",
