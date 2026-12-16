@@ -94,7 +94,7 @@ _LENGTH = re.compile(
 )
 _LOCAL = re.compile(
     rf"(?:第\s*{_AMOUNT}\s*(?:个)?(?:镜头?|段|场)|开头|开场|片头|片尾|结尾|最后|镜头|片段|每段"
-    r"|字幕|过场动画|转场|前|后|第|原片|素材|时间码|从|比分|比例|画幅|不要|别用|不用)"
+    r"|字幕|口播|旁白|过场动画|转场|前|后|第|原片|素材|时间码|从|比分|比例|画幅|不要|别用|不用)"
     r"\s*(?:只|各|约|用|要|留|给|保留|加入|加上|加|放|插入|显示|时长|持续|控制在|最多|至少|不超过"
     r"|缩短|减去|剪掉|减少|延长|增加|压到|剪到|改成|改为|为|：|:|\s)*$"
 )
@@ -147,6 +147,9 @@ def _duration(text: str, notes: list[str]) -> int | None:
             continue  # Neither a scheduled time nor the tail of HH:MM:SS is a duration.
         total = _read_length(match, prefix)
         if total is not None:
+            if re.search(r"(?:改为|改成)\s*$", prefix):
+                explicit.clear()
+                possible.clear()
             (explicit if _TOTAL.search(prefix) else possible).add(total)
     lengths = explicit or possible
     if len(lengths) > 1:
@@ -157,12 +160,14 @@ def _duration(text: str, notes: list[str]) -> int | None:
     return seconds if 1 <= seconds <= 86400 else None
 
 
-def _platforms(sentence: str) -> tuple[dict[str, str], set[str], bool]:
+def platform_choices(sentence: str) -> tuple[dict[str, str], set[str], bool]:
     selected: dict[str, str] = {}
     excluded: set[str] = set()
     text = re.sub(r"b\s+站", "b站", sentence.casefold())
     ambiguous = False
     for group in PLATFORM_MENTION.finditer(text):
+        if re.search(r"(?:讲|介绍|讨论)\s*$", text[: group.start()]):
+            continue
         correction = group["only"] or re.search(
             rf"(?:改为|改成|改)\s*(?:{_POST})?\s*$", text[: group.start()]
         )
@@ -188,8 +193,8 @@ def _platforms(sentence: str) -> tuple[dict[str, str], set[str], bool]:
 # Collect every directive separately. Mask only the matched topic spans for type detection:
 # a later positive mention of the same word must survive an earlier exclusion.
 _TOPIC_MARKER = re.compile(
-    r"(?P<negative>不要(?:再)?(?:包含|讲|放|有)?|别放|别讲|排除|去掉)"
-    r"|要有|包含|突出|重点(?:讲|放)?|带上|必须有|一定要有|必须讲|必讲"
+    r"(?P<negative>不要(?:再)?(?:包含|讲|放|有)?|别放|别讲|不能讲|排除|去掉)"
+    r"|要有|要讲|包含|突出|重点(?:讲|放)?|带上|必须有|一定要有|必须讲|必讲"
 )
 _NOT_A_TOPIC = re.compile(
     r"^(?:发|发布|投|做|给|面向|时长|不要|别|排除|去掉|只发|改发|要做|剪成|\d+\s*(?:秒|分))"
@@ -243,6 +248,21 @@ def _game(sentence: str, games: object) -> str | None:
     return max(found, key=len) if found else None
 
 
+def _corrected_format(typed: str) -> str:
+    # A corrected format supersedes the earlier one. A platform-only correction
+    # or a change to a single shot does not change the type of the whole video.
+    for correction in reversed(list(re.finditer(r"(?:改成|改为)\s*", typed))):
+        tail = typed[correction.end() :]
+        length = _LENGTH.match(tail)
+        revised = tail[length.end() :].lstrip() if length else tail
+        if _LOCAL.search(typed[: correction.start()]):
+            continue
+        corrected = next((words[0] for _, words in TYPES if revised.startswith(words)), None)
+        if corrected:
+            return corrected
+    return typed
+
+
 def parse_brief_sentence(text: object, games: object = None) -> dict[str, object]:
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_CHARS:
         raise ValueError("请输入1–500字的一句话需求。")
@@ -256,12 +276,13 @@ def parse_brief_sentence(text: object, games: object = None) -> dict[str, object
     if (seconds := _duration(sentence, notes)) is not None:
         fields["targetDuration"] = seconds
         notes.append(f"时长：{seconds} 秒")
+    typed = _corrected_format(typed)
     for value, words in TYPES:
         if any(word in typed for word in words):
             fields["contentType"] = value
             notes.append(f"类型：{words[0]}")
             break
-    platforms, excluded, ambiguous = _platforms(sentence)
+    platforms, excluded, ambiguous = platform_choices(sentence)
     if ambiguous:
         fields["platformConflict"] = True
         notes.append("目标平台有备选或冲突，请明确要发的平台")

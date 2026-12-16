@@ -9,6 +9,20 @@ def fields(text):
     return parse_brief_sentence(text)["fields"]
 
 
+def test_distinguish_voice_duration_format_corrections_and_topic_conflict():
+    planned = fields("做45秒玩法展示，先发B站，再发抖音，最后发小红书。开头留3秒，口播30秒。")
+    assert planned["platforms"] == ["bilibili", "douyin", "xiaohongshu"]
+    assert planned["targetDuration"] == 45
+    revised = fields("做60秒攻略，改成45秒高光，原来打算发抖音，改发B站和快手，不发抖音。")
+    assert revised["contentType"] == "highlight" and revised["targetDuration"] == 45
+    assert revised["platforms"] == ["bilibili", "kuaishou"]
+    assert "exclude" not in revised
+    partial = fields("做60秒攻略，开头改为3秒高光，口播改为30秒")
+    assert partial["contentType"] == "guide" and partial["targetDuration"] == 60
+    conflict = fields("发B站，要讲连击，不能讲连击。")
+    assert conflict["mandatoryTopics"] == conflict["exclude"] == ["连击"]
+
+
 def test_full_sentence():
     result = fields(
         "给新玩家做一个《漫画群星：大集结》1分钟的玩法展示，发B站，要有3V3和大乱斗，不要加载画面"

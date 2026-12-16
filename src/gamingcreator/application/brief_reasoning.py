@@ -14,7 +14,13 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
-from gamingcreator.application.brief_sentence import MAX_CHARS, PLATFORMS, TYPES
+from gamingcreator.application.brief_sentence import (
+    MAX_CHARS,
+    PLATFORM_ALIASES,
+    PLATFORMS,
+    TYPES,
+    platform_choices,
+)
 from gamingcreator.application.creation_proposals import canonical
 from gamingcreator.application.creation_reasoning import ReasoningRequest
 
@@ -188,6 +194,28 @@ def _platforms(value: object) -> list[str]:
     return list(value)
 
 
+def _separate_platform_exclusions(
+    sentence: str,
+    platforms: list[str],
+    exclude: list[str],
+    fields: dict[str, object],
+    notes: list[str],
+) -> list[str]:
+    # The model can repeat "不发抖音" as a topic ban. Keep the distribution
+    # constraint separate, without suppressing subjects such as "抖音教程".
+    _, blocked, ambiguous = platform_choices(sentence)
+    if ambiguous or blocked.intersection(platforms):
+        fields["platformConflict"] = True
+        notes.append("目标平台有备选或冲突，请明确要发的平台")
+    if blocked:
+        if not platforms:
+            fields["excludedPlatforms"] = sorted(blocked)
+        names = {alias for alias, (key, _) in PLATFORM_ALIASES.items() if key in blocked}
+        exclude = [item for item in exclude if item.casefold().replace(" ", "") not in names]
+        notes.append("不发布到：" + "、".join(PLATFORM_LABELS[key] for key in sorted(blocked)))
+    return exclude
+
+
 def validate_brief(snapshot: BriefSnapshot, output: Any) -> dict[str, Any]:
     """Exact keys, agreed enums, bounded text; the same result shape as the rule parser so
     the form applies it the same way. The echoed fingerprint is recorded, never trusted."""
@@ -203,18 +231,22 @@ def validate_brief(snapshot: BriefSnapshot, output: Any) -> dict[str, Any]:
         else _platforms(output[platform_key])
     )
     fields: dict[str, object] = {"objective": snapshot.payload["sentence"]}
+    notes: list[str] = []
+    exclude = _items(output["exclude"])
     if isinstance(platforms, list):
+        exclude = _separate_platform_exclusions(
+            snapshot.payload["sentence"], platforms, exclude, fields, notes
+        )
         fields["platforms"] = platforms
         if platforms:
             fields["platform"] = platforms[0]
-    notes: list[str] = []
     values: list[tuple[str, object, str]] = [
         ("game", _game(snapshot, output["game"]), "游戏"),
         ("targetDuration", _duration(output["targetDurationSeconds"]), "时长"),
         ("contentType", _enum(output["contentType"], CONTENT_TYPES), "类型"),
         (platform_key, platforms, "平台"),
         ("mandatoryTopics", _items(output["mandatoryTopics"]), "必须主题"),
-        ("exclude", _items(output["exclude"]), "排除"),
+        ("exclude", exclude, "排除"),
         ("audience", _optional(output["audience"], SHORT_CHARS), "观众"),
         ("tone", _optional(output["tone"], SHORT_CHARS), "风格"),
     ]

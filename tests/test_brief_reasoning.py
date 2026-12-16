@@ -143,6 +143,23 @@ def test_v2_platforms_are_exact_ordered_supported_list():
         validate_brief(snapshot, answer(snapshot, schemaVersion=SCHEMA_VERSION))
 
 
+def test_v2_platform_exclusions_are_not_content_bans():
+    sentence = "原来打算发抖音，改发B站和快手，不发抖音，别讲抖音教程。"
+    snapshot = brief_snapshot(sentence, GAMES, prompt_version=PROMPT_VERSION_V2)
+    output = answer(snapshot, platforms=["bilibili", "kuaishou"], exclude=["抖音", "抖音教程"])
+    brief = validate_brief(snapshot, output)
+    assert brief["fields"]["exclude"] == ["抖音教程"]
+    assert brief["fields"]["platforms"] == ["bilibili", "kuaishou"]
+    assert "不发布到：抖音" in brief["recognized"]
+    assert "platformConflict" not in brief["fields"]
+    assert output["exclude"] == ["抖音", "抖音教程"]
+    conflict = validate_brief(snapshot, answer(snapshot, platforms=["douyin"]))
+    assert conflict["fields"]["platformConflict"]
+    negative = brief_snapshot("不发B站", GAMES, prompt_version=PROMPT_VERSION_V2)
+    fields = validate_brief(negative, answer(negative, platforms=[], exclude=["B 站"]))["fields"]
+    assert fields["excludedPlatforms"] == ["bilibili"] and "exclude" not in fields
+
+
 def test_service_brief_runs_within_budget_once(tmp_path):
     jobs = CreationJobs(tmp_path)
     sentence = SENTENCE + "、抖音"
