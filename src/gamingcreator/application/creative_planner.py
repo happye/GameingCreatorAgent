@@ -44,7 +44,10 @@ from gamingcreator.domain.time import SourceRange
 
 # Generic structures keep shots at two seconds or longer instead of slicing every event.
 GENERIC_SHOT_SECONDS = 2
-AD_STUDIO_TEMPLATES = ("ad-evidence-hook", "ad-evidence-demo")
+AD_VARIANT_PLANS = ("ad-evidence-hook", "ad-evidence-demo")
+AD_VARIANTS_TEMPLATE = "ad-variants"
+AD_STUDIO_TEMPLATES = (*AD_VARIANT_PLANS, AD_VARIANTS_TEMPLATE)
+_NO_SELECTED_STRUCTURE = "当前素材不足以生成所选结构，请补充素材或换一种结构。"
 STUDIO_TEMPLATES = ("recommended", "chronological", "hook-first", *AD_STUDIO_TEMPLATES)
 
 
@@ -606,10 +609,29 @@ def _templates_for_selection(
         if feedback and feedback.source_plan_id != fallback[0]:
             return [fallback, *(item for item in choices if item[0] == feedback.source_plan_id)]
         return [fallback]
-    matches = [item for item in choices if item[0] == template]
+    matches = (
+        [item for item in recommended if item[0] in AD_VARIANT_PLANS]
+        if template == AD_VARIANTS_TEMPLATE
+        else [item for item in choices if item[0] == template]
+    )
     if not matches:
-        raise ValueError("当前素材不足以生成所选结构，请补充素材或换一种结构。")
+        raise ValueError(_NO_SELECTED_STRUCTURE)
     return matches
+
+
+def _selected_plans(
+    plans: list[dict[str, object]], template: str | None, distinct_intervals: int
+) -> tuple[list[dict[str, object]], str | None]:
+    if template == AD_VARIANTS_TEMPLATE:
+        kept = unique_rule_plans([plan for plan in plans if plan["ready"]])
+        if not kept:
+            raise ValueError(_NO_SELECTED_STRUCTURE)
+        reason = "当前只有一套可用的广告方案，不会用相同画面凑成两版。" if len(kept) == 1 else None
+        return kept, reason
+    if template is None:
+        kept = unique_rule_plans(plans)
+        return kept, candidate_count_reason(kept, distinct_intervals)
+    return plans[:1], None
 
 
 def _hook_template(picked: list[CreationClip], score: Score, selected: bool) -> PlanTemplate:
@@ -646,7 +668,10 @@ def plan_creation(
     """
     if type(fps) is not int or not 1 <= fps <= 120:
         raise ValueError("Output fps must be an integer in 1..120.")
-    if template is not None and template not in STUDIO_TEMPLATES:
+    if template is not None and (
+        template not in STUDIO_TEMPLATES
+        or (template == AD_VARIANTS_TEMPLATE and brief.content_type != "ad")
+    ):
         raise ValueError("无效的剪辑方案结构。")
     eligible = eligible_clips(brief, clips, fps)
     highlight_candidates = (
@@ -834,9 +859,10 @@ def plan_creation(
                 ),
             }
         )
-    applied_feedback = _prefer_structure(plans, creator_feedback)
-    kept = unique_rule_plans(plans) if template is None else plans[:1]
-    reason = candidate_count_reason(kept, distinct_source_intervals(eligible))
+    applied_feedback = template != AD_VARIANTS_TEMPLATE and _prefer_structure(
+        plans, creator_feedback
+    )
+    kept, reason = _selected_plans(plans, template, distinct_source_intervals(eligible))
     return {
         "schemaVersion": "creation-plan-v1",
         "planner": "offline-template-v1",
@@ -869,5 +895,5 @@ def plan_creation(
         "fps": fps,
         "plans": kept,
         **({"selectedTemplate": template} if template is not None else {}),
-        **({"candidateCountReason": reason} if reason and template is None else {}),
+        **({"candidateCountReason": reason} if reason else {}),
     }

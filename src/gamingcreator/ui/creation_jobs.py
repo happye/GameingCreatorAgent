@@ -23,6 +23,12 @@ from gamingcreator.application.creation_feedback import (
     plan_preferences,
     summarize_feedback,
 )
+from gamingcreator.application.creative_planner import (
+    AD_STUDIO_TEMPLATES,
+    AD_VARIANT_PLANS,
+    AD_VARIANTS_TEMPLATE,
+    STUDIO_TEMPLATES,
+)
 from gamingcreator.application.douyin_contract import single_policy
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.application.manual_selection import (
@@ -473,11 +479,6 @@ class CreationJobs:
                 if any(item.strip().casefold() in excluded for item in brief.mandatory_topics):
                     raise fail("creation.input", "必讲内容和避开内容重复，请先修改需求。")
                 if "template" in request:
-                    from gamingcreator.application.creative_planner import (
-                        AD_STUDIO_TEMPLATES,
-                        STUDIO_TEMPLATES,
-                    )
-
                     if (
                         request["template"] not in STUDIO_TEMPLATES
                         or "reasoningPreparedHash" in request
@@ -810,13 +811,23 @@ class CreationJobs:
 
                 if report != verified_completion(self, request):
                     raise ValueError("Local completion differs from verified parent.")
+            if request.get("template") == AD_VARIANTS_TEMPLATE:
+                ids = [plan["id"] for plan in report["plans"] if plan["ready"]]
+                if (
+                    not ids
+                    or len(ids) != len(report["plans"])
+                    or not set(ids) <= set(AD_VARIANT_PLANS)
+                    or len(ids) != len(set(ids))
+                ):
+                    raise ValueError("Result does not match the persisted ad variant request")
+            elif "template" in request and len(report["plans"]) != 1:
+                raise ValueError("Result does not match the persisted request")
             if (
                 report.get("brief") != request["brief"]
                 or report.get("fps") != request["fps"]
                 or report.get("campaignRules") != request.get("campaignRules")
                 or report.get("campaignNotes") != request.get("campaignNotes")
                 or report.get("selectedTemplate") != request.get("template")
-                or ("template" in request and len(report["plans"]) != 1)
                 or any(
                     segment.get("runId") not in request["runIds"]
                     for plan in report["plans"]

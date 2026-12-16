@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from gamingcreator.application.creative_planner import CreationClip, plan_creation
+from gamingcreator.application.creative_planner import CreationClip, candidates, plan_creation
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.application.narration_script import build_narration_script
 from gamingcreator.application.rendering import validate_render_plan
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.media import MediaAsset, MediaStream
-from gamingcreator.domain.models import SemanticEvent, TranscriptSegment
-from gamingcreator.domain.time import SourceRange
+from gamingcreator.domain.models import EvidenceReference, SemanticEvent, TranscriptSegment
+from gamingcreator.domain.time import SourceInstant, SourceRange
 
 ASSET = MediaAsset(
     "media",
@@ -325,6 +325,18 @@ def test_remaining_modes_are_recommended_with_their_own_structures():
     assert ad["segments"][-1]["role"] == "号召背景"
 
 
+def test_ad_variants_never_pad_with_identical_or_unproven_footage():
+    request = brief("ad", duration=4, topics=("武道会",))
+    clips = material([["武道会1V1"]])
+    report = plan_creation(request, clips, 30, template="ad-variants")
+    assert [row["id"] for row in report["plans"]] == ["ad-evidence-hook"]
+    assert "只有一套" in report["candidateCountReason"]
+    with pytest.raises(ValueError, match="当前素材不足以生成所选结构"):
+        plan_creation(request, material([["本局未出现武道会"]]), 30, template="ad-variants")
+    with pytest.raises(ValueError, match="无效的剪辑方案结构"):
+        plan_creation(brief("highlight"), clips, 30, template="ad-variants")
+
+
 def test_ad_variants_use_different_footage_order_and_only_current_selling_points():
     from gamingcreator.application.ad_cut import stale_spoken_selling_points
     from gamingcreator.ui.publication_jobs import draft_copy
@@ -335,6 +347,12 @@ def test_ad_variants_use_different_footage_order_and_only_current_selling_points
     report = plan_creation(req, clips, 30)
     direct, demo = report["plans"][:2]
     assert [direct["id"], demo["id"]] == ["ad-evidence-hook", "ad-evidence-demo"]
+    opted_in = plan_creation(req, clips, 30, template="ad-variants")
+    assert opted_in["selectedTemplate"] == "ad-variants"
+    assert opted_in["plans"] == [direct, demo]
+    assert "candidateCountReason" not in opted_in
+    assert plan_creation(req, clips, 30, template="recommended")["plans"] == [direct]
+    assert plan_creation(req, clips, 30, template="ad-evidence-demo")["plans"] == [demo]
     assert direct["contentSignature"] != demo["contentSignature"]
     assert [variant["segments"][0]["eventId"] for variant in (direct, demo)] == ["e0", "e1"]
     assert all(row["status"] == "missing" for row in direct["topicCoverage"][2:])
@@ -1002,3 +1020,85 @@ def test_highlight_draft_rechecks_saved_evidence_not_legacy_labels(topic, kind, 
     assert row == original
     trimmed = draft_copy(brief, [dict(row, startUs=1000000)], 30, evidenced_highlight=True)
     assert topic not in trimmed["tags"] and topic not in trimmed["description"]
+
+
+@pytest.mark.parametrize("framing", ["usable", "default", "cuts-witness"])
+def test_ad_basis_accepts_explicit_playable_framing_for_modern_vision_spans(framing):
+    clips = material([["靠近墙壁"], ["玩家完成攀爬"], ["角色施放环形技能"], ["走向出口"]])
+    observations = (
+        (0, 2_000_000),
+        (4_000_000, 5_000_001),
+        (8_000_000, 9_000_001),
+        (10_000_000, 12_000_000),
+    )
+    frames = (
+        (0, 1_000_000),
+        (4_000_000, 5_000_000),
+        (8_000_000, 9_000_000),
+        (10_000_000, 11_000_000),
+    )
+    events = []
+    evidence = []
+    for index, (clip, (start, end), points) in enumerate(
+        zip(clips, observations, frames, strict=True)
+    ):
+        refs = []
+        for suffix, point in enumerate(points):
+            ref = f"frame-{index}-{suffix}"
+            refs.append(ref)
+            evidence.append(
+                EvidenceReference(
+                    ref,
+                    ASSET.media_id,
+                    "image",
+                    SourceInstant(point, ASSET.duration_us),
+                    Path(f"{ref}.jpg"),
+                    "a" * 64,
+                    "fixture",
+                )
+            )
+        events.append(
+            replace(
+                clip.event,
+                source_range=SourceRange(start, end, ASSET.duration_us),
+                evidence_ids=tuple(refs),
+            )
+        )
+    timeline = SimpleNamespace(
+        run=SimpleNamespace(run_id="run", asset=ASSET),
+        events=tuple(events),
+        evidence=tuple(evidence),
+    )
+    windows = (
+        (0, 2_000_000),
+        (3_500_000, 4_500_000 if framing == "cuts-witness" else 5_500_000),
+        (7_500_000, 9_500_000),
+        (10_000_000, 12_000_000),
+    )
+    event_ids = tuple(event.event_id for event in events)
+    explicit = [
+        dict(runId="run", eventId=event_id, startUs=start, endUs=end)
+        for event_id, (start, end) in zip(event_ids, windows, strict=True)
+    ]
+    report = plan_creation(
+        brief("ad", 8, ("攀爬", "环形技能", "全免费")),
+        candidates((timeline,), event_ids, None if framing == "default" else explicit),
+        30,
+    )
+    variants = [row for row in report["plans"] if row["id"].startswith("ad-evidence")]
+    if framing == "default":
+        assert not variants
+    else:
+        assert [row["id"] for row in variants] == ["ad-evidence-hook", "ad-evidence-demo"]
+        for row in variants:
+            statuses = {topic["topic"]: topic["status"] for topic in row["topicCoverage"]}
+            assert statuses == {
+                "攀爬": "missing" if framing == "cuts-witness" else "source-matched",
+                "环形技能": "source-matched",
+                "全免费": "missing",
+            }
+        if framing == "usable":
+            assert variants[0]["segments"][0]["eventId"] != variants[1]["segments"][0]["eventId"]
+            for row in variants:
+                proof = {(s["startUs"], s["endUs"]) for s in row["segments"] if s.get("topicUses")}
+                assert proof == {(3_500_000, 5_500_000), (7_500_000, 9_500_000)}

@@ -1167,7 +1167,7 @@ function Brief({project, active, libraryGame, onAddMedia, runs, draft, update, b
         </details>`}
         <label class="form-row">剪辑结构<select class="select" aria-label="剪辑结构" value=${draft.template || "recommended"} onChange=${e => update({template: e.currentTarget.value})}>
             ${PLAN_STYLES.map(([value, label]) => html`<option value=${value}>${label}</option>`)}
-            ${draft.contentType === "ad" && html`<option value="ad-evidence-demo">广告演示版</option>`}
+            ${draft.contentType === "ad" && html`<option value="ad-evidence-demo">广告演示版</option><option value="ad-variants">广告双版本</option>`}
         </select></label>
         <button class="btn wide preview-proposal" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在准备…" : "预览剪辑方案"}</button>
     </form>`;

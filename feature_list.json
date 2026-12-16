@@ -1562,8 +1562,9 @@
             "group": "G",
             "name": "广告／买量",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 工作台明确框选涵盖原观察和图证后，现代时标可生成卖点与演示两版及各自的原生 MP4 和七文件包。缺证据留缺口，不宣称投放已验。docs/exec-plans/studio-feature-connection.md#framed-ad-proof",
                 "2026-12-15: 广告批量下载保留服务器中文名，缺少附名时使用 package.zip，文件摘要相同。docs/exec-plans/studio-feature-connection.md#ad-package-name",
                 "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
