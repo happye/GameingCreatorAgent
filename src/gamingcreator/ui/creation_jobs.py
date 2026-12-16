@@ -315,6 +315,7 @@ class CreationJobs:
                 *SUBTITLE_FIELDS,
                 "wordHighlights",
                 "asrWords",
+                "asrWordBindings",
                 "expectedParentReceiptSha256",
                 "adCaptionFallback",
             }
@@ -372,9 +373,9 @@ class CreationJobs:
             ):
                 raise fail("creation.input", "广告字幕补充需要烧入字幕。")
             try:
-                from gamingcreator.infrastructure.asr_words import parse_word_highlight_request
+                from gamingcreator.infrastructure.asr_words import parse_word_highlight_bindings
 
-                parse_word_highlight_request(request)
+                parse_word_highlight_bindings(request)
             except ValueError as error:
                 raise fail("creation.input", "请填写已核对的词级结果。") from error
             try:
@@ -1127,13 +1128,11 @@ class CreationJobs:
                 render_options: dict[str, Any] = {}
                 if request.get("adCaptionFallback"):
                     render_options["use_ad_caption_fallback"] = True
-                if request.get("wordHighlights") is True and isinstance(
-                    request.get("asrWords"), dict
-                ):
-                    render_options.update(
-                        word_run_id=request["asrWords"]["runId"],
-                        word_result_hash=request["asrWords"]["resultHash"],
-                    )
+                from gamingcreator.infrastructure.asr_words import parse_word_highlight_bindings
+
+                word_on, bindings = parse_word_highlight_bindings(request)
+                if word_on and bindings:
+                    render_options["asr_word_bindings"] = bindings
                 asyncio.run(
                     execute_render_creation(
                         project,

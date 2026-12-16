@@ -20,7 +20,11 @@ from gamingcreator.cli.creation_render import execute_render_creation
 from gamingcreator.domain.creation_subtitles import SubtitleCue, serialize_srt
 from gamingcreator.domain.errors import AppError
 from gamingcreator.domain.time import SourceRange
-from gamingcreator.infrastructure.asr_words import parse_word_highlight_request
+from gamingcreator.infrastructure.asr_words import (
+    parse_word_highlight_bindings,
+    parse_word_highlight_request,
+    present_bound_word_highlights,
+)
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
 
@@ -43,6 +47,49 @@ def test_parse_word_highlight_request_requires_explicit_binding():
         )
     with pytest.raises(ValueError):
         parse_word_highlight_request({"asrWords": {"runId": "", "resultHash": "abc"}})
+
+
+def test_multiple_bindings_keep_run_identity_even_for_same_media(monkeypatch, tmp_path):
+    plan = RenderPlan((clip(0, 1_000_000, 30),) * 4, 30)
+    media_id = plan.clips[0].asset.media_id
+    binding_a = {"runId": "run-a", "resultHash": "code-a"}
+    binding_b = {"runId": "run-b", "resultHash": "code-b"}
+    request = {"wordHighlights": True, "asrWordBindings": [binding_a, binding_b]}
+    enabled, bindings = parse_word_highlight_bindings(request)
+    assert enabled and bindings == (("run-a", "code-a"), ("run-b", "code-b"))
+    for invalid in (
+        {**request, "asrWords": binding_a},
+        {**request, "asrWordBindings": [binding_a]},
+        {**request, "asrWordBindings": [binding_a] * 2},
+    ):
+        with pytest.raises(ValueError):
+            parse_word_highlight_bindings(invalid)
+    calls = []
+
+    async def load(project, run_id, digest, *, strict):
+        assert project == tmp_path and strict
+        calls.append((run_id, digest))
+        return (AsrWord(media_id, SourceRange(200_000, 400_000, 10_000_000), digest),)
+
+    monkeypatch.setattr("gamingcreator.infrastructure.asr_words.load_trusted_asr_words", load)
+    cues = (
+        SubtitleCue(Fraction(0), Fraction(1), "A", clip_index=0),
+        SubtitleCue(Fraction(1), Fraction(2), "B", clip_index=1),
+        SubtitleCue(Fraction(2), Fraction(3), "unbound full sentence", clip_index=2),
+        SubtitleCue(Fraction(3), Fraction(4), "hand written", clip_index=3),
+    )
+    runs = ("run-a", "run-b", "not-bound", "run-b")
+    result = asyncio.run(present_bound_word_highlights(tmp_path, plan, cues, bindings, runs, (3,)))
+    assert [(cue.clip_index, cue.text) for cue in result.cues] == [
+        (0, "code-a"),
+        (1, "code-b"),
+        (2, "unbound full sentence"),
+        (3, "hand written"),
+    ]
+    assert calls == list(bindings)
+    with pytest.raises(AppError, match="不属于成片素材"):
+        asyncio.run(present_bound_word_highlights(tmp_path, plan, cues, bindings, ("run-a",) * 4))
+    assert calls == list(bindings)
 
 
 def test_export_subtitle_tracks_keeps_segment_srt_and_maps_words():

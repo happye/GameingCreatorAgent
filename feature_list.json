@@ -1039,8 +1039,9 @@
             "group": "D",
             "name": "镜头字幕、逐词高亮与字幕导出",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：同一成片可按实际录像分别绑定已核对的词级结果。真实工作台预览与原生导出检验不同来源的中英文词时、独立整句 SRT；见 docs/exec-plans/studio-feature-connection.md#multi-source-word-caption。",
                 "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
                 "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
                 "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
@@ -1076,8 +1077,8 @@
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "混合词句及只裁到回退整句的工作台烧录已验。全段缺时仍拒绝逐词，不虚构时钟。真实多语种人声准确率、逐帧同步质量、跨设备字体和样式往返待验。",
+            "implementation_status": "delivered",
+            "remaining": "工程已交付；真实语音的识别准确率与逐帧同步质量、不同电脑字体呈现、剪辑软件样式往返仍待人工验收。常用字体缺失时会回退，不承诺跨机器像素相同。",
             "scope_change": "revised",
             "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
             "batches": [

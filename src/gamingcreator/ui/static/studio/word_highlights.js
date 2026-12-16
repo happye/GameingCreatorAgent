@@ -13,25 +13,35 @@ const ASR_ACTIVE = new Set(["queued", "running", "cancelling"]);
 const ASR_LABEL = {queued: "排队中", running: "识别中", cancelling: "正在停止", finished: "识别完成", failed: "识别失败", cancelled: "已停止"};
 
 export function wordHighlightDraft(project) {
-    return drafts.get(project) || {enabled: false, runId: "", resultHash: ""};
+    return drafts.get(project) || {enabled: false, runId: "", resultHash: "", bindings: []};
 }
 
 export function setWordHighlightDraft(project, patch) {
     const current = wordHighlightDraft(project);
+    const runId = patch.runId ?? current.runId;
+    let bindings = current.bindings;
+    if (runId && Object.hasOwn(patch, "resultHash")) {
+        bindings = bindings.filter(row => row.runId !== runId);
+        if (patch.resultHash) bindings.push({runId, resultHash: patch.resultHash});
+    }
     const next = {
         enabled: patch.enabled ?? current.enabled,
         language: patch.language ?? current.language ?? "zh",
-        runId: patch.runId ?? current.runId,
-        resultHash: patch.resultHash ?? current.resultHash,
+        runId,
+        resultHash: bindings.find(row => row.runId === runId)?.resultHash || "",
+        bindings,
     };
     drafts.set(project, next);
     return next;
 }
 
-export function asrWordsPayload(draft) {
+export function asrWordsPayload(draft, clips) {
     if (!draft?.enabled) return {wordHighlights: false};
-    if (!draft.runId || !draft.resultHash) return {wordHighlights: true};
-    return {wordHighlights: true, asrWords: {runId: draft.runId, resultHash: draft.resultHash}};
+    const byRun = new Map(draft.bindings.map(row => [row.runId, row]));
+    const bindings = [...new Set(clips.map(clip => clip.runId))].flatMap(runId =>
+        byRun.has(runId) ? [byRun.get(runId)] : []);
+    return {wordHighlights: true, ...(bindings.length > 1 ? {asrWordBindings: bindings}
+        : bindings.length ? {asrWords: bindings[0]} : {})};
 }
 
 function delay(ms, signal) {
@@ -112,14 +122,14 @@ function AsrWordsPanel({project, runs, draft, onChange, disabled}) {
         try { setJob(await client.cancelAsrWords(project, job.taskId, active.current?.signal)); }
         catch (reason) { if (!active.current?.signal.aborted) setError(reason.message); }
     };
-    const analyzed = (runs || []).filter((run) => run.completedEligible);
+    const available = runs.filter(run => run.sourceHasAudio !== false && (run.preparedPreview || run.completedEligible));
     return html`<div>
         <p class="hint">本机逐词识别，不上传、不另收费。没有装模型时不会自动下载。没有词级结果时，成片仍用原来的整段字幕。</p>
-        ${analyzed.length ? html`<label class="form-row">用哪段录像<select class="select" aria-label="用哪段录像识别" disabled=${!!disabled || busy || running}
-            value=${analyzed.some((run) => run.id === draft.runId) ? draft.runId : ""}
-            onChange=${(event) => { const runId = event.currentTarget.value; if (runId !== draft.runId) { setJob(null); setError(""); onChange({runId, resultHash: ""}); } }}>
-            <option value="">选择已分析的录像</option>
-            ${analyzed.map((run) => html`<option key=${run.id} value=${run.id}>${run.sourceName || run.id}</option>`)}
+        ${available.length ? html`<label class="form-row">用哪段录像<select class="select" aria-label="用哪段录像识别" disabled=${!!disabled || busy || running}
+            value=${available.some((run) => run.id === draft.runId) ? draft.runId : ""}
+            onChange=${(event) => { const runId = event.currentTarget.value; if (runId !== draft.runId) { setJob(null); setError(""); onChange({runId}); } }}>
+            <option value="">选择已准备音频的录像</option>
+            ${available.map((run) => html`<option key=${run.id} value=${run.id}>${run.sourceName || run.id}${draft.bindings.some(row => row.runId === run.id) ? "（已绑定）" : ""}</option>`)}
         </select></label>` : null}
         <label class="form-row">识别语种<select class="select" aria-label="识别语种" disabled=${!!disabled || busy || running}
             value=${language} onChange=${(event) => {
@@ -151,8 +161,11 @@ export function WordHighlightSwitch({project, draft, onChange, disabled, runs = 
     return html`<div>
         <label class="form-row"><input type="checkbox" aria-label="逐词高亮预览" disabled=${!!disabled} checked=${!!current.enabled} onChange=${(event) => change({enabled: event.currentTarget.checked})} />逐词高亮预览（只影响画面，SRT 仍为整段）</label>
         ${current.enabled ? html`
-            <label class="form-row">识别任务<input class="input" aria-label="词级结果任务" value=${current.runId} onInput=${(event) => change({runId: event.currentTarget.value.trim(), resultHash: ""})} /></label>
+            <label class="form-row">识别任务<input class="input" aria-label="词级结果任务" value=${current.runId} onInput=${(event) => change({runId: event.currentTarget.value.trim()})} /></label>
             <label class="form-row">已核对结果<input class="input" aria-label="词级结果校对码" value=${current.resultHash} onInput=${(event) => change({resultHash: event.currentTarget.value.trim()})} /></label>
+            <button type="button" class="btn ghost" disabled=${!!disabled || !current.resultHash}
+                onClick=${() => change({resultHash: ""})}>解除此录像绑定</button>
+            <p class="hint">可逐段录像绑定校对码。切换录像会保留其他绑定；没有绑定的录像使用整段字幕。</p>
             <${AsrWordsPanel} key=${project} project=${project} runs=${runs} draft=${current} onChange=${change} disabled=${disabled} />
         ` : null}
     </div>`;

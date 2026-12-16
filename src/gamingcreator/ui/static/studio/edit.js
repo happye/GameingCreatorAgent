@@ -441,6 +441,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         void editing.load(planJob.jobId, planId, "plan");
     }, [planJob, planId]);
     const editable = editing.status === "ready";
+    const exportClips = editable ? editing.clips : plan?.segments || [];
     const shownClips = useMemo(() => {
         if (!commandRows || !editable) return editable ? editing.clips : null;
         const byId = new Map(editing.clips.map((c) => [c.clipId, c]));
@@ -775,7 +776,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     subtitleStyle,
                     ...(subtitleFont ? {subtitleFont} : {}),
                     ...(subtitleColor !== "#ffffff" ? {subtitleColor} : {}),
-                    ...asrWordsPayload(wordHighlight),
+                    ...asrWordsPayload(wordHighlight, exportClips),
                 } : {}),
             });
             if (!alive.current) return;
@@ -1031,10 +1032,11 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                         <p role="status" aria-label="字幕预览状态">${captionPreview.status}</p>
                         <label class="form-row">字幕<select class="select subtitle-choice" value=${subtitles} onChange=${(e) => setSubtitles(e.currentTarget.value)}><option value="none">不加字幕</option><option value="sidecar">导出 SRT</option><option value="burn">烧入并导出 SRT</option></select></label>
                         ${subtitles === "sidecar" && html`<p class="hint">SRT 导出整段字幕。要在画面上逐词显示，请选“烧入并导出 SRT”。</p>`}
-                        ${subtitles === "burn" ? html`<${WordHighlightSwitch} project=${project} runs=${runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
+                        ${subtitles === "burn" ? html`<${WordHighlightSwitch} project=${project} runs=${plan ? runs.filter(run => exportClips.some(clip => clip.runId === run.id)) : runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
                         ${subtitles === "burn" ? html`
                             <label class="form-row">字幕样式<select class="select" value=${subtitleStyle} onChange=${(e) => setSubtitleStyle(e.currentTarget.value)}><option value="standard">标准（细描边）</option><option value="large">大字（手机更清楚）</option><option value="boxed">半透明底框</option></select></label>
                             <label class="form-row">字幕字体<select class="select" value=${subtitleFont} onChange=${(e) => setSubtitleFont(e.currentTarget.value)}><option value="">默认</option><option value="yahei">微软雅黑</option><option value="simsun">宋体</option></select></label>
+                            <p class="hint">优先使用所选本机字体，未安装会回退；预览字号以成片为准。</p>
                             <label class="form-row">字幕颜色<input type="color" value=${subtitleColor} onInput=${(e) => setSubtitleColor(e.currentTarget.value)} /></label>
                             <button type="button" class="btn ghost" disabled=${!subtitleFont && subtitleColor === "#ffffff"} onClick=${() => { setSubtitleFont(""); setSubtitleColor("#ffffff"); }}>恢复默认字体和颜色</button>` : null}
                     </div>

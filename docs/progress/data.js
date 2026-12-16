@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-16",
+ "nodesUpdated": "2026-12-17",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 38,
-   "partial": 17
+   "delivered": 39,
+   "partial": 16
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 7,
-   "delivered": 15
+   "partial": 6,
+   "delivered": 16
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -971,12 +971,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
    "first": true,
-   "delivery": "partial",
-   "impl": "partial",
+   "delivery": "delivered",
+   "impl": "delivered",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "混合词句及只裁到回退整句的工作台烧录已验。全段缺时仍拒绝逐词，不虚构时钟。真实多语种人声准确率、逐帧同步质量、跨设备字体和样式往返待验。",
+   "remaining": "工程已交付；真实语音的识别准确率与逐帧同步质量、不同电脑字体呈现、剪辑软件样式往返仍待人工验收。常用字体缺失时会回退，不承诺跨机器像素相同。",
    "evidence": [
+    "2026-12-17：同一成片可按实际录像分别绑定已核对的词级结果。真实工作台预览与原生导出检验不同来源的中英文词时、独立整句 SRT；见 docs/exec-plans/studio-feature-connection.md#multi-source-word-caption。",
     "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
     "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
     "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
@@ -1010,9 +1011,9 @@ window.PROGRESS_DATA = {
     "2026-11-20: verified narration intervals follow draft and saved audio placement in Studio, SRT, FFmpeg burn-in and FCPXML. Four real narration captions exported on a 60-second Comic Stars video and carried into the local Bilibili package. See sprint-narration-captions.",
     "2026-11-21: Studio independently downloaded the saved Comic Stars revision's SRT and FFprobe read five cues beginning at 2.5 seconds. OTIO, FCPXML and Premiere XML retained the five corresponding frame intervals."
    ],
-   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。",
-   "todo": "真人词级同步、跨设备字体与样式往返待验",
-   "updated": "2026-12-15",
+   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。跨录像可同时逐词高亮，各源独立核对，SRT 仍保留整句；旧单录像兼容。",
+   "todo": "真人中英文识别及词级同步、不同电脑字体与剪辑软件样式往返待验",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-narration-captions",
     "sprint-premiere-narration-track",
@@ -3149,11 +3150,12 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 的 B 至 G 组推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 已验 P028 尾音、进度和转场回收，P030 试音，P029 语种、混排、SRT 重叠与超长旁白，准确率待验；E 组 P034–037 本机出包检查已测，P035 中段短版已核末帧，P038 审核绑包、过期拦截、抖音包显示整文件离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
-  "F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；刻度与空格焦点已验。P041 已核本机换镜及口语裁切，复杂实模未验。P042 手录表现可影响下一份推荐；未实发。G 组已验否定过滤、实况跨镜、高光回收；P045 新稿剔除缺证或矛盾主张；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入与定稿名条及证据章卡。P033 变速叠化不造原声，修复成片音轨时钟后混音包已核，实导待验。",
-  "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
-  "P016–018 可查同版观察、知识原件及引用版本。P009 英文识字、P026 英文语音已核。模拟 2 万事件和 5 千句对白，热检索中位 0.794 秒，未达 0.5 秒；真实长库和模型引文待验。关键句取景、节奏和字卡优先级见[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。",
-  "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 [待补句查片、可选本机模型复看](docs/exec-plans/studio-feature-connection.md#script-visual-review)；2B 有误判，仍需手选。粗剪可选文字、配乐或只读报告避让一处黑场，取景可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
+  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 39/55，部分 16；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 同机交错复测 2 万事件、5 千句对白，未打包向量热检索中位 534 → 349 ms，候选摘要一致。不能推断已打包缓存或真实工作台同样加速。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
+  "C：P019 已测时长、改口和冲突。P053 已保存 A/B/A 支持限定指令、核对首尾和最晚事件、缺证时手动保存进度，同版重开重新核对。[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 用模拟规划器按真实证据选停或只读预览，不是生产多轮导演。P054 [待补或已匹配句均可查片、看图和下载核对记录](docs/exec-plans/studio-feature-connection.md#script-visual-review)。2B 有误判，仍需手动确认；整片自动粗剪不是语义选镜。P055 支持锁镜和局部重排。",
+  "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，混音包已核；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
+  "E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P044–049 的创意质量及平台适用性待人评。",
+  "A/H：P008 单录像只补缺窗已验真实本机任务和模拟传输；P052 多录像混合命中仍分流核对。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 坏账不覆盖；P051 旧标签页保存冲突时保留输入，不覆盖新审核要求。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
  ],
  "sprints": [
   {

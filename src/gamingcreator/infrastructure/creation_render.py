@@ -12,6 +12,7 @@ from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.rendering import validate_render_plan
 from gamingcreator.domain.creation_presentation import PresentationOptions
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.asr_words import WordBinding, present_bound_word_highlights
 from gamingcreator.infrastructure.creation_files import read_creation
 from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -30,6 +31,7 @@ async def execute_render_creation(
     word_run_id: str | None = None,
     word_result_hash: str | None = None,
     use_ad_caption_fallback: bool = False,
+    asr_word_bindings: tuple[WordBinding, ...] = (),
 ) -> dict[str, object]:
     try:
         if subtitle_mode not in ("none", "sidecar", "burn"):
@@ -71,28 +73,16 @@ async def execute_render_creation(
         burn_cues = None
         if subtitle_mode == "burn" and (word_run_id is None) != (word_result_hash is None):
             raise AppError("asr.words_identity", "逐词结果需要完整的任务和校对码。", ExitCode.INPUT)
-        if subtitle_mode == "burn" and word_run_id and word_result_hash:
-            from gamingcreator.infrastructure.asr_words import (
-                bound_clip_speech,
-                load_trusted_asr_words,
-            )
-
-            words = await load_trusted_asr_words(
-                project, word_run_id, word_result_hash, strict=True
-            )
-            if words and not any(clip.asset.media_id == words[0].media_id for clip in plan.clips):
-                raise AppError("asr.words_identity", "逐词结果不属于成片素材。", ExitCode.INPUT)
-            burned = present_subtitles(
-                cues,
-                words=words,
-                sidecar_available=words is not None,
-                plan=plan,
-                per_clip=bound_clip_speech(
-                    plan, words, word_run_id, (row["runId"] for row in rows)
-                ),
-            )
-            if burned.custom_burn:
-                burn_cues = burned.cues
+        if subtitle_mode == "burn":
+            bindings = asr_word_bindings
+            if word_run_id and word_result_hash:
+                bindings = ((word_run_id, word_result_hash),)
+            if bindings:
+                burned = await present_bound_word_highlights(
+                    project, plan, cues, bindings, (row["runId"] for row in rows)
+                )
+                if burned.custom_burn:
+                    burn_cues = burned.cues
         return await renderer.render(
             plan,
             output,
