@@ -1513,8 +1513,9 @@
             "group": "G",
             "name": "实况精剪",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：真实工作台短预算内缩去单镜的多余首尾，保留完整存在时标的原声对白；可容纳的原跨镜对白仍优先。已实际出片和重开。见 docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance。",
                 "2026-12-15: 按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。docs/exec-plans/studio-feature-connection.md#dialogue-groups",
                 "2026-12-15: 相邻同源移动在肯定分句内才可判重复；否定、不确定、跨句或已切场的反例得到保留。docs/exec-plans/studio-feature-connection.md#live-travel",
                 "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1527,7 +1528,8 @@
             "release_status": "not_released",
             "batches": [
                 "5"
-            ]
+            ],
+            "remaining": "工程流程已验；代表性真人实况的选段、对白内容和节奏仍待独立人评。"
         },
         {
             "id": "P048",

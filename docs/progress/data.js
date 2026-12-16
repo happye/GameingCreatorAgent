@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 41,
-   "partial": 14
+   "delivered": 42,
+   "partial": 13
   },
   "changes": {
    "retained": 35,
@@ -1654,12 +1654,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "工程流程已验；代表性真人实况的选段、对白内容和节奏仍待独立人评。",
    "evidence": [
+    "2026-12-17：真实工作台短预算内缩去单镜的多余首尾，保留完整存在时标的原声对白；可容纳的原跨镜对白仍优先。已实际出片和重开。见 docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance。",
     "2026-12-15: 按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。docs/exec-plans/studio-feature-connection.md#dialogue-groups",
     "2026-12-15: 相邻同源移动在肯定分句内才可判重复；否定、不确定、跨句或已切场的反例得到保留。docs/exec-plans/studio-feature-connection.md#live-travel",
     "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1668,9 +1669,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: live-cut keeps chronological event runs, skips evidenced idle, and prioritizes saved utterances. Verified real Atom footage, original audio and a local Bilibili package. See sprint-live-cut-continuity."
    ],
-   "done": "原序保留连续事件和有转写的语音。局部否定不再因标签误判为重点，逐镜编号与转场章节通过混合源实导。重复移动须有相邻两镜肯定依据，不跨句拼接，区分已切场与未切场。按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。",
-   "todo": "真人对话和主播情绪、实况节奏仍需带转写的真实录制和人评。",
-   "updated": "2026-12-15",
+   "done": "原序保留连续事件和有转写的语音。局部否定不再因标签误判为重点，逐镜编号与转场章节通过混合源实导。重复移动须有相邻两镜肯定依据，不跨句拼接，区分已切场与未切场。按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。 长镜内完整转写能装进短片时，缩掉多余首尾而保留原声；先保原本能放下的完整跨镜对白，无时标不猜。独立验过保存重开和实际出片。",
+   "todo": "真人多种实况的选段、音画连贯与节奏仍待独立人评。",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-live-cut-continuity",
     "sprint-content-modes"
@@ -3152,11 +3153,11 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 41/55，部分 14；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 42/55，部分 13；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
   "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 同机交错复测 2 万事件、5 千句对白，未打包向量热检索中位 534 → 349 ms，候选摘要一致。不能推断已打包缓存或真实工作台同样加速。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
   "C：P019 已测时长、改口和冲突。P053 已保存 A/B/A 支持限定指令、核对首尾和最晚事件、缺证时手动保存进度，同版重开重新核对。[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 用模拟规划器按真实证据选停或只读预览，不是生产多轮导演。P054 [待补或已匹配句均可查片、看图和下载核对记录](docs/exec-plans/studio-feature-connection.md#script-visual-review)。2B 有误判，仍需手动确认；整片自动粗剪不是语义选镜。P055 支持锁镜和局部重排。",
   "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，混音包已核；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
-  "E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P044–049 的创意质量及平台适用性待人评。",
+  "E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P047 [短片内完整原声对白](docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance)工程已验；P044–049 的创意质量及平台适用性待人评。",
   "A/H：P008 [原片、配置和帧绑定，缺窗单独核价及未知不重发](docs/exec-plans/studio-feature-connection.md#window-reuse-delivery)经真实本机入口与封闭传输验收；P052 [同批只补缺窗、从确证未发项接续](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 坏账不覆盖；P051 旧标签页保存冲突时保留输入，不覆盖新审核要求。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
  ],
  "sprints": [
