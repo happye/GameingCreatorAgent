@@ -309,11 +309,17 @@ async function verifySavedClip(editing, context, clip, manifest, signal, views, 
         frameId:frame.id, frameUs:frame.startUs, ...(frameSha256 ? {frameSha256} : {})};
 }
 
+async function evidenceStep(checked, task) {
+    try { return await task; }
+    catch (error) { error.checkedShots = checked; throw error; }
+}
+
 async function windowEvidence(editing, context, index, manifest, signal, views, verified, command) {
     const proof = [];
     for (const clip of editing.clips.slice(index - 1, index + 2)) {
-        proof.push(verified.get(clip) ?? await verifySavedClip(editing, context, clip, manifest, signal, views,
-            !!command.term, clip === editing.clips[index] ? undefined : command.flankTerm));
+        proof.push(verified.get(clip) ?? await evidenceStep(proof.length,
+            verifySavedClip(editing, context, clip, manifest, signal, views, !!command.term,
+                clip === editing.clips[index] ? undefined : command.flankTerm)));
     }
     if (proof[0].eventId === proof[2].eventId) throw Error("首尾不能使用同一事件。");
     return proof;
@@ -754,8 +760,9 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     const {index, before, voice, voiceSnapshot, manifest, hash, proof, views, original} = await savedWindow(editing, context, locks, signal, command);
     const {clips, editor, base} = editing, old = clips[index];
     const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
-    const {shot, candidate, attempts, frameSha256, retained} = await matchingShot(editing, run, views.get(run.id), manifest,
-        old, command, signal, expected, {current:command.flankTerm && proof[1]});
+    const {shot, candidate, attempts, frameSha256, retained} = await evidenceStep(proof.length,
+        matchingShot(editing, run, views.get(run.id), manifest, old, command, signal, expected,
+            {current:command.flankTerm && proof[1]}));
     const shots = proof.map((item, i) => i === 1 ? shot : {...item, clip:clips[index + i - 1]});
     if (!retained && middleCandidate(clips, shots, manifest, base.planId === "manual", command.trim) !== candidate) throw Error("无法核对目标镜头与候选。");
     if (voiceSnapshot) checkSourceDialogue(views.get(run.id), old, shot.clip);

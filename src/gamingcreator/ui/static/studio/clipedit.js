@@ -8,7 +8,7 @@ import * as client from "./api.js";
 import {clipFrames, positionRole} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
 import {usePrefill} from "./hub.js";
-import {openMatch, previousMatch, checkMatchSlot, readMatch, updateMatch, hasPickedMatch, previewMatch} from "./crosscut_drafts.js";
+import {openMatch, previousMatch, checkMatchSlot, readMatch, updateMatch, hasPickedMatch, stoppedMatch, previewMatch} from "./crosscut_drafts.js";
 import {clipCorrection} from "./dialogue.js";
 import {projectCompanions} from "./timeline_companions.js";
 
@@ -661,7 +661,9 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         }
     };
     const [matches, setMatches] = useState(null);
-    useLayoutEffect(() => setMatches(null), [text, blocked, follow, JSON.stringify(locks),
+    const [stopped, setStopped] = useState(null);
+    const progress = stoppedMatch(slot);
+    useLayoutEffect(() => { setMatches(null); setStopped(null); }, [text, blocked, follow, JSON.stringify(locks),
         JSON.stringify(trialScope), editing.editEpoch, editing.status, editing.base?.jobId, editing.base?.planId]);
     useLayoutEffect(() => {
         setConfirmed(false);
@@ -675,6 +677,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         checkingRef.current = controller;
         let currentSlot = slot;
         setMatches(null);
+        setStopped(null);
         setChecking(true);
         try {
             const {trialReplacement, trialTrim, trialMatch} = await import("./crosscut_bridge.js");
@@ -687,7 +690,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             const active = () => !controller.signal.aborted && draft.active.current === scope;
             const checkpoint = async verified => {
                 if (!active()) return controller.abort();
-                if (applyNow || restore) return checkMatchSlot(slot);
+                if (applyNow || expected) return checkMatchSlot(slot);
                 await updateMatch(slot, verified, active, next => {
                     currentSlot = next;
                     setSlot(next);
@@ -716,6 +719,9 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             else await previewMatch(currentSlot, data.trial, active, finish);
         } catch (error) {
             if (controller.signal.aborted || draft.active.current !== scope) return;
+            if (!applyNow && !restore && command?.flankTerm && slot?.key && error.checkedShots !== undefined) {
+                setStopped({text, checkedShots:error.checkedShots, scope});
+            }
             if (!applyNow && !restore && command?.sourceTerm && !command.choice && error.matches) {
                 try { checkMatchSlot(slot); }
                 catch (conflict) { return draft.clear("没有改动：" + conflict.message); }
@@ -772,6 +778,19 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         draft.clear("已应用，可以预览检查，满意后导出或保存版本。");
         setText("");
     };
+    const keepProgress = async () => {
+        const active = () => stopped.scope === draft.active.current && !checkingRef.current;
+        try {
+            await updateMatch(slot, stopped, active, next => {
+                if (!next.raw) return draft.setMessage(next.warning);
+                setSlot(next);
+                setText("");
+                draft.clear("");
+            }, "stopped");
+        } catch (error) {
+            if (active()) draft.setMessage(error.message);
+        }
+    };
     const discardMatch = async () => {
         const scope = draft.active.current, active = () => draft.active.current === scope;
         if (checkingRef.current) return;
@@ -804,6 +823,8 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
                     onClick=${() => checkMiddle()}>${editing.clips.length === 3 ? "用试剪预览第 2 镜" : "用试剪查找替换镜头"}</button>`}`}
+        ${stopped && stopped.scope === draft.active.current && html`
+            <button type="button" class="btn ghost" disabled=${checking} onClick=${keepProgress}>保存核对进度</button>`}
         ${!draft.result && matches && matches.scope === draft.active.current && html`
             <div class="match-choices" role="group" aria-label="选择要替换的原镜头">
                 <strong>成片中有多个镜头符合「${matches.command.sourceTerm}」，请选择一镜再预览。</strong>
@@ -823,7 +844,8 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             <button type="button" class="btn ghost" disabled=${!ready || checking || trial.disabled}
                 onClick=${bringForward}>带入旧版换镜要求</button>`}
         ${!draft.result && slot && slot.raw !== null && html`
-            <span>${hasPickedMatch(slot) ? "本版已暂存候选，尚未完成预览。" : "本版有待核对换镜，尚未应用。"}${text.trim() ? "清空输入后可重新核对，也可先放弃记录。" :
+            <span>${progress ? `上次核对了 ${progress.checkedShots}/3 镜，停在${progress.checkedShots === 3 ? "最晚候选" : "第 " + (progress.checkedShots + 1) + " 镜"}。仅保存原句和进度，须从头核对：「${progress.text}」。`
+                : hasPickedMatch(slot) ? "本版已暂存候选，尚未完成预览。" : "本版有待核对换镜，尚未应用。"}${text.trim() ? "清空输入后可重新核对，也可先放弃记录。" :
                 trial.disabled ? "请先回到已保存的原版本。" : ""}</span>
             <button type="button" class="btn ghost" disabled=${!ready || checking || !!text.trim() || trial.disabled}
                 onClick=${() => checkMiddle(false, null, true)}>重新核对换镜预览</button>

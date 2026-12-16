@@ -377,8 +377,12 @@ def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch, 
                 assert not pending(page) and snapshot(tmp_path) == original
             field.fill(command)
 
+            reads = []
+
             def missing_latest(route):
                 if parse_qs(urlsplit(route.request.url).query).get("id") == [evidence[-1]]:
+                    if route.request.resource_type == "fetch":
+                        reads.append(route.request.url)
                     return route.fulfill(status=404)
                 route.continue_()
 
@@ -386,8 +390,21 @@ def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch, 
             dock.get_by_role("button", name="预览改动").click()
             pw.expect(msg).to_contain_text("采样帧不可用")
             assert not pending(page)
+            retry = dock.get_by_role("button", name="重新核对换镜预览")
+            if crosscut:
+                dock.get_by_role("button", name="保存核对进度").click()
+                pw.expect(retry).to_be_enabled()
+                assert len(pending(page)) == 1
+                open_parent(page, base, parent, count)
+                step = "1/3 镜，停在第 2 镜" if retained else "3/3 镜，停在最晚候选"
+                pw.expect(dock).to_contain_text(step)
+                pw.expect(dock).to_contain_text(f"须从头核对：「{command}」")
+                assert len(reads) == 1
+                retry.click()
+                pw.expect(msg).to_contain_text("采样帧不可用")
+                assert len(reads) == 2 and snapshot(tmp_path) == original
             page.unroute("**/api/evidence?*", missing_latest)
-            dock.get_by_role("button", name="预览改动").click()
+            (retry if crosscut else dock.get_by_role("button", name="预览改动")).click()
             pw.expect(msg).to_contain_text("最晚")
             pw.expect(msg).to_contain_text("13.500–14.500 秒")
             if crosscut:

@@ -109,10 +109,18 @@ const temporary = "本页可预览和应用，但无法保存待核对换镜，�
 const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
 // Display only: restoring still verifies the full checksum, parent and evidence.
-export function hasPickedMatch(slot) {
-    if (!slot?.raw || slot.raw.length > 4096) return false;
-    try { return JSON.parse(slot.raw)?.payload?.phase === "picked"; }
-    catch { return false; }
+function matchSummary(slot) {
+    if (!slot?.raw || slot.raw.length > 4096) return null;
+    try { return JSON.parse(slot.raw)?.payload; }
+    catch { return null; }
+}
+
+export const hasPickedMatch = slot => matchSummary(slot)?.phase === "picked";
+
+export function stoppedMatch(slot) {
+    const data = matchSummary(slot);
+    return data?.phase === "stopped" && typeof data.text === "string"
+        && [0,1,2,3].includes(data.checkedShots) ? data : null;
 }
 
 export async function openMatch(scope) {
@@ -133,7 +141,7 @@ export async function previousMatch(project, work, editor) {
         if (!hash(digest) || parent.planId !== editor.planId) continue;
         const scope = JSON.stringify([project, work, parent.jobId, parent.planId, digest]);
         const prior = await openMatch(scope);
-        if (prior.raw) return {...prior, jobId:parent.jobId};
+        if (prior.raw && !stoppedMatch(prior)) return {...prior, jobId:parent.jobId};
     }
     return null;
 }
@@ -153,8 +161,14 @@ export async function readMatch(slot, parse) {
         if (!slot.raw || slot.raw.length > 4096) throw Error();
         const record = JSON.parse(slot.raw), {payload, sha256} = record;
         if (JSON.stringify(record) !== slot.raw || sha256 !== await payloadHash(payload)
-            || ![undefined,"picked","preview"].includes(payload.phase)
-            || payload.key !== slot.key || !hash(payload.signature) || !Array.isArray(payload.attempts)
+            || payload.key !== slot.key) throw Error();
+        if (stoppedMatch(slot)) {
+            const command = parse(payload.text);
+            if (!command?.flankTerm) throw Error();
+            return {command, text:payload.text};
+        }
+        if (![undefined,"picked","preview"].includes(payload.phase)
+            || !hash(payload.signature) || !Array.isArray(payload.attempts)
             || ![1,2].includes(payload.attempts.length) || !payload.attempts.every(hash)) throw Error();
         const {ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, signature, attempts, choice} = payload;
         const timing = trim === undefined ? "（等长）" : `并缩短${trim}秒`;
@@ -184,8 +198,13 @@ export async function readMatch(slot, parse) {
 }
 
 async function encodeMatch(slot, trial, phase) {
+    const header = {key:slot.key, nonce:crypto.randomUUID(), phase};
+    if (phase === "stopped") {
+        const payload = {...header, text:trial.text, checkedShots:trial.checkedShots};
+        return JSON.stringify({payload, sha256:await payloadHash(payload)});
+    }
     const {ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, choice} = trial.command;
-    const payload = {key:slot.key, nonce:crypto.randomUUID(), ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, choice, phase,
+    const payload = {...header, ordinal, sourceTerm, term, order, flankTerm, secondTerm, secondOrdinal, trim, choice,
         ...(trial.command.wholeVoice ? {wholeVoice:true} : {}),
         attempts:await Promise.all(trial.attempts.map(pick => payloadHash(pick))),
         signature:await payloadHash(trial)};
@@ -198,7 +217,9 @@ export async function updateMatch(slot, trial, active, commit, phase = "preview"
     if (!active()) return;
     checkMatchSlot(slot);
     if (!slot.key) return commit(slot);
-    if (trial && slot.raw !== null) throw Error("本版已有待核对换镜，请先重新核对或放弃记录。");
+    if (trial && slot.raw !== null && !(phase === "picked" && stoppedMatch(slot))) {
+        throw Error("本版已有待核对换镜，请先重新核对或放弃记录。");
+    }
     const raw = trial ? await encodeMatch(slot, trial, phase) : trial;
     return writeMatch(slot, raw, active, commit);
 }
