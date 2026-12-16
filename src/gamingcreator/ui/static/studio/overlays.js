@@ -421,7 +421,7 @@ export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], o
         } catch (err) { if (stillCurrent()) setError(err.message || "未添加游戏名条。"); }
         finally { pending.current = false; if (alive.current) { setBusy(false); onBusy?.(false); } }
     };
-    const eligible = ["guide-evidence","commentary-evidence"].includes(editing.base?.planId);
+    const eligible = ["showcase","guide-evidence","commentary-evidence"].includes(editing.base?.planId);
     const query = eligible && referenceRender && !disabled && !editing.dirty && !problem && {
         projectId:editing.project, parentJobId:editing.base.jobId, planId:editing.base.planId,
         expectedParentReceiptSha256:editing.editor.expectedParentReceiptSha256,

@@ -17,6 +17,7 @@ from gamingcreator.ui.publication_jobs import HIGHLIGHT_LIMIT, _within, render_p
 from gamingcreator.ui.revision_jobs import load_chain
 
 # A published description and a voice script are editable. Neither is evidence.
+_CHAPTER_PLAN_IDS = FACTS_ONLY_PLAN_IDS | {"showcase"}
 _QUERY = {
     "projectId",
     "parentJobId",
@@ -170,8 +171,8 @@ def _cards(
 
 def chapter_cards(jobs: Any, job_id: str, query: dict[str, str]) -> dict[str, Any]:
     """No registration, write or model call. Re-read for each explicit confirmation."""
-    if set(query) != _QUERY or query["planId"] not in FACTS_ONLY_PLAN_IDS:
-        raise ValueError("Expected a rendered guide or commentary.")
+    if set(query) != _QUERY or query["planId"] not in _CHAPTER_PLAN_IDS:
+        raise ValueError("Expected a rendered showcase, guide or commentary.")
     try:
         directory = jobs.directory(job_id)
         state = jobs.read(directory / "status.json")

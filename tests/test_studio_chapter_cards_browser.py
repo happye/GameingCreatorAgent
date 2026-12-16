@@ -323,6 +323,21 @@ def test_fresh_drafts_use_only_witnesses_inside_the_rendered_clips(movies, mode)
             script = _local_narration_draft(browser, pw, base, lost_edit, plan_id)
             if mode == "feature_showcase":
                 assert script["text"] == "测试玩法速览。开门。"
+                for render, titles in ((lost, ["开门"]), (original, ["旋转", "开门"])):
+                    page.goto(base + "/studio?" + urlencode({"project": PROJECT, "job": render}))
+                    page.get_by_role("tab", name="剪辑", exact=True).click()
+                    page.get_by_role("tab", name="叠加", exact=True).click()
+                    page.get_by_role("button", name="查看成片章节").click()
+                    choices = page.locator(".chapter-cards input")
+                    pw.expect(choices).to_have_count(len(titles))
+                    for i, name in enumerate(titles):
+                        pw.expect(choices.nth(i)).to_have_attribute("aria-label", "章卡：" + name)
+                    apply = page.get_by_role("button", name="添加所选章卡")
+                    pw.expect(apply).to_be_disabled()
+                    pw.expect(page.locator(".overlay-row")).to_have_count(0)
+                choices.last.check()
+                apply.click()
+                pw.expect(page.locator(".overlay-row")).to_have_count(1)
             else:
                 assert script["text"] == "第1步，开门。第2步，拾取道具。"
                 editor = mixed.http_json(
