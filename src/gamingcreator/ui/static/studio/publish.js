@@ -147,6 +147,9 @@ function configuredProfiles(profiles, selected, drafts, pub) {
             error ||= `${PLATFORMS[profile.Platform]}时长太短，无法同时显示开场文案和结尾提示。`;
         }
         if (Object.keys(publicationText).length) fields.publicationText = publicationText;
+        else if (fields.variant && !joined && !keyword && !error) {
+            matches[profile.Platform] = {startFrame: 0, endFrame: frames, label: "从片头截取"};
+        }
         if (publicationCopy) {
             const {title, description, tags: tagText} = publicationCopy;
             const tags = tagText.split("\n").filter(tag => tag.trim());
