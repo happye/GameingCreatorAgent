@@ -3,7 +3,7 @@
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from fractions import Fraction
 from pathlib import Path
 
@@ -35,6 +35,30 @@ from gamingcreator.infrastructure.overlay_assets import OverlayAssetLibrary, res
 from gamingcreator.infrastructure.overlay_render import overlay_filters
 from gamingcreator.infrastructure.proxy_media import reject_editing_proxy_source
 from gamingcreator.infrastructure.render_limits import render_output_limit
+
+
+def _trace_highlight_frame(path: Path, clip: RenderClip, source_us: int) -> tuple[str, int | None]:
+    matched = None
+    count = 0
+    try:
+        with path.open(encoding="ascii") as stream:
+            for line in stream:
+                index, timestamp, time_base = line.split()
+                if int(index) != count or count >= clip.output_frames:
+                    return "unknown", None
+                seen = (
+                    int(timestamp) * Fraction(time_base) - clip.asset.origin_seconds
+                ) * 1_000_000
+                if seen < 0 or seen >= clip.asset.duration_us:
+                    return "unknown", None
+                if seen.__floor__() == source_us and matched is None:
+                    matched = count
+                count += 1
+    except (OSError, ValueError, ArithmeticError):
+        return "unknown", None
+    if count != clip.output_frames:
+        return "unknown", None
+    return ("missing", None) if matched is None else ("retained", matched)
 
 
 def clip_filter(clip: RenderClip, fps: int, width: int, height: int) -> str:
@@ -327,10 +351,15 @@ def _verify_output_audio(
 
 class FfmpegCreationRenderer:
     def __init__(
-        self, repository: Path, *, progress: Callable[[str, int, int], None] | None = None
+        self,
+        repository: Path,
+        *,
+        progress: Callable[[str, int, int], None] | None = None,
+        highlight_witnesses: Callable[[str], Awaitable[dict[int, tuple[str, int]]]] | None = None,
     ) -> None:
         self.bin = repository.resolve() / ".tools/ffmpeg/bin"
         self._progress = progress
+        self._highlight_witnesses = highlight_witnesses
 
     def _report(self, stage: str, completed: int, total: int) -> None:
         if self._progress is not None:
@@ -486,12 +515,29 @@ class FfmpegCreationRenderer:
             )
             video_filter += f",ass=filename={_filter_path(watermark_path)}"
         ffmpeg = str(self.bin / "ffmpeg.exe")
+        requested_witnesses = (
+            {}
+            if self._highlight_witnesses is None
+            else await self._highlight_witnesses(creation_digest)
+        )
+        trace_supported = False
+        if requested_witnesses and not (any(plan.transition_frames) or overlays.items or crop):
+            help_text = await run_media_process([ffmpeg, "-hide_banner", "-h", "full"], context)
+            trace_supported = b"-stats_enc_pre_fmt" in help_text.stdout
+        witness_results = []
         parts: list[Path] = []
         try:
             self._report("clips", 0, len(plan.clips))
             for index, clip in enumerate(plan.clips):
                 part = target / f"part-{index:06d}.nut"
                 part_limit = render_output_limit(part, clip.output_frames, plan.fps, width, height)
+                witness = requested_witnesses.get(index)
+                trace = target / f"highlight-trace-{index:06d}.txt"
+                trace_args = (
+                    ["-stats_enc_pre:v", str(trace), "-stats_enc_pre_fmt:v", "{n} {ptsi} {tbi}"]
+                    if witness is not None and trace_supported
+                    else []
+                )
                 await run_media_process(
                     [
                         ffmpeg,
@@ -517,11 +563,31 @@ class FfmpegCreationRenderer:
                         "pcm_s16le",
                         "-fs",
                         str(part_limit.max_bytes),
+                        *trace_args,
                         str(part),
                     ],
                     context,
                     output_limit=part_limit,
                 )
+                if witness is not None:
+                    evidence_id, source_us = witness
+                    status, local_frame = (
+                        _trace_highlight_frame(trace, clip, source_us)
+                        if trace_args
+                        else ("unknown", None)
+                    )
+                    trace.unlink(missing_ok=True)
+                    witness_results.append(
+                        {
+                            "clipIndex": index,
+                            "evidenceId": evidence_id,
+                            "sourceUs": source_us,
+                            "status": status,
+                            "outputFrame": None
+                            if local_frame is None
+                            else plan.start_frames[index] + local_frame,
+                        }
+                    )
                 parts.append(part)
                 self._report("clips", len(parts), len(plan.clips))
             self._report("encoding", len(parts), len(plan.clips))
@@ -763,6 +829,8 @@ class FfmpegCreationRenderer:
                         watermark, presentation, timed_layers=bool(overlays.items)
                     ),
                 }
+                if witness_results:
+                    result["highlightFrameWitnesses"] = witness_results
                 presentation_receipt = presentation.receipt()
                 if overlays.items:
                     result["overlays"] = overlays.to_json()
@@ -805,6 +873,8 @@ class FfmpegCreationRenderer:
             # a part whose process failed before it could be appended to parts.
             for index in range(len(plan.clips)):
                 (target / f"part-{index:06d}.nut").unlink(missing_ok=True)
+                if index in requested_witnesses:
+                    (target / f"highlight-trace-{index:06d}.txt").unlink(missing_ok=True)
                 if index:
                     try_reclaim_join(target / f"join-{index:06d}.nut")
             (target / "parts.txt").unlink(missing_ok=True)

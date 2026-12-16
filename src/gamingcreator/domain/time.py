@@ -35,3 +35,10 @@ class SourceInstant:
         require_microseconds(self.duration_us)
         if self.time_us >= self.duration_us:
             raise ValueError("Source instant must precede the end of the media.")
+
+
+def source_time_within(source: SourceInstant | SourceRange, start_us: int, end_us: int) -> bool:
+    """Test whether a point or whole span is kept in a half-open source interval."""
+    if isinstance(source, SourceInstant):
+        return start_us <= source.time_us < end_us
+    return start_us <= source.start_us and source.end_us <= end_us

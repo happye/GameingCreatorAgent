@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Any
 
@@ -39,7 +39,7 @@ from gamingcreator.application.showcase_topics import (
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.media import MediaAsset
-from gamingcreator.domain.models import SemanticEvent, TranscriptSegment
+from gamingcreator.domain.models import EvidenceReference, SemanticEvent, TranscriptSegment
 from gamingcreator.domain.time import SourceRange
 
 # Generic structures keep shots at two seconds or longer instead of slicing every event.
@@ -206,6 +206,7 @@ class CreationClip:
     asset: MediaAsset
     event: SemanticEvent
     source_range: SourceRange | None = None
+    source_evidence: tuple[EvidenceReference, ...] = ()
 
     @property
     def framing(self) -> SourceRange:
@@ -225,7 +226,7 @@ def candidates(
     found: dict[str, CreationClip] = {}
     for timeline in timelines:
         asset = timeline.run.asset
-        evidence = {item.evidence_id for item in timeline.evidence}
+        evidence = {item.evidence_id: item for item in timeline.evidence}
         for event in timeline.events:
             if (
                 event.run_id != timeline.run.run_id
@@ -234,10 +235,12 @@ def candidates(
                 or event.source_range.end_us > asset.duration_us
                 or event.event_id in found
                 or not event.evidence_ids
-                or not set(event.evidence_ids) <= evidence
+                or not set(event.evidence_ids) <= evidence.keys()
             ):
                 raise ValueError("Invalid event source or evidence identity.")
-            found[event.event_id] = CreationClip(asset, event)
+            found[event.event_id] = CreationClip(
+                asset, event, source_evidence=tuple(evidence[key] for key in event.evidence_ids)
+            )
     if set(event_ids) - found.keys():
         raise ValueError("Unknown selected event.")
     ranges = validate_clip_ranges(clip_ranges, event_ids)
@@ -250,7 +253,7 @@ def candidates(
             if row["runId"] != clip.event.run_id:
                 raise ValueError("Selected range belongs to another run.")
             source = selected_source_range(row, clip.event, clip.asset.duration_us)
-            clip = CreationClip(clip.asset, clip.event, source)
+            clip = replace(clip, source_range=source)
         result.append(clip)
     return tuple(result)
 
@@ -525,9 +528,7 @@ def _without_overlaps(clips: list[CreationClip]) -> list[CreationClip]:
                 end, frame.end_us, observed.start_us, observed.end_us, frame.duration_us
             ):
                 continue
-            clip = CreationClip(
-                clip.asset, clip.event, SourceRange(end, frame.end_us, frame.duration_us)
-            )
+            clip = replace(clip, source_range=SourceRange(end, frame.end_us, frame.duration_us))
         kept[index] = clip
         covered[clip.asset.sha256] = max(end or 0, clip.framing.end_us)
     return [kept[i] for i in sorted(kept)]
@@ -771,7 +772,12 @@ def plan_creation(
                                     "endUs": clip.framing.end_us,
                                 }
                             }
-                            if clip.source_range is not None and identity != "highlight-evidence"
+                            if clip.source_range is not None
+                            and (
+                                identity != "highlight-evidence"
+                                or clip.framing.start_us < event.source_range.start_us
+                                or clip.framing.end_us > event.source_range.end_us
+                            )
                             else {}
                         ),
                         "score": plan_scores[(event.run_id, event.event_id)],

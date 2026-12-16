@@ -1539,8 +1539,9 @@
             "group": "G",
             "name": "高光",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：关键高光帧必须实际落在出片区间。丢见证降为普通候选不写高光标签；已明确框选并保全证据的瞬时或尾帧高光可输出。实际渲染与平台包复验见 docs/exec-plans/studio-feature-connection.md#highlight-witness-in-render。",
                 "2026-12-15: 优先完整指定主题与高光，再分普通邻镜；无后景可回收铺垫时长。docs/exec-plans/studio-feature-connection.md#protected-highlights",
                 "2026-12-15: 旧高光成片新建发布稿时按原始证据和边界复核标签、标题、章节，不改历史正文。docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-15: 预告不算高光，保留随后发生的同名事件。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1553,7 +1554,8 @@
             "release_status": "not_released",
             "batches": [
                 "5"
-            ]
+            ],
+            "remaining": "不同真实游戏高光的选择、铺垫与节奏待独立人评；本地平台包不是实际投稿。"
         },
         {
             "id": "P049",

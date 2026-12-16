@@ -104,6 +104,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         for plan in report["plans"]
     )
     segments = edl.get("segments") or []
+    highlight = brief.get("contentType") == "highlight"
     if guide or showcase:
         timelines = (
             []
@@ -111,6 +112,9 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
             else asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
         )
         segments = evidenced_segments(segments, timelines, showcase=showcase)
+    if highlight and any(row.get("topicUses") for row in segments):
+        timelines = asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
+        segments = _evidenced_highlight_segments(segments, timelines, receipt)
     copy = draft_copy(
         brief,
         segments,
@@ -119,7 +123,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         sequential_plan=edl.get("selectedPlan", ""),
         evidenced_guide=guide,
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
-        evidenced_highlight=brief.get("contentType") == "highlight",
+        evidenced_highlight=highlight,
         ad_plan=edl.get("selectedPlan", ""),
     )
     campaign = _campaign_context(report)
@@ -223,6 +227,53 @@ async def _source_timelines(project: Path, rows: Sequence[dict[str, Any]]) -> li
         await store.close()
 
 
+def single_highlight_witnesses(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> dict[int, tuple[str, int]]:
+    images = {
+        (timeline.run.run_id, ref.evidence_id): ref
+        for timeline in timelines
+        for ref in timeline.evidence
+        if ref.kind == "image"
+    }
+    result = {}
+    for index, row in enumerate(rows):
+        if not row.get("topicUses"):
+            continue
+        refs = [
+            images[(row["runId"], key)]
+            for key in row["evidenceIds"]
+            if (row["runId"], key) in images
+        ]
+        if len(refs) == 1:
+            image = refs[0]
+            point = image.source_time
+            if image.media_id == row["mediaId"] and isinstance(point, SourceInstant):
+                result[index] = (image.evidence_id, point.time_us)
+    return result
+
+
+def _evidenced_highlight_segments(
+    rows: list[dict[str, Any]], timelines: Sequence[StoredTimeline], receipt: dict[str, Any]
+) -> list[dict[str, Any]]:
+    kept = {
+        row["outputStartFrame"] for row, _ in _observed_shots(rows, timelines, visual_only=True)
+    }
+    single = single_highlight_witnesses(rows, timelines)
+    verified = {
+        (row["clipIndex"], row["evidenceId"], row["sourceUs"])
+        for row in receipt.get("highlightFrameWitnesses", [])
+        if row["status"] == "retained"
+    }
+    return [
+        row
+        if row["outputStartFrame"] in kept
+        and (index not in single or (index, *single[index]) in verified)
+        else {**row, "topicUses": []}
+        for index, row in enumerate(rows)
+    ]
+
+
 def evidenced_segments(
     rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline], *, showcase: bool
 ) -> list[dict[str, Any]]:
@@ -295,8 +346,11 @@ def _observed_shots(
     timelines: Sequence[StoredTimeline],
     *,
     require_image: bool = False,
+    visual_only: bool = False,
 ) -> Iterator[tuple[dict[str, Any], SemanticEvent]]:
-    for row, event, start, end in _shot_evidence(rows, timelines, require_image=require_image):
+    for row, event, start, end in _shot_evidence(
+        rows, timelines, require_image=require_image, visual_only=visual_only
+    ):
         if row["startUs"] <= start and end <= row["endUs"]:
             yield row, event
 
@@ -306,6 +360,7 @@ def _shot_evidence(
     timelines: Sequence[StoredTimeline],
     *,
     require_image: bool,
+    visual_only: bool = False,
 ) -> Iterator[tuple[dict[str, Any], SemanticEvent, int, int]]:
     evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
@@ -318,7 +373,8 @@ def _shot_evidence(
             require_image and not any(ref.kind == "image" for ref in refs)
         ):
             continue
-        bounds = [_source_bounds(ref.source_time) for ref in refs]
+        images = [ref for ref in refs if ref.kind == "image"] if visual_only else []
+        bounds = [_source_bounds(ref.source_time) for ref in images or refs]
         yield row, event, min(start for start, _ in bounds), max(end for _, end in bounds)
 
 

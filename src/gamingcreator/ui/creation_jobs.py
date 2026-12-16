@@ -1020,7 +1020,29 @@ class CreationJobs:
                     "totalClips": total,
                 }
 
-        return FfmpegCreationRenderer(self.repository, progress=report)
+        async def witnesses(selection_digest: str) -> dict[int, tuple[str, int]]:
+            request = self.read(directory / "request.json")["request"]
+            if request.get("planId") not in (None, "highlight-evidence"):
+                return {}
+            selection = self.safe(directory / "selection")
+            if (
+                self.read(selection / "edit-decision.json").get("selectedPlan")
+                != "highlight-evidence"
+            ):
+                return {}
+            edl, _, digest = read_creation(selection)
+            if digest != selection_digest:
+                raise ValueError("Highlight evidence belongs to a different selection")
+            project_reference = self.read(directory / "status.json")["projectId"]
+            rows = edl["segments"]
+            timelines = await publication_jobs._source_timelines(
+                self.project(project_reference), rows
+            )
+            return publication_jobs.single_highlight_witnesses(rows, timelines)
+
+        return FfmpegCreationRenderer(
+            self.repository, progress=report, highlight_witnesses=witnesses
+        )
 
     def execute(
         self,
