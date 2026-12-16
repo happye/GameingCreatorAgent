@@ -1,9 +1,10 @@
-"""Studio's explicit local-only analysis from verified visual windows."""
+"""Reuse verified windows, with separate consent for previously unsent windows."""
 
 from __future__ import annotations
 
 from contextlib import suppress
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Never
 
@@ -20,6 +21,7 @@ from gamingcreator.application.analysis_reliability import (
     window_event_digest,
 )
 from gamingcreator.application.analysis_reuse import paid_calls, stored_identity
+from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import (
@@ -40,6 +42,7 @@ from gamingcreator.application.storage import (
 from gamingcreator.application.window_segments import (
     digest,
     fingerprint,
+    reusable_window_digest,
     reuse_window_key,
     supports_cross_run_reuse,
 )
@@ -53,6 +56,7 @@ from gamingcreator.infrastructure.deepseek_vision import (
     MODEL,
     vision_prompt_fingerprint,
 )
+from gamingcreator.infrastructure.entitlement_usage import admit_workspace_analysis
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.local_asr import LocalAsrProvider
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
@@ -69,7 +73,8 @@ class ReusePlan:
     snapshot_sha256: str
     total: int
     origins: dict[str, WindowReuse]
-    missing: tuple[dict[str, int | str], ...] = ()
+    missing: tuple[dict[str, int | str], ...]
+    missing_hashes: dict[str, str]
 
     @property
     def quote_sha256(self) -> str | None:
@@ -97,22 +102,29 @@ def _gap(
     }
 
 
-async def _unknown_attempts(store: SqliteTimelineStore, target: StoredRun) -> int | None:
+async def _history(store: SqliteTimelineStore, plan: ReusePlan) -> tuple[int | None, bool]:
     # Origin candidates alone omit runs with no completed windows, precisely where
     # a timeout may have left costs unresolved. Never promote a read failure to zero.
     count = 0
+    target = plan.target
+    clean = True
     config = target.configuration.analysis
     try:
         runs = await store.same_source_invocations(target.asset.sha256)
-        if not any(run.run_id == target.run_id for run, _ in runs):
-            return None
+        if not any(run == target for run, _ in runs):
+            return None, False
         for run, attempts in runs:
             if stored_identity(run.configuration) != stored_identity(target.configuration):
                 continue
+            if run.status == RunStatus.COMPLETED or run.error_code == "storage.integrity":
+                clean = False
             for item in attempts:
                 metadata = item.metadata
-                if metadata.provider != config.provider and not item.stage_id.startswith("vision-"):
+                if item.stage_id == "asr" and metadata.provider != config.provider:
                     continue
+                # A changed frame or unreadable origin does not undo an earlier call.
+                if item.stage_id not in plan.origins or run.run_id == target.run_id:
+                    clean = False
                 cost = metadata.usage.cost_cny
                 if (
                     item.status in (InvocationStatus.INTERRUPTED, InvocationStatus.RUNNING)
@@ -125,16 +137,18 @@ async def _unknown_attempts(store: SqliteTimelineStore, target: StoredRun) -> in
                 ):
                     count += 1
     except (AppError, ValueError, OSError, ArithmeticError):
-        return None
-    return count
+        return None, False
+    return count, clean
 
 
-async def missing_preview(store: SqliteTimelineStore, plan: ReusePlan) -> dict[str, object]:
-    """Read-only mixed-hit inventory, explicitly distinct from an executable quote."""
+async def missing_preview(
+    store: SqliteTimelineStore, project: Path, plan: ReusePlan
+) -> tuple[dict[str, object], dict[str, str] | None]:
+    """Keep the evidence hash distinct from consent to a bounded, single pass."""
     target = plan.target
     config = target.configuration.analysis
     pricing = DEEPSEEK_FLASH_20261004
-    unknown = await _unknown_attempts(store, target)
+    unknown, clean = await _history(store, plan)
     priced = (
         config.model == MODEL
         and config.price_version == pricing.version
@@ -162,7 +176,43 @@ async def missing_preview(store: SqliteTimelineStore, plan: ReusePlan) -> dict[s
             report,
         ]
     )
-    return report
+    if (
+        not clean
+        or reservation is None
+        or not plan.origins
+        or not plan.missing
+        or target.configuration.repair_source_run_id is not None
+        or len(plan.missing) > config.max_requests
+        or sum(int(row["frames"]) for row in plan.missing) > config.max_input_frames
+    ):
+        return report, None
+    cap = min(Decimal(reservation), target.configuration.max_cost_cny)
+    if cap < pricing.reservation_cny(pricing.context_limit_tokens, config.max_output_tokens):
+        return report, None
+    quote = digest(
+        [
+            "analysis-unsent-windows-v1",
+            project.resolve().as_posix(),
+            target.run_id,
+            report["evidenceSha256"],
+            plan.missing_hashes,
+            str(cap),
+        ]
+    )
+    return report, {"quoteSha256": quote, "maxCostCny": str(cap)}
+
+
+async def check_reuse_quote(
+    store: SqliteTimelineStore, project: Path, plan: ReusePlan, quote: str, confirmed: str | None
+) -> None:
+    if confirmed is None:
+        if plan.quote_sha256 == quote:
+            return
+    elif plan.origins and plan.missing:
+        _, offer = await missing_preview(store, project, plan)
+        if offer == {"quoteSha256": quote, "maxCostCny": confirmed}:
+            return
+    raise _unavailable(plan.target.run_id, "可复用窗口或费用已变化，请重新核对。")
 
 
 def saved_window_origin(
@@ -246,6 +296,7 @@ async def reuse_plan(store: SqliteTimelineStore, project: Path, run_id: str) -> 
         cache = WindowSegmentCache(project, read_only=True)
     origins: dict[str, WindowReuse] = {}
     missing = []
+    missing_hashes = {}
     sources: dict[str, StoredTimeline] = {}
     saved: dict[str, dict[str, tuple[str, ...]]] = {}
     for source_id in await store.candidate_window_origin_runs(target.asset.sha256, run_id):
@@ -275,8 +326,14 @@ async def reuse_plan(store: SqliteTimelineStore, project: Path, run_id: str) -> 
             origins[stage] = origin
         else:
             missing.append(_gap(index + 1, target, window))
+            missing_hashes[stage] = reusable_window_digest(window)
     return ReusePlan(
-        target, resume_snapshot_sha256(snapshot), len(windows), origins, tuple(missing)
+        target,
+        resume_snapshot_sha256(snapshot),
+        len(windows),
+        origins,
+        tuple(missing),
+        missing_hashes,
     )
 
 
@@ -356,6 +413,7 @@ async def execute_reuse(
     prepared: PreparedAnalyze,
     repository: Path,
     quote_sha256: str,
+    confirmed: str | None = None,
 ) -> AnalyzeOutcome:
 
     run_id = prepared.resume
@@ -365,16 +423,36 @@ async def execute_reuse(
     store = await SqliteTimelineStore.open(prepared.project)
     try:
         plan = await reuse_plan(store, prepared.project, run_id)
-        if plan.quote_sha256 != quote_sha256 or plan.target.asset.source_path != prepared.video:
+        await check_reuse_quote(store, prepared.project, plan, quote_sha256, confirmed)
+        if plan.target.asset.source_path != prepared.video:
             raise _unavailable(run_id, "本机复用条件已变化，请重新核对。")
         asr = LocalAsrProvider(repository, analysis_runtime.pinned_asr_settings(repository))
+        if confirmed is not None:
+            config = plan.target.configuration.analysis
+            ledger = BudgetLedger(
+                Decimal(confirmed),
+                len(plan.missing),
+                sum(int(row["frames"]) for row in plan.missing),
+            )
         ports = AnalysisPorts(
             FfmpegMediaProcessor(repository),
             asr,
-            _OfflineVision(),
+            _OfflineVision()
+            if confirmed is None
+            else analysis_runtime.vision_for_run(
+                store, ledger, config.price_version, max_attempts=1
+            ),
             store,
             asr.describe_request,
             offline_origins=plan.origins,
+            repair_windows=plan.missing_hashes if confirmed is not None else None,
+            admit=(
+                lambda run, asset: admit_workspace_analysis(
+                    repository, prepared.project, run, asset
+                )
+            )
+            if confirmed is not None
+            else None,
         )
         return await resume_analysis(prepared, store, prepared.project, ports)
     finally:

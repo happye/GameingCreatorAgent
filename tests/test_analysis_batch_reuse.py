@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 from test_analysis_batch_jobs import batch_request, wait_for_terminal
+from test_analysis_jobs_http import _wait, post
 from test_analysis_reliability import Transport, response, window_variant
 from test_analyze import RUN_ID, ScriptedAsr, asr_metadata, asr_result
 from test_analyze_v2 import CONFIG, WindowMedia, window_bundle
@@ -28,19 +29,21 @@ from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import ProviderStatus
 from gamingcreator.application.storage import InvocationStatus, RunStatus
+from gamingcreator.domain.errors import AppError
 from gamingcreator.infrastructure.analysis_batch_files import receipt_paths
 from gamingcreator.infrastructure.deepseek_vision import (
     DeepSeekVisionProvider,
     vision_prompt_fingerprint,
 )
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui.analysis_jobs import AnalysisJobs
 from gamingcreator.ui.service import project_tasks_payload
 
 FULL, MIXED, FRESH = (letter * 32 for letter in "abc")
 
 
-async def candidates(root, *, pending=False):
+async def candidates(root, *, pending=False, partial=False):
     bundle, project, source = window_bundle(root)
     original = window_variant(bundle, project, RUN_ID)
     config = replace(
@@ -52,12 +55,13 @@ async def candidates(root, *, pending=False):
     prepared = PreparedAnalyze(source, project, config, Decimal(5), None)
 
     async def complete(store):
+        cap = Decimal("2.016384") if partial else Decimal(5)
         ports = AnalysisPorts(
             WindowMedia(original),
             ScriptedAsr(asr_result(ProviderStatus.NO_AUDIO)),
             DeepSeekVisionProvider(
                 transport,
-                BudgetLedger(Decimal(5), 20, 100),
+                BudgetLedger(cap, 20, 100),
                 None,
                 store,
                 price_snapshot=DEEPSEEK_FLASH_20261004,
@@ -65,6 +69,17 @@ async def candidates(root, *, pending=False):
             store,
             lambda request: asr_metadata(),
         )
+        if partial:
+            with pytest.raises(AppError) as error:
+                await run_new_analysis(
+                    replace(prepared, max_cost_cny=cap),
+                    ports,
+                    original.asset,
+                    project,
+                    run_id=RUN_ID,
+                )
+            assert error.value.code == "budget.exhausted" and transport.calls == 1
+            return
         await run_new_analysis(prepared, ports, original.asset, project, run_id=RUN_ID)
         assert transport.calls == 3
 
@@ -101,6 +116,48 @@ async def candidates(root, *, pending=False):
         ], finish
     finally:
         await store.close()
+
+
+def test_unsent_quote_excludes_paid_window_and_expires_on_unknown_attempt(tmp_path):
+    asyncio.run(candidates(tmp_path, partial=True))
+    url = f"/api/analyze-reuse?project=project&run={FULL}"
+    with workspace(tmp_path) as base:
+        data = json.loads(get(base, url)[2])
+        report, offer = data["missing"], data["missingQuote"]
+        assert [row["number"] for row in report["windows"]] == [2, 3]
+        assert report["frameUses"] == 10 and offer["maxCostCny"] == "4.032768"
+        assert offer["quoteSha256"] != report["evidenceSha256"]
+        body = dict(
+            project="project",
+            runId=FULL,
+            consent=True,
+            missingQuoteSha256=offer["quoteSha256"],
+            confirmedMaxCny=offer["maxCostCny"],
+        )
+        for change in (
+            dict(consent=False),
+            dict(confirmedMaxCny="5"),
+            dict(missingQuoteSha256=report["evidenceSha256"]),
+            dict(runId=MIXED),
+        ):
+            assert post(base, "/api/analyze-reuse", {**body, **change})[0] == 400
+
+        owner = ProjectWriterLock(tmp_path / "project")
+        owner.acquire()
+        try:
+            status, _, raw = post(base, "/api/analyze-reuse", body)
+            job = json.loads(raw)
+            assert status == 202 and job["mode"] == "missing"
+            assert job["confirmedMaxCny"] == offer["maxCostCny"]
+            failed = _wait(base, "project", job["jobId"])
+            assert failed["error"]["code"] == "storage.writer_busy"
+        finally:
+            owner.close()
+
+        unknown_attempt(tmp_path / "project", run_id=FRESH)
+        refreshed = json.loads(get(base, url)[2])
+        assert "missingQuote" not in refreshed and refreshed["missing"]["unknownAttempts"] == 1
+        assert post(base, "/api/analyze-reuse", body)[0] == 400
 
 
 def reviewed(root, *runs):

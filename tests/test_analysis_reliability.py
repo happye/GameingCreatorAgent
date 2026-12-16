@@ -128,6 +128,7 @@ async def _check_mixed_preflight(root, store, target_id, project):
         assert status == 200
         response = json.loads(raw)
         assert not response["eligible"] and response["quoteSha256"] is None
+        assert "missingQuote" not in response  # completed source, changed frame
         report = response["missing"]
         assert report["readOnly"] and report["matchedWindows"] == response["matchedWindows"] == 1
         assert report["unknownAttempts"] == 0 and report["frameUses"] == 10

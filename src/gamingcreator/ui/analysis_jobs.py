@@ -40,6 +40,7 @@ from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.writer_lock import ProjectWriterLock
 from gamingcreator.ui.analysis_gap_repair import execute_gap_repair, get_repair_state
 from gamingcreator.ui.analysis_window_reuse import (
+    check_reuse_quote,
     execute_reuse,
     missing_preview,
     require_fresh_batch_item,
@@ -336,6 +337,7 @@ class _Job:
     prepared: PreparedAnalyze
     recovery_quote_sha256: str | None = None
     reuse_quote_sha256: str | None = None
+    missing_quote_sha256: str | None = None
     gap: _GapStart | None = None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
@@ -558,7 +560,10 @@ class AnalysisJobs:
                     else f"已核对 {matched}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
                 }
                 if matched and plan.missing:
-                    response["missing"] = await missing_preview(store, plan)
+                    report, offer = await missing_preview(store, project, plan)
+                    response["missing"] = report
+                    if offer is not None:
+                        response["missingQuote"] = offer
                 return response
             finally:
                 await store.close()
@@ -568,6 +573,12 @@ class AnalysisJobs:
     def submit_window_reuse(self, document: object) -> dict[str, object]:
         from gamingcreator.ui.server import resolve_project
 
+        confirmed = None
+        if type(document) is dict and "missingQuoteSha256" in document:
+            document = document.copy()
+            missing_quote = document.pop("missingQuoteSha256")
+            project_name, run, confirmed = _request(document)
+            document = {"project": project_name, "runId": run, "quoteSha256": missing_quote}
         if type(document) is not dict or set(document) != {"project", "runId", "quoteSha256"}:
             raise _input("本机复用需要项目、运行和核对记录。")
         project_reference, run_id, quote = (
@@ -588,14 +599,26 @@ class AnalysisJobs:
             store = await SqliteTimelineStore.open(project, read_only=True)
             try:
                 plan = await reuse_plan(store, project, run_id)
-                if plan.quote_sha256 != quote:
-                    raise _input("本机复用条件已变化，请重新核对。", "analysis.reuse_unavailable")
+                await check_reuse_quote(store, project, plan, quote, confirmed)
+                if confirmed is not None:
+                    snapshot = (await store.load_task_page(limit=1, run_id=run_id)).tasks[0]
+                    _require_ready(
+                        task_payload(snapshot, project=project),
+                        run_id,
+                        str(plan.target.configuration.max_cost_cny),
+                    )
                 return PreparedAnalyze(plan.target.asset.source_path, project, None, None, run_id)
             finally:
                 await store.close()
 
         job = _Job(
-            uuid4().hex, project, run_id, "0", asyncio.run(prepare()), reuse_quote_sha256=quote
+            uuid4().hex,
+            project,
+            run_id,
+            confirmed or "0",
+            asyncio.run(prepare()),
+            reuse_quote_sha256=quote if confirmed is None else None,
+            missing_quote_sha256=quote if confirmed is not None else None,
         )
         return self._submit_job(job, project_reference)
 
@@ -950,6 +973,7 @@ class AnalysisJobs:
                 "runId": job.run_id,
                 "confirmedMaxCny": job.confirmed,
                 **({"mode": "reuse"} if job.reuse_quote_sha256 is not None else {}),
+                **({"mode": "missing"} if job.missing_quote_sha256 is not None else {}),
                 "status": job.status,
                 "live": job.status not in TERMINAL
                 and job.thread is not None
@@ -988,6 +1012,10 @@ class AnalysisJobs:
                         job.gap.original_run_id,
                         job.gap.quote_sha256,
                         Decimal(job.confirmed),
+                    )
+                elif job.missing_quote_sha256 is not None:
+                    invocation = execute_reuse(
+                        job.prepared, self.repository, job.missing_quote_sha256, job.confirmed
                     )
                 elif job.reuse_quote_sha256 is not None:
                     invocation = execute_reuse(

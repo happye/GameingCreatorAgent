@@ -112,7 +112,8 @@ function checkedRecovery(quote, project, row) {
 
 function validMissing(quote, windows, task) {
     const report = quote.missing;
-    if (report === undefined) return true; // v1 servers without mixed-hit detail
+    const offer = quote.missingQuote;
+    if (report === undefined) return offer === undefined;
     const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
     const natural = value => Number.isSafeInteger(value) && value >= 0;
     if (quote.eligible || quote.windows !== windows || report?.schemaVersion !== "analysis-window-gaps-v1"
@@ -127,6 +128,13 @@ function validMissing(quote, windows, task) {
     if (version && report.unknownAttempts === 0) {
         if (!analysisCap(report.onePassReservationCny)) return false;
     } else if (report.onePassReservationCny !== null) return false;
+    if (offer !== undefined) {
+        const cap = analysisCap(offer?.maxCostCny);
+        const limits = [report.onePassReservationCny, task.configuration?.maxCostCny].map(analysisCap);
+        if (!cap || !sha(offer.quoteSha256) || offer.quoteSha256 === report.evidenceSha256
+            || limits.some(limit => !limit || cap.units * 10n ** BigInt(Math.max(0, limit.scale - cap.scale))
+                > limit.units * 10n ** BigInt(Math.max(0, cap.scale - limit.scale)))) return false;
+    }
     let previous = 0, total = 0, start = 0;
     for (const item of report.windows) {
         if (!natural(item?.number) || item.number <= previous || item.number > windows
@@ -147,7 +155,6 @@ export function MissingWindows({report}) {
     const unknown = report.unknownAttempts;
     return html`<div>
         <p class="hint">可复用 ${report.matchedWindows} 窗，缺 ${missing} 窗，共 ${report.frameUses} 帧次（重叠画面重复计）。</p>
-        <p class="hint">这份清单只供核对。当前不能单独补做这些窗口，常规分析仍按整段计划确认。</p>
         <details><summary>查看缺窗明细</summary>
             <p class="hint">下列时间是原录像的采样点，不是剪辑范围。</p>
             <ul>${report.windows.slice(0, count).map(item => html`<li key=${item.number}>第 ${item.number} 窗 · ${item.frames} 帧 · ${item.firstSampleUs / 1e6}${item.frames === 1 ? "" : " 至 " + item.lastSampleUs / 1e6} 秒</li>`)}</ul>
@@ -499,7 +506,7 @@ async function loadQuote(project, row, active, setState, direct) {
             && document.snapshotOnly === true && document.tasks?.length === 1 && task?.runId === row.runId
             && task.sourceSha256 === row.sourceSha256 && ["media_prepared", "analysis_incomplete"].includes(task.phase)
             && task.cost?.remoteRequests === 0;
-        const checkingReuse = direct && prepared && !recovery && (!job || !ACTIVE.includes(job.status));
+        const checkingReuse = prepared && !recovery && (!job || !ACTIVE.includes(job.status));
         const visibleJob = job && (ACTIVE.includes(job.status) || job.status === "failed" || job.error);
         const cost = document?.project === project && task?.runId === row.runId
             && task.sourceSha256 === row.sourceSha256 ? task.cost : null;
@@ -519,16 +526,21 @@ async function loadQuote(project, row, active, setState, direct) {
     }
 }
 
-async function runAnalysis(project, row, state, active, setState, reuse) {
-    if (state.busy || (reuse ? !state.reuse?.eligible : state.consent !== true || !state.cap)) return;
+async function runAnalysis(project, row, state, active, setState, mode) {
+    const offer = state.reuse?.missingQuote;
+    if (state.busy || state.checkingReuse) return;
+    if (mode === "reuse" ? !state.reuse?.eligible
+        : mode === "missing" ? !offer || !state.missingConsent
+        : state.reuse?.missing || state.consent !== true || !state.cap) return;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    setState((value) => ({...value, consent: false, busy: true, checkingReuse: false, error: "", notice: ""}));
+    setState((value) => ({...value, consent: false, missingConsent: false, busy: true, checkingReuse: false, error: "", notice: ""}));
     try {
         let accepted;
-        if (reuse) {
-            const body = {project, runId: row.runId, quoteSha256: state.reuse.quoteSha256};
+        if (mode === "reuse" || mode === "missing") {
+            const body = mode === "reuse" ? {project, runId: row.runId, quoteSha256: state.reuse.quoteSha256}
+                : {...analysisStartBody(project, row.runId, offer.maxCostCny, true), missingQuoteSha256: offer.quoteSha256};
             accepted = await client.api("/api/analyze-reuse", {}, {body, signal: controller.signal});
         } else {
             const request = analysisStartBody(project, row.runId, state.cap, true);
@@ -536,7 +548,7 @@ async function runAnalysis(project, row, state, active, setState, reuse) {
             accepted = await client.startAnalysis(request, controller.signal);
         }
         if (controller.signal.aborted) return;
-        if (!knownJob(accepted, project, row.runId) || (reuse && accepted.mode !== "reuse")) {
+        if (!knownJob(accepted, project, row.runId) || (mode !== "regular" && accepted.mode !== mode)) {
             throw new Error("开始的任务和这条录像不一致。");
         }
         setState({job: accepted});
@@ -567,10 +579,11 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
     }, [project, row.runId, row.sourceSha256, direct]);
     const running = !!state.job && ACTIVE.includes(state.job.status);
     const gap = state.coverageGap || (state.job?.task?.phase === "analysis_coverage_gap" ? state.job.task : null);
-    const start = (reuse = false) => {
+    const offer = state.reuse?.missingQuote;
+    const start = (mode = "regular") => {
         if (writing.current || running) return;
         writing.current = true;
-        void runAnalysis(project, row, state, active, setState, reuse).finally(() => { writing.current = false; });
+        void runAnalysis(project, row, state, active, setState, mode).finally(() => { writing.current = false; });
     };
     const copy = () => {
         const signal = active.current?.signal;
@@ -590,10 +603,17 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
         ${state.checkingReuse && html`<p class="hint" role="status">正在查找可复用的本地分析…</p>`}
         ${state.reuse && (state.reuse.eligible ? html`<div>
             <p class="hint">已找到 ${state.reuse.windows} 个可复用窗口。复用在本机完成，上传 0 张画面，费用 ¥0。</p>
-            <button type="button" class="btn" disabled=${!!state.busy || running} onClick=${() => start(true)}>复用已有分析</button>
+            <button type="button" class="btn" disabled=${!!state.busy || running} onClick=${() => start("reuse")}>复用已有分析</button>
         </div>` : html`<p class="hint">${state.reuse.message || "暂无可用于整段分析的本地缓存。"}</p>`)}
         ${state.reuse?.missing && html`<${MissingWindows} key=${state.reuse.missing.evidenceSha256} report=${state.reuse.missing} />`}
-        ${state.cap && !state.done && !analysisJumpRun(state.job) ? html`<div>
+        ${state.reuse?.missing && (offer && state.cap ? html`<div>
+            <p class="hint">只向 DeepSeek 上传上面列出的窗口。相邻窗口共用的画面会再次上传，每窗最多发送一次。</p>
+            <label class="check"><input type="checkbox" checked=${!!state.missingConsent} disabled=${!!state.busy || running}
+                onChange=${event => setState(value => ({...value, missingConsent: event.currentTarget.checked}))} />我同意上传缺窗画面，费用最高 ¥${offer.maxCostCny}。</label>
+            <button type="button" class="btn" disabled=${!state.missingConsent || !!state.busy || running}
+                onClick=${() => start("missing")}>只分析缺少的 ${state.reuse.missing.windows.length} 窗</button>
+        </div>` : html`<p class="hint">请核对同一录像的原任务和费用记录。当前无法单独发送缺窗。</p>`)}
+        ${state.cap && !state.checkingReuse && !state.reuse?.missing && !state.reuse?.eligible && !state.done && !analysisJumpRun(state.job) ? html`<div>
             ${state.recovery ? html`<p class="hint">已完成 ${state.recovery.completedStageIds.length} 窗，跳过已拒绝的 ${state.recovery.rejectedStageIds.length} 窗。接续计划包含未发送的 ${state.recovery.remainingWindows} 窗、${state.recovery.remainingFrames} 帧次。相邻窗口共用的画面会随新窗口再次上传。已有结果和账本会保留。</p>
                 <p class="hint">本运行累计上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。有缺口的素材保留部分结果，暂不会进入完成态检索。</p>` : html`
             <p class="hint">保存的分析上限 ¥${state.cap}（实际费用以账单为准） · 计划 ${state.windows} 个窗口、${state.frames} 张上传帧。</p>
