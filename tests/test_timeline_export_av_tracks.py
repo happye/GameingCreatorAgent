@@ -485,6 +485,34 @@ def _cuts(fps: int) -> dict:
 
 
 @pytest.mark.parametrize("fps", [24, 30, 60])
+@pytest.mark.parametrize("at_cut", [False, True])
+def test_premiere_audio_levels_follow_each_source_clock(fps: int, at_cut: bool) -> None:
+    points = [GainPoint(5, -13.1), GainPoint(4 * fps, -0.2)]
+    if at_cut:
+        points.insert(1, GainPoint(3 * fps, -3.5))
+    xml = to_xmeml(
+        _cuts(fps),
+        "原声",
+        include_audio_track=True,
+        source_envelope=tuple(points),
+        gains=ExportGains(-3.25),
+    )
+    root = ElementTree.fromstring(xml)
+    clips = root.findall("./sequence/media/audio/track/clipitem")
+    assert len(clips) == 2
+    for index, clip in enumerate(clips):
+        start = int(clip.findtext("in"))
+        (param,) = clip.findall("./filter/effect[effectid='audiolevels']/parameter")
+        assert param.find("value") is None
+        keys = param.findall("keyframe")
+        offsets = [int(key.findtext("when")) - start for key in keys]
+        assert offsets == [0, 5 if index == 0 else fps, 3 * fps]
+        for key, offset in zip(keys, offsets, strict=True):
+            db = 20 * math.log10(float(key.findtext("value")))
+            assert db == pytest.approx(-3.25 + envelope_db(tuple(points), index * 3 * fps + offset))
+
+
+@pytest.mark.parametrize("fps", [24, 30, 60])
 @pytest.mark.parametrize("at_cut", [True, False])
 def test_fcpxml_source_curve_is_clip_local_and_adds_static_gain_once(
     fps: int, at_cut: bool
@@ -544,6 +572,9 @@ def test_fcpxml_uncertain_clock_keeps_only_original_static_gain(change: dict) ->
     edl["segments"][1].update(change)
     kwargs = dict(include_audio_track=True, gains=ExportGains(-2))
     assert to_fcpxml(edl, "x", source_envelope=(GainPoint(30, -2),), **kwargs) == to_fcpxml(
+        edl, "x", **kwargs
+    )
+    assert to_xmeml(edl, "x", source_envelope=(GainPoint(30, -2),), **kwargs) == to_xmeml(
         edl, "x", **kwargs
     )
 

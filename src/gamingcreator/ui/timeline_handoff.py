@@ -184,6 +184,7 @@ def _documents(
             layers=layers,
             reference_mix=reference_mix,
             canvas=canvas,
+            source_envelope=_dry_source_envelope(chain) if reference_mix is None else (),
             known_silent_sources=_known_silent_sources(chain),
             gains=gains,
         ).encode("utf-8")
@@ -362,6 +363,7 @@ def _automation_document(
         record["nativeAutomationExported"] = True
         record["nativeSourceEnvelope"] = {
             "file": "timeline.fcpxml",
+            "premiereFile": "timeline-premiere.xml",
             "target": "dry-source",
             "includesStaticGain": True,
             "importVerified": False,

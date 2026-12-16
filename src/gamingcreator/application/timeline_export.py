@@ -336,11 +336,10 @@ def fcpxml_source_curve(
     return points if points[-1].frame < offset else ()
 
 
-def _fcpxml_source_volume(
-    item: dict[str, Any], frame: Fraction, gain_db: float, points: tuple[GainPoint, ...]
-) -> str:
-    if not points:
-        return _fcpxml_volume(gain_db)
+def _source_keys(
+    item: dict[str, Any], gain_db: float, points: tuple[GainPoint, ...]
+) -> list[tuple[int, Decimal]]:
+    """Return clip-relative frames and absolute dB, including both cut boundaries."""
     first = item["offset"]
     end = first + item["frames"]
     # Both sides of a cut need the same boundary value, each on its own local clock.
@@ -348,9 +347,20 @@ def _fcpxml_source_volume(
     times = [first, *(t for t in exact if first < t < end), end]
     keys = []
     for position in times:
-        time = item["sourceStart"] + (position - first) * frame
         offset = exact[position] if position in exact else envelope_db(points, position)
         value = Decimal(str(gain_db)) + Decimal(str(offset))
+        keys.append((position - first, value))
+    return keys
+
+
+def _fcpxml_source_volume(
+    item: dict[str, Any], frame: Fraction, gain_db: float, points: tuple[GainPoint, ...]
+) -> str:
+    if not points:
+        return _fcpxml_volume(gain_db)
+    keys = []
+    for relative, value in _source_keys(item, gain_db, points):
+        time = item["sourceStart"] + relative * frame
         db = format(value.normalize(), "f") if value else "0"
         keys.append(
             f'<keyframe time="{_seconds(time)}" value="{db}dB" interp="linear" curve="linear"/>'
@@ -605,18 +615,24 @@ def _validate_narration(narration: ExportNarration, fps: int, total: int) -> Non
         raise ValueError("Unsupported narration sample width.")
 
 
-def _xmeml_volume(db: float) -> str:
+def _xmeml_volume(db: float, keys: Sequence[tuple[int, Decimal]] = ()) -> str:
     """FCP 7 Audio Levels is linear amplitude, not dB. Omit unity for legacy files."""
-    if not db:
+    if not db and not keys:
         return ""
-    level = format(10 ** (db / 20), ".15g")
+    if keys:
+        level = "".join(
+            f"<keyframe><when>{frame}</when><value>{10 ** (float(value) / 20):.15g}</value></keyframe>"
+            for frame, value in keys
+        )
+    else:
+        level = f"<value>{10 ** (db / 20):.15g}</value>"
     return (
         "<filter><effect><name>Audio Levels</name><effectid>audiolevels</effectid>"
         "<effectcategory>audiolevels</effectcategory><effecttype>audiolevels</effecttype>"
         "<mediatype>audio</mediatype><pproBypass>false</pproBypass>"
         '<parameter authoringApp="PremierePro"><parameterid>level</parameterid>'
         "<name>Level</name><valuemin>0</valuemin><valuemax>3.98109</valuemax>"
-        f"<value>{level}</value></parameter></effect></filter>"
+        f"{level}</parameter></effect></filter>"
     )
 
 
@@ -692,6 +708,7 @@ def to_xmeml(
     reference_mix: ExportReferenceMix | None = None,
     canvas: tuple[int, int] | None = None,
     gains: ExportGains = _UNITY,
+    source_envelope: tuple[GainPoint, ...] = (),
     known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     """Final Cut Pro 7 XML (xmeml v4), which Premiere Pro often imports.
@@ -748,7 +765,7 @@ def to_xmeml(
     total = sum(item["frames"] for item in placed)
     audio_items: list[str] = []
     if include_audio_track:
-        volume = _xmeml_volume(gains.source_db)
+        curve = fcpxml_source_curve(edl, source_envelope, gains.source_db)
         for index, item in enumerate(placed, 1):
             row = item["row"]
             source = row["sourcePath"]
@@ -757,6 +774,12 @@ def to_xmeml(
             file_id = f"file-{sources.index(source) + 1}"
             source_in = int(item["sourceStart"] * fps)
             span = int(item["frames"] * item["speed"])
+            keys = (
+                [(source_in + at, db) for at, db in _source_keys(item, gains.source_db, curve)]
+                if curve
+                else []
+            )
+            volume = _xmeml_volume(gains.source_db, keys)
             # File already declared on the video track; reference by id only.
             file_xml = f'<file id="{file_id}"/>'
             audio_items.append(
