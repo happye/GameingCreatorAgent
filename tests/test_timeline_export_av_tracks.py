@@ -41,6 +41,19 @@ def test_captions_from_cues_quantizes_and_drops_collapsed() -> None:
     assert captions == (ExportCaption(0, 15, "半秒"),)
 
 
+@pytest.mark.parametrize(("fps", "start", "end"), [(24, 3, 21), (30, 4, 26), (60, 8, 52)])
+def test_timeline_captions_match_visible_srt_frames(fps: int, start: int, end: int) -> None:
+    cues = (
+        SubtitleCue(Fraction("0.120"), Fraction("0.860"), "对白"),
+        SubtitleCue(Fraction("1.0001"), Fraction("1.001"), "首帧"),
+        SubtitleCue(Fraction("1.001"), Fraction("1.002"), "帧间"),
+    )
+    assert captions_from_cues(cues, fps) == (
+        ExportCaption(start, end, "对白"),
+        ExportCaption(fps, fps + 1, "首帧"),
+    )
+
+
 def test_fcpxml_caption_nodes_and_stereo_channels() -> None:
     xml = to_fcpxml(EDL, "音字实验", captions=CAPTIONS, include_audio_track=True)
     root = ElementTree.fromstring(xml)

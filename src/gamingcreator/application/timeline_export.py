@@ -73,14 +73,20 @@ class ExportCaption:
         object.__setattr__(self, "text", self.text.strip())
 
 
+def _caption_boundary(time: Fraction, fps: int) -> int:
+    """First frame at or after the exported SRT timestamp (whole milliseconds)."""
+    milliseconds = (time * 1000).__floor__()
+    return (milliseconds * fps + 999) // 1000
+
+
 def captions_from_cues(cues: Iterable[SubtitleCue], fps: int) -> tuple[ExportCaption, ...]:
-    """Quantize output-clock cues to whole frames; drop intervals that collapse."""
+    """Retain exactly the frame timestamps in each half-open SRT interval."""
     if type(fps) is not int or fps <= 0:
         raise ValueError("fps must be a positive integer.")
     captions: list[ExportCaption] = []
     for cue in cues:
-        start = (cue.start * fps).__floor__()
-        end = (cue.end * fps).__floor__()
+        start = _caption_boundary(cue.start, fps)
+        end = _caption_boundary(cue.end, fps)
         if start >= end:
             continue
         captions.append(ExportCaption(start, end, cue.text))
