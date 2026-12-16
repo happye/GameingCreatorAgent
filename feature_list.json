@@ -1472,8 +1472,9 @@
             "group": "G",
             "name": "攻略",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：已保存攻略裁掉一步的原画面后，重开时检查器与时间轴不再沿用旧步号；其余步骤与旁白、发布章节点一致，原观察可核对。见 docs/exec-plans/studio-feature-connection.md#retained-guide-steps-studio。",
                 "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
                 "2026-12-15: 按肯定观察生成步骤，草稿重新核对旧版映射。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 顺序攻略删镜、调序后现场重编步骤，按成片起帧生成章节；原始证据与手稿保留。docs/exec-plans/studio-feature-connection.md#guide-order",
@@ -1486,7 +1487,8 @@
             "batches": [
                 "3",
                 "5"
-            ]
+            ],
+            "remaining": "工程流程已验；真实游戏操作的因果、适用条件、知识正确性和攻略节奏仍待独立人评。"
         },
         {
             "id": "P046",

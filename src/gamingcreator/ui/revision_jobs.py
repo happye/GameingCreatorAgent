@@ -53,6 +53,7 @@ from gamingcreator.infrastructure.overlay_assets import OverlayAsset, OverlayAss
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.ui import narration_jobs
 from gamingcreator.ui.overlay_jobs import public_asset, resolve_assets, resolve_selection
+from gamingcreator.ui.publication_jobs import attach_guide_step_evidence
 
 MAX_REVISION_ANCESTORS = 63
 
@@ -539,6 +540,8 @@ def attach_saved_candidate_topics(
 
 def editor(chain: Chain, job_id: str, *, include_candidate_topics: bool = False) -> dict[str, Any]:
     rows = editable_clips(chain.edl, chain.root_sha)
+    if include_candidate_topics and chain.plan_id == "guide-evidence":
+        attach_guide_step_evidence(rows, chain.timelines)
     if include_candidate_topics and chain.manifest is not None:
         attach_saved_candidate_topics(
             chain,

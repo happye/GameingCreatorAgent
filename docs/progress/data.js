@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 43,
-   "partial": 12
+   "delivered": 44,
+   "partial": 11
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 5,
-   "delivered": 17
+   "partial": 4,
+   "delivered": 18
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -1592,12 +1592,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "工程流程已验；真实游戏操作的因果、适用条件、知识正确性和攻略节奏仍待独立人评。",
    "evidence": [
+    "2026-12-17：已保存攻略裁掉一步的原画面后，重开时检查器与时间轴不再沿用旧步号；其余步骤与旁白、发布章节点一致，原观察可核对。见 docs/exec-plans/studio-feature-connection.md#retained-guide-steps-studio。",
     "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
     "2026-12-15: 按肯定观察生成步骤，草稿重新核对旧版映射。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 顺序攻略删镜、调序后现场重编步骤，按成片起帧生成章节；原始证据与手稿保留。docs/exec-plans/studio-feature-connection.md#guide-order",
@@ -1605,9 +1606,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: requested guide steps reference saved visual observations and follow current edit order in draft narration and chapters. Verified on a real narrated Comic Stars video and Bilibili package. See sprint-guide-evidence."
    ],
-   "done": "顺序攻略在预览、检查器、重开和打包同步显示当前步骤，章节跟随转场后的起帧；实导 292/472 帧通过。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。新发布稿和本机旁白不写已裁去画面依据或同一观察中互相矛盾的主题，同镜其他证据保留，不改剪辑、旧稿或配音。",
+   "done": "顺序攻略在预览、检查器、重开和打包同步显示当前步骤，章节跟随转场后的起帧；实导 292/472 帧通过。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。新发布稿和本机旁白不写已裁去画面依据或同一观察中互相矛盾的主题，同镜其他证据保留，不改剪辑、旧稿或配音。裁掉某步画面依据时，时间轴和检查器将该条标为原观察，保留步骤顺序在保存重开后与发布章节点一致。",
    "todo": "操作因果、知识正确性和正式攻略质量待人评。",
-   "updated": "2026-12-16",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-guide-evidence",
     "sprint-content-modes"
@@ -3154,11 +3155,11 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 43/55，部分 12；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
-  "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 同机交错复测 2 万事件、5 千句对白，未打包向量热检索中位 534 → 349 ms，候选摘要一致。不能推断已打包缓存或真实工作台同样加速。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
+  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 44/55，部分 11；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 固定样本未打包向量检索中位 534 → 349 ms，排序不变。不代表真实工作台提速。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
   "C：P019 [AI 需求可区分目标、排除及未定平台](docs/exec-plans/studio-feature-connection.md#brief-ai-platform-intent)，新模型理解待真验。P053 已保存 A/B/A 支持限定指令、核对首尾和最晚事件、缺证时手动保存进度，同版重开重新核对。[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 用模拟规划器按真实证据选停或只读预览，不是生产多轮导演。P054 [待补或已匹配句均可查片、看图和下载核对记录](docs/exec-plans/studio-feature-connection.md#script-visual-review)。2B 有误判，仍需手动确认；整片自动粗剪不是语义选镜。P055 支持锁镜和局部重排。",
   "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，混音包已核；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
-  "E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P047 [短片内完整原声对白](docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance)工程已验；P044–049 的创意质量及平台适用性待人评。",
+  "E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P047 [短片内完整原声对白](docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance)工程已验；P045 [当前步骤按保留画面重排](docs/exec-plans/studio-feature-connection.md#retained-guide-steps-studio)；创意质量待人评。",
   "A/H：P008 [原片、配置和帧绑定，缺窗单独核价及未知不重发](docs/exec-plans/studio-feature-connection.md#window-reuse-delivery)经真实本机入口与封闭传输验收；P052 [同批只补缺窗、从确证未发项接续](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 坏账不覆盖；P051 旧标签页保存冲突时保留输入，不覆盖新审核要求。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
  ],
  "sprints": [

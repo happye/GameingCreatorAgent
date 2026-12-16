@@ -357,7 +357,7 @@ export function useClipEditor(project, workId = null) {
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
-export function ClipInspector({project, editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
+export function ClipInspector({project, editing, index, previewRole, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
@@ -369,7 +369,7 @@ export function ClipInspector({project, editing, index, onSeek, basket, manual, 
     const trimmedHighlight = clip.role?.startsWith("高光 · ") && !clip.topicUses?.some(
         use => use.sourceStartUs === clip.startUs && use.sourceEndUs === clip.endUs
     );
-    const role = clip.guideStep ? `第${editing.clips.slice(0, index + 1).filter(row => row.guideStep).length}步 · ${clip.guideStep}`
+    const role = clip.guideStep ? previewRole
         : trimmedHighlight ? "已裁短，核对高光" : positionRole(editing.base?.planId, index, editing.clips.length, clip.role) || clip.role;
     return html`${editing.insertions?.length ? html`<p class="hint">插入、裁剪、删除和其他镜头的替换可一起保存。</p>` : null}<div class="field"><div class="k">第 ${index + 1} 个镜头 · 成片 ${(frames / fps).toFixed(2)} 秒</div>
             <div class="v">${role ? `【${role}】` : ""}${clip.scriptDraft || "无描述"}</div></div>

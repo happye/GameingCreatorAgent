@@ -155,10 +155,15 @@ def _campaign_context(report: dict[str, Any]) -> dict[str, Any]:
     return context
 
 
-def _within(source: SourceInstant | SourceRange, start: int, end: int) -> bool:
+def _source_bounds(source: SourceInstant | SourceRange) -> tuple[int, int]:
     if isinstance(source, SourceInstant):
-        return start <= source.time_us < end
-    return start <= source.start_us and source.end_us <= end
+        return source.time_us, source.time_us + 1
+    return source.start_us, source.end_us
+
+
+def _within(source: SourceInstant | SourceRange, start: int, end: int) -> bool:
+    first, last = _source_bounds(source)
+    return start <= first and last <= end
 
 
 def recommend_shots(jobs: Any, request: Any) -> dict[str, Any]:
@@ -243,17 +248,33 @@ def evidenced_segments(
         if not row.get("guideStep"):
             projected.append(row)
             continue
-        findings = (*event.observable_facts, *event.mechanic_tags)
         uses = row.get("topicUses", [])
-        kept = [
-            use for use in uses if not any(denied_mention(fact, use["topic"]) for fact in findings)
-        ]
+        kept = _guide_uses(row, event)
         projected.append(
             {**row, "topicUses": kept, "guideStep": "、".join(use["topic"] for use in kept)}
             if len(kept) != len(uses)
             else row
         )
     return projected
+
+
+def _guide_uses(row: dict[str, Any], event: SemanticEvent) -> list[dict[str, Any]]:
+    findings = (*event.observable_facts, *event.mechanic_tags)
+    return [
+        use
+        for use in row.get("topicUses", [])
+        if not any(denied_mention(fact, use["topic"]) for fact in findings)
+    ]
+
+
+def attach_guide_step_evidence(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> None:
+    """Attach the required source span to detached editor rows, never to the edit receipt."""
+    steps = [row for row in rows if row.get("guideStep")]
+    for row, event, start, end in _shot_evidence(steps, timelines, require_image=True):
+        if label := supported_step({**row, "topicUses": _guide_uses(row, event)}):
+            row["guideStepEvidence"] = {"label": label, "startUs": start, "endUs": end}
 
 
 def _content_shots(
@@ -275,24 +296,30 @@ def _observed_shots(
     *,
     require_image: bool = False,
 ) -> Iterator[tuple[dict[str, Any], SemanticEvent]]:
+    for row, event, start, end in _shot_evidence(rows, timelines, require_image=require_image):
+        if row["startUs"] <= start and end <= row["endUs"]:
+            yield row, event
+
+
+def _shot_evidence(
+    rows: Sequence[dict[str, Any]],
+    timelines: Sequence[StoredTimeline],
+    *,
+    require_image: bool,
+) -> Iterator[tuple[dict[str, Any], SemanticEvent, int, int]]:
     evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
     for row in rows:
         event = events.get(row["eventId"])
-        if (
-            event is None
-            or not event.evidence_ids
-            or not all(
-                key in evidence and _within(evidence[key].source_time, row["startUs"], row["endUs"])
-                for key in event.evidence_ids
-            )
-            or (
-                require_image
-                and not any(evidence[key].kind == "image" for key in event.evidence_ids)
-            )
+        if event is None or not event.evidence_ids:
+            continue
+        refs = [evidence[key] for key in event.evidence_ids if key in evidence]
+        if len(refs) != len(event.evidence_ids) or (
+            require_image and not any(ref.kind == "image" for ref in refs)
         ):
             continue
-        yield row, event
+        bounds = [_source_bounds(ref.source_time) for ref in refs]
+        yield row, event, min(start for start, _ in bounds), max(end for _, end in bounds)
 
 
 HIGHLIGHT_LIMIT = 6
