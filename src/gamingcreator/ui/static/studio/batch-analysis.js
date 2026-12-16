@@ -12,7 +12,7 @@ const LABELS = {queued: "等待", running: "分析中", cancelling: "正在停�
 const endpoint = "/api/analyze-batch";
 
 function verifyBatch(batch, project) {
-    if (batch?.schemaVersion !== "analysis-batch-v1" || batch.project !== project
+    if (!["analysis-batch-v1", "analysis-batch-v2"].includes(batch?.schemaVersion) || batch.project !== project
         || !/^[a-f0-9]{32}$/.test(batch.batchId) || !Array.isArray(batch.items)
         || !Object.hasOwn(LABELS, batch.status)) throw Error("返回的批次与当前项目不符。");
     return batch;
@@ -42,7 +42,7 @@ function runLabels(runs) {
     }));
 }
 
-function BatchProgress({batch, names, onResult, onStop, onInspect}) {
+function BatchProgress({batch, names, onResult, onStop, onInspect, onHistory}) {
     const done = batch.items.filter(row => row.status === "finished").length;
     const failed = batch.items.filter(row => row.status === "failed").length;
     const stopped = batch.items.filter(row => ["cancelled", "skipped"].includes(row.status)).length;
@@ -55,6 +55,7 @@ function BatchProgress({batch, names, onResult, onStop, onInspect}) {
         ${batch.createdAt && html`<p class="hint">创建于 ${new Date(batch.createdAt).toLocaleString("zh-CN")}</p>`}
         ${batch.restored && html`<p class="hint">已恢复批次记录，不会自动重发。下方列出原批次结果和原任务当前进度、累计费用。</p>`}
         ${batch.storageError && html`<p role="alert">${batch.storageError}</p>`}
+        ${batch.continuationUnavailable && html`<p class="hint">较新的批次记录无法核对，仍可查看旧结果，暂不从这里接续。</p>`}
         ${batch.externalActive ? html`<p class="hint">另一个工作台仍在运行此批次，请回原窗口查看或手动刷新批次记录。</p>`
             : unknown > 0 && html`<p class="hint">中断时正在分析的录像可能已产生费用，请先核对原任务和账本。</p>`}
         ${!batch.externalActive && failed > 0 && html`<p class="hint">${batch.status === "cancelling" ? "正在停止批次，结束后可查看接续选项。"
@@ -63,13 +64,17 @@ function BatchProgress({batch, names, onResult, onStop, onInspect}) {
         <ol class="analysis-batch-list">${batch.items.map(row => html`<li key=${row.runId}>
             <strong title=${row.runId}>${names.get(row.runId) || row.runId}</strong>
             <span class="badge">${LABELS[row.status] || row.status}</span>
+            ${row.mode === "missing" && html`<p class="hint">只补缺窗 · 本批批准上限 ¥${row.confirmedMaxCny}</p>`}
             ${row.phaseLabel && html`<p class="hint">当前任务 · ${row.phaseLabel}${Number.isSafeInteger(row.progress?.plannedWindows) ? ` · 已完成 ${row.progress.completedVisionWindows} / ${row.progress.plannedWindows} 个窗口` : ""}</p>`}
             <${AnalysisCost} cost=${row.cost} />
             ${row.error?.message && html`<p class="hint">${row.error.message}</p>`}
             ${row.unavailable && html`<p class="hint">原录像或配置已变化，无法打开原任务。</p>`}
+            ${row.recoveredResult && html`<p class="hint">原任务已有可核对的本机结果，无需重发。</p>`}
+            ${row.continuedBatchId && html`<button class="btn ghost" type="button"
+                onClick=${() => onHistory(row.continuedBatchId)}>查看已转入的续批</button>`}
             ${!row.unavailable && row.result?.status === "completed" && row.result.runId === row.runId
                 && html`<button class="btn ghost" type="button" title="打开这一段的分析结果" onClick=${() => onResult(row.runId)}>查看结果</button>`}
-            ${!batch.externalActive && !row.unavailable && names.has(row.runId) && ["failed", "cancelled", "skipped", "unknown"].includes(row.status) && html`<button class="btn ghost" type="button"
+            ${!batch.externalActive && !row.unavailable && !row.continuedBatchId && names.has(row.runId) && ["failed", "cancelled", "skipped", "unknown"].includes(row.status) && html`<button class="btn ghost" type="button"
                 disabled=${active} onClick=${() => onInspect(row.runId)}>${row.status === "unknown" ? "核对原任务" : "查看接续选项"}</button>`}
         </li>`)}</ol>
         ${active && !batch.externalActive && html`<button class="btn ghost" type="button"
@@ -88,7 +93,12 @@ async function reuseRoute(project, row, task, signal) {
         const reuse = checkedReuse(answer, project, row, windows, task);
         if (reuse.windows !== windows) throw Error("计划窗口数与当前任务不符。");
         if (reuse.eligible) return {message: `全部 ${windows} 窗可在本机复用，新增视觉费用 ¥0。请单独确认。`, action:"打开本机复用"};
-        if (reuse.missing) return {message:`部分命中（${reuse.missing.matchedWindows}/${windows} 窗），不计入本批费用。`,
+        if (reuse.missingQuote) return {
+            cap: reuse.missingQuote.maxCostCny,
+            missingQuoteSha256: reuse.missingQuote.quoteSha256,
+            windows: reuse.missing.windows.length, frames: reuse.missing.frameUses, missing: reuse.missing
+        };
+        if (reuse.missing) return {message:`部分命中（${reuse.missing.matchedWindows}/${windows} 窗），未获可提交报价，不计入本批费用。`,
             missing:reuse.missing, action:"单独核对缺窗"};
         // Earlier servers may omit both the count and mixed-hit detail. Don't guess from prose.
         if (reuse.matchedWindows !== 0) throw Error("未返回明确的命中数，请刷新工作台。");
@@ -100,6 +110,7 @@ async function reuseRoute(project, row, task, signal) {
 
 export function BatchAnalysis({project, runs, onClose, onResult}) {
     const [selected, select] = useState([]);
+    const [continuing, setContinuing] = useState(null);
     const [quote, setQuote] = useState(null);
     const [excluded, setExcluded] = useState([]);
     const [inspectId, setInspectId] = useState(null);
@@ -131,7 +142,8 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         return () => { clearTimeout(timer); controller.abort(); };
     }, [batch, project]);
 
-    const candidates = runs.filter(row => row.preparedPreview && !row.completedEligible);
+    const candidates = runs.filter(row => row.preparedPreview && !row.completedEligible
+        && (!continuing || continuing.ids.includes(row.id)));
     const inspected = runs.find(row => row.id === inspectId);
     const names = runLabels(runs);
     const total = quote ? analysisQuoteTotal(quote.map(row => row.cap)) : "";
@@ -146,14 +158,14 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         setError(""); setQuote(null); setExcluded([]); setConsent(false);
         select(old => old.includes(id) ? old.filter(item => item !== id) : old.length < MAX ? [...old, id] : old);
     };
-    const review = async () => {
+    const review = async (ids) => {
         reviewing.current?.abort();
         const control = new AbortController();
         reviewing.current = control;
         const {signal} = control;
         setBusy(true); setError(""); setQuote(null); setExcluded([]); setConsent(false);
         try {
-            const checked = await Promise.all(selected.map(async id => {
+            const checked = await Promise.all(ids.map(async id => {
                 const run = candidates.find(row => row.id === id);
                 if (!run) throw Error("所选素材已更新，请重新勾选。");
                 const row = {project, runId:id, sourceName:run.sourceName, label:names.get(id), sourceSha256:run.sourceSha256};
@@ -188,9 +200,11 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         if (busy || stale || !quote || !consent) return;
         setBusy(true); setError(""); setConsent(false);
         try {
-            const items = quote.map(row => ({runId: row.runId, confirmedMaxCny: row.cap, quoteSha256:row.quoteSha256}));
-            setBatch(verifyBatch(await client.api(endpoint, {}, {body: {project, items, consent: true}}), project));
-            setQuote(null); setExcluded([]);
+            const items = quote.map(row => ({runId: row.runId, confirmedMaxCny: row.cap,
+                ...(row.missingQuoteSha256 ? {missingQuoteSha256: row.missingQuoteSha256} : {quoteSha256: row.quoteSha256})}));
+            const body = {project, items, consent: true, ...(continuing ? {resumesBatchId: continuing.id} : {})};
+            setBatch(verifyBatch(await client.api(endpoint, {}, {body}), project));
+            setContinuing(null); setQuote(null); setExcluded([]);
         } catch (reason) {
             // A stale review is not a new authorization. Never fetch and resubmit
             // a replacement quote, even when the displayed price is unchanged.
@@ -205,11 +219,18 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         setBusy(true); setError("");
         try {
             setBatch(await readBatch(project, undefined, id));
-            setExcluded([]); select([]); setQuote(null); setConsent(false); setPollError("");
+            setContinuing(null); setExcluded([]); select([]); setQuote(null); setConsent(false); setPollError("");
         }
         catch (reason) { setError(reason.message); }
         finally { setBusy(false); }
     };
+    const untouched = batch?.items.filter(row => row.canRequote && names.has(row.runId)).map(row => row.runId) || [];
+    const continueBatch = () => {
+        setContinuing({id: batch.batchId, ids: untouched});
+        setBatch(null); select(untouched);
+        void review(untouched);
+    };
+    const reviewOrder = continuing ? continuing.ids.filter(id => selected.includes(id)) : selected;
     const stop = async () => {
         try {
             setBatch(verifyBatch(await client.api(endpoint + "-cancel", {}, {body: {project, batch: batch.batchId}}), project));
@@ -224,6 +245,10 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         </header>
         ${error && html`<p role="alert">${error}</p>`}
         ${pollError && html`<p role="alert">暂时无法刷新批量分析进度，正在重试。${pollError}</p>`}
+        ${continuing && html`<p class="hint">从原批次按顺序接续未发送项。重新核价和确认前不会发送。
+            <button class="btn ghost" type="button" disabled=${busy} onClick=${() => refresh(continuing.id)}>返回原批次记录</button></p>`}
+        ${batch?.resumesBatchId && html`<button class="btn ghost" type="button" disabled=${busy}
+            onClick=${() => refresh(batch.resumesBatchId)}>查看原批次</button>`}
         ${inspected ? html`<section aria-label="单条录像的分析接续">
             <button class="btn ghost" type="button" onClick=${() => setInspectId(null)}>返回批量分析</button>
             <h3 title=${inspected.id}>${names.get(inspected.id)}</h3>
@@ -237,16 +262,19 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
                 ${names.has(row.runId) && html`<button class="btn ghost" type="button" disabled=${busy || stale} onClick=${() => inspect(row.runId)}>${row.action || "查看分析状态"}</button>`}
             </li>`)}</ul>
         </section>`}
-        ${batch ? html`<${BatchProgress} batch=${batch} names=${names} onResult=${onResult} onStop=${stop} onInspect=${setInspectId} />
+        ${batch ? html`<${BatchProgress} batch=${batch} names=${names} onResult=${onResult} onStop=${stop} onInspect=${setInspectId} onHistory=${refresh} />
             ${(batch.externalActive || !ACTIVE.includes(batch.status)) && html`<div class="actions-row">
                 ${batch.olderBatchId && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => refresh(batch.olderBatchId)}>上一批</button>`}
                 ${batch.newerBatchId && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => refresh(batch.newerBatchId)}>下一批记录</button>`}
                 <button class="btn ghost" type="button" disabled=${busy} onClick=${() => refresh(batch.batchId)}>刷新批次记录</button>
+                ${!batch.externalActive && untouched.length > 0 && html`<button class="btn ghost" type="button"
+                    disabled=${busy} onClick=${continueBatch}>重新核价接续未发送录像</button>`}
                 ${!batch.externalActive && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setBatch(null); select([]); setError(""); }}>选择下一批</button>`}
             </div>`}`
-            : quote ? html`<p>按下列顺序逐条分析。每条按时间窗口上传抽帧，合计最高 ¥${total}，按实际使用记账。单条失败不重发，其他已确认的录像继续。</p>
+            : quote ? html`<p>按下列顺序逐条分析。标明「只补缺窗」的录像仅上传缺窗采样，合计最高 ¥${total}，按实际使用记账。单条失败不重发，其他已确认的录像继续。</p>
                 <ol class="analysis-batch-list">${quote.map(row => html`<li key=${row.runId}><strong title=${row.runId}>${row.label}</strong>
-                    <span class="hint">${row.windows} 窗 · ${row.frames} 张抽帧 · 本条已保存上限 ¥${row.cap} · 素材 ${row.sourceSha256.slice(0, 10)}${row.language ? " · 语音 " + row.language : ""}</span></li>`)}</ol>
+                    <span class="hint">${row.missing ? "只补缺窗 · " : ""}${row.windows} 窗 · ${row.frames} 帧次 · 本条上限 ¥${row.cap} · 素材 ${row.sourceSha256.slice(0, 10)}${row.language ? " · 语音 " + row.language : ""}</span>
+                    ${row.missing && html`<${MissingWindows} report=${row.missing} />`}</li>`)}</ol>
                 <label class="check"><input type="checkbox" checked=${consent} disabled=${busy || stale} onChange=${event => setConsent(event.currentTarget.checked)} />同意分析以上素材，确认合计最高 ¥${total}</label>
                 <div class="actions-row"><button class="btn" type="button" disabled=${busy || stale || !consent} onClick=${start}>开始批量分析</button>
                     <button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setQuote(null); setExcluded([]); setConsent(false); }}>返回选择</button></div>`
@@ -257,6 +285,6 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
                         <input type="checkbox" checked=${selected.includes(row.id)} disabled=${busy || selected.length >= MAX && !selected.includes(row.id)}
                             onChange=${() => toggle(row.id)} />${names.get(row.id)}</label></li>`)}</ul>
                     ${!candidates.length && !busy && html`<p class="hint">当前项目没有待分析素材。</p>`}
-                    <div class="actions-row"><button class="btn" type="button" disabled=${busy || !selected.length} onClick=${review}>核对所选素材（${selected.length}）</button></div>`}`}
+                    <div class="actions-row"><button class="btn" type="button" disabled=${busy || !selected.length} onClick=${() => review(reviewOrder)}>核对所选素材（${selected.length}）</button></div>`}`}
     </dialog>`;
 }

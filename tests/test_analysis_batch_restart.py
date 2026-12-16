@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from test_analysis_batch_jobs import PROJECT, batch_request, wait_for_terminal
+from test_analysis_batch_reuse import post_batch
 from test_inspection_http import get, workspace
 from test_material_tasks import seed_tasks
 from test_material_tasks_http import unknown_attempt
@@ -205,3 +206,56 @@ def test_storage_failure_stops_later_sends(tmp_path, monkeypatch, failed_write, 
         assert calls == expected
     finally:
         owner.close()
+
+
+def test_dispatched_child_prevents_replay_from_ancestor_even_without_sqlite_attempt(tmp_path):
+    project = interrupted_project(tmp_path, "before")
+    (receipt,) = receipt_paths(project)
+    full = batch_request(tmp_path, "5", "5", "5", "5")
+    parent = receipt.stem[21:]
+    parent_before = receipt.read_bytes()
+    original = {**full, "items": full["items"][:2], "resumesBatchId": parent}
+    source = Path(__file__).resolve().parents[1] / "src"
+    worker = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WORKER.replace(
+                "service = jobs.AnalysisJobs",
+                "jobs.AnalysisJobs._run = lambda *a, **kw: os._exit(27)\nservice = jobs.AnalysisJobs",
+            ),
+            str(tmp_path),
+            "during",
+            json.dumps(original),
+        ],
+        env={**os.environ, "PYTHONPATH": str(source)},
+        timeout=20,
+        check=False,
+    )
+    assert worker.returncode == 27
+    child_file, unchanged = receipt_paths(project)
+    assert unchanged.read_bytes() == parent_before
+    child = child_file.stem[21:]
+    db = project / "timeline.sqlite3"
+    before_db = db.read_bytes()
+    with workspace(tmp_path) as base:
+
+        def read(identifier):
+            status, _, raw = get(base, f"/api/analyze-batch?project={PROJECT}&batch={identifier}")
+            assert status == 200
+            return json.loads(raw)["items"]
+
+        dispatched, waiting = read(child)
+        assert dispatched["status"] == "unknown" and dispatched["jobId"]
+        assert dispatched["cost"]["remoteRequests"] == 0
+        assert not dispatched.get("canRequote") and waiting["canRequote"]
+        still_parent = read(parent)
+        assert all(row["continuedBatchId"] == child for row in still_parent[:2])
+        assert not any(row.get("canRequote") for row in still_parent[:2])
+        assert all(row["canRequote"] for row in still_parent[2:])
+        for body in (original, {**original, "items": original["items"][:1]}):
+            code, _, data = post_batch(base, body)
+            assert code == 400 and json.loads(data)["code"] == "analysis.batch_resume_invalid"
+    assert receipt_paths(project) == [child_file, unchanged]
+    assert receipt.read_bytes() == parent_before and db.read_bytes() == before_db

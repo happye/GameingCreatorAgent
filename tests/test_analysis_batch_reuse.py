@@ -2,10 +2,15 @@
 
 import asyncio
 import base64
+import hashlib
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
+from contextlib import closing
 from dataclasses import replace
 from decimal import Decimal
 
@@ -343,7 +348,7 @@ def test_same_source_old_attempt_without_completed_window_blocks_fresh_batch(
     body = batch_request(tmp_path, "5")
     unknown_attempt(project, run_id="run-001")
     if bad:
-        with sqlite3.connect(project / "timeline.sqlite3") as db:
+        with closing(sqlite3.connect(project / "timeline.sqlite3")) as db, db:
             db.execute("UPDATE provider_invocations SET metadata_json='{}' WHERE run_id='run-001'")
     assert body == batch_request(tmp_path, "5")
     before = (project / "timeline.sqlite3").read_bytes()
@@ -405,3 +410,283 @@ def test_preexisting_routes_still_use_original_task_checks(tmp_path, monkeypatch
         assert calls == ["run-000"]
     finally:
         jobs.close()
+
+
+async def extra_prepared(root, *run_ids):
+    project = root / "project"
+    store = await SqliteTimelineStore.open(project)
+    labels = []
+    try:
+        saved = await store.load_run(FULL)
+        bundle = await store.load_media_bundle(FULL)
+        for run_id in run_ids:
+            source = root / f"{run_id[-1]}.mp4"
+            source.write_bytes(f"disposable source {run_id}".encode())
+            sha = hashlib.sha256(source.read_bytes()).hexdigest()
+            asset = replace(bundle.asset, source_path=source, media_id=sha, sha256=sha)
+            variant = window_variant(
+                replace(
+                    bundle,
+                    asset=asset,
+                    images=tuple(
+                        replace(image, evidence_id=f"{run_id}:{sha}:image:{index:06d}")
+                        for index, image in enumerate(bundle.images)
+                    ),
+                ),
+                project,
+                run_id,
+            )
+            await prepare_media(
+                PreparedAnalyze(source, project, saved.configuration.analysis, Decimal(5), None),
+                WindowMedia(variant),
+                store,
+                project,
+                run_id=run_id,
+                asset=asset,
+                max_image_width=512,
+            )
+            labels.append(
+                {
+                    "id": run_id,
+                    "sourceName": source.name,
+                    "sourceSha256": sha,
+                    "preparedPreview": True,
+                }
+            )
+    finally:
+        await store.close()
+    return labels
+
+
+def missing_item(base, run_id=FULL):
+    quote = json.loads(get(base, f"/api/analyze-reuse?project=project&run={run_id}")[2])
+    offer = quote["missingQuote"]
+    assert offer["maxCostCny"] == "4.032768"
+    return {
+        "runId": run_id,
+        "confirmedMaxCny": offer["maxCostCny"],
+        "missingQuoteSha256": offer["quoteSha256"],
+    }
+
+
+def status_batch(base, batch_id):
+    status, _, raw = get(base, f"/api/analyze-batch?project=project&batch={batch_id}")
+    assert status == 200, raw
+    return json.loads(raw)
+
+
+def wait_batch(base, batch_id):
+    deadline = time.monotonic() + 7
+    while time.monotonic() < deadline:
+        batch = status_batch(base, batch_id)
+        if batch["status"] in ("finished", "failed", "cancelled"):
+            return batch
+        time.sleep(0.02)
+    raise AssertionError(batch)
+
+
+_CRASH_BATCH = """
+import json, os, sys, time
+from pathlib import Path
+from test_analysis_reliability import response
+from gamingcreator.application.asr import LocalAsrSettings
+from gamingcreator.infrastructure import analysis_runtime
+from gamingcreator.ui.analysis_jobs import AnalysisJobs
+
+calls = 0
+async def send(self, payload, timeout_seconds):
+    global calls
+    calls += 1
+    if calls == 4:
+        os._exit(17)
+    return response()
+
+analysis_runtime.HttpxVisionTransport.post = send
+analysis_runtime.pinned_asr_settings = lambda root: LocalAsrSettings(root, "local", "a" * 40, ())
+if len(sys.argv) > 3:
+    AnalysisJobs._finish = lambda *args: os._exit(17)
+AnalysisJobs(Path(sys.argv[1])).submit_batch(json.loads(sys.argv[2]))
+time.sleep(10)
+"""
+
+
+def install_batch_transport(monkeypatch, *, reject_first=False):
+    requests = []
+
+    async def send(self, payload, timeout_seconds):
+        blocks = payload["messages"][1]["content"][1:]
+        requests.append(
+            [
+                (
+                    json.loads(frame["text"])["sourceUs"],
+                    base64.b64decode(image["image_url"]["url"].split(",")[1]),
+                )
+                for frame, image in zip(blocks[::2], blocks[1::2], strict=True)
+            ]
+        )
+        if reject_first and len(requests) == 1:
+            from gamingcreator.infrastructure.http_transport import HttpResponse
+
+            return HttpResponse(400, b'{"error":{"type":"offline-fixture"}}')
+        return response()
+
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(analysis_runtime.HttpxVisionTransport, "post", send)
+    monkeypatch.setattr(
+        analysis_runtime,
+        "pinned_asr_settings",
+        lambda root: LocalAsrSettings(root, "local", "a" * 40, ()),
+    )
+    return requests
+
+
+@pytest.mark.parametrize("crash", [False, True], ids=["ordinary-mixed", "hard-restart"])
+def test_batch_dispatches_only_approved_missing_windows_and_can_requote_unsent_tail(
+    tmp_path, monkeypatch, crash
+):
+    asyncio.run(candidates(tmp_path, partial=True))
+    finished, unknown, fresh = (tag * 32 for tag in "def")
+    asyncio.run(extra_prepared(tmp_path, finished, unknown, fresh))
+    project = tmp_path / "project"
+    requests = install_batch_transport(monkeypatch, reject_first=not crash)
+    with workspace(tmp_path) as base:
+        missing = missing_item(base)
+    original = reviewed(tmp_path, finished, unknown, fresh)["items"]
+    body = {"project": "project", "consent": True}
+    scoped = [missing, original[2]]
+    parent_path = None
+    if crash:
+        # Completed predecessor commits. The next call leaves its reservation in SQLite,
+        # then the isolated process exits before any response or dispatch of the tail.
+        worker = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                _CRASH_BATCH,
+                str(tmp_path),
+                json.dumps(
+                    {
+                        **body,
+                        "items": [*original[:2], *scoped],
+                    }
+                ),
+            ],
+            env={k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"},
+            check=False,
+            timeout=20,
+        )
+        assert worker.returncode == 17
+        (parent_path,) = receipt_paths(project)
+        parent_id = parent_path.stem[21:]
+        parent_bytes = parent_path.read_bytes()
+        body["resumesBatchId"] = parent_id
+    with workspace(tmp_path) as base:
+        if crash:
+            before = (project / "timeline.sqlite3").read_bytes()
+            reopened = status_batch(base, parent_id)
+            assert reopened["status"] == "interrupted"
+            assert [r["status"] for r in reopened["items"]] == [
+                "finished",
+                "unknown",
+                "skipped",
+                "skipped",
+            ]
+            assert [r["runId"] for r in reopened["items"] if r.get("canRequote")] == [FULL, fresh]
+            assert reopened["items"][1]["cost"]["unknownAttempts"] == 1
+            assert (project / "timeline.sqlite3").read_bytes() == before
+            assert parent_path.read_bytes() == parent_bytes
+            assert not requests
+            # Fresh review cannot be used to replay an in-flight row or reorder the tail.
+            scoped = [missing_item(base), reviewed(tmp_path, fresh)["items"][0]]
+            assert post_batch(base, {**body, "items": scoped[::-1]})[0] == 400
+            assert post_batch(base, {**body, "items": [original[1], *scoped]})[0] == 400
+        else:
+            scoped = [original[1], *scoped]
+        assert (
+            post_batch(
+                base,
+                {
+                    **body,
+                    "items": scoped,
+                    "consent": False,
+                },
+            )[0]
+            == 400
+        )
+        mixed_index = 0 if crash else 1
+        an_invalid_cap = [*scoped]
+        an_invalid_cap[mixed_index] = {**scoped[mixed_index], "confirmedMaxCny": "5"}
+        assert post_batch(base, {**body, "items": an_invalid_cap})[0] == 400
+        assert not requests
+        expected_files = [parent_path] if crash else []
+        assert receipt_paths(project) == expected_files
+        status, _, raw = post_batch(base, {**body, "items": scoped})
+        assert status == 202, raw
+        accepted = json.loads(raw)
+        assert accepted["schemaVersion"] == "analysis-batch-v2"
+        assert accepted["resumesBatchId"] == (parent_id if crash else None)
+        batch_id = accepted["batchId"]
+        done = wait_batch(base, batch_id)
+        mixed, fresh_row = done["items"][-2:]
+        assert (mixed["mode"], mixed["confirmedMaxCny"], mixed["runMaxCostCny"]) == (
+            "missing",
+            "4.032768",
+            "5",
+        )
+        assert mixed["status"] == fresh_row["status"] == "finished"
+        assert mixed["cost"]["remoteRequests"] == 2 and mixed["cost"]["remoteFrames"] == 10
+        assert mixed["cost"]["remainingCny"] == "4.999948"
+        if not crash:
+            assert done["items"][0]["status"] == "failed"
+            assert done["items"][0]["cost"]["unknownAttempts"] == 1
+
+    # Exact source-clock payloads for missing windows 2 and 3 only.
+    media = project / "runs" / FULL / "media"
+    assert requests[(0 if crash else 1) : (2 if crash else 3)] == [
+        [
+            (i * 300_000, (media / f"frame-{i:06d}.jpg").read_bytes())
+            for i in range(start, start + 5)
+        ]
+        for start in (4, 8)
+    ]
+    assert len(requests) == (5 if crash else 6)
+    if crash:
+        assert parent_path.read_bytes() == parent_bytes
+    else:
+        assert (requests[0][0][0], requests[0][-1][0]) == (0, 1_200_000)
+    old_count = len(requests)
+    with workspace(tmp_path) as base:
+        saved = status_batch(base, batch_id)
+        assert saved["restored"] and saved["items"][-2]["cost"] == mixed["cost"]
+        assert not any(row.get("canRequote") for row in saved["items"])
+        if crash:
+            assert status_batch(base, parent_id)["items"][1]["cost"]["unknownAttempts"] == 1
+    assert len(requests) == old_count
+
+
+def test_restart_recovers_committed_result_without_rewriting_interrupted_receipt(tmp_path):
+    asyncio.run(candidates(tmp_path, partial=True))
+    project = tmp_path / "project"
+    with workspace(tmp_path) as base:
+        body = {"project": "project", "items": [missing_item(base)], "consent": True}
+    worker = subprocess.run(
+        [sys.executable, "-B", "-c", _CRASH_BATCH, str(tmp_path), json.dumps(body), "after-commit"],
+        env={k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"},
+        check=False,
+        timeout=20,
+    )
+    assert worker.returncode == 17
+    (receipt,) = receipt_paths(project)
+    db = project / "timeline.sqlite3"
+    before = receipt.read_bytes(), db.read_bytes()
+    raw = json.loads(before[0])["view"]
+    assert raw["items"][0]["status"] == "running" and raw["items"][0]["result"] is None
+    with workspace(tmp_path) as base:
+        saved = status_batch(base, raw["batchId"])
+        (row,) = saved["items"]
+        assert saved["status"] == "interrupted" and row["status"] == "finished"
+        assert row["recoveredResult"] and row["result"]["runId"] == FULL
+        assert row["result"]["eventCount"] == 3 and not row.get("canRequote")
+        assert row["cost"]["remoteRequests"] == 2
+    assert before == (receipt.read_bytes(), db.read_bytes())

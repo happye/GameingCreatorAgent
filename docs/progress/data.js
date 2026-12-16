@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 39,
-   "partial": 16
+   "delivered": 40,
+   "partial": 15
   },
   "changes": {
    "retained": 35,
@@ -1820,12 +1820,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
+   "remaining": "工程流程已验。按真实服务与账号核对账单须另行明确授权；测试使用隔离传输，不代表已向供应商发片或真实扣款。无批次回执的早期版本不能恢复原顺序。",
    "evidence": [
+    "2026-12-17：真实工作台与 SQLite 上，混合批次只补已核价的缺窗，一条失败不阻塞后续；进程中断后从记录按原序接续确证未发项，上代已被接走项目和未结任务不重发。见 docs/exec-plans/studio-feature-connection.md#batch-mixed-resume。",
     "2026-12-15: 未付费目标在接单和轮到本条时重新核对同源同配置历史。完整或部分命中、已付、未结或损坏均不发，目标报价摘要相同也不例外。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
     "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
     "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
@@ -1840,9 +1841,9 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/studio/batch-analysis.js",
     "docs/exec-plans/studio-review-v3.1.md"
    ],
-   "done": "逐条确认后顺序分析，失败继续下一条。新批次可翻查历史和费用。未知项先核对。可暂不补窗并继续用已核验画面。批次历史核对状态、费用和原任务；损坏记录只读拒绝，不自动重发。确认逐条绑定项目、来源、配置、上限和任务快照；排队后变更也不发送。未调用任务核价前读本机命中，不把缺窗预留当整段报价。接单、分派前再核，发现同源同配置已付、未结或不可读时停止该项。",
-   "todo": "未授权补窗实测；不得将离线拒发验证视为实拍复验。",
-   "updated": "2026-12-15",
+   "done": "逐条确认后顺序分析，失败继续下一条。新批次可翻查历史和费用。未知项先核对。可暂不补窗并继续用已核验画面。批次历史核对状态、费用和原任务；损坏记录只读拒绝，不自动重发。确认逐条绑定项目、来源、配置、上限和任务快照；排队后变更也不发送。未调用任务核价前读本机命中，不把缺窗预留当整段报价。接单、分派前再核。有可核对报价的部分命中录像在批内只补缺窗；重开按原序给确证未发项重新核价，未知或已被后续批次接走的项不会从旧批重发。",
+   "todo": "供应商账单实证待另行授权；测试不外发、不扣费。",
+   "updated": "2026-12-17",
    "sprints": []
   },
   {
@@ -2052,7 +2053,7 @@ window.PROGRESS_DATA = {
     "id": "1.2",
     "name": "素材和分析恢复",
     "status": "active",
-    "note": "已验准备时移除与恢复、同源版本隔离、批次重开、三种中断、保留 29/30、模拟补窗及实拍时间轴。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。真实补窗未验。"
+    "note": "已验准备时移除与恢复、同源版本隔离、批次重开、三种中断、保留 29/30、模拟补窗及实拍时间轴。 已验同一批次仅补已核定的缺窗，重启后按原序接续确证未发项，旧批不能重发已接走的录像。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。真实补窗未验。"
    },
    {
     "id": "1.3",
@@ -3150,12 +3151,12 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 39/55，部分 16；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 40/55，部分 15；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
   "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 同机交错复测 2 万事件、5 千句对白，未打包向量热检索中位 534 → 349 ms，候选摘要一致。不能推断已打包缓存或真实工作台同样加速。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
   "C：P019 已测时长、改口和冲突。P053 已保存 A/B/A 支持限定指令、核对首尾和最晚事件、缺证时手动保存进度，同版重开重新核对。[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 用模拟规划器按真实证据选停或只读预览，不是生产多轮导演。P054 [待补或已匹配句均可查片、看图和下载核对记录](docs/exec-plans/studio-feature-connection.md#script-visual-review)。2B 有误判，仍需手动确认；整片自动粗剪不是语义选镜。P055 支持锁镜和局部重排。",
   "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，混音包已核；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
   "E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P044–049 的创意质量及平台适用性待人评。",
-  "A/H：P008 单录像只补缺窗已验真实本机任务和模拟传输；P052 多录像混合命中仍分流核对。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 坏账不覆盖；P051 旧标签页保存冲突时保留输入，不覆盖新审核要求。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
+  "A/H：P008 单录像只补缺窗已验真实本机任务和模拟传输；P052 [同批只补缺窗、从确证未发项接续](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 坏账不覆盖；P051 旧标签页保存冲突时保留输入，不覆盖新审核要求。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
  ],
  "sprints": [
   {

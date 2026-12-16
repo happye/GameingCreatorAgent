@@ -1622,8 +1622,9 @@
             "group": "A",
             "name": "批量分析、失败处理与重启接续",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：真实工作台与 SQLite 上，混合批次只补已核价的缺窗，一条失败不阻塞后续；进程中断后从记录按原序接续确证未发项，上代已被接走项目和未结任务不重发。见 docs/exec-plans/studio-feature-connection.md#batch-mixed-resume。",
                 "2026-12-15: 未付费目标在接单和轮到本条时重新核对同源同配置历史。完整或部分命中、已付、未结或损坏均不发，目标报价摘要相同也不例外。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
                 "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
@@ -1642,7 +1643,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
-            "remaining": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
+            "remaining": "工程流程已验。按真实服务与账号核对账单须另行明确授权；测试使用隔离传输，不代表已向供应商发片或真实扣款。无批次回执的早期版本不能恢复原顺序。",
             "batches": [
                 "1.2",
                 "1.3"
