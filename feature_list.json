@@ -772,8 +772,9 @@
             "group": "C",
             "name": "Creative Brief：一句话需求→结构化需求",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：AI 需求结果区分肯定、排除、待决定的平台。真实工作台经明确确认填入两个有序平台，旧回执可回读；明确否定或二选一不静默沿用默认平台。见 docs/exec-plans/studio-feature-connection.md#brief-ai-platform-intent。",
                 "2026-12-15: 局部镜头缩时不改全片时长，主题改口移出反向栏；同名冲突不登记新方案。docs/exec-plans/studio-feature-connection.md#brief-corrections",
                 "2026-12-15 · 本机解析 1:30、1分30 与平台否定列表，区分原片时间、比分和画幅；Studio 先预览后填写，刷新保留。docs/exec-plans/studio-feature-connection.md#brief-clock",
                 "2026-12-14 · 本机解析区分整片时长、片头片尾及平台否定。真实 Studio 表单预览、确认填入与刷新见 tests/test_studio_edit_browser.py::test_local_brief_distinguishes_shot_time_and_rejected_platform。",
@@ -787,8 +788,8 @@
             ],
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "A real one-line brief kept two ordered platforms through planning, rendering and their packages. The new AI multi-platform contract passed simulated transport checks, with live provider behavior and broader briefs still to verify.",
+            "implementation_status": "delivered",
+            "remaining": "工程链路与旧版真实闭环已核；v3 新结果结构用封闭替身验，真实模型对更广范围需求的理解质量仍单独待验。",
             "batches": [
                 "1.1",
                 "2",
