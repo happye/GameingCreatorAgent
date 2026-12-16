@@ -6,6 +6,7 @@ import {api, evidenceUrl} from "./api.js";
 import {sentenceHits} from "./basket.js";
 import {verifyFrame} from "./crosscut.js";
 import {SourcePreview} from "./proposal.js";
+import {payloadHash} from "./clip_drafts.js";
 import {checkedClip} from "./script_drafts.js";
 
 const html = htm.bind(h);
@@ -26,6 +27,20 @@ function checkedReview(answer, search, candidate, view) {
         throw Error("模型引用的画面无法对上原片，请回看核对。");
     }
     return {...answer, cited};
+}
+
+async function downloadReview(answer) {
+    const {model, verdict, sourceSha256, startUs, endUs, promptSha256, searchSha256, callId} = answer;
+    const frames = answer.frames.map(({id, sourceUs, position, sha256}) =>
+        ({sourceUs, position, sha256, cited:answer.frameIds.includes(id)}));
+    const record = {schemaVersion:"script-visual-audit-v1", model, verdict, sourceSha256, startUs, endUs,
+        queryJsonSha256:await payloadHash(answer.query), promptSha256, searchSha256, callId, frames};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + "\n"], {type:"application/json;charset=utf-8"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `script-visual-${callId.slice(0, 12)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function proposedClip(answer, run, row, rows, fps) {
@@ -71,6 +86,8 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
             ${!answer && html`<button class="btn ghost" disabled=${busy} onClick=${review}>本机看图核对</button>`}
         </div>
         ${answer && html`<p role="status">模型判断：${labels[answer.verdict]} · ${answer.reason}（${answer.model}）</p>
+            <button type="button" class="btn ghost" onClick=${() => downloadReview(answer)}>下载核对记录（JSON）</button>
+            <span class="hint">输入 ${answer.frames.length} 帧，引用 ${answer.cited.length} 帧。记录含时间与摘要，不含图片或口播原文。</span>
             <div class="actions-row">${answer.cited.map(f => html`<span><img width="100" alt="引用帧"
                 src=${evidenceUrl(project, run.id, f.id)} /><br />${seconds(f.sourceUs)} 秒</span>`)}</div>`}
         ${preview && html`<${SourcePreview} source=${source} onClose=${() => setPreview(false)} />`}

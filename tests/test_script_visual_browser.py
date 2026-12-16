@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 
 import httpx
@@ -116,8 +117,38 @@ def test_one_sentence_reviews_original_order_and_waits_for_confirmation(
     row.get_by_text("按这句找片", exact=True).click()
     expect(row.get_by_text("本机看图核对", exact=True)).to_be_visible()
     assert not calls and [url for url, _ in posts] == [NARRATIONS]
-    row.get_by_text("本机看图核对", exact=True).click()
+    with page.expect_response("**/api/script-visual-review") as response:
+        row.get_by_text("本机看图核对", exact=True).click()
     expect(row).to_contain_text("画面支持")
+    expect(row).to_contain_text(initial)
+    expect(row).to_contain_text("输入 5 帧，引用 2 帧")
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    with page.expect_download() as download:
+        row.get_by_role("button", name="下载核对记录（JSON）").click()
+    audit = json.loads(download.value.path().read_bytes())
+    original = response.value.json()
+    assert audit == {
+        "schemaVersion": "script-visual-audit-v1",
+        "model": "fixture",
+        "verdict": "support",
+        "startUs": 1_000_000,
+        "endUs": 4_000_000,
+        "queryJsonSha256": hashlib.sha256(
+            json.dumps(ACTION, ensure_ascii=False).encode()
+        ).hexdigest(),
+        **{k: original[k] for k in ("sourceSha256", "promptSha256", "searchSha256", "callId")},
+        "frames": [
+            dict(
+                sourceUs=i * 1_000_000,
+                position="before" if i == 0 else "after" if i == 4 else "inside",
+                sha256=hashlib.sha256(image.path.read_bytes()).hexdigest(),
+                cited=i in (1, 2),
+            )
+            for i, image in enumerate(images[:5])
+        ],
+    }
+    assert not requests
     expect(row).to_contain_text(initial)
     row.get_by_text("确认选用这段", exact=True).click()
     expect(row).to_contain_text("0.750–2.250 秒 · 手动选段")
