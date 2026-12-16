@@ -41,3 +41,8 @@ Compare document and candidate hashes using the same script and Python environme
 on each revision. The first probe uses loaded synthetic timelines and frozen vectors.
 The second isolates scoring, filtering and sorting. A rank mismatch disqualifies
 that precision even when the score delta is small. [Measurements](../../docs/exec-plans/evidence/e4-retrieval-20261214.json).
+
+Against 43e839a on Linux, interleaving the same 20k-event / 5k-transcript fixture
+(ABBA × 3) reduced median hybrid search from 533.904 to 348.762 ms with identical
+candidate hashes for tuple vectors, as returned on a Studio passage-cache miss;
+this does not measure a speedup for cached packed vectors or end-to-end Studio searches.

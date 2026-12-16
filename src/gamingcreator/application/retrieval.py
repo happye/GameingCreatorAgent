@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import re
+import struct
 import unicodedata
 from collections import Counter
 from collections.abc import Sequence
@@ -2299,6 +2300,7 @@ def _long_cosines(unit: tuple[float, ...], passages: Sequence[Embedding]) -> lis
 
     scores: list[float] = []
     query = np.asarray(unit, dtype=np.float64)
+    pack = struct.Struct(f"{len(unit)}d").pack
     for start in range(0, len(passages), 256):
         rows = [item.vector for item in passages[start : start + 256]]
         lengths = [math.hypot(*row) for row in rows]
@@ -2306,7 +2308,13 @@ def _long_cosines(unit: tuple[float, ...], passages: Sequence[Embedding]) -> lis
             value and math.isfinite(value) for value in lengths
         ):
             raise _fail("retrieval.embedding_invalid", "检索向量为空或维度不一致。")
-        values = np.array(rows, dtype=np.float64)
+        if isinstance(rows[0], tuple):
+            # Pack native doubles without NumPy's per-element tuple conversion.
+            block = bytearray().join(pack(*row) for row in rows)
+            values = np.frombuffer(block, dtype=np.float64).reshape(len(rows), len(unit))
+        else:
+            # Studio already retains packed rows: copy directly from their buffers.
+            values = np.array(rows, dtype=np.float64)
         values /= np.asarray(lengths)[:, None]
         values *= query
         scores.extend(max(-1.0, min(1.0, math.fsum(row.tolist()))) for row in values)
