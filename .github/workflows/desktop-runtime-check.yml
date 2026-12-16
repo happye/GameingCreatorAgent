@@ -13,6 +13,7 @@ on:
       - 'scripts/test-desktop-webview.ps1'
       - 'scripts/StudioWebViewCheck.cs'
       - 'src/gamingcreator/ui/static/studio/main.js'
+      - 'tests/test_desktop_host.py'
       - 'tests/test_studio_link_export_browser.py'
       - 'tests/test_studio_hub_browser.py'
       - 'scripts/setup-env.ps1'
@@ -46,6 +47,12 @@ jobs:
       - name: Run the real desktop host and check /studio
         shell: pwsh
         run: .\scripts\test-desktop-host.ps1
+      - name: Check service cleanup, restart port reuse and single-instance lock
+        shell: pwsh
+        run: |
+          . .\scripts\env.ps1
+          & .\.venv\Scripts\python.exe -B -m pytest -o 'addopts=' --basetemp=.cache/ci-host -q -ra tests/test_desktop_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop host lifecycle checks failed.' }
       - name: Exercise Studio controls with Chromium on Windows
         shell: pwsh
         run: |
