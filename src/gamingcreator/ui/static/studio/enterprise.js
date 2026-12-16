@@ -42,24 +42,38 @@ function TeamEditor({project, actor, setActor, onSaved}) {
     const [required, setRequired] = useState("");
     const [forbidden, setForbidden] = useState("");
     const [notice, setNotice] = useState("");
-    const fill = team => {
-        setStored(team);
+    const [conflict, setConflict] = useState(false);
+    const fill = snapshot => {
+        setStored(snapshot);
+        setConflict(false);
+        const {team} = snapshot;
         setDraft(team || initialTeam());
         setRequired(team?.brandTerms.required.join("\n") || "");
         setForbidden(team?.brandTerms.forbidden.join("\n") || "");
     };
     const load = () => run(async signal => {
-        const {team} = await api("/api/enterprise/team", {projectId: project}, {signal});
-        if (!signal.aborted) fill(team);
+        const current = await api("/api/enterprise/team", {projectId: project}, {signal});
+        if (signal.aborted) return;
+        if (conflict) {
+            const members = draft.members.map(m => m.name + ":" + ROLES[m.role]).join("，");
+            setNotice(`已读取最新设置。上次未保存：${members}；必需词：${required}；禁用词：${forbidden}；${draft.reviewRequired ? "需审核" : "无需审核"}。请核对后手动修改。`);
+        }
+        fill(current);
     });
     useEffect(() => { void load(); }, []);
     const changeMember = (index, patch) => setDraft({...draft, members: draft.members.map((member, i) => i === index ? {...member, ...patch} : member)});
     const save = () => run(async signal => {
-        setNotice("");
-        const team = await api("/api/enterprise/team", {}, {signal, body: {projectId: project, actor: actor.trim(), team: {
-            ...draft, brandTerms: {required: terms(required), forbidden: terms(forbidden)},
-        }}});
-        if (!signal.aborted) { fill(team); setNotice("团队设置已保存"); onSaved(); }
+        try {
+            const current = await api("/api/enterprise/team", {}, {signal, body: {
+                projectId: project, actor: actor.trim(), expectedTeamSha256: stored.revisionSha256,
+                team: {...draft, brandTerms: {required: terms(required), forbidden: terms(forbidden)}},
+            }});
+            if (!signal.aborted) { fill(current); setNotice("团队设置已保存"); onSaved(); }
+        } catch (reason) {
+            setNotice("");
+            if (!signal.aborted && reason.code === "enterprise.team_conflict") setConflict(true);
+            throw reason;
+        }
     });
     return html`<div class="enterprise-form">
         <p class="hint">操作人自报姓名。本机记录用于团队分工和复核。</p>
@@ -78,7 +92,8 @@ function TeamEditor({project, actor, setActor, onSaved}) {
                 <label class="form-row">禁用词<textarea class="input" rows="2" value=${forbidden} onInput=${e => setForbidden(e.currentTarget.value)} /></label>
                 <label class="check"><input type="checkbox" checked=${draft.reviewRequired} onChange=${e => setDraft({...draft, reviewRequired: e.currentTarget.checked})} />模拟发布前必须审核通过</label>
                 <label class="form-row">负责人姓名<input class="input" value=${actor} maxLength="50" onInput=${e => setActor(e.currentTarget.value)} /></label>
-                <button class="btn" disabled=${!actor.trim() || draft.members.some(member => !member.name.trim())} onClick=${save}>保存团队设置</button>
+                ${conflict ? html`<button class="btn ghost" onClick=${load}>重新读取团队设置</button>`
+                    : html`<button class="btn" disabled=${!actor.trim() || draft.members.some(member => !member.name.trim())} onClick=${save}>保存团队设置</button>`}
             </fieldset>`}
         ${notice && html`<p role="status">${notice}</p>`}
         ${error && html`<p role="alert">${error}</p>`}

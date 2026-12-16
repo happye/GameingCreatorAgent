@@ -163,9 +163,22 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
             return json.loads(response.read())
 
     try:
-        with pytest.raises(urllib.error.HTTPError):
+        with pytest.raises(urllib.error.HTTPError) as unauthorized:
             post("/api/enterprise/team", {"projectId": PROJECT, "team": TEAM, "actor": "小编"})
-        post("/api/enterprise/team", {"projectId": PROJECT, "team": TEAM, "actor": "老板"})
+        unauthorized.value.close()
+
+        def save_team(settings, expected):
+            return post(
+                "/api/enterprise/team",
+                {
+                    "projectId": PROJECT,
+                    "team": settings,
+                    "actor": "老板",
+                    "expectedTeamSha256": expected,
+                },
+            )["revisionSha256"]
+
+        revision = save_team(TEAM, None)
         with pytest.raises(urllib.error.HTTPError) as gated:
             post("/api/creation/publish", {"packageJobId": good, "target": "sandbox"})
         assert "审核" in json.loads(gated.value.read())["message"]
@@ -210,6 +223,7 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
             urllib.request.urlopen(
                 f"{base}/api/enterprise/review?packageJobId={good}&projectId=artifacts/other-team"
             )
+        wrong_project.value.close()
         assert wrong_project.value.code == 404
         with urllib.request.urlopen(
             f"{base}/api/enterprise/audit?projectId={PROJECT}&format=json"
@@ -233,7 +247,7 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
         post("/api/entitlement", {"plan": "founder"})
         # A glossary change after approval makes the old approval insufficient.
         stricter = {**TEAM, "brandTerms": {"required": ["代号Atom"], "forbidden": ["新版本"]}}
-        post("/api/enterprise/team", {"projectId": PROJECT, "team": stricter, "actor": "老板"})
+        revision = save_team(stricter, revision)
         with urllib.request.urlopen(
             f"{base}/api/enterprise/review?packageJobId={good}&projectId={PROJECT}"
         ) as response:
@@ -248,7 +262,7 @@ def test_real_package_review_gates_sandbox_publish(rendered, monkeypatch):
             post(advance, step)
         assert json.loads(blocked.value.read())["code"] == "publish.review_required"
         _assert_publish_read_only(base, trace, processing)
-        post("/api/enterprise/team", {"projectId": PROJECT, "team": TEAM, "actor": "老板"})
+        save_team(TEAM, revision)
         archive = jobs.directory(good) / "result/package.zip"
         raw = archive.read_bytes()
         archive.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
@@ -293,6 +307,44 @@ def test_audit_helpers_mark_self_reported_names():
     assert "true" in csv_text
     merged = merge_audit_rows(rows, rows)
     assert len(merged) == len(rows)
+
+
+def test_stale_brand_edit_cannot_overwrite_current_review_policy(service):
+    from test_analysis_jobs_http import post
+    from test_inspection_http import get, workspace
+
+    route = "/api/enterprise/team"
+    owner = {"projectId": PROJECT, "actor": "老板"}
+    with workspace(service.repository) as base:
+
+        def read():
+            return json.loads(get(base, route + "?projectId=" + PROJECT)[2])
+
+        assert read()["revisionSha256"] is None
+        assert post(base, route, {**owner, "team": TEAM})[0] == 200
+        before = read()
+        changed = {**TEAM, "reviewRequired": False}
+        status, _, raw = post(
+            base,
+            route,
+            {
+                **owner,
+                "team": changed,
+                "expectedTeamSha256": before["revisionSha256"],
+            },
+        )
+        assert status == 200 and json.loads(raw) == read()
+        edited = {**TEAM, "brandTerms": {"required": ["新词"], "forbidden": []}}
+        audit = service._audit_path(PROJECT).read_bytes()
+        for stale in (
+            {},
+            {"expectedTeamSha256": None},
+            {"expectedTeamSha256": before["revisionSha256"]},
+        ):
+            status, _, raw = post(base, route, {**owner, **stale, "team": edited})
+            assert status == 409 and json.loads(raw)["code"] == "enterprise.team_conflict"
+        assert read()["team"] == changed
+        assert service._audit_path(PROJECT).read_bytes() == audit
 
 
 def test_per_project_teams_and_audit_export(service):

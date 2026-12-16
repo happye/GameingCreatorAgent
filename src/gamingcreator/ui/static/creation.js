@@ -16,6 +16,7 @@
         const data = await response.json();
         if (!response.ok) {
             const failure = new Error(typeof data.error === "string" ? data.error : data.error?.message || data.message || `请求失败 (${response.status})`);
+            failure.code = data.code;
             if (data.code === "creation.revision_conflict") failure.comparison = data.comparison;
             throw failure;
         }
@@ -1524,7 +1525,14 @@
         const details = node("details", ""); details.append(node("summary", "团队与审核（本机按项目；无账号登录）"), note, members, required, forbidden, reviewLabel, actor, save, status, exports);
         panel.append(details); $("more-tools").append(panel);
         const list = (text) => text.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean);
-        const fill = (value) => { team.value = value; if (!value) { status.textContent = "本项目尚未设置团队；不设置则不启用审核。"; return; }
+        let revision, conflict = false;
+        const fill = ({team: value, revisionSha256}) => {
+            team.value = value; revision = revisionSha256; conflict = false;
+            save.textContent = "保存本项目团队";
+            if (!value) {
+                members.value = required.value = forbidden.value = ""; review.checked = false;
+                status.textContent = "本项目尚未设置团队；不设置则不启用审核。"; return;
+            }
             members.value = value.members.map((m) => `${m.name}:${m.role}`).join("\n"); required.value = value.brandTerms.required.join("，"); forbidden.value = value.brandTerms.forbidden.join("，"); review.checked = value.reviewRequired;
             status.textContent = `本项目团队 ${value.members.length} 人；${value.reviewRequired ? "发布前需审核" : "未要求审核"}。`; };
         const refreshExports = () => {
@@ -1532,22 +1540,41 @@
             const base = `/api/enterprise/audit?projectId=${encodeURIComponent(state.project)}`;
             jsonLink.href = `${base}&format=json`; csvLink.href = `${base}&format=csv`;
         };
-        const load = async () => {
+        const load = async (compare = false) => {
             refreshExports();
-            if (!state.project) { fill(null); status.textContent = "请先选择项目再设置团队。"; return; }
-            try { fill((await api(`/api/enterprise/team?projectId=${encodeURIComponent(state.project)}`)).team); }
-            catch (error) { status.textContent = `团队设置暂不可用：${error.message}`; }
+            const projectId = state.project;
+            save.disabled = true;
+            if (!projectId) { fill({team:null}); status.textContent = "请先选择项目再设置团队。"; return; }
+            try {
+                const current = await api(`/api/enterprise/team?projectId=${encodeURIComponent(projectId)}`);
+                if (projectId !== state.project) return;
+                const note = compare ? ` 上次未保存：${members.value}；必需词：${required.value}；禁用词：${forbidden.value}；${review.checked ? "需审核" : "无需审核"}。请核对后手动修改。` : "";
+                fill(current); status.textContent += note;
+                save.disabled = false;
+            } catch (error) {
+                status.textContent = `团队设置暂不可用：${error.message}`;
+                save.disabled = !compare;
+            }
         };
         team.reload = load;
         void load();
         save.addEventListener("click", async () => {
-            if (!state.project) { status.textContent = "请先选择项目。"; return; }
+            if (conflict) return load(true);
+            const projectId = state.project;
+            if (!projectId) { status.textContent = "请先选择项目。"; return; }
             const parsed = members.value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => { const [name, role] = line.split(/[:：]/).map((s) => s.trim()); return {name, role}; });
             try {
-                fill(await api("/api/enterprise/team", {projectId: state.project, actor: actor.value.trim(), team: {members: parsed, brandTerms: {required: list(required.value), forbidden: list(forbidden.value)}, reviewRequired: review.checked}}));
-                status.textContent += " 已保存。";
+                const current = await api("/api/enterprise/team", {projectId, expectedTeamSha256: revision, actor: actor.value.trim(), team: {members: parsed, brandTerms: {required: list(required.value), forbidden: list(forbidden.value)}, reviewRequired: review.checked}});
+                if (projectId !== state.project) return;
+                fill(current); status.textContent += " 已保存。";
                 refreshExports();
-            } catch (error) { status.textContent = `保存失败：${error.message}`; }
+            } catch (error) {
+                if (projectId !== state.project) return;
+                if (error.code === "enterprise.team_conflict") {
+                    conflict = true; save.textContent = "重新读取团队设置";
+                }
+                status.textContent = `保存失败：${error.message}`;
+            }
         });
     })();
     function reviewControls(id) {

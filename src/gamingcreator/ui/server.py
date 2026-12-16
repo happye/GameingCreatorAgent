@@ -1018,11 +1018,23 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 self._json(200, self._activity_rules(value))
                 return
             if path == "/api/enterprise/team":
-                if not isinstance(value, dict) or set(value) != {"projectId", "team", "actor"}:
+                if not isinstance(value, dict) or set(value) - {"expectedTeamSha256"} != {
+                    "projectId",
+                    "team",
+                    "actor",
+                }:
                     raise ValueError("Expected project, team and acting member")
+                team = self.creation_jobs.set_team(
+                    value["projectId"],
+                    value["team"],
+                    value["actor"],
+                    expected=value.get("expectedTeamSha256"),
+                )
                 self._json(
                     200,
-                    self.creation_jobs.set_team(value["projectId"], value["team"], value["actor"]),
+                    self.creation_jobs.team_snapshot(team)
+                    if "expectedTeamSha256" in value
+                    else team,
                 )
                 return
             if path in TEMPLATE_ROUTES:
@@ -2041,7 +2053,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path == "/api/enterprise/team":
                 if set(query) != {"projectId"}:
                     raise ValueError("Expected registered project ID")
-                self._json(200, {"team": self.creation_jobs.team(query["projectId"])})
+                team = self.creation_jobs.team(query["projectId"])
+                self._json(200, self.creation_jobs.team_snapshot(team))
                 return
             if path in TEMPLATE_ROUTES:
                 if set(query) != {"projectId"}:

@@ -1516,7 +1516,16 @@ class CreationJobs:
         finally:
             lock.close()
 
-    def set_team(self, project_id: object, value: object, actor: object) -> dict[str, Any]:
+    @staticmethod
+    def team_snapshot(team: dict[str, Any] | None) -> dict[str, Any]:
+        return {
+            "team": team,
+            "revisionSha256": package_reviews.fingerprint(team) if team is not None else None,
+        }
+
+    def set_team(
+        self, project_id: object, value: object, actor: object, *, expected: object = ...
+    ) -> dict[str, Any]:
         from gamingcreator.application.enterprise import PERMISSIONS, role_of, validate_team
 
         self.project(project_id)
@@ -1534,6 +1543,13 @@ class CreationJobs:
                     raise PermissionError("创建团队的人必须是负责人。")
             except (PermissionError, ValueError) as error:
                 raise fail("enterprise.input", str(error)) from error
+            # HTTP always supplies the viewed revision; None means no team existed.
+            if expected is not ... and expected != self.team_snapshot(current)["revisionSha256"]:
+                raise fail(
+                    "enterprise.team_conflict",
+                    "团队设置已更新。请重新读取并核对成员、审核要求和品牌词后再保存。",
+                    True,
+                )
             self.save(self._team_path(project), team)
             self._append_audit(
                 project,
