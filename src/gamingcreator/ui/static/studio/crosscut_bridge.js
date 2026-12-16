@@ -581,7 +581,7 @@ async function matchingShot(editing, run, view, manifest, old, command, signal, 
     }).map(event => ({...event, mechanicTags:[]}));
     const attempts = [];
     let skipped;
-    for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, "", {allWitnesses: true})) {
+    for (const shot of candidates(editing.project, run, {...view, timeline}, term, length, null, command.order ?? "", {allWitnesses: true})) {
         const candidate = rows.get(shot.eventId);
         if (!candidate.evidenceIds?.includes(shot.frameId)
             || used.some(clip => clip.startUs < shot.clip.endUs && shot.clip.startUs < clip.endUs)) continue;
@@ -773,6 +773,7 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
     return {clips:proposal.clips, proposal, trial, detail:
         `将会：只替换第 ${index + 1} 镜（${shot.name}，${span(old)} → ${span(shot.clip)}），${timing}`
         + (original ? `原镜头描述：${original.fact}。核对原帧 ${seconds(proof[1].frameUs)} 秒。` : "")
+        + (command.order ? `本镜录像已核验的可用事件中，「${command.term}」匹配时间最晚，不代表逐帧查遍全片。` : "")
         + `已有描述：${shot.fact}。核对采样帧 ${seconds(shot.frameUs)} 秒。`
         + (attempts.length > 1 ? "首帧核对失败，已改用备用帧。" : "")
         + voice + "请回看新镜头的原声与画面。"};

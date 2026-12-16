@@ -337,3 +337,58 @@ def test_confirm_two_as_one(tmp_path, engine, monkeypatch, alternative):
             assert engine.synthesized == 1 and len(evidence) == 8
         finally:
             browser.close()
+
+
+def test_saved_last_match_shortens_only_one_shot(tmp_path, engine, monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    # Three unused B events mention 木材, with witnesses at 10, 11 and 14 seconds.
+    evidence = asyncio.run(seed(tmp_path, with_alternative=True))
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        parent = saved_five(base)
+        old, original = editor(base, parent), snapshot(tmp_path)
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            open_parent(page, base, parent)
+            dock = page.locator(".dock.assistant")
+            msg = dock.locator(".dock-msg")
+            page.get_by_label("一句话修改镜头", exact=True).fill(
+                "保留开头旁白，把第2镜换成最后一次木材并缩短2秒"
+            )
+
+            def missing_latest(route):
+                if parse_qs(urlsplit(route.request.url).query).get("id") == [evidence[-1]]:
+                    return route.fulfill(status=404)
+                route.continue_()
+
+            page.route("**/api/evidence?*", missing_latest)
+            dock.get_by_role("button", name="预览改动").click()
+            pw.expect(msg).to_contain_text("采样帧不可用")
+            assert not pending(page)
+            page.unroute("**/api/evidence?*", missing_latest)
+            dock.get_by_role("button", name="预览改动").click()
+            pw.expect(msg).to_contain_text("最晚")
+            pw.expect(msg).to_contain_text("13.500–14.500 秒")
+            open_parent(page, base, parent)
+            dock.get_by_role("button", name="重新核对换镜预览").click()
+            pw.expect(msg).to_contain_text("13.500–14.500 秒")
+            apply = dock.get_by_role("button", name="应用", exact=True)
+            pw.expect(apply).to_be_disabled()
+            dock.get_by_role("checkbox").check()
+            apply.click()
+            pw.expect(page.get_by_role("button", name="保存版本", exact=True)).to_be_enabled()
+            assert not pending(page) and snapshot(tmp_path) == original
+            revised = editor(base, save_captions(page))
+            assert editor(base, parent) == old
+            for key in ("narration", "narrationAsset", "audioMix"):
+                assert revised[key] == old[key]
+            clips = revised["clips"]
+            assert [c["outputFrames"] for c in clips] == [90, 30, 90, 90, 90]
+            assert (clips[1]["startUs"], clips[1]["endUs"]) == (13_500_000, 14_500_000)
+            assert clips[1]["evidenceIds"] == [evidence[-1]]
+            for i in (0, 2, 3, 4):
+                offset = old["clips"][i]["outputStartFrame"] - (60 if i else 0)
+                assert clips[i] == {**old["clips"][i], "outputStartFrame": offset}
+        finally:
+            browser.close()
