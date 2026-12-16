@@ -256,6 +256,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
     const [planId, setPlanId] = useState("");
     const [musicPreferences, setMusicPreferences] = useState({});
     const [renderJob, setRenderJob] = useState(null);
+    const [reopenedSize, setReopenedSize] = useState(null);
     const [mode, setMode] = useState("plan");
     const [busy, setBusy] = useState("");
     const [message, setMessage] = useState("");
@@ -332,7 +333,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
 
     const showPlan = useCallback((job, selectedPlanId = null, gapReturn = false) => {
         if (!alive.current) return;
-        setPlanJob(job); setRenderJob(null); setMode("plan"); setSelectedShot(null); setDurationFeedback(null);
+        setPlanJob(job); setRenderJob(null); setReopenedSize(null); setMode("plan"); setSelectedShot(null); setDurationFeedback(null);
         const first = (job.plans || []).find((p) => (p.ready || gapReturn) && p.id === selectedPlanId) || (job.plans || []).find((p) => p.ready);
         if (gapReturn && first && !first.ready) setMessage("已返回原方案。方案还没有可编辑的镜头，可先补足素材并重新生成方案。");
         lastJob(scope, {id: job.jobId, kind: "plan", planId: first?.id || ""});
@@ -364,8 +365,14 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 }
                 showPlan(job, target.planId, target.gapReturn === true);
             }
-            if (job.kind === "revision") void reopenVersion(job);
+            if (job.kind === "revision") {
+                setReopenedSize(null);
+                void reopenVersion(job);
+            }
             if (job.kind === "render") {
+                const {width, height} = job.artifact || {};
+                const preset = height > width ? "720,1280" : width > height ? "1280,720" : null;
+                setReopenedSize(preset ? {preset} : null);
                 setRenderJob(job); setMode("result"); lastJob(scope, {id: job.jobId, kind: "render"});
                 // Bring back the plans this video came from, so preview and re-export stay one click away.
                 if (job.parentJobId) void client.job(job.parentJobId).then((parent) => {
@@ -430,10 +437,13 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
 
     const plan = planJob?.plans?.find((p) => p.id === planId) || null;
     const fps = planJob?.fps || 30;
+    // The confirmed reopen wins over an advisory rule, including when the parent arrives later.
+    const ruleOrientation = reopenedSize ? null : planJob?.campaignRules?.fields?.orientation?.value;
+    const rulePlanId = reopenedSize ? null : planJob?.jobId;
     useEffect(() => {
-        const orientation = planJob?.campaignRules?.fields?.orientation?.value;
-        if (orientation) setSize(orientation === "vertical" ? "720,1280" : "1280,720");
-    }, [planJob?.jobId]);
+        if (reopenedSize) setSize(reopenedSize.preset);
+        else if (ruleOrientation) setSize(ruleOrientation === "vertical" ? "720,1280" : "1280,720");
+    }, [reopenedSize, ruleOrientation, rulePlanId]);
     // Choosing a plan loads its editable clips (unless a saved version of it was just reopened).
     useEffect(() => {
         if (!planJob || !plan?.ready) return;
@@ -908,7 +918,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
                     durationBlocked=${durationBlocked} onComplete=${() => completeDuration(p)}
                     durationMessage=${durationFeedback?.planId === p.id ? durationFeedback.text : ""}
-                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (dirty && !confirmLeave()) return; setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
+                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (dirty && !confirmLeave()) return; if (p.id !== planId) setReopenedSize(null); setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
                     : null}
                 ${adBatchPlan(planJob, project) && html`<${AdBatches} key=${JSON.stringify([scope, planJob.jobId, planJob.resultReceiptSha256])}
                     project=${project} planJob=${planJob} selectedPlanId=${planId}

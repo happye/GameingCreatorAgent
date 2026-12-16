@@ -980,6 +980,8 @@ class CreationJobs:
                 "mediaType": "video/mp4",
                 "sizeBytes": size,
                 "sha256": resource.sha256,
+                "width": receipt["width"],
+                "height": receipt["height"],
                 "previewUrl": base,
                 "downloadUrl": base + "?download=1",
                 "planId": chain.plan_id if "revisionJobId" in request else request["planId"],

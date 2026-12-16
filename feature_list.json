@@ -1452,8 +1452,9 @@
             "group": "G",
             "name": "活动投稿",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 新活动人工备忘从工作台保存，重开实际竖版成片仍保留画幅。两次本机直出和抖音七件 ZIP 同为 720×1280/180 帧；旧规则仍是提示，真实账号资格另验。docs/exec-plans/studio-feature-connection.md#campaign-reopen-aspect",
                 "2026-12-15: 历史条款只提示差异，不再悄悄改选平台。合成素材 B站本机 180 帧 ZIP、重新勾选及清空重开均通过。docs/exec-plans/studio-feature-connection.md#explicit-package-platform",
                 "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",

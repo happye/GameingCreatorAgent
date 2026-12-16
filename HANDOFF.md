@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-17，北京时间）· main
 
-本轮从 `7088715` 起逐项更新看板。计划功能工程 46/55，首产品 18/22，Phase 0 8/11，正式分项质量 0/55；J1–J3 原人评结论未变。没有运行全量或 Release，未外发原片、调用真实收费模型或实发视频。参阅[人工验收清单](docs/exec-plans/manual-acceptance-checklist.md)。
+本轮从 `7088715` 起逐项更新看板。计划功能工程 47/55，首产品 19/22，Phase 0 8/11，正式分项质量 0/55；J1–J3 原人评结论未变。没有运行全量或 Release，未外发原片、调用真实收费模型或实发视频。参阅[人工验收清单](docs/exec-plans/manual-acceptance-checklist.md)。
 
 ## 下次接手
 
@@ -13,6 +13,6 @@
 
 ## 验证断点
 
-本轮交付 P029、P052、P008、P047、P019、P045、P048、P049，各有真实工作台/本机入口定向证据，见[联通清单](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)至[广告两版](docs/exec-plans/studio-feature-connection.md#framed-ad-proof)。P049 明确框选才用超过整帧的原观察，裁掉末帧则不写该卖点；实测两版及本机 ZIP，不是投放验收。Phase 0 F006 仍缺独立样本/人评，F009 和 F010 仍缺真实时序模型和原画面核对。
+本轮交付 P029、P052、P008、P047、P019、P045、P048、P049、P044，各有真实工作台/本机入口定向证据，见[联通清单](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)至[活动成片重开](docs/exec-plans/studio-feature-connection.md#campaign-reopen-aspect)。P049 明确框选才用超过整帧的原观察，裁掉末帧则不写该卖点；实测两版及本机 ZIP，不是投放验收。Phase 0 F006 仍缺独立样本/人评，F009 和 F010 仍缺真实时序模型和原画面核对。
 
 最近完整检查于 2026-11-17 中止，中止前观察到失败。已有定向结果单独有效。仅在用户明确要求时全量或 Release。失败节点可用 `./scripts/quiet.ps1 retry <清单路径>`。保留 verify 清单原名以沿用警告即错误。旧清单如已截断，按原失败条件选对应测试函数。费用范围见 STATUS 和根规则。
