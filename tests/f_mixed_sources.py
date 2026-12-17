@@ -233,7 +233,7 @@ async def plant_completed_runs(
                 run_id,
                 SourceRange(start_us, end_us, duration),
                 source["facts"],
-                ("玩法",),
+                source.get("tags", ("玩法",)),
                 (bundle.images[0].evidence_id,),
                 "visual",
                 None,

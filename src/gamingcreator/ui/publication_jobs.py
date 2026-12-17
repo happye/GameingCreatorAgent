@@ -15,6 +15,7 @@ from gamingcreator.application.showcase_topics import (
     denied_mention,
     supported_phrase,
     supported_step,
+    topic_matches,
 )
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.models import SemanticEvent
@@ -283,13 +284,26 @@ def evidenced_segments(
         for row, event in _observed_shots(rows, timelines, require_image=True)
     }
     if showcase:
-        # With no supported topic left, narration otherwise reads the old scene summary.
-        return [
-            {**row, "topicUses": [], "scriptDraft": ""}
-            if row.get("topicUses") and row["outputStartFrame"] not in supported
-            else row
-            for row in rows
-        ]
+        projected = []
+        for row in rows:
+            uses = row.get("topicUses", [])
+            if uses:
+                event = supported.get(row["outputStartFrame"])
+                kept = _uncontradicted_uses(row, event) if event is not None else []
+                if not kept:
+                    # Otherwise the template falls back to reading the old scene summary.
+                    row = {**row, "topicUses": [], "scriptDraft": ""}
+                elif len(kept) != len(uses):
+                    # Tag-based narration can also read a scene detail from the old summary.
+                    rejected = [use["topic"] for use in uses if use not in kept]
+                    summary = "；".join(
+                        fact
+                        for fact in row["scriptDraft"].split("；")
+                        if not any(topic_matches(fact, topic) for topic in rejected)
+                    )
+                    row = {**row, "topicUses": kept, "scriptDraft": summary}
+            projected.append(row)
+        return projected
     projected = []
     for row in rows:
         event = supported.get(row["outputStartFrame"])
@@ -300,7 +314,7 @@ def evidenced_segments(
             projected.append(row)
             continue
         uses = row.get("topicUses", [])
-        kept = _guide_uses(row, event)
+        kept = _uncontradicted_uses(row, event)
         projected.append(
             {**row, "topicUses": kept, "guideStep": "、".join(use["topic"] for use in kept)}
             if len(kept) != len(uses)
@@ -309,7 +323,7 @@ def evidenced_segments(
     return projected
 
 
-def _guide_uses(row: dict[str, Any], event: SemanticEvent) -> list[dict[str, Any]]:
+def _uncontradicted_uses(row: dict[str, Any], event: SemanticEvent) -> list[dict[str, Any]]:
     findings = (*event.observable_facts, *event.mechanic_tags)
     return [
         use
@@ -324,7 +338,7 @@ def attach_guide_step_evidence(
     """Attach the required source span to detached editor rows, never to the edit receipt."""
     steps = [row for row in rows if row.get("guideStep")]
     for row, event, start, end in _shot_evidence(steps, timelines, require_image=True):
-        if label := supported_step({**row, "topicUses": _guide_uses(row, event)}):
+        if label := supported_step({**row, "topicUses": _uncontradicted_uses(row, event)}):
             row["guideStepEvidence"] = {"label": label, "startUs": start, "endUs": end}
 
 

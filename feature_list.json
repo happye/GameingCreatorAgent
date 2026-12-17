@@ -1432,8 +1432,9 @@
             "group": "G",
             "name": "玩法展示",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 同镜反证不进入新发布草稿或本机旁白。实片跨游戏、同作双源原生导出 270 帧及七文件包，缺证不写进文案。输入为既有画面事实，不算自动识别或人评。docs/exec-plans/studio-feature-connection.md#showcase-cross-game",
                 "2026-12-15: 否定、预告或未来描述不再由同名标签恢复为玩法证据，保留原始引文。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Showcase publication drafts use current edit order and only retained topic evidence for source-matched plans. Verified 420→300 frames and title, description and tags in actual ZIP. Cross-game human assessment remains pending. docs/exec-plans/studio-feature-connection.md#showcase-current",
                 "2026-11-01: feature showcase mode (richest-description opening hook, ordered showcase, closing) real instance demo-phase0 -> 10-shot MP4 373 frames -> cover/text -> Bilibili package, all configured checks pass (.cache/content-modes-e2e.json); hook chosen by description detail, not visual understanding",

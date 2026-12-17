@@ -18,13 +18,16 @@ pytestmark = pytest.mark.skipif(not mixed.FFMPEG.is_file(), reason="Project FFmp
 
 
 @pytest.fixture
-def movies(tmp_path, monkeypatch):
+def movies(tmp_path, monkeypatch, request):
     tools = tmp_path / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
     for exe in (mixed.FFMPEG, mixed.FFPROBE):
         shutil.copy(exe, tools / exe.name)
     specs = tuple({**spec, "audio_hz": None, "vfr": False} for spec in mixed.SOURCE_SPECS[:4])
-    specs[-1]["facts"] = ("出现隐藏结局", "但是本局未出现隐藏结局", "角色解锁宝箱")
+    first = "技能释放触发隐藏结局" if getattr(request, "param", False) else "出现隐藏结局"
+    specs[-1]["facts"] = (first, "但是本局未出现隐藏结局", "角色解锁宝箱")
+    if getattr(request, "param", False):
+        specs[-1]["tags"] = ("玩法", "额外玩法")
     monkeypatch.setattr(mixed, "SOURCE_SPECS", specs)
     sources = mixed.write_mixed_sources(tmp_path / "footage", duration=2)
     planted = asyncio.run(mixed.plant_completed_runs(tmp_path / PROJECT, sources))
@@ -539,3 +542,31 @@ def test_fresh_guide_drafts_keep_independent_topic_from_conflicted_event(movies)
         finally:
             browser.close()
     assert {path: hash_file(path) for path in protected} == preserved
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(
+    "movies,proven", [(True, "解锁宝箱"), (True, "额外玩法")], indirect=["movies"]
+)
+def test_showcase_drafts_keep_proven_topic_but_not_same_shot_contradiction(movies, proven):
+    pw = pytest.importorskip("playwright.sync_api")
+    base, jobs, make = movies
+    render, scope = make("feature_showcase", ["隐藏结局", proven])
+    parent, plan = scope["parentJobId"], scope["planId"]
+    protected = [
+        jobs.directory(parent) / "result/plans.json",
+        jobs.directory(render) / "result/video.mp4",
+    ]
+    before = [hash_file(path) for path in protected]
+    with pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            narration = _local_narration_draft(browser, pw, base, parent, plan)
+        finally:
+            browser.close()
+    publication = mixed.http_json(base, f"/api/creation/jobs/{render}/publication")
+    assert proven in publication["tags"]
+    assert proven in narration["text"]
+    assert "隐藏结局" not in publication["title"] and "隐藏结局" not in publication["tags"]
+    assert "隐藏结局" not in narration["text"]
+    assert [hash_file(path) for path in protected] == before
