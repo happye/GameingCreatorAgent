@@ -2,8 +2,8 @@
 
 import re
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from gamingcreator.application.creation_modes import StructureAllocation
@@ -156,11 +156,48 @@ def _blocks(
     return blocks, omitted
 
 
-def _allocate(blocks: list[list[Moment]], target: int, score: "Score") -> dict[int, int]:
+def _fit_utterances(
+    item: Moment, transcripts: Sequence[TranscriptSegment], frames: int, fps: int
+) -> Moment | None:
+    if not frames:
+        return None
+    framing = item.clip.framing
+    ranges = [transcripts[index].source_range for index in item.utterances]
+    first = min(span.start_us for span in ranges)
+    last = max(span.end_us for span in ranges)
+    length = (frames * 1_000_000 + fps - 1) // fps
+    if first < framing.start_us or last > framing.end_us or last - first > length:
+        return None
+    start = min(max(framing.start_us, (first + last - length) // 2), framing.end_us - length)
+    end = start + length
+    # A manual source range may be larger than the observation. Keep its visual anchor.
+    from gamingcreator.application.creative_planner import overlaps_observation
+
+    observed = item.clip.event.source_range
+    if not overlaps_observation(
+        start, end, observed.start_us, observed.end_us, framing.duration_us
+    ):
+        return None
+    return replace(
+        item,
+        clip=replace(item.clip, source_range=replace(framing, start_us=start, end_us=end)),
+        frames=frames,
+    )
+
+
+def _allocate(
+    blocks: list[list[Moment]],
+    target: int,
+    score: "Score",
+    transcripts: Mapping[str, tuple[TranscriptSegment, ...]],
+    fps: int,
+) -> dict[int, int]:
+    spoken = {i for i, block in enumerate(blocks) if any(item.utterances for item in block)}
+
     def rank(index: int) -> tuple[bool, bool, int, float]:
         block = blocks[index]
         return (
-            any(item.utterances for item in block),
+            index in spoken,
             any(item.dialogue for item in block),
             sum(item.frames for item in block if item.key),
             max(score(item.clip) for item in block),
@@ -168,16 +205,32 @@ def _allocate(blocks: list[list[Moment]], target: int, score: "Score") -> dict[i
 
     ranked = sorted(range(len(blocks)), key=rank, reverse=True)
     budgets: dict[int, int] = {}
-    deferred: list[int] = []
-    for index in ranked:
-        length = sum(item.frames for item in blocks[index])
-        if length <= target:
-            budgets[index] = length
-            target -= length
-        else:
-            deferred.append(index)
-    # Spend leftover time on whole observations. Declared speech is kept as a whole block.
-    for index in deferred:
+
+    def fit_whole(indexes: Iterable[int]) -> list[int]:
+        nonlocal target
+        deferred = []
+        for index in indexes:
+            length = sum(item.frames for item in blocks[index])
+            if length <= target:
+                budgets[index] = length
+                target -= length
+            else:
+                deferred.append(index)
+        return deferred
+
+    # Keep any whole, timed speech groups first. A long single observation gets
+    # a shorter slot only when all its recorded lines still fit.
+    deferred_speech = fit_whole(i for i in ranked if i in spoken)
+    for index in (i for i in deferred_speech if len(blocks[i]) == 1):
+        (item,) = blocks[index]
+        fitted = _fit_utterances(item, transcripts[item.clip.event.run_id], target, fps)
+        if fitted is not None:
+            blocks[index] = [fitted]
+            budgets[index] = fitted.frames
+            target -= fitted.frames
+
+    # With no timed speech, keep the existing full-then-partial allocation.
+    for index in fit_whole(i for i in ranked if i not in spoken):
         if target <= 0:
             break
         block = blocks[index]
@@ -230,7 +283,7 @@ def live_cut(
 ) -> StructureAllocation:
     target = brief.target_duration * fps
     blocks, omitted = _blocks(clips, brief.mandatory_topics, transcripts, fps, target)
-    selected = _allocate(blocks, target, score)
+    selected = _allocate(blocks, target, score, transcripts, fps)
     indexes = sorted(selected)
     chosen = [blocks[i] for i in indexes]
     notes = (

@@ -18,13 +18,16 @@ pytestmark = pytest.mark.skipif(not mixed.FFMPEG.is_file(), reason="Project FFmp
 
 
 @pytest.fixture
-def movies(tmp_path, monkeypatch):
+def movies(tmp_path, monkeypatch, request):
     tools = tmp_path / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
     for exe in (mixed.FFMPEG, mixed.FFPROBE):
         shutil.copy(exe, tools / exe.name)
     specs = tuple({**spec, "audio_hz": None, "vfr": False} for spec in mixed.SOURCE_SPECS[:4])
-    specs[-1]["facts"] = ("出现隐藏结局", "但是本局未出现隐藏结局", "角色解锁宝箱")
+    first = "技能释放触发隐藏结局" if getattr(request, "param", False) else "出现隐藏结局"
+    specs[-1]["facts"] = (first, "但是本局未出现隐藏结局", "角色解锁宝箱")
+    if getattr(request, "param", False):
+        specs[-1]["tags"] = ("玩法", "额外玩法")
     monkeypatch.setattr(mixed, "SOURCE_SPECS", specs)
     sources = mixed.write_mixed_sources(tmp_path / "footage", duration=2)
     planted = asyncio.run(mixed.plant_completed_runs(tmp_path / PROJECT, sources))
@@ -353,6 +356,97 @@ def test_fresh_drafts_use_only_witnesses_inside_the_rendered_clips(movies, mode)
     assert {path: hash_file(path) for path in preserved} == preserved
 
 
+@pytest.mark.browser
+def test_current_guide_steps_follow_retained_evidence_through_preview_and_save(movies):
+    pw = pytest.importorskip("playwright.sync_api")
+    base, jobs, make = movies
+    original, query = make("guide", TOPICS[:3])
+    parent, plan = query["parentJobId"], query["planId"]
+    protected = [
+        jobs.directory(parent) / "result/plans.json",
+        jobs.directory(original) / "result/receipt.json",
+    ]
+    previous = {path: hash_file(path) for path in protected}
+
+    with pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 980})
+            page.route(
+                "**/*",
+                lambda route: (
+                    route.continue_() if route.request.url.startswith(base + "/") else route.abort()
+                ),
+            )
+            clips = page.locator(".track.program button.clip")
+            inspector = page.get_by_label("镜头编辑")
+            description = inspector.locator(".field .v").first
+
+            def open_edit(job):
+                page.goto(base + "/studio?" + urlencode({"project": PROJECT, "job": job}))
+                page.get_by_role("tab", name="剪辑", exact=True).click()
+                pw.expect(clips).to_have_count(3)
+
+            def trim():
+                point = inspector.get_by_label("入点", exact=True)
+                point.fill("0.50")
+                point.press("Tab")
+                pw.expect(description).to_contain_text("原观察 · 当前区间未保留完整步骤依据")
+                pw.expect(description).to_contain_text("空中旋转")
+                assert "第2步" not in description.inner_text()
+
+            open_edit(parent)
+            clips.nth(1).click()
+            pw.expect(description).to_contain_text("第2步 · 旋转")
+            trim()
+            assert "未保留完整步骤依据" in clips.nth(1).get_attribute("title")
+            assert "第2步 · 拾取道具" in clips.nth(2).get_attribute("title")
+
+            page.get_by_role("button", name="撤销一步", exact=True).click()
+            pw.expect(description).to_contain_text("第2步 · 旋转")
+            page.get_by_role("button", name="重做", exact=True).click()
+            pw.expect(description).to_contain_text("未保留完整步骤依据")
+            with page.expect_response("**/api/creation/revisions") as saved:
+                page.get_by_role("button", name="保存版本", exact=True).click()
+            revision = saved.value.json()["jobId"]
+            assert mixed.wait_job(base, revision)["status"] == "completed"
+
+            open_edit(revision)
+            clips.nth(1).click()
+            pw.expect(description).to_contain_text("未保留完整步骤依据")
+            pw.expect(description).to_contain_text("空中旋转")
+            pw.expect(inspector.get_by_label("入点", exact=True)).to_have_value("0.50")
+            clips.nth(2).click()
+            pw.expect(description).to_contain_text("第2步 · 拾取道具")
+            with page.expect_response("**/api/creation/renders") as rendered:
+                page.get_by_role("button", name="导出成片", exact=True).click()
+            render = rendered.value.json()["jobId"]
+            assert mixed.wait_job(base, render)["status"] == "completed"
+
+            open_edit(revision)
+            clips.nth(1).click()
+            page.get_by_role("button", name="替换这段画面", exact=True).click()
+            candidates = page.locator(".replace-picker .hit").filter(has_text="角色解锁宝箱")
+            candidates.get_by_role("button", name="换成这段", exact=True).click()
+            pw.expect(description).to_contain_text("角色解锁宝箱")
+            assert (
+                "第2步" not in description.inner_text()
+                and "空中旋转" not in description.inner_text()
+            )
+            assert "第2步 · 拾取道具" in clips.nth(2).get_attribute("title")
+        finally:
+            browser.close()
+
+    script = mixed.http_json(base, f"/api/creation/jobs/{revision}/narration-script?planId={plan}")
+    assert script["text"] == "第1步，开门。第2步，拾取道具。"
+    copy = mixed.http_json(base, f"/api/creation/jobs/{render}/publication")
+    assert copy["description"].partition("本期内容：\n")[2].splitlines() == [
+        "00:00 第1步 开门",
+        "00:03 第2步 拾取道具",
+    ]
+    assert {path: hash_file(path) for path in protected} == previous
+
+
 def _local_narration_draft(browser, pw, base, edit, plan_id):
     rejected = []
 
@@ -392,6 +486,7 @@ def test_fresh_guide_drafts_keep_independent_topic_from_conflicted_event(movies)
     editor = mixed.http_json(base, f"/api/creation/jobs/{parent}/edit?planId={plan_id}")
     first = editor["clips"][-1]
     assert set(first["guideStep"].split("、")) == set(topics[:2])
+    assert first["guideStepEvidence"]["label"] == "解锁宝箱"
     # Put the mixed observation first so it fits in the spoken length budget.
     rows = [first, *editor["clips"][:-1]]
     edited = done(
@@ -447,3 +542,31 @@ def test_fresh_guide_drafts_keep_independent_topic_from_conflicted_event(movies)
         finally:
             browser.close()
     assert {path: hash_file(path) for path in protected} == preserved
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(
+    "movies,proven", [(True, "解锁宝箱"), (True, "额外玩法")], indirect=["movies"]
+)
+def test_showcase_drafts_keep_proven_topic_but_not_same_shot_contradiction(movies, proven):
+    pw = pytest.importorskip("playwright.sync_api")
+    base, jobs, make = movies
+    render, scope = make("feature_showcase", ["隐藏结局", proven])
+    parent, plan = scope["parentJobId"], scope["planId"]
+    protected = [
+        jobs.directory(parent) / "result/plans.json",
+        jobs.directory(render) / "result/video.mp4",
+    ]
+    before = [hash_file(path) for path in protected]
+    with pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            narration = _local_narration_draft(browser, pw, base, parent, plan)
+        finally:
+            browser.close()
+    publication = mixed.http_json(base, f"/api/creation/jobs/{render}/publication")
+    assert proven in publication["tags"]
+    assert proven in narration["text"]
+    assert "隐藏结局" not in publication["title"] and "隐藏结局" not in publication["tags"]
+    assert "隐藏结局" not in narration["text"]
+    assert [hash_file(path) for path in protected] == before

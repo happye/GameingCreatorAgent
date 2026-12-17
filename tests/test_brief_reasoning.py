@@ -1,6 +1,7 @@
 """Stage B AI brief understanding (2026-11-12): bounded fields, no invented game, budget path."""
 
 import asyncio
+from hashlib import sha256
 
 import pytest
 from test_creation_jobs import service  # noqa: F401
@@ -11,8 +12,10 @@ from test_creation_revision_jobs import revisions  # noqa: F401
 from gamingcreator.application.brief_reasoning import (
     PROMPT_VERSION,
     PROMPT_VERSION_V2,
+    PROMPT_VERSION_V3,
     SCHEMA_VERSION,
     SCHEMA_VERSION_V2,
+    SCHEMA_VERSION_V3,
     brief_request,
     brief_snapshot,
     validate_brief,
@@ -30,12 +33,14 @@ GAMES = ["漫画群星：大集结", "其他游戏"]
 
 def answer(snapshot, **change):
     return {
-        "schemaVersion": SCHEMA_VERSION_V2,
+        "schemaVersion": SCHEMA_VERSION_V3,
         "snapshotFingerprint": snapshot.fingerprint,
         "game": "漫画群星：大集结",
         "contentType": "feature_showcase",
         "targetDurationSeconds": 60,
         "platforms": ["bilibili"],
+        "excludedPlatforms": [],
+        "platformConflict": False,
         "audience": "新玩家",
         "tone": None,
         "mandatoryTopics": ["3V3", "1V1", "可玩角色介绍", "技能解说", "玩法思路", "特色"],
@@ -45,8 +50,14 @@ def answer(snapshot, **change):
     }
 
 
-def legacy_answer(snapshot, **change):
+def v2_answer(snapshot, **change):
     result = answer(snapshot)
+    del result["excludedPlatforms"], result["platformConflict"]
+    return {**result, "schemaVersion": SCHEMA_VERSION_V2, **change}
+
+
+def legacy_answer(snapshot, **change):
+    result = v2_answer(snapshot)
     del result["platforms"]
     return {**result, "schemaVersion": SCHEMA_VERSION, "platform": "bilibili", **change}
 
@@ -130,33 +141,33 @@ def test_output_is_bounded_and_never_invents_a_game():
 
 def test_v2_platforms_are_exact_ordered_supported_list():
     snapshot = brief_snapshot(SENTENCE, GAMES, prompt_version=PROMPT_VERSION_V2)
-    brief = validate_brief(snapshot, answer(snapshot, platforms=["douyin", "bilibili"]))
+    brief = validate_brief(snapshot, v2_answer(snapshot, platforms=["douyin", "bilibili"]))
     assert brief["fields"]["platforms"] == ["douyin", "bilibili"]
     assert brief["fields"]["platform"] == "douyin"
     assert "平台：抖音、B站" in brief["recognized"]
-    unspecified = validate_brief(snapshot, answer(snapshot, platforms=[]))["fields"]
+    unspecified = validate_brief(snapshot, v2_answer(snapshot, platforms=[]))["fields"]
     assert unspecified["platforms"] == [] and "platform" not in unspecified
     for invalid in (None, "bilibili", ["bilibili", "bilibili"], ["youtube"], [{}]):
         with pytest.raises(ValueError, match="ordered list"):
-            validate_brief(snapshot, answer(snapshot, platforms=invalid))
+            validate_brief(snapshot, v2_answer(snapshot, platforms=invalid))
     with pytest.raises(ValueError, match="Unsupported brief schema"):
-        validate_brief(snapshot, answer(snapshot, schemaVersion=SCHEMA_VERSION))
+        validate_brief(snapshot, v2_answer(snapshot, schemaVersion=SCHEMA_VERSION))
 
 
 def test_v2_platform_exclusions_are_not_content_bans():
     sentence = "原来打算发抖音，改发B站和快手，不发抖音，别讲抖音教程。"
     snapshot = brief_snapshot(sentence, GAMES, prompt_version=PROMPT_VERSION_V2)
-    output = answer(snapshot, platforms=["bilibili", "kuaishou"], exclude=["抖音", "抖音教程"])
+    output = v2_answer(snapshot, platforms=["bilibili", "kuaishou"], exclude=["抖音", "抖音教程"])
     brief = validate_brief(snapshot, output)
     assert brief["fields"]["exclude"] == ["抖音教程"]
     assert brief["fields"]["platforms"] == ["bilibili", "kuaishou"]
     assert "不发布到：抖音" in brief["recognized"]
     assert "platformConflict" not in brief["fields"]
     assert output["exclude"] == ["抖音", "抖音教程"]
-    conflict = validate_brief(snapshot, answer(snapshot, platforms=["douyin"]))
+    conflict = validate_brief(snapshot, v2_answer(snapshot, platforms=["douyin"]))
     assert conflict["fields"]["platformConflict"]
     negative = brief_snapshot("不发B站", GAMES, prompt_version=PROMPT_VERSION_V2)
-    fields = validate_brief(negative, answer(negative, platforms=[], exclude=["B 站"]))["fields"]
+    fields = validate_brief(negative, v2_answer(negative, platforms=[], exclude=["B 站"]))["fields"]
     assert fields["excludedPlatforms"] == ["bilibili"] and "exclude" not in fields
 
 
@@ -171,8 +182,8 @@ def test_service_brief_runs_within_budget_once(tmp_path):
     prepared = reasoning.prepare_brief(sentence, GAMES)
     assert prepared["purpose"] == "brief" and prepared["budget"]["eligible"]
     assert (prepared["promptVersion"], prepared["schemaVersion"]) == (
-        PROMPT_VERSION_V2,
-        SCHEMA_VERSION_V2,
+        PROMPT_VERSION_V3,
+        SCHEMA_VERSION_V3,
     )
     assert prepared["maxOutputTokens"] == 2048
     assert "platforms: all explicitly requested platforms" in prepared["payloadPreview"]["system"]
@@ -195,18 +206,38 @@ def test_service_brief_runs_within_budget_once(tmp_path):
     assert again["monthSpentCny"] == prepared["budget"]["ceilingCny"]
 
 
-def test_pending_v1_brief_executes_and_recovers_with_frozen_prompt(tmp_path):
+@pytest.mark.parametrize(
+    ("version", "schema", "system_sha", "reply"),
+    [
+        (
+            PROMPT_VERSION,
+            SCHEMA_VERSION,
+            "d5b806458b9a974f9a1211e519c39ded563082c807eb7eaddea55ba56138d1ca",
+            legacy_answer,
+        ),
+        (
+            PROMPT_VERSION_V2,
+            SCHEMA_VERSION_V2,
+            "28b81cebb774bcbf5a935276ae0a96f24aa29726d2c7b03b3ca0acf96daca37c",
+            v2_answer,
+        ),
+    ],
+)
+def test_pending_legacy_brief_executes_and_recovers_with_frozen_prompt(
+    tmp_path, version, schema, system_sha, reply
+):
     jobs = CreationJobs(tmp_path)
     original = CreationReasoningService(jobs, price_snapshot=DEEPSEEK_FLASH_20261004)
-    snapshot = brief_snapshot(SENTENCE, GAMES)
+    snapshot = brief_snapshot(SENTENCE, GAMES, prompt_version=version)
+    assert sha256(brief_request(snapshot).system.encode()).hexdigest() == system_sha
     prepared = original._prepare(snapshot, "", "", "", "", "brief")
     assert (prepared["promptVersion"], prepared["schemaVersion"]) == (
-        PROMPT_VERSION,
-        SCHEMA_VERSION,
+        version,
+        schema,
     )
     path = original._directory(prepared["preparedHash"]) / "prepared.json"
     frozen = path.read_bytes()
-    transport = Transport(legacy_answer(snapshot))
+    transport = Transport(reply(snapshot))
     reopened = CreationReasoningService(
         jobs, price_snapshot=DEEPSEEK_FLASH_20261004, transport=transport
     )
@@ -215,7 +246,11 @@ def test_pending_v1_brief_executes_and_recovers_with_frozen_prompt(tmp_path):
     )
     assert result["status"] == "completed", result
     assert result["brief"]["fields"]["platform"] == "bilibili"
-    assert "platforms" not in result["brief"]["fields"]
+    if version == PROMPT_VERSION:
+        assert "platforms" not in result["brief"]["fields"]
+    else:
+        assert result["brief"]["fields"]["platforms"] == ["bilibili"]
+    assert "excludedPlatforms" not in result["brief"]["fields"]
     assert reopened.read_result(prepared["preparedHash"]) == result
     assert len(transport.calls) == 1 and path.read_bytes() == frozen
 
@@ -257,3 +292,22 @@ def test_reasoning_http_prepare_brief_exact_fields(http):  # noqa: F811
     ):
         assert request(bad)[0] == 400, bad
     assert not transport.calls
+
+
+def test_v3_platform_conflict_does_not_project_a_guess():
+    snapshot = brief_snapshot("发B站或者抖音，暂时没定", GAMES, prompt_version=PROMPT_VERSION_V3)
+    responses = (
+        answer(snapshot, platforms=["bilibili", "douyin"], platformConflict=True),
+        answer(snapshot, platforms=["bilibili"], excludedPlatforms=["bilibili"]),
+    )
+    for model_output in responses:
+        fields = validate_brief(snapshot, model_output)["fields"]
+        assert fields["platformConflict"] is True and fields["platforms"] == []
+        assert "platform" not in fields
+    for invalid in (
+        answer(snapshot, excludedPlatforms=["youtube"]),
+        answer(snapshot, excludedPlatforms=["douyin", "douyin"]),
+        answer(snapshot, platformConflict="false"),
+    ):
+        with pytest.raises(ValueError):
+            validate_brief(snapshot, invalid)

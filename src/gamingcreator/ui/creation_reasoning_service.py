@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from gamingcreator.application import ai_budget
-from gamingcreator.application.brief_reasoning import PROMPT_VERSION_V2 as BRIEF_PROMPT_VERSION_V2
+from gamingcreator.application.brief_reasoning import PROMPT_VERSION_V3 as BRIEF_PROMPT_VERSION_V3
 from gamingcreator.application.brief_reasoning import (
     BriefSnapshot,
     brief_request,
@@ -446,7 +446,7 @@ class CreationReasoningService:
         self, sentence: object, games: object, project_id: object = None, work_id: object = None
     ) -> dict[str, Any]:
         """Bind an explicit work, or retain the conservative legacy unassigned budget."""
-        snapshot = brief_snapshot(sentence, games, prompt_version=BRIEF_PROMPT_VERSION_V2)
+        snapshot = brief_snapshot(sentence, games, prompt_version=BRIEF_PROMPT_VERSION_V3)
         if project_id is not None or work_id is not None:
             if not isinstance(project_id, str) or not isinstance(work_id, str):
                 raise ValueError("项目与作品身份必须同时提供。")

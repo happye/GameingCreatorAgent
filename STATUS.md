@@ -1,6 +1,6 @@
 # STATUS（唯一当前状态）
 
-里程碑或会话结束时更新。计数用 `python -B scripts/status.py`。
+里程碑或会话结束时更新。用 `python -B scripts/status.py`。
 
 ## 目标
 
@@ -14,15 +14,15 @@
 | J2 一句话找片段：前 10 名可用 ≥70% | 是（Studio 已实拍回看、入篮） | 未做（F006 仍 false） |
 | J3 安装便携包并启动工作台 | 是（2026-11-22，开发机实拍导入） | 未做 |
 
-## 当前交付与下一步（2026-12-17，北京时间）
+## 交付与下一步（2026-12-17，北京时间）
 
-按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程已交付 38/55，部分 17；正式分项质量验收 0/55。定向结果不替代真人、实机和真实模型验证。见[联通清单](docs/exec-plans/studio-feature-connection.md)。
+按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 49/55，部分 6；正式质量 0/55，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。
 
-1. B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 同机交错复测 2 万事件、5 千句对白，未打包向量热检索中位 534 → 349 ms，候选摘要一致。不能推断已打包缓存或真实工作台同样加速。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。
-2. C：P019 已测时长、改口和冲突。P053 已保存 A/B/A 支持限定指令、核对首尾和最晚事件、缺证时手动保存进度，同版重开重新核对。[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 用模拟规划器按真实证据选停或只读预览，不是生产多轮导演。P054 [待补或已匹配句均可查片、看图和下载核对记录](docs/exec-plans/studio-feature-connection.md#script-visual-review)。2B 有误判，仍需手动确认；整片自动粗剪不是语义选镜。P055 支持锁镜和局部重排。
-3. D：P028 尾音、进度和转场回收，P029 混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，混音包已核；实机剪辑软件导入、重链及真实多语字幕准确率待验。
-4. E：P035 仅填时长也能预览短版；P037 重建旧包不再复用未核音轨的包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测宿主生命周期和 WebView2，不能替代干净 Win11。P040–042 已核快捷键焦点、口语裁切和表现反馈。G：P043 玩法展示新稿剔除已裁掉证据的主题，可选已核章卡；P044–049 的创意质量及平台适用性待人评。
-5. A/H：P008 单录像只补缺窗已验真实本机任务和模拟传输；P052 多录像混合命中仍分流核对。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 坏账不覆盖；P051 旧标签页保存冲突时保留输入，不覆盖新审核要求。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。
+1. B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 未打包样本中位 534→349 ms，排序不变；真实工作台另验。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。
+2. C：P019 [AI 需求可区分目标、排除及未定平台](docs/exec-plans/studio-feature-connection.md#brief-ai-platform-intent)，新模型理解待真验。P053 [真实本机两轮导演试剪](docs/exec-plans/studio-feature-connection.md#saved-local-director)，三镜范围，不替换默认。P054 [待补或已匹配句均可查片、看图和下载核对记录](docs/exec-plans/studio-feature-connection.md#script-visual-review)。2B 有误判，仍需手动确认；整片自动粗剪不是语义选镜。P055 支持锁镜和局部重排。
+3. D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，混音包已核；实机剪辑软件导入、重链及真实多语字幕准确率待验。
+4. E：P035 可预览短版；P037 重建旧包。P038 审核绑包、抖音整文件离线核对已测，未实发。F：P039 Windows CI 已测 WebView2，干净 Win11 待验。P040–042 已核快捷键、口语裁切及反馈。G：[P043](docs/exec-plans/studio-feature-connection.md#showcase-cross-game)；P044 [重开活动成片保留画幅](docs/exec-plans/studio-feature-connection.md#campaign-reopen-aspect)；P047 [短片内完整原声对白](docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance)工程已验；P045 [当前步骤按保留画面重排](docs/exec-plans/studio-feature-connection.md#retained-guide-steps-studio)；P048 [单帧高光核对](docs/exec-plans/studio-feature-connection.md#highlight-witness-in-render)；P049 [按已选完整画面出广告两版](docs/exec-plans/studio-feature-connection.md#framed-ad-proof)，未验真实投放。
+5. A/H：P008 [原片、配置和帧绑定，缺窗单独核价及未知不重发](docs/exec-plans/studio-feature-connection.md#window-reuse-delivery)经真实本机入口与封闭传输验收；P052 [同批只补缺窗、从确证未发项接续](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)。未发真实模型请求。P009 英文识字、P026 英文语音已核。P050 保留坏账；P051 冲突保留输入。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。优先[同稿同素材核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。
 
 ## 费用与授权
 
@@ -37,4 +37,4 @@
 
 ## 开发与交接
 
-本轮只跑受影响流程与独立复核。全量与 Release 仅按用户明确指令运行。上次完整检查中止，定向结果见[排查记录](docs/references/harness-review-2026-12-16.md)。日常查看[开发总览](docs/progress/index.html)，接手见 [HANDOFF](HANDOFF.md)。
+仅跑定向与独立复核。全量与 Release 仅按用户明确指令运行。全量中止，见[排查记录](docs/references/harness-review-2026-12-16.md)。[开发总览](docs/progress/index.html)及 [HANDOFF](HANDOFF.md)。

@@ -9,7 +9,7 @@ from gamingcreator.application.creation_modes import StructureAllocation
 from gamingcreator.application.observation_assertions import clauses, denied
 from gamingcreator.application.showcase_topics import asserted_clause, retained_source_uses
 from gamingcreator.domain.creation import CreativeBrief
-from gamingcreator.domain.time import SourceRange
+from gamingcreator.domain.time import SourceRange, source_time_within
 
 if TYPE_CHECKING:
     from gamingcreator.application.creation_modes import Score
@@ -164,6 +164,37 @@ def _context(
     )
 
 
+def _highlight_clip(clip: "CreationClip", fps: int) -> "CreationClip | None":
+    from gamingcreator.application.creative_planner import _segment_range
+
+    observed = clip.event.source_range
+    if clip.framing.start_us > observed.start_us or clip.framing.end_us < observed.end_us:
+        return None
+    images = tuple(ref.source_time for ref in clip.source_evidence if ref.kind == "image")
+
+    def fits(candidate: "CreationClip") -> bool:
+        frames = _frames(candidate, fps)
+        if not frames:
+            return False
+        rendered = _segment_range(candidate, frames, fps)
+        return all(
+            source_time_within(point, rendered.start_us, rendered.end_us) for point in images
+        )
+
+    original = replace(clip, source_range=None)
+    if fits(original):
+        return original
+    # A clipped-off witness or point-like event may be recovered only in footage
+    # the person already framed. Don't move the default analyzed boundaries.
+    if (
+        clip.source_range is not None
+        and any(source_time_within(point, observed.start_us, observed.end_us) for point in images)
+        and fits(clip)
+    ):
+        return clip
+    return None
+
+
 def _reserve_highlights(
     brief: CreativeBrief, candidates: Sequence["CreationClip"], fps: int, score: "Score"
 ) -> tuple[list["CreationClip"], dict[tuple[str, str], Highlight], list["CreationClip"], int]:
@@ -174,16 +205,12 @@ def _reserve_highlights(
         if hint is None:
             neighbors.append(clip)
             continue
-        observation = clip.event.source_range
-        if (
-            clip.framing.start_us <= observation.start_us
-            and clip.framing.end_us >= observation.end_us
-        ):
+        if (chosen := _highlight_clip(clip, fps)) is not None:
             text = "；".join((hint.label, *clip.event.observable_facts))
             topics = frozenset(
                 topic for topic in brief.mandatory_topics if asserted_clause(text, topic)
             )
-            matches.append((replace(clip, source_range=None), hint, topics))
+            matches.append((chosen, hint, topics))
 
     def rank(
         item: tuple["CreationClip", Highlight, frozenset[str]],
@@ -257,7 +284,9 @@ def highlight_cut(
         run: index for index, run in enumerate(dict.fromkeys(c.event.run_id for c in candidates))
     }
     selected.sort(key=lambda clip: (order[clip.event.run_id], clip.framing.start_us))
-    notes = ["高光按完整分析区间取材。前后镜头来自同一录像，间隙或转场请在预览中核对。"]
+    notes = [
+        "高光保留已记录的画面依据；原区间容不下见证画面时，只使用已框选的可播放区间。前后镜头来自同一录像。"
+    ]
     if len(selected) < 3 * len(hints):
         notes.append("部分高光缺少可用铺垫或后续画面。")
     if remaining:

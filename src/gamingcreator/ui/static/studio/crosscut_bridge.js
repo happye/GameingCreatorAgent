@@ -755,11 +755,38 @@ async function trialPair(editing, context, locks, revisionFields, signal, comman
         detail:`将会：等长替换${details.join("；")}。其余镜头和总时长不变。${voice}请回看两处声画。`};
 }
 
-export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected, onPicked) {
+// The model nominates a B event from the saved observations. The host independently
+// proves the time order, decodes that frame, then asks for a decision, never an edit.
+async function directMiddle(editing, context, command, proof, signal, {visual, report}) {
+    const body = {project:editing.project, work:context.workId, parent:editing.base.jobId,
+        plan:editing.base.planId, receipt:editing.editor.expectedParentReceiptSha256,
+        visual, flank:command.flankTerm, term:command.term, trim:command.trim,
+        proof:proof.map(p => ({id:p.frameId, sha256:p.frameSha256}))};
+    const turn = extra => client.api("/api/studio/local-director", {}, {body:{...body,...extra}, signal});
+    report("本机导演 1/2：已核对三镜采样帧，正在从中镜录像的画面描述中找片。");
+    const first = await turn({});
+    signal.throwIfAborted();
+    if (!first.eventId || first.choice === "stop") throw Error("本机导演未找到能确认的中镜，已停止。");
+    return async (shot, sha256) => {
+        if (first.eventId !== shot.eventId) throw Error("本机导演选择与已知最晚匹配事件不一致，已停止。");
+        report(visual ? "本机导演 2/2：正将候选中镜的一张采样帧交给本机模型复查。"
+            : "本机导演 2/2：已核对候选采样帧与时长，正在复查三镜画面描述。");
+        const {startUs, endUs} = shot.clip;
+        const second = await turn({first:first.call, pick:{eventId:shot.eventId, id:shot.frameId,
+            sha256, startUs, endUs}});
+        signal.throwIfAborted();
+        if (second.choice !== "preview") throw Error("本机导演复查后未建议试剪，已停止。");
+        return `本机导演（${first.model}）选择 ${first.choice}，两轮均已核对。`
+            + (visual ? "已向模型提交候选中镜的一张采样帧复查，未发全片。" : "模型读的是已有画面描述，未看原片。");
+    };
+}
+
+export async function trialMatch(editing, context, locks, revisionFields, signal, command, expected, onPicked, director) {
     if (command.secondTerm) return trialPair(editing,context,locks,revisionFields,signal,command,expected,onPicked);
     const {index, before, voice, voiceSnapshot, manifest, hash, proof, views, original} = await savedWindow(editing, context, locks, signal, command);
     const {clips, editor, base} = editing, old = clips[index];
     const run = context.runs.find(item => item.id === old.runId && item.sourceSha256 === old.sourceSha256);
+    const review = director && await directMiddle(editing, context, command, proof, signal, director);
     const {shot, candidate, attempts, frameSha256, retained} = await evidenceStep(proof.length,
         matchingShot(editing, run, views.get(run.id), manifest, old, command, signal, expected,
             {current:command.flankTerm && proof[1]}));
@@ -776,6 +803,7 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
             ? "原记录缺少完整核验或画面已变化。请放弃换镜记录后重新预览。"
             : "版本、候选或采样帧已变化，请重新预览。");
     }
+    const explanation = review ? await review(shot, frameSha256) : "";
     // All target and fallback identities are known; persist before the next
     // network round-trip. A reload must not choose a new frame or spend a retry.
     signal.throwIfAborted();
@@ -808,7 +836,7 @@ export async function trialMatch(editing, context, locks, revisionFields, signal
             + "后续镜头与原声提前，配乐不移位。";
     }
     return {clips:proposal.clips, proposal, trial, detail:
-        `将会：${retained ? "原镜已是最晚匹配，保留第" : "只替换第"} ${index + 1} 镜（${shot.name}，${span(old)} → ${span(shot.clip)}），${timing}`
+        explanation + `将会：${retained ? "原镜已是最晚匹配，保留第" : "只替换第"} ${index + 1} 镜（${shot.name}，${span(old)} → ${span(shot.clip)}），${timing}`
         + (original ? `原镜头描述：${original.fact}。核对原帧 ${seconds(proof[1].frameUs)} 秒。` : "")
         + (command.flankTerm ? `保留第 1、3 镜：${proof[0].fact}（${seconds(proof[0].frameUs)} 秒）、${proof[2].fact}（${seconds(proof[2].frameUs)} 秒）。` : "")
         + (command.order ? `本镜录像已核验的可用事件中，「${command.term}」匹配时间最晚，不代表逐帧查遍全片。` : "")

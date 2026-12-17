@@ -19,7 +19,7 @@ from gamingcreator.application.analysis_recovery import (
     resume_snapshot_sha256,
 )
 from gamingcreator.application.analysis_reliability import POLICY, POLICY_STAGE, digest
-from gamingcreator.application.analysis_reuse import blocker_text
+from gamingcreator.application.analysis_reuse import blocker_text, paid_calls
 from gamingcreator.application.inputs import PreparedAnalyze
 from gamingcreator.application.storage import RunTaskSnapshot
 from gamingcreator.application.tasks import batch_quote_sha256, task_payload, tasks_payload
@@ -33,6 +33,7 @@ from gamingcreator.infrastructure.analysis_batch_files import (
 from gamingcreator.infrastructure.analysis_batch_validation import (
     BATCH_INTERRUPTED_MESSAGE,
     BATCH_LIMIT,
+    BATCH_LINKED_SCHEMA_VERSION,
     BATCH_SCHEMA_VERSION,
 )
 from gamingcreator.infrastructure.analysis_runtime import execute_analyze
@@ -113,22 +114,40 @@ def _blocker_sentence(task: dict[str, object]) -> str | None:
     return None
 
 
-def _batch_request(document: object) -> tuple[str, list[tuple[str, str, str]]]:
+@dataclass(frozen=True)
+class _BatchItem:
+    run_id: str
+    cap: str
+    quote: str
+    missing: bool
+
+
+def _batch_request(document: object) -> tuple[str, list[_BatchItem], str | None]:
     if (
         type(document) is not dict
-        or set(document) != {"project", "items", "consent"}
+        or set(document) - {"resumesBatchId"} != {"project", "items", "consent"}
         or document["consent"] is not True
         or type(document["items"]) is not list
         or not 1 <= len(document["items"]) <= BATCH_LIMIT
     ):
         raise _input(f"请选择 1 至 {BATCH_LIMIT} 段素材并确认费用，批量分析尚未开始。")
+    parent = document.get("resumesBatchId")
+    if "resumesBatchId" in document and (
+        type(parent) is not str or not re.fullmatch(r"[a-f0-9]{32}", parent)
+    ):
+        raise _input("请从原批次重新核对未发送项。", "analysis.batch_resume_invalid")
     items = []
     for item in document["items"]:
+        key = (
+            "missingQuoteSha256"
+            if type(item) is dict and "missingQuoteSha256" in item
+            else "quoteSha256"
+        )
         if (
             type(item) is not dict
-            or set(item) != {"runId", "confirmedMaxCny", "quoteSha256"}
-            or type(item["quoteSha256"]) is not str
-            or not re.fullmatch(r"[a-f0-9]{64}", item["quoteSha256"])
+            or set(item) != {"runId", "confirmedMaxCny", key}
+            or type(item[key]) is not str
+            or not re.fullmatch(r"[a-f0-9]{64}", item[key])
         ):
             raise _input(
                 "缺少有效的逐段报价摘要，请刷新工作台并重新核对素材和费用。",
@@ -142,10 +161,10 @@ def _batch_request(document: object) -> tuple[str, list[tuple[str, str, str]]]:
                 "consent": True,
             }
         )
-        items.append((run_id, cap, item["quoteSha256"]))
-    if len({run_id for run_id, _, _ in items}) != len(items):
+        items.append(_BatchItem(run_id, cap, item[key], key == "missingQuoteSha256"))
+    if len({item.run_id for item in items}) != len(items):
         raise _input("同一段素材只能选一次，批量分析尚未开始。")
-    return project, items
+    return project, items, parent
 
 
 def _start_block(task: dict[str, object]) -> tuple[str, str] | None:
@@ -196,8 +215,14 @@ def _identity(snapshot: RunTaskSnapshot) -> str:
 
 
 async def _prepare_item(
-    project: Path, run_id: str, confirmed: str, *, quote: str | None = None
-) -> tuple[PreparedAnalyze, str]:
+    project: Path,
+    run_id: str,
+    confirmed: str,
+    *,
+    quote: str | None = None,
+    missing: bool = False,
+    never_sent: bool = False,
+) -> tuple[PreparedAnalyze, str, str]:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
         rows = (await store.load_task_page(limit=1, run_id=run_id)).tasks
@@ -205,12 +230,26 @@ async def _prepare_item(
             raise _input("找不到原任务，请重新核对。", "storage.run_missing")
         snapshot = rows[0]
         task = task_payload(snapshot, project=project)
-        _require_ready(task, run_id, confirmed)
-        if quote is not None and quote != batch_quote_sha256(project, snapshot, task):
+        run_cap = str(snapshot.run.configuration.max_cost_cny)
+        _require_ready(task, run_id, run_cap if missing else confirmed)
+        if never_sent and paid_calls(snapshot.invocations):
             raise _input(
-                "素材、配置或费用记录已变化，请重新核对后再确认。", "analysis.batch_quote_changed"
+                "原任务已有调用记录，不纳入未发送项接续。", "analysis.batch_resume_invalid"
             )
-        if quote is not None:
+        if missing:
+            plan = await reuse_plan(store, project, run_id)
+            if plan.snapshot_sha256 != resume_snapshot_sha256(snapshot):
+                raise _input(
+                    "可复用窗口的任务状态已变化，请重新核对。", "analysis.batch_quote_changed"
+                )
+            assert quote is not None
+            await check_reuse_quote(store, project, plan, quote, confirmed)
+        elif quote is not None:
+            if quote != batch_quote_sha256(project, snapshot, task):
+                raise _input(
+                    "素材、配置或费用记录已变化，请重新核对后再确认。",
+                    "analysis.batch_quote_changed",
+                )
             await require_fresh_batch_item(store, project, snapshot)
     finally:
         await store.close()
@@ -222,7 +261,7 @@ async def _prepare_item(
         run_id,
         studio_snapshot_sha256=resume_snapshot_sha256(snapshot),
     )
-    return prepared, _identity(snapshot)
+    return prepared, _identity(snapshot), run_cap
 
 
 async def _prepare(project: Path, run_id: str, confirmed: str) -> PreparedAnalyze:
@@ -269,22 +308,32 @@ async def _read_gap(
         await store.close()
 
 
-async def _prepare_batch(project: Path, items: list[tuple[str, str, str]]) -> list[_Job]:
+async def _prepare_batch(project: Path, items: list[_BatchItem], parent: str | None) -> list[_Job]:
     jobs = []
-    for run_id, cap, quote in items:
+    for item in items:
         try:
-            prepared, identity = await _prepare_item(project, run_id, cap, quote=quote)
+            prepared, identity, run_cap = await _prepare_item(
+                project,
+                item.run_id,
+                item.cap,
+                quote=item.quote,
+                missing=item.missing,
+                never_sent=parent is not None,
+            )
         except AppError as error:
-            raise AppError(error.code, error.message, error.exit_code, run_id) from error
+            raise AppError(error.code, error.message, error.exit_code, item.run_id) from error
         jobs.append(
             _Job(
                 uuid4().hex,
                 project,
-                run_id,
-                cap,
+                item.run_id,
+                item.cap,
                 prepared,
                 identity=identity,
-                batch_quote_sha256=quote,
+                batch_quote_sha256=item.quote,
+                missing_quote_sha256=item.quote if item.missing else None,
+                run_cap=run_cap,
+                never_sent=parent is not None,
             )
         )
     return jobs
@@ -350,6 +399,8 @@ class _Job:
     updated_at: str = field(default_factory=_clock)
     identity: str | None = None
     batch_quote_sha256: str | None = None
+    run_cap: str | None = None
+    never_sent: bool = False
 
 
 @dataclass
@@ -358,12 +409,70 @@ class _Batch:
     project: Path
     jobs: list[_Job]
     journal: BatchJournal
+    parent: str | None = None
     storage_error: str | None = None
     thread: threading.Thread | None = None
     status: str = "queued"
     cancel_requested: bool = False
     active: _Job | None = None
     costs: dict[str, object] = field(default_factory=dict)
+
+
+def _unsent(row: dict[str, object]) -> bool:
+    return row["jobId"] is None and row["status"] in ("queued", "skipped", "cancelled")
+
+
+def _continued_items(project: Path, parent: str, newer: list[Path]) -> dict[str, str] | None:
+    """An original row can move to a child once; further recovery starts there."""
+    moved: dict[str, str] = {}
+    for path in newer:
+        try:
+            child = read_receipt(project, path)
+        except AppError:
+            # Old results remain readable, but a broken descendant cannot prove this
+            # item was never reassigned. Do not authorize a move from the ancestor.
+            return None
+        if child.get("resumesBatchId") == parent:
+            for row in cast(list[dict[str, object]], child["items"]):
+                moved[str(row["runId"])] = str(child["batchId"])
+    return moved
+
+
+def _history_moves(
+    project: Path, view: dict[str, object], newer: list[Path]
+) -> dict[str, str] | None:
+    if not any(_unsent(row) for row in cast(list[dict[str, object]], view["items"])):
+        return {}
+    moved = _continued_items(project, str(view["batchId"]), newer)
+    if moved is None:
+        view["continuationUnavailable"] = True
+    return moved
+
+
+def _require_parent(project: Path, parent: str, jobs: list[_Job]) -> None:
+    paths = receipt_paths(project)
+    index = next((i for i, path in enumerate(paths) if path.stem[21:] == parent), None)
+    error = _input(
+        "仅可按原批次顺序接续未发送且未转入后续批次的录像，请重新核对。",
+        "analysis.batch_resume_invalid",
+    )
+    if index is None:
+        raise error
+    view = read_receipt(project, paths[index])
+    moved = _continued_items(project, parent, paths[:index])
+    if moved is None:
+        raise error
+    rows = cast(list[dict[str, object]], view["items"])
+    by_run = {job.run_id: job for job in jobs}
+    selected = [row for row in rows if _unsent(row) and row["runId"] in by_run]
+    if [row["runId"] for row in selected] != list(by_run) or by_run.keys() & moved.keys():
+        raise error
+    for row in selected:
+        job = by_run[str(row["runId"])]
+        if row["identity"] != job.identity or Decimal(
+            str(row.get("runMaxCostCny", row["confirmedMaxCny"]))
+        ) != Decimal(str(job.run_cap)):
+            raise error
 
 
 def _restore_batch(project: Path, reference: str, path: Path) -> dict[str, object]:
@@ -380,7 +489,9 @@ def _restore_batch(project: Path, reference: str, path: Path) -> dict[str, objec
     return view
 
 
-async def _refresh_items(project: Path, view: dict[str, object]) -> None:
+async def _refresh_items(
+    project: Path, view: dict[str, object], moved: dict[str, str] | None
+) -> None:
     store = await SqliteTimelineStore.open(project, read_only=True)
     try:
         for row in cast(list[dict[str, object]], view["items"]):
@@ -398,7 +509,7 @@ async def _refresh_items(project: Path, view: dict[str, object]) -> None:
                 if (
                     not page.tasks
                     or identity != _identity(page.tasks[0])
-                    or Decimal(str(row["confirmedMaxCny"]))
+                    or Decimal(str(row.get("runMaxCostCny", row["confirmedMaxCny"])))
                     != page.tasks[0].run.configuration.max_cost_cny
                 ):
                     row.update(unavailable=True, result=None, cost=None)
@@ -407,6 +518,30 @@ async def _refresh_items(project: Path, view: dict[str, object]) -> None:
                 row["cost"] = task["cost"]
                 row["progress"] = task["progress"]
                 row["phaseLabel"] = task["phaseLabel"]
+                if row["status"] == "unknown" and task["searchEligible"] is True:
+                    # The run can commit before the batch writes its terminal receipt.
+                    timeline = await store.load_completed_timeline(run_id)
+                    row.update(
+                        status="finished",
+                        recoveredResult=True,
+                        result=_outcome(
+                            AnalyzeOutcome(
+                                run_id,
+                                timeline.run.asset.media_id,
+                                len(timeline.events),
+                                len(timeline.transcripts),
+                            )
+                        ),
+                    )
+                if not view.get("externalActive") and _unsent(row):
+                    if moved and run_id in moved:
+                        row["continuedBatchId"] = moved[run_id]
+                    elif (
+                        moved is not None
+                        and not paid_calls(page.tasks[0].invocations)
+                        and _start_block(task) is None
+                    ):
+                        row["canRequote"] = True
             except (AppError, OSError, ArithmeticError):
                 row.update(unavailable=True, result=None, cost=None)
     finally:
@@ -660,11 +795,11 @@ class AnalysisJobs:
         job.thread.start()
 
     def submit_batch(self, document: object) -> dict[str, object]:
-        project_reference, items = _batch_request(document)
+        project_reference, items, parent = _batch_request(document)
         from gamingcreator.ui.server import resolve_project
 
         project = resolve_project(self.repository, project_reference)
-        jobs = asyncio.run(_prepare_batch(project, items))
+        jobs = asyncio.run(_prepare_batch(project, items, parent))
         with self._lock:
             if self._closed:
                 raise _input("工作台已关闭，不能再开始分析。", "analysis.closed")
@@ -678,7 +813,7 @@ class AnalysisJobs:
                     raise _busy()
                 del self._batches[old]
             identifier = uuid4().hex
-            batch = _Batch(identifier, project, jobs, BatchJournal(project, identifier))
+            batch = _Batch(identifier, project, jobs, BatchJournal(project, identifier), parent)
             batch.thread = threading.Thread(
                 target=self._run_batch,
                 args=(batch,),
@@ -686,6 +821,8 @@ class AnalysisJobs:
                 daemon=True,
             )
             try:
+                if parent is not None:
+                    _require_parent(project, parent, jobs)
                 self._checkpoint(batch)
                 batch.thread.start()
             except BaseException:
@@ -747,7 +884,7 @@ class AnalysisJobs:
         if index is not None:
             if not view:
                 view = _restore_batch(project, project_reference, paths[index])
-            asyncio.run(_refresh_items(project, view))
+            asyncio.run(_refresh_items(project, view, _history_moves(project, view, paths[:index])))
             if index:
                 view["newerBatchId"] = paths[index - 1].stem[21:]
             if index + 1 < len(paths):
@@ -760,15 +897,17 @@ class AnalysisJobs:
         return view
 
     def _batch_view(self, batch: _Batch, project_reference: str) -> dict[str, object]:
+        linked = batch.parent is not None or any(job.missing_quote_sha256 for job in batch.jobs)
         return deepcopy(
             {
-                "schemaVersion": BATCH_SCHEMA_VERSION,
+                "schemaVersion": BATCH_LINKED_SCHEMA_VERSION if linked else BATCH_SCHEMA_VERSION,
                 "project": project_reference,
                 "batchId": batch.batch_id,
                 "createdAt": batch.jobs[0].started_at,
                 "status": batch.status,
                 "cancellationRequested": batch.cancel_requested,
                 "storageError": batch.storage_error,
+                **({"resumesBatchId": batch.parent} if linked else {}),
                 "items": [
                     {
                         "runId": job.run_id,
@@ -778,6 +917,14 @@ class AnalysisJobs:
                         "result": job.result,
                         "error": job.error,
                         "cost": batch.costs.get(job.run_id),
+                        **(
+                            {
+                                "mode": "missing" if job.missing_quote_sha256 else "base",
+                                "runMaxCostCny": job.run_cap,
+                            }
+                            if linked
+                            else {}
+                        ),
                     }
                     for job in batch.jobs
                 ],
@@ -999,9 +1146,14 @@ class AnalysisJobs:
                 if not job.batch_quote_sha256:
                     raise _input("缺少批次确认，请重新核对。", "analysis.batch_quote_invalid")
                 current = await _prepare_item(
-                    job.project, job.run_id, job.confirmed, quote=job.batch_quote_sha256
+                    job.project,
+                    job.run_id,
+                    job.confirmed,
+                    quote=job.batch_quote_sha256,
+                    missing=job.missing_quote_sha256 is not None,
+                    never_sent=job.never_sent,
                 )
-                if current != (job.prepared, job.identity):
+                if current != (job.prepared, job.identity, job.run_cap):
                     raise _input("保存的分析素材已变更，该项没有发送。")
             with self._lock:
                 job.loop = asyncio.get_running_loop()

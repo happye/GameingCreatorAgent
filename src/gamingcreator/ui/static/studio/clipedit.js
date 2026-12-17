@@ -357,7 +357,7 @@ export function useClipEditor(project, workId = null) {
         canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0};
 }
 
-export function ClipInspector({project, editing, index, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
+export function ClipInspector({project, editing, index, previewRole, onSeek, basket, manual, gapPick = null, onDismissGap = () => {}, onExtendGapSource, extensionBlocked}) {
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
@@ -369,7 +369,7 @@ export function ClipInspector({project, editing, index, onSeek, basket, manual, 
     const trimmedHighlight = clip.role?.startsWith("高光 · ") && !clip.topicUses?.some(
         use => use.sourceStartUs === clip.startUs && use.sourceEndUs === clip.endUs
     );
-    const role = clip.guideStep ? `第${editing.clips.slice(0, index + 1).filter(row => row.guideStep).length}步 · ${clip.guideStep}`
+    const role = clip.guideStep ? previewRole
         : trimmedHighlight ? "已裁短，核对高光" : positionRole(editing.base?.planId, index, editing.clips.length, clip.role) || clip.role;
     return html`${editing.insertions?.length ? html`<p class="hint">插入、裁剪、删除和其他镜头的替换可一起保存。</p>` : null}<div class="field"><div class="k">第 ${index + 1} 个镜头 · 成片 ${(frames / fps).toFixed(2)} 秒</div>
             <div class="v">${role ? `【${role}】` : ""}${clip.scriptDraft || "无描述"}</div></div>
@@ -662,15 +662,17 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
     };
     const [matches, setMatches] = useState(null);
     const [stopped, setStopped] = useState(null);
+    const [directing, setDirecting] = useState("");
     const progress = stoppedMatch(slot);
     useLayoutEffect(() => { setMatches(null); setStopped(null); }, [text, blocked, follow, JSON.stringify(locks),
         JSON.stringify(trialScope), editing.editEpoch, editing.status, editing.base?.jobId, editing.base?.planId]);
     useLayoutEffect(() => {
         setConfirmed(false);
         setChecking(false);
+        setDirecting("");
         return () => { checkingRef.current?.abort(); checkingRef.current = null; };
     }, [draft.result, JSON.stringify(trialScope), editing.editEpoch, blocked]);
-    const checkMiddle = async (applyNow = false, command = pendingTrial?.command, restore = false) => {
+    const checkMiddle = async (applyNow = false, command = pendingTrial?.command, restore = false, direct = false) => {
         if (!ready || checkingRef.current || !trialScope || (applyNow && (!confirmed || !pendingTrial))) return;
         const scope = draft.active.current;
         const controller = new AbortController();
@@ -679,6 +681,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         setMatches(null);
         setStopped(null);
         setChecking(true);
+        if (direct) setDirecting("本机导演：正在核对本版与三镜证据。");
         try {
             const {trialReplacement, trialTrim, trialMatch} = await import("./crosscut_bridge.js");
             let expected = applyNow ? pendingTrial : null;
@@ -697,9 +700,14 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 }, "picked");
                 if (!active()) controller.abort();
             };
+            const director = direct ? {visual:direct === "vision", report(message) {
+                if (!active()) return controller.abort();
+                checkMatchSlot(slot);
+                setDirecting(message);
+            }} : undefined;
             const propose = command?.term ? trialMatch : trialTrim;
             const data = command
-                ? await propose(editing, trial, locks, revisionFields, controller.signal, command, expected, checkpoint)
+                ? await propose(editing, trial, locks, revisionFields, controller.signal, command, expected, checkpoint, director)
                 : await trialReplacement(editing, trial, locks, revisionFields, controller.signal, expected);
             if (!active()) return;
             const finish = next => {
@@ -719,7 +727,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             else await previewMatch(currentSlot, data.trial, active, finish);
         } catch (error) {
             if (controller.signal.aborted || draft.active.current !== scope) return;
-            if (!applyNow && !restore && command?.flankTerm && slot?.key && error.checkedShots !== undefined) {
+            if (!direct && !applyNow && !restore && command?.flankTerm && slot?.key && error.checkedShots !== undefined) {
                 setStopped({text, checkedShots:error.checkedShots, scope});
             }
             if (!applyNow && !restore && command?.sourceTerm && !command.choice && error.matches) {
@@ -737,7 +745,7 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             }
             draft.clear("没有改动：" + error.message);
         } finally {
-            if (checkingRef.current === controller) { checkingRef.current = null; setChecking(false); }
+            if (checkingRef.current === controller) { checkingRef.current = null; setChecking(false); setDirecting(""); }
         }
     };
     const preview = async (event) => {
@@ -811,6 +819,14 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
         setText("");
         draft.clear("已停止预览，保留原候选供重新核对。时间轴没有变化。");
     };
+    const stopDirector = () => {
+        checkingRef.current?.abort();
+        checkingRef.current = null;
+        setChecking(false);
+        setDirecting("");
+        draft.clear("已停止等待，时间轴未改。已开始的本机推理可能仍会完成；同一句重试会复用已完成的选择。");
+    };
+    const directorCommand = trial?.active && editing.clips.length === 3 && !manual && savedMatchCommand(text);
     const cancel = () => pendingTrial?.command?.term ? discardMatch() : draft.clear("已取消，时间轴没有变化。");
     return html`<form class="dock assistant" onSubmit=${preview}>
         <strong>创作助手</strong>
@@ -821,6 +837,12 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
             onChange=${e => setConfirmed(e.currentTarget.checked)} />${pendingTrial.retained ? "已核对原镜头和缩短时长" : pendingTrial.command?.wholeVoice ? "已核对整段旁白与等长替换" : pendingTrial.command?.secondTerm ? `已核对${pairLabel(pendingTrial.command)}等长替换` : pendingTrial.command?.trim && pendingTrial.command?.term ? "已核对替换镜头和缩短时长" : pendingTrial.command?.trim ? "已核对试剪缩短镜头" : "已核对试剪替换镜头"}</label>`}
         ${draft.result ? html`<button type="button" class="btn" disabled=${checking || (!!pendingTrial && !confirmed)} onClick=${apply}>应用</button><button type="button" class="btn ghost" disabled=${checking && !!pendingTrial?.command?.term} onClick=${cancel}>取消</button>`
             : html`<button class="btn ghost" disabled=${!ready || checking || !text.trim()}>预览改动</button>
+                ${directorCommand?.flankTerm && !checking && html`
+                    <button type="button" class="btn ghost" disabled=${!ready || trial.disabled || !slot || slot.raw !== null}
+                        onClick=${() => checkMiddle(false, directorCommand, false, "text")}>本机导演试剪</button>
+                    <button type="button" class="btn ghost" disabled=${!ready || trial.disabled || !slot || slot.raw !== null}
+                        onClick=${() => checkMiddle(false, directorCommand, false, "vision")}>本机导演看图试剪</button>
+                    <span class="hint">仅配置可信、不转发的本机离线模型。直连本机，不走代理。发送需求和已存描述，看图试剪另发候选中镜的一张采样帧。最多两轮，仍需原词核对。不用模型请点「预览改动」。</span>`}
                 ${trialScope && html`<button type="button" class="btn ghost" disabled=${!ready || checking || !trial.active || !!text.trim()}
                     onClick=${() => checkMiddle()}>${editing.clips.length === 3 ? "用试剪预览第 2 镜" : "用试剪查找替换镜头"}</button>`}`}
         ${stopped && stopped.scope === draft.active.current && html`
@@ -851,7 +873,9 @@ function LocalCommandDock({editing, locks = {}, trial, onPreview, blocked, follo
                 onClick=${() => checkMiddle(false, null, true)}>重新核对换镜预览</button>
             ${checking && hasPickedMatch(slot) && html`<button type="button" class="btn ghost" onClick=${pauseMatch}>暂停并保留候选</button>`}
             <button type="button" class="btn ghost" disabled=${checking} onClick=${discardMatch}>放弃换镜记录</button>`}
-        ${checking && html`<span>正在核对试剪与当前版本…</span>`}
+        ${checking && (directing ? html`<span role="status">${directing}</span>
+            <button type="button" class="btn ghost" onClick=${stopDirector}>停止本机导演</button>`
+            : html`<span>正在核对试剪与当前版本…</span>`)}
         ${draft.message && html`<span class="dock-msg" role="status">${draft.message}</span>`}
         <p class="hint">直接切换的区间可说「第2到第4个镜头倒序」或「第2到第4个镜头按时长从短到长」，同长保持原序。${manual ? "例如「删掉第3个镜头」或「第2个镜头慢放」。已保存且全部分析的 A/B/A 手选版可说「保留开头旁白，第2镜换成采集（等长）」。仅换一处，三镜需各有唯一的原片事件。" : "可以先换一个或多个镜头，例如「第2个镜头换成候选8，然后删掉第3个镜头」。候选编号在「替换这段画面」里查看。已保存的全分析 A/B/A 原速直切还可说「保留开头旁白，把第2镜换成采集并缩短1秒」。双源方案也可把「第2镜」换成「背包画面」。如需保留跨镜的本机配音，请用「保留整段旁白，第2镜换成采集（等长）」，只按镜号换一处或两处。已保存的全分析版也可按从小到大指定两个不相邻的 A/B/A 中镜，例如「保留开头旁白，第3镜换成采集，第5镜换成潜水（等长）」。只按原词匹配成片中的肯定描述，不猜同义词。多处命中时请点选，超过 6 镜请指定镜号。可缩短1秒或2秒，保留时长请改说「换成采集（等长）」。按镜号换一镜并缩短时也可说「换成最后一次成功并缩短2秒」，仅查本镜录像已核验的可用描述。已存三镜还可说「保留开头旁白，把失败和最后一次成功交叉剪在一起，第二段短两秒」，首尾两镜须各有失败的画面证据。"}</p>
     </form>`;

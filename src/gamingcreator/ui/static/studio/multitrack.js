@@ -252,7 +252,7 @@ function PictureTrack({items, thumb, changed, selectedId, scale, onPick, chosen,
                 const src = thumb(item), speed = item.rate && item.rate !== 1 ? item.rate : null;
                 return html`<button class=${`clip${changed.has(item.clipId) ? " changed" : ""}`} aria-current=${!!item.clipId && item.clipId === selectedId}
                     style=${{left: `${item.outStartUs * scale}px`, width: `${Math.max(1, item.outDurUs * scale - 1)}px`, backgroundImage: src ? `url("${src}")` : "none"}}
-                    title=${`第 ${index + 1} 个镜头 · ${timecode(item.outStartUs)} · ${(item.outDurUs / 1e6).toFixed(1)} 秒${speed ? ` · ${speed}×` : ""} · ${item.scriptDraft || ""}`} onClick=${() => onPick(item)}>
+                    title=${`第 ${index + 1} 个镜头 · ${timecode(item.outStartUs)} · ${(item.outDurUs / 1e6).toFixed(1)} 秒${speed ? ` · ${speed}×` : ""}${item.guideStep && item.role ? ` · ${item.role}` : ""} · ${item.scriptDraft || ""}`} onClick=${() => onPick(item)}>
                     <span class="clip-no">${index + 1}</span>${speed ? html`<span class="clip-speed">${speed}×</span>` : null}</button>`;
             })}
             ${chosen ? ["startUs", "endUs"].map((field) => html`<div class=${`trim-handle ${field === "startUs" ? "in" : "out"}`} role="slider" aria-label=${field === "startUs" ? "拖动裁剪入点" : "拖动裁剪出点"}

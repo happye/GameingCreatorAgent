@@ -15,6 +15,7 @@ from gamingcreator.application.showcase_topics import (
     topic_matches,
 )
 from gamingcreator.domain.creation import CreativeBrief
+from gamingcreator.domain.time import source_time_within
 
 if TYPE_CHECKING:
     from gamingcreator.application.creation_modes import Score
@@ -69,22 +70,45 @@ def retained_ad_topics(row: dict[str, Any]) -> list[str]:
     return [use["topic"] for use in retained_ad_uses(row)]
 
 
-def _quote(clip: "CreationClip", topic: str, fps: int) -> str:
+def _selling_clip(clip: "CreationClip", fps: int) -> "CreationClip | None":
+    from gamingcreator.application.creative_planner import _segment_range
+
     event = clip.event
     source, observed = clip.framing, event.source_range
-    span_us = observed.end_us - observed.start_us
-    frames = span_us * fps // 1_000_000
     if (
         event.modality == "audio"
         or event.uncertainty
         or source.start_us > observed.start_us
         or source.end_us < observed.end_us
-        or frames <= 0
-        or (frames * 1_000_000 + fps - 1) // fps != span_us
     ):
-        return ""
+        return None
+    images = tuple(ref.source_time for ref in clip.source_evidence if ref.kind == "image")
+    original = replace(clip, source_range=None)
+    count = _frames(original, fps)
+    if (
+        count > 0
+        and (count * 1_000_000 + fps - 1) // fps == observed.end_us - observed.start_us
+        and all(source_time_within(image, observed.start_us, observed.end_us) for image in images)
+    ):
+        return original
+    # Frame-aliased observations can include the last sample plus one microsecond.
+    # Keep it only in playable footage already selected by the creator.
+    count = _frames(clip, fps)
+    if clip.source_range is None or not images or not count:
+        return None
+    output = _segment_range(clip, count, fps)
+    if (
+        output.start_us <= observed.start_us
+        and observed.end_us <= output.end_us
+        and all(source_time_within(image, output.start_us, output.end_us) for image in images)
+    ):
+        return clip
+    return None
+
+
+def _quote(clip: "CreationClip", topic: str) -> str:
     return next(
-        (fact for fact in event.observable_facts if _supports(fact, topic)),
+        (fact for fact in clip.event.observable_facts if _supports(fact, topic)),
         "",
     )
 
@@ -92,8 +116,9 @@ def _quote(clip: "CreationClip", topic: str, fps: int) -> str:
 def _selling_points(
     brief: CreativeBrief, clips: Sequence["CreationClip"], fps: int, score: "Score"
 ) -> tuple[list["CreationClip"], dict[tuple[str, str], list[tuple[str, str]]], set[str]]:
+    eligible = [framed for clip in clips if (framed := _selling_clip(clip, fps)) is not None]
     matches = {
-        topic: [(clip, quote) for clip in clips if (quote := _quote(clip, topic, fps))]
+        topic: [(clip, quote) for clip in eligible if (quote := _quote(clip, topic))]
         for topic in dict.fromkeys(brief.mandatory_topics)
     }
     selected: list[CreationClip] = []
@@ -101,13 +126,9 @@ def _selling_points(
     frames_left = brief.target_duration * fps
     for topic, options in matches.items():
         fitted = [
-            (replace(clip, source_range=None), quote)
+            (clip, quote)
             for clip, quote in options
-            if _key(clip) in proof
-            or (clip.event.source_range.end_us - clip.event.source_range.start_us)
-            * fps
-            // 1_000_000
-            <= frames_left
+            if _key(clip) in proof or _frames(clip, fps) <= frames_left
         ]
         if not fitted:
             continue

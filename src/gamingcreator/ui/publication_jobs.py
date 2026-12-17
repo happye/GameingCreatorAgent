@@ -15,6 +15,7 @@ from gamingcreator.application.showcase_topics import (
     denied_mention,
     supported_phrase,
     supported_step,
+    topic_matches,
 )
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.models import SemanticEvent
@@ -104,6 +105,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         for plan in report["plans"]
     )
     segments = edl.get("segments") or []
+    highlight = brief.get("contentType") == "highlight"
     if guide or showcase:
         timelines = (
             []
@@ -111,6 +113,9 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
             else asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
         )
         segments = evidenced_segments(segments, timelines, showcase=showcase)
+    if highlight and any(row.get("topicUses") for row in segments):
+        timelines = asyncio.run(_source_timelines(jobs.project(state["projectId"]), segments))
+        segments = _evidenced_highlight_segments(segments, timelines, receipt)
     copy = draft_copy(
         brief,
         segments,
@@ -119,7 +124,7 @@ def snapshot(jobs: Any, job_id: str) -> dict[str, Any]:
         sequential_plan=edl.get("selectedPlan", ""),
         evidenced_guide=guide,
         evidenced_commentary=edl.get("selectedPlan") == "commentary-evidence",
-        evidenced_highlight=brief.get("contentType") == "highlight",
+        evidenced_highlight=highlight,
         ad_plan=edl.get("selectedPlan", ""),
     )
     campaign = _campaign_context(report)
@@ -155,10 +160,15 @@ def _campaign_context(report: dict[str, Any]) -> dict[str, Any]:
     return context
 
 
-def _within(source: SourceInstant | SourceRange, start: int, end: int) -> bool:
+def _source_bounds(source: SourceInstant | SourceRange) -> tuple[int, int]:
     if isinstance(source, SourceInstant):
-        return start <= source.time_us < end
-    return start <= source.start_us and source.end_us <= end
+        return source.time_us, source.time_us + 1
+    return source.start_us, source.end_us
+
+
+def _within(source: SourceInstant | SourceRange, start: int, end: int) -> bool:
+    first, last = _source_bounds(source)
+    return start <= first and last <= end
 
 
 def recommend_shots(jobs: Any, request: Any) -> dict[str, Any]:
@@ -218,6 +228,53 @@ async def _source_timelines(project: Path, rows: Sequence[dict[str, Any]]) -> li
         await store.close()
 
 
+def single_highlight_witnesses(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> dict[int, tuple[str, int]]:
+    images = {
+        (timeline.run.run_id, ref.evidence_id): ref
+        for timeline in timelines
+        for ref in timeline.evidence
+        if ref.kind == "image"
+    }
+    result = {}
+    for index, row in enumerate(rows):
+        if not row.get("topicUses"):
+            continue
+        refs = [
+            images[(row["runId"], key)]
+            for key in row["evidenceIds"]
+            if (row["runId"], key) in images
+        ]
+        if len(refs) == 1:
+            image = refs[0]
+            point = image.source_time
+            if image.media_id == row["mediaId"] and isinstance(point, SourceInstant):
+                result[index] = (image.evidence_id, point.time_us)
+    return result
+
+
+def _evidenced_highlight_segments(
+    rows: list[dict[str, Any]], timelines: Sequence[StoredTimeline], receipt: dict[str, Any]
+) -> list[dict[str, Any]]:
+    kept = {
+        row["outputStartFrame"] for row, _ in _observed_shots(rows, timelines, visual_only=True)
+    }
+    single = single_highlight_witnesses(rows, timelines)
+    verified = {
+        (row["clipIndex"], row["evidenceId"], row["sourceUs"])
+        for row in receipt.get("highlightFrameWitnesses", [])
+        if row["status"] == "retained"
+    }
+    return [
+        row
+        if row["outputStartFrame"] in kept
+        and (index not in single or (index, *single[index]) in verified)
+        else {**row, "topicUses": []}
+        for index, row in enumerate(rows)
+    ]
+
+
 def evidenced_segments(
     rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline], *, showcase: bool
 ) -> list[dict[str, Any]]:
@@ -227,13 +284,26 @@ def evidenced_segments(
         for row, event in _observed_shots(rows, timelines, require_image=True)
     }
     if showcase:
-        # With no supported topic left, narration otherwise reads the old scene summary.
-        return [
-            {**row, "topicUses": [], "scriptDraft": ""}
-            if row.get("topicUses") and row["outputStartFrame"] not in supported
-            else row
-            for row in rows
-        ]
+        projected = []
+        for row in rows:
+            uses = row.get("topicUses", [])
+            if uses:
+                event = supported.get(row["outputStartFrame"])
+                kept = _uncontradicted_uses(row, event) if event is not None else []
+                if not kept:
+                    # Otherwise the template falls back to reading the old scene summary.
+                    row = {**row, "topicUses": [], "scriptDraft": ""}
+                elif len(kept) != len(uses):
+                    # Tag-based narration can also read a scene detail from the old summary.
+                    rejected = [use["topic"] for use in uses if use not in kept]
+                    summary = "；".join(
+                        fact
+                        for fact in row["scriptDraft"].split("；")
+                        if not any(topic_matches(fact, topic) for topic in rejected)
+                    )
+                    row = {**row, "topicUses": kept, "scriptDraft": summary}
+            projected.append(row)
+        return projected
     projected = []
     for row in rows:
         event = supported.get(row["outputStartFrame"])
@@ -243,17 +313,33 @@ def evidenced_segments(
         if not row.get("guideStep"):
             projected.append(row)
             continue
-        findings = (*event.observable_facts, *event.mechanic_tags)
         uses = row.get("topicUses", [])
-        kept = [
-            use for use in uses if not any(denied_mention(fact, use["topic"]) for fact in findings)
-        ]
+        kept = _uncontradicted_uses(row, event)
         projected.append(
             {**row, "topicUses": kept, "guideStep": "、".join(use["topic"] for use in kept)}
             if len(kept) != len(uses)
             else row
         )
     return projected
+
+
+def _uncontradicted_uses(row: dict[str, Any], event: SemanticEvent) -> list[dict[str, Any]]:
+    findings = (*event.observable_facts, *event.mechanic_tags)
+    return [
+        use
+        for use in row.get("topicUses", [])
+        if not any(denied_mention(fact, use["topic"]) for fact in findings)
+    ]
+
+
+def attach_guide_step_evidence(
+    rows: Sequence[dict[str, Any]], timelines: Sequence[StoredTimeline]
+) -> None:
+    """Attach the required source span to detached editor rows, never to the edit receipt."""
+    steps = [row for row in rows if row.get("guideStep")]
+    for row, event, start, end in _shot_evidence(steps, timelines, require_image=True):
+        if label := supported_step({**row, "topicUses": _uncontradicted_uses(row, event)}):
+            row["guideStepEvidence"] = {"label": label, "startUs": start, "endUs": end}
 
 
 def _content_shots(
@@ -274,25 +360,36 @@ def _observed_shots(
     timelines: Sequence[StoredTimeline],
     *,
     require_image: bool = False,
+    visual_only: bool = False,
 ) -> Iterator[tuple[dict[str, Any], SemanticEvent]]:
+    for row, event, start, end in _shot_evidence(
+        rows, timelines, require_image=require_image, visual_only=visual_only
+    ):
+        if row["startUs"] <= start and end <= row["endUs"]:
+            yield row, event
+
+
+def _shot_evidence(
+    rows: Sequence[dict[str, Any]],
+    timelines: Sequence[StoredTimeline],
+    *,
+    require_image: bool,
+    visual_only: bool = False,
+) -> Iterator[tuple[dict[str, Any], SemanticEvent, int, int]]:
     evidence = {item.evidence_id: item for t in timelines for item in t.evidence}
     events = {event.event_id: event for t in timelines for event in t.events}
     for row in rows:
         event = events.get(row["eventId"])
-        if (
-            event is None
-            or not event.evidence_ids
-            or not all(
-                key in evidence and _within(evidence[key].source_time, row["startUs"], row["endUs"])
-                for key in event.evidence_ids
-            )
-            or (
-                require_image
-                and not any(evidence[key].kind == "image" for key in event.evidence_ids)
-            )
+        if event is None or not event.evidence_ids:
+            continue
+        refs = [evidence[key] for key in event.evidence_ids if key in evidence]
+        if len(refs) != len(event.evidence_ids) or (
+            require_image and not any(ref.kind == "image" for ref in refs)
         ):
             continue
-        yield row, event
+        images = [ref for ref in refs if ref.kind == "image"] if visual_only else []
+        bounds = [_source_bounds(ref.source_time) for ref in images or refs]
+        yield row, event, min(start for start, _ in bounds), max(end for _, end in bounds)
 
 
 HIGHLIGHT_LIMIT = 6

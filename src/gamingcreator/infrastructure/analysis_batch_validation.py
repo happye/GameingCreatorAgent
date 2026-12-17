@@ -14,6 +14,7 @@ from gamingcreator.application.analysis_reliability import digest
 from gamingcreator.domain.errors import ExitCode
 
 BATCH_SCHEMA_VERSION = "analysis-batch-v1"
+BATCH_LINKED_SCHEMA_VERSION = "analysis-batch-v2"
 BATCH_LIMIT = 20
 BATCH_STORAGE_MESSAGE = (
     "无法读写批量分析记录，请检查项目目录、可用空间和文件完整性。可从单条录像核对原任务。"
@@ -122,12 +123,18 @@ def _check_outcome(row: dict[str, Any]) -> None:
         _require(row["error"] is None)
 
 
-def _check_item(value: object) -> dict[str, Any]:
-    row = _fields(value, "runId confirmedMaxCny status jobId result error cost identity")
+def _check_item(value: object, linked: bool) -> dict[str, Any]:
+    fields = "runId confirmedMaxCny status jobId result error cost identity"
+    row = _fields(value, fields + (" mode runMaxCostCny" if linked else ""))
     _text(row["runId"], 128)
     _require(re.fullmatch("[0-9a-f]{64}", row["identity"]) is not None)
     cap = _amount(row["confirmedMaxCny"])
     _require(cap > 0)
+    run_cap = cap
+    if linked:
+        run_cap = _amount(row["runMaxCostCny"])
+        _require(row["mode"] in ("base", "missing") and cap <= run_cap)
+        _require(row["mode"] == "missing" or cap == run_cap)
     status = row["status"]
     if row["jobId"] is None:
         # Eviction can fail before the worker is assigned.
@@ -137,7 +144,7 @@ def _check_item(value: object) -> dict[str, Any]:
         _require(status in ("running", "cancelling", "unknown", "failed", "finished", "cancelled"))
         if row["cost"] is not None:
             _require(status in ("failed", "finished", "cancelled"))
-            _check_cost(row["cost"], cap)
+            _check_cost(row["cost"], run_cap)
     _check_outcome(row)
     return row
 
@@ -195,14 +202,27 @@ def parse_receipt(raw: bytes, project: str, batch_id: str) -> dict[str, object]:
         ),
         "view sha256",
     )
-    view = _fields(
-        record["view"],
-        "schemaVersion project batchId createdAt status cancellationRequested storageError items",
+    doc = record["view"]
+    if type(doc) is not dict:
+        raise ValueError("Invalid batch view")
+    schema = doc.get("schemaVersion")
+    linked = schema == BATCH_LINKED_SCHEMA_VERSION
+    fields = (
+        "schemaVersion project batchId createdAt status cancellationRequested storageError items"
     )
-    _require(view["schemaVersion"] == BATCH_SCHEMA_VERSION and view["batchId"] == batch_id)
+    view = _fields(doc, fields + (" resumesBatchId" if linked else ""))
+    _require((linked or schema == BATCH_SCHEMA_VERSION) and view["batchId"] == batch_id)
     _require(view["project"] == project and record["sha256"] == digest(view))
     stamp = datetime.fromisoformat(_text(view["createdAt"], 40))
     _require(stamp.tzinfo == UTC and stamp.isoformat() == view["createdAt"])
     _require(type(view["items"]) is list and 1 <= len(view["items"]) <= BATCH_LIMIT)
-    _check_sequence(view, [_check_item(item) for item in view["items"]])
+    items = [_check_item(item, linked) for item in view["items"]]
+    if linked:
+        parent = view["resumesBatchId"]
+        _require(
+            any(row["mode"] == "missing" for row in items)
+            if parent is None
+            else parent != batch_id and re.fullmatch(r"[a-f0-9]{32}", _text(parent, 32)) is not None
+        )
+    _check_sequence(view, items)
     return view

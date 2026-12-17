@@ -23,6 +23,12 @@ from gamingcreator.application.creation_feedback import (
     plan_preferences,
     summarize_feedback,
 )
+from gamingcreator.application.creative_planner import (
+    AD_STUDIO_TEMPLATES,
+    AD_VARIANT_PLANS,
+    AD_VARIANTS_TEMPLATE,
+    STUDIO_TEMPLATES,
+)
 from gamingcreator.application.douyin_contract import single_policy
 from gamingcreator.application.edit_decision import select_edit_decision
 from gamingcreator.application.manual_selection import (
@@ -315,6 +321,7 @@ class CreationJobs:
                 *SUBTITLE_FIELDS,
                 "wordHighlights",
                 "asrWords",
+                "asrWordBindings",
                 "expectedParentReceiptSha256",
                 "adCaptionFallback",
             }
@@ -372,9 +379,9 @@ class CreationJobs:
             ):
                 raise fail("creation.input", "广告字幕补充需要烧入字幕。")
             try:
-                from gamingcreator.infrastructure.asr_words import parse_word_highlight_request
+                from gamingcreator.infrastructure.asr_words import parse_word_highlight_bindings
 
-                parse_word_highlight_request(request)
+                parse_word_highlight_bindings(request)
             except ValueError as error:
                 raise fail("creation.input", "请填写已核对的词级结果。") from error
             try:
@@ -472,11 +479,6 @@ class CreationJobs:
                 if any(item.strip().casefold() in excluded for item in brief.mandatory_topics):
                     raise fail("creation.input", "必讲内容和避开内容重复，请先修改需求。")
                 if "template" in request:
-                    from gamingcreator.application.creative_planner import (
-                        AD_STUDIO_TEMPLATES,
-                        STUDIO_TEMPLATES,
-                    )
-
                     if (
                         request["template"] not in STUDIO_TEMPLATES
                         or "reasoningPreparedHash" in request
@@ -809,13 +811,23 @@ class CreationJobs:
 
                 if report != verified_completion(self, request):
                     raise ValueError("Local completion differs from verified parent.")
+            if request.get("template") == AD_VARIANTS_TEMPLATE:
+                ids = [plan["id"] for plan in report["plans"] if plan["ready"]]
+                if (
+                    not ids
+                    or len(ids) != len(report["plans"])
+                    or not set(ids) <= set(AD_VARIANT_PLANS)
+                    or len(ids) != len(set(ids))
+                ):
+                    raise ValueError("Result does not match the persisted ad variant request")
+            elif "template" in request and len(report["plans"]) != 1:
+                raise ValueError("Result does not match the persisted request")
             if (
                 report.get("brief") != request["brief"]
                 or report.get("fps") != request["fps"]
                 or report.get("campaignRules") != request.get("campaignRules")
                 or report.get("campaignNotes") != request.get("campaignNotes")
                 or report.get("selectedTemplate") != request.get("template")
-                or ("template" in request and len(report["plans"]) != 1)
                 or any(
                     segment.get("runId") not in request["runIds"]
                     for plan in report["plans"]
@@ -968,6 +980,8 @@ class CreationJobs:
                 "mediaType": "video/mp4",
                 "sizeBytes": size,
                 "sha256": resource.sha256,
+                "width": receipt["width"],
+                "height": receipt["height"],
                 "previewUrl": base,
                 "downloadUrl": base + "?download=1",
                 "planId": chain.plan_id if "revisionJobId" in request else request["planId"],
@@ -1019,7 +1033,29 @@ class CreationJobs:
                     "totalClips": total,
                 }
 
-        return FfmpegCreationRenderer(self.repository, progress=report)
+        async def witnesses(selection_digest: str) -> dict[int, tuple[str, int]]:
+            request = self.read(directory / "request.json")["request"]
+            if request.get("planId") not in (None, "highlight-evidence"):
+                return {}
+            selection = self.safe(directory / "selection")
+            if (
+                self.read(selection / "edit-decision.json").get("selectedPlan")
+                != "highlight-evidence"
+            ):
+                return {}
+            edl, _, digest = read_creation(selection)
+            if digest != selection_digest:
+                raise ValueError("Highlight evidence belongs to a different selection")
+            project_reference = self.read(directory / "status.json")["projectId"]
+            rows = edl["segments"]
+            timelines = await publication_jobs._source_timelines(
+                self.project(project_reference), rows
+            )
+            return publication_jobs.single_highlight_witnesses(rows, timelines)
+
+        return FfmpegCreationRenderer(
+            self.repository, progress=report, highlight_witnesses=witnesses
+        )
 
     def execute(
         self,
@@ -1127,13 +1163,11 @@ class CreationJobs:
                 render_options: dict[str, Any] = {}
                 if request.get("adCaptionFallback"):
                     render_options["use_ad_caption_fallback"] = True
-                if request.get("wordHighlights") is True and isinstance(
-                    request.get("asrWords"), dict
-                ):
-                    render_options.update(
-                        word_run_id=request["asrWords"]["runId"],
-                        word_result_hash=request["asrWords"]["resultHash"],
-                    )
+                from gamingcreator.infrastructure.asr_words import parse_word_highlight_bindings
+
+                word_on, bindings = parse_word_highlight_bindings(request)
+                if word_on and bindings:
+                    render_options["asr_word_bindings"] = bindings
                 asyncio.run(
                     execute_render_creation(
                         project,

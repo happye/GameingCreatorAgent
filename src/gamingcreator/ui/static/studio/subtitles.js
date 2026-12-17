@@ -37,7 +37,7 @@ export function useSubtitlePreview(project, editing, clips, mode, wordDraft, pro
         ...(narration !== null ? {allowSourceOnlyOnOverflow: true} : {}),
         ...(manifest ? {candidateManifestSha256: manifest, replacements: swaps} : {}),
         ...(insertions != null ? {insertions} : {}),
-        ...(mode === "burn" ? asrWordsPayload(wordDraft) : {}),
+        ...(mode === "burn" ? asrWordsPayload(wordDraft, clips) : {}),
     } : null;
     const key = JSON.stringify(payload), sequence = useRef(0);
     const [state, setState] = useState({key: null, cues: [], status: ""});

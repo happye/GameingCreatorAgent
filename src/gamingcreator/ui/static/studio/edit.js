@@ -256,6 +256,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
     const [planId, setPlanId] = useState("");
     const [musicPreferences, setMusicPreferences] = useState({});
     const [renderJob, setRenderJob] = useState(null);
+    const [reopenedSize, setReopenedSize] = useState(null);
     const [mode, setMode] = useState("plan");
     const [busy, setBusy] = useState("");
     const [message, setMessage] = useState("");
@@ -332,7 +333,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
 
     const showPlan = useCallback((job, selectedPlanId = null, gapReturn = false) => {
         if (!alive.current) return;
-        setPlanJob(job); setRenderJob(null); setMode("plan"); setSelectedShot(null); setDurationFeedback(null);
+        setPlanJob(job); setRenderJob(null); setReopenedSize(null); setMode("plan"); setSelectedShot(null); setDurationFeedback(null);
         const first = (job.plans || []).find((p) => (p.ready || gapReturn) && p.id === selectedPlanId) || (job.plans || []).find((p) => p.ready);
         if (gapReturn && first && !first.ready) setMessage("已返回原方案。方案还没有可编辑的镜头，可先补足素材并重新生成方案。");
         lastJob(scope, {id: job.jobId, kind: "plan", planId: first?.id || ""});
@@ -364,8 +365,14 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 }
                 showPlan(job, target.planId, target.gapReturn === true);
             }
-            if (job.kind === "revision") void reopenVersion(job);
+            if (job.kind === "revision") {
+                setReopenedSize(null);
+                void reopenVersion(job);
+            }
             if (job.kind === "render") {
+                const {width, height} = job.artifact || {};
+                const preset = height > width ? "720,1280" : width > height ? "1280,720" : null;
+                setReopenedSize(preset ? {preset} : null);
                 setRenderJob(job); setMode("result"); lastJob(scope, {id: job.jobId, kind: "render"});
                 // Bring back the plans this video came from, so preview and re-export stay one click away.
                 if (job.parentJobId) void client.job(job.parentJobId).then((parent) => {
@@ -430,10 +437,13 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
 
     const plan = planJob?.plans?.find((p) => p.id === planId) || null;
     const fps = planJob?.fps || 30;
+    // The confirmed reopen wins over an advisory rule, including when the parent arrives later.
+    const ruleOrientation = reopenedSize ? null : planJob?.campaignRules?.fields?.orientation?.value;
+    const rulePlanId = reopenedSize ? null : planJob?.jobId;
     useEffect(() => {
-        const orientation = planJob?.campaignRules?.fields?.orientation?.value;
-        if (orientation) setSize(orientation === "vertical" ? "720,1280" : "1280,720");
-    }, [planJob?.jobId]);
+        if (reopenedSize) setSize(reopenedSize.preset);
+        else if (ruleOrientation) setSize(ruleOrientation === "vertical" ? "720,1280" : "1280,720");
+    }, [reopenedSize, ruleOrientation, rulePlanId]);
     // Choosing a plan loads its editable clips (unless a saved version of it was just reopened).
     useEffect(() => {
         if (!planJob || !plan?.ready) return;
@@ -441,6 +451,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         void editing.load(planJob.jobId, planId, "plan");
     }, [planJob, planId]);
     const editable = editing.status === "ready";
+    const exportClips = editable ? editing.clips : plan?.segments || [];
     const shownClips = useMemo(() => {
         if (!commandRows || !editable) return editable ? editing.clips : null;
         const byId = new Map(editing.clips.map((c) => [c.clipId, c]));
@@ -775,7 +786,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     subtitleStyle,
                     ...(subtitleFont ? {subtitleFont} : {}),
                     ...(subtitleColor !== "#ffffff" ? {subtitleColor} : {}),
-                    ...asrWordsPayload(wordHighlight),
+                    ...asrWordsPayload(wordHighlight, exportClips),
                 } : {}),
             });
             if (!alive.current) return;
@@ -907,7 +918,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     recommended=${planJob.creatorFeedback?.applied ? p.rankedByCreatorFeedback : p.mode}
                     durationBlocked=${durationBlocked} onComplete=${() => completeDuration(p)}
                     durationMessage=${durationFeedback?.planId === p.id ? durationFeedback.text : ""}
-                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (dirty && !confirmLeave()) return; setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
+                    onPick=${() => { if (overlayBusy || audioBusy || busy) return; if (dirty && !confirmLeave()) return; if (p.id !== planId) setReopenedSize(null); setPlanId(p.id); setMode("plan"); setSelectedShot(null); setCommand(null); lastJob(scope, {id: planJob.jobId, kind: "plan", planId: p.id}); }} />`)
                     : null}
                 ${adBatchPlan(planJob, project) && html`<${AdBatches} key=${JSON.stringify([scope, planJob.jobId, planJob.resultReceiptSha256])}
                     project=${project} planJob=${planJob} selectedPlanId=${planId}
@@ -1031,10 +1042,11 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                         <p role="status" aria-label="字幕预览状态">${captionPreview.status}</p>
                         <label class="form-row">字幕<select class="select subtitle-choice" value=${subtitles} onChange=${(e) => setSubtitles(e.currentTarget.value)}><option value="none">不加字幕</option><option value="sidecar">导出 SRT</option><option value="burn">烧入并导出 SRT</option></select></label>
                         ${subtitles === "sidecar" && html`<p class="hint">SRT 导出整段字幕。要在画面上逐词显示，请选“烧入并导出 SRT”。</p>`}
-                        ${subtitles === "burn" ? html`<${WordHighlightSwitch} project=${project} runs=${runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
+                        ${subtitles === "burn" ? html`<${WordHighlightSwitch} project=${project} runs=${plan ? runs.filter(run => exportClips.some(clip => clip.runId === run.id)) : runs} draft=${wordHighlight} onChange=${setWordHighlight} />` : null}
                         ${subtitles === "burn" ? html`
                             <label class="form-row">字幕样式<select class="select" value=${subtitleStyle} onChange=${(e) => setSubtitleStyle(e.currentTarget.value)}><option value="standard">标准（细描边）</option><option value="large">大字（手机更清楚）</option><option value="boxed">半透明底框</option></select></label>
                             <label class="form-row">字幕字体<select class="select" value=${subtitleFont} onChange=${(e) => setSubtitleFont(e.currentTarget.value)}><option value="">默认</option><option value="yahei">微软雅黑</option><option value="simsun">宋体</option></select></label>
+                            <p class="hint">优先使用所选本机字体，未安装会回退；预览字号以成片为准。</p>
                             <label class="form-row">字幕颜色<input type="color" value=${subtitleColor} onInput=${(e) => setSubtitleColor(e.currentTarget.value)} /></label>
                             <button type="button" class="btn ghost" disabled=${!subtitleFont && subtitleColor === "#ffffff"} onClick=${() => { setSubtitleFont(""); setSubtitleColor("#ffffff"); }}>恢复默认字体和颜色</button>` : null}
                     </div>
@@ -1063,7 +1075,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 ${activeGap && selectedIndex < 0 && html`<p class="hint" role="status">已带回「${activeGap.topic}」的片段。请在时间轴选择需要替换的镜头。</p>`}
                 ${selectedIndex >= 0 && !commandPreview ? html`<fieldset aria-label="镜头编辑" disabled=${editing.pendingManualSwap || busy === "save" || busy === "render" || busy === "extend-source"} style=${{border: 0, padding: 0, margin: 0, minWidth: 0}}>
                     <${CandidateScore} score=${selectedScore} legend=${planJob?.scoring} />
-                    <${ClipInspector} project=${project} editing=${editing} index=${selectedIndex} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap}
+                    <${ClipInspector} project=${project} editing=${editing} index=${selectedIndex} previewRole=${items[selectedIndex]?.role} onSeek=${seekClip} basket=${basket} manual=${planJob?.sourceMode === "manual"} gapPick=${activeGap && (!activeGap.clipId || activeGap.clipId === selectedClip?.clipId) ? activeGap : null} onDismissGap=${onDismissGap}
                         onExtendGapSource=${extendGapSource} extensionBlocked=${extensionBlocked || !!busy} /></fieldset>`
                     : plan ? html`<p class="hint">${planJob?.sourceMode === "manual" ? "点时间轴上的镜头，可以裁短、调速或换顺序。" : "点时间轴上的一个镜头，可以裁短、调速、换顺序或替换画面。"}</p><${PlanInspector} plan=${plan} groups=${groups} count=${items.length} totalUs=${player.totalUs} shot=${null} />` : html`<p class="note">选中方案后，这里显示它的时长、镜头和缺口。</p>`}
                 </div>
@@ -1165,7 +1177,7 @@ function Brief({project, active, libraryGame, onAddMedia, runs, draft, update, b
         </details>`}
         <label class="form-row">剪辑结构<select class="select" aria-label="剪辑结构" value=${draft.template || "recommended"} onChange=${e => update({template: e.currentTarget.value})}>
             ${PLAN_STYLES.map(([value, label]) => html`<option value=${value}>${label}</option>`)}
-            ${draft.contentType === "ad" && html`<option value="ad-evidence-demo">广告演示版</option>`}
+            ${draft.contentType === "ad" && html`<option value="ad-evidence-demo">广告演示版</option><option value="ad-variants">广告双版本</option>`}
         </select></label>
         <button class="btn wide preview-proposal" type="submit" disabled=${!!busy}>${busy === "plan" ? "正在准备…" : "预览剪辑方案"}</button>
     </form>`;

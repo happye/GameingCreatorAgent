@@ -15,6 +15,7 @@ from gamingcreator.application.asr_word_timing import (
     TimedSpeech,
     stitch_window_words,
 )
+from gamingcreator.application.creation_subtitles import SubtitlePresentation, present_subtitles
 from gamingcreator.application.providers import (
     AsrRequest,
     CancellationContext,
@@ -530,22 +531,14 @@ async def load_trusted_asr_words(
         return None
 
 
-def parse_word_highlight_request(
-    request: dict[str, object],
-) -> tuple[bool, tuple[str, str] | None]:
-    """开关关闭时不启用词级烧录；绑定必须是明确的任务和校对码。"""
-    if "wordHighlights" not in request and "asrWords" not in request:
-        return False, None
-    if "wordHighlights" in request and type(request["wordHighlights"]) is not bool:
-        raise ValueError("word highlight flag")
-    enabled = request.get("wordHighlights") is True
-    if "asrWords" not in request:
-        return enabled, None
-    raw = request["asrWords"]
+WordBinding = tuple[str, str]
+
+
+def _word_binding(raw: object) -> WordBinding:
     if not isinstance(raw, dict) or set(raw) != {"runId", "resultHash"}:
         raise ValueError("word highlight binding")
-    run_id = raw.get("runId")
-    result_hash = raw.get("resultHash")
+    run_id = raw["runId"]
+    result_hash = raw["resultHash"]
     if (
         not isinstance(run_id, str)
         or not run_id.strip()
@@ -553,7 +546,50 @@ def parse_word_highlight_request(
         or not result_hash.strip()
     ):
         raise ValueError("word highlight binding")
-    return enabled, (run_id, result_hash)
+    return run_id, result_hash
+
+
+def parse_word_highlight_request(
+    request: dict[str, object],
+) -> tuple[bool, WordBinding | None]:
+    """Keep the single-binding contract for older callers."""
+    if "wordHighlights" in request and type(request["wordHighlights"]) is not bool:
+        raise ValueError("word highlight flag")
+    return request.get("wordHighlights") is True, (
+        _word_binding(request["asrWords"]) if "asrWords" in request else None
+    )
+
+
+def parse_word_highlight_bindings(
+    request: dict[str, object],
+) -> tuple[bool, tuple[WordBinding, ...]]:
+    enabled, single = parse_word_highlight_request(request)
+    if "asrWordBindings" not in request:
+        return enabled, (single,) if single is not None else ()
+    raw = request["asrWordBindings"]
+    if single is not None or not isinstance(raw, list) or len(raw) < 2:
+        raise ValueError("word highlight bindings")
+    bindings = tuple(_word_binding(row) for row in raw)
+    if len({run_id for run_id, _ in bindings}) != len(bindings):
+        raise ValueError("duplicate word highlight run")
+    return enabled, bindings
+
+
+def _clip_speech_by_run(
+    plan: RenderPlan,
+    speech: dict[str, tuple[TimedSpeech, ...] | None],
+    clip_run_ids: Iterable[str],
+) -> tuple[tuple[TimedSpeech, ...], ...]:
+    runs = tuple(clip_run_ids)
+    if len(runs) != len(plan.clips) or not speech.keys() <= set(runs):
+        raise AppError("asr.words_identity", "逐词结果不属于成片素材。", ExitCode.INPUT)
+    result = tuple(speech.get(run_id) or () for run_id in runs)
+    if any(
+        any(item.media_id != clip.asset.media_id for item in rows)
+        for rows, clip in zip(result, plan.clips, strict=True)
+    ):
+        raise AppError("asr.words_identity", "逐词结果不属于成片素材。", ExitCode.INPUT)
+    return result
 
 
 def bound_clip_speech(
@@ -563,17 +599,40 @@ def bound_clip_speech(
     clip_run_ids: Iterable[str],
 ) -> tuple[tuple[TimedSpeech, ...], ...]:
     """Never project a verified result into a different run of the same media."""
+    return _clip_speech_by_run(plan, {run_id: speech}, clip_run_ids)
+
+
+async def present_bound_word_highlights(
+    project: Path,
+    plan: RenderPlan,
+    segment_cues: Iterable[SubtitleCue],
+    bindings: tuple[WordBinding, ...],
+    clip_run_ids: Iterable[str],
+    reserved_clip_indexes: Iterable[int] | None = None,
+    *,
+    legacy_preview: bool = False,
+) -> SubtitlePresentation:
+    if not bindings:
+        return present_subtitles(segment_cues)
     runs = tuple(clip_run_ids)
-    if (
-        len(runs) != len(plan.clips)
-        or run_id not in runs
-        or any(
-            run == run_id and any(item.media_id != clip.asset.media_id for item in speech or ())
-            for run, clip in zip(runs, plan.clips, strict=True)
-        )
-    ):
+    if not legacy_preview and not {run_id for run_id, _ in bindings} <= set(runs):
         raise AppError("asr.words_identity", "逐词结果不属于成片素材。", ExitCode.INPUT)
-    return tuple((speech or ()) if run == run_id else () for run in runs)
+    speech = {
+        run_id: await load_trusted_asr_words(project, run_id, digest, strict=True)
+        for run_id, digest in bindings
+    }
+    # Old single-binding previews fall back when there is no word result.
+    # If words exist, the same run/clip identity check applies as for rendering.
+    if legacy_preview and not any(speech.values()):
+        return present_subtitles(segment_cues)
+    return present_subtitles(
+        segment_cues,
+        words=tuple(word for rows in speech.values() for word in rows or ()),
+        sidecar_available=any(rows is not None for rows in speech.values()),
+        plan=plan,
+        reserved_clip_indexes=reserved_clip_indexes,
+        per_clip=_clip_speech_by_run(plan, speech, runs),
+    )
 
 
 async def resolve_word_burn_cues(
@@ -582,27 +641,15 @@ async def resolve_word_burn_cues(
     segment_cues: Iterable[SubtitleCue],
     request: dict[str, object],
     reserved_clip_indexes: Iterable[int] | None = None,
-    clip_run_ids: Iterable[str] | None = None,
+    *,
+    clip_run_ids: Iterable[str],
 ) -> tuple[SubtitleCue, ...] | None:
-    """只有烧录且开关打开并核对过结果时，才给出词级烧录字幕。"""
-    from gamingcreator.application.creation_subtitles import present_subtitles
-
     if request.get("subtitleMode") != "burn":
         return None
-    enabled, binding = parse_word_highlight_request(request)
-    if not enabled or binding is None:
+    enabled, bindings = parse_word_highlight_bindings(request)
+    if not enabled or not bindings:
         return None
-    words = await load_trusted_asr_words(project, binding[0], binding[1], strict=True)
-    if words and not any(clip.asset.media_id == words[0].media_id for clip in plan.clips):
-        raise AppError("asr.words_identity", "逐词结果不属于成片素材。", ExitCode.INPUT)
-    burned = present_subtitles(
-        segment_cues,
-        words=words,
-        sidecar_available=words is not None,
-        plan=plan,
-        reserved_clip_indexes=reserved_clip_indexes,
-        per_clip=bound_clip_speech(plan, words, binding[0], clip_run_ids)
-        if clip_run_ids is not None
-        else None,
+    burned = await present_bound_word_highlights(
+        project, plan, segment_cues, bindings, clip_run_ids, reserved_clip_indexes
     )
     return burned.cues if burned.custom_burn else None

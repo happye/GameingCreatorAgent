@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-16",
+ "nodesUpdated": "2026-12-17",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 38,
-   "partial": 17
+   "delivered": 49,
+   "partial": 6
   },
   "changes": {
    "retained": 35,
@@ -24,8 +24,8 @@ window.PROGRESS_DATA = {
   },
   "first": 22,
   "firstDelivery": {
-   "partial": 7,
-   "delivered": 15
+   "partial": 2,
+   "delivered": 20
   },
   "qualityAccepted": 0,
   "released": 0,
@@ -272,12 +272,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "按录像、配置与证据身份核对可复用窗口。混合命中只对缺口报价，未知费用不重发。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "真实外部模型的扣款、回执和画面效果须在明确授权后单独验收；封闭替身测试未外发、未产生费用。",
    "evidence": [
+    "2026-12-17：原卡三项工程验收完成：按原片／配置／帧来源核复用，只对未发缺窗核价并执行，真实工作台刷新保留未知费用且原报价无法重发。见 docs/exec-plans/studio-feature-connection.md#window-reuse-delivery。",
     "2026-12-15: 批任务在受理和执行前复核窗口，不能将零个有效命中当作没有历史调用。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
     "2026-12-15: 工作台批次只读查同源窗口，完整、部分命中和未核清项转单条重核；缺窗仅列明细。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
     "2026-12-15: 混合命中只读列缺窗、采样点与含重叠帧次。仅本机价表匹配且无相关未知费用才给每缺窗一次的参考预留；无补发凭据。docs/exec-plans/studio-feature-connection.md#mixed-window-preflight",
@@ -290,9 +291,9 @@ window.PROGRESS_DATA = {
     "docs/archive/sprints/sprint-t17-window-segment-cache.md",
     "tests/test_window_segment_cache.py"
    ],
-   "done": "Studio 素材卡可本机复用全部已核对的视觉窗口。漫画群星实拍 24 窗，发送 0 次，刷新可见原分析，采样帧定位后可入篮直接剪辑。删除缓存指针后，按响应顺序恢复同起点事件和核对摘要。部分命中列出缺窗采样点与帧次；有未核清视觉费用时不估价。批量核价将全中、混合及无法核实的素材分开，单条复核。新批接单和逐项执行前重查。",
-   "todo": "仅为只读参考，混合命中后针对缺窗的授权、执行与实测未交付。",
-   "updated": "2026-12-15",
+   "done": "Studio 素材卡可本机复用全部已核对的视觉窗口。漫画群星实拍 24 窗，发送 0 次，刷新可见原分析，采样帧定位后可入篮直接剪辑。删除缓存指针后，按响应顺序恢复同起点事件和核对摘要。部分命中列出缺窗采样点与帧次；有未核清视觉费用时不估价。单条和批量都可只对已核可的缺窗报价，执行时复核原片、配置和帧。模拟回包未知费用后刷新并重提原报价，未二次发送。",
+   "todo": "实际外部账单、回执和画面效果仍待授权验证。",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-cache-reclamation"
    ]
@@ -600,12 +601,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
-   "impl": "partial",
+   "delivery": "delivered",
+   "impl": "delivered",
    "quality": "template_draft_not_human_accepted",
    "release": "not_released",
-   "remaining": "A real one-line brief kept two ordered platforms through planning, rendering and their packages. The new AI multi-platform contract passed simulated transport checks, with live provider behavior and broader briefs still to verify.",
+   "remaining": "工程链路与旧版真实闭环已核；v3 新结果结构用封闭替身验，真实模型对更广范围需求的理解质量仍单独待验。",
    "evidence": [
+    "2026-12-17：AI 需求结果区分肯定、排除、待决定的平台。真实工作台经明确确认填入两个有序平台，旧回执可回读；明确否定或二选一不静默沿用默认平台。见 docs/exec-plans/studio-feature-connection.md#brief-ai-platform-intent。",
     "2026-12-15: 局部镜头缩时不改全片时长，主题改口移出反向栏；同名冲突不登记新方案。docs/exec-plans/studio-feature-connection.md#brief-corrections",
     "2026-12-15 · 本机解析 1:30、1分30 与平台否定列表，区分原片时间、比分和画幅；Studio 先预览后填写，刷新保留。docs/exec-plans/studio-feature-connection.md#brief-clock",
     "2026-12-14 · 本机解析区分整片时长、片头片尾及平台否定。真实 Studio 表单预览、确认填入与刷新见 tests/test_studio_edit_browser.py::test_local_brief_distinguishes_shot_time_and_rejected_platform。",
@@ -617,9 +619,9 @@ window.PROGRESS_DATA = {
     "tests/test_creation_jobs.py",
     "tests/test_creation_workspace_browser.py"
    ],
-   "done": "总览定位一句话输入框，改句保留上次解析。一句话可指定多个平台；真实漫画群星按抖音、B站顺序生成两个包并排除快手。草稿和发布页可恢复默认，保存同一成片保留手选。旧 AI 回执可回读。本机规则区分总长与开头、结尾时长；可处理平台改口及否定，冲突时要求先核对。局部镜头缩时不改全片时长，主题改口移出反向栏；同名冲突不登记新方案。",
-   "todo": "多平台 AI 输出已用模拟 Provider 验证，真实 Provider 和更多需求待复测",
-   "updated": "2026-12-15",
+   "done": "总览定位一句话输入框，改句保留上次解析。一句话可指定多个平台；真实漫画群星按抖音、B站顺序生成两个包并排除快手。草稿和发布页可恢复默认，保存同一成片保留手选。旧 AI 回执可回读。本机规则区分总长与开头、结尾时长；可处理平台改口及否定，冲突时要求先核对。局部镜头缩时不改全片时长，主题改口移出反向栏；同名冲突不登记新方案。AI 结果也区分确定、排除与未决平台；明确确认后才更新，二选一不猜测。",
+   "todo": "v3 的真实模型理解与更多复杂需求另验；旧模型与本机实证保留。",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-creation-planner",
     "sprint-creation-workspace",
@@ -971,12 +973,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
    "first": true,
-   "delivery": "partial",
-   "impl": "partial",
+   "delivery": "delivered",
+   "impl": "delivered",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "混合词句及只裁到回退整句的工作台烧录已验。全段缺时仍拒绝逐词，不虚构时钟。真实多语种人声准确率、逐帧同步质量、跨设备字体和样式往返待验。",
+   "remaining": "工程已交付；真实语音的识别准确率与逐帧同步质量、不同电脑字体呈现、剪辑软件样式往返仍待人工验收。常用字体缺失时会回退，不承诺跨机器像素相同。",
    "evidence": [
+    "2026-12-17：同一成片可按实际录像分别绑定已核对的词级结果。真实工作台预览与原生导出检验不同来源的中英文词时、独立整句 SRT；见 docs/exec-plans/studio-feature-connection.md#multi-source-word-caption。",
     "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
     "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
     "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
@@ -1010,9 +1013,9 @@ window.PROGRESS_DATA = {
     "2026-11-20: verified narration intervals follow draft and saved audio placement in Studio, SRT, FFmpeg burn-in and FCPXML. Four real narration captions exported on a 60-second Comic Stars video and carried into the local Bilibili package. See sprint-narration-captions.",
     "2026-11-21: Studio independently downloaded the saved Comic Stars revision's SRT and FFprobe read five cues beginning at 2.5 seconds. OTIO, FCPXML and Premiere XML retained the five corresponding frame intervals."
    ],
-   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。",
-   "todo": "真人词级同步、跨设备字体与样式往返待验",
-   "updated": "2026-12-15",
+   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。跨录像可同时逐词高亮，各源独立核对，SRT 仍保留整句；旧单录像兼容。",
+   "todo": "真人中英文识别及词级同步、不同电脑字体与剪辑软件样式往返待验",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-narration-captions",
     "sprint-premiere-narration-track",
@@ -1523,12 +1526,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-17: 同镜反证不进入新发布草稿或本机旁白。实片跨游戏、同作双源原生导出 270 帧及七文件包，缺证不写进文案。输入为既有画面事实，不算自动识别或人评。docs/exec-plans/studio-feature-connection.md#showcase-cross-game",
     "2026-12-15: 否定、预告或未来描述不再由同名标签恢复为玩法证据，保留原始引文。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: Showcase publication drafts use current edit order and only retained topic evidence for source-matched plans. Verified 420→300 frames and title, description and tags in actual ZIP. Cross-game human assessment remains pending. docs/exec-plans/studio-feature-connection.md#showcase-current",
     "2026-11-01: feature showcase mode (richest-description opening hook, ordered showcase, closing) real instance demo-phase0 -> 10-shot MP4 373 frames -> cover/text -> Bilibili package, all configured checks pass (.cache/content-modes-e2e.json); hook chosen by description detail, not visual understanding",
@@ -1556,12 +1560,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-17: 新活动人工备忘从工作台保存，重开实际竖版成片仍保留画幅。两次本机直出和抖音七件 ZIP 同为 720×1280/180 帧；旧规则仍是提示，真实账号资格另验。docs/exec-plans/studio-feature-connection.md#campaign-reopen-aspect",
     "2026-12-15: 历史条款只提示差异，不再悄悄改选平台。合成素材 B站本机 180 帧 ZIP、重新勾选及清空重开均通过。docs/exec-plans/studio-feature-connection.md#explicit-package-platform",
     "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
@@ -1589,12 +1594,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": true,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "工程流程已验；真实游戏操作的因果、适用条件、知识正确性和攻略节奏仍待独立人评。",
    "evidence": [
+    "2026-12-17：已保存攻略裁掉一步的原画面后，重开时检查器与时间轴不再沿用旧步号；其余步骤与旁白、发布章节点一致，原观察可核对。见 docs/exec-plans/studio-feature-connection.md#retained-guide-steps-studio。",
     "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
     "2026-12-15: 按肯定观察生成步骤，草稿重新核对旧版映射。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 顺序攻略删镜、调序后现场重编步骤，按成片起帧生成章节；原始证据与手稿保留。docs/exec-plans/studio-feature-connection.md#guide-order",
@@ -1602,9 +1608,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: requested guide steps reference saved visual observations and follow current edit order in draft narration and chapters. Verified on a real narrated Comic Stars video and Bilibili package. See sprint-guide-evidence."
    ],
-   "done": "顺序攻略在预览、检查器、重开和打包同步显示当前步骤，章节跟随转场后的起帧；实导 292/472 帧通过。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。新发布稿和本机旁白不写已裁去画面依据或同一观察中互相矛盾的主题，同镜其他证据保留，不改剪辑、旧稿或配音。",
+   "done": "顺序攻略在预览、检查器、重开和打包同步显示当前步骤，章节跟随转场后的起帧；实导 292/472 帧通过。可从已核成片勾选有完整画面证据的章卡，一次添加至草稿并撤销。新发布稿和本机旁白不写已裁去画面依据或同一观察中互相矛盾的主题，同镜其他证据保留，不改剪辑、旧稿或配音。裁掉某步画面依据时，时间轴和检查器将该条标为原观察，保留步骤顺序在保存重开后与发布章节点一致。",
    "todo": "操作因果、知识正确性和正式攻略质量待人评。",
-   "updated": "2026-12-16",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-guide-evidence",
     "sprint-content-modes"
@@ -1652,12 +1658,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "工程流程已验；代表性真人实况的选段、对白内容和节奏仍待独立人评。",
    "evidence": [
+    "2026-12-17：真实工作台短预算内缩去单镜的多余首尾，保留完整存在时标的原声对白；可容纳的原跨镜对白仍优先。已实际出片和重开。见 docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance。",
     "2026-12-15: 按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。docs/exec-plans/studio-feature-connection.md#dialogue-groups",
     "2026-12-15: 相邻同源移动在肯定分句内才可判重复；否定、不确定、跨句或已切场的反例得到保留。docs/exec-plans/studio-feature-connection.md#live-travel",
     "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1666,9 +1673,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: live-cut keeps chronological event runs, skips evidenced idle, and prioritizes saved utterances. Verified real Atom footage, original audio and a local Bilibili package. See sprint-live-cut-continuity."
    ],
-   "done": "原序保留连续事件和有转写的语音。局部否定不再因标签误判为重点，逐镜编号与转场章节通过混合源实导。重复移动须有相邻两镜肯定依据，不跨句拼接，区分已切场与未切场。按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。",
-   "todo": "真人对话和主播情绪、实况节奏仍需带转写的真实录制和人评。",
-   "updated": "2026-12-15",
+   "done": "原序保留连续事件和有转写的语音。局部否定不再因标签误判为重点，逐镜编号与转场章节通过混合源实导。重复移动须有相邻两镜肯定依据，不跨句拼接，区分已切场与未切场。按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。 长镜内完整转写能装进短片时，缩掉多余首尾而保留原声；先保原本能放下的完整跨镜对白，无时标不猜。独立验过保存重开和实际出片。",
+   "todo": "真人多种实况的选段、音画连贯与节奏仍待独立人评。",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-live-cut-continuity",
     "sprint-content-modes"
@@ -1684,12 +1691,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "不同真实游戏高光的选择、铺垫与节奏待独立人评；本地平台包不是实际投稿。",
    "evidence": [
+    "2026-12-17：关键高光帧必须实际落在出片区间。丢见证降为普通候选不写高光标签；已明确框选并保全证据的瞬时或尾帧高光可输出。实际渲染与平台包复验见 docs/exec-plans/studio-feature-connection.md#highlight-witness-in-render。",
     "2026-12-15: 优先完整指定主题与高光，再分普通邻镜；无后景可回收铺垫时长。docs/exec-plans/studio-feature-connection.md#protected-highlights",
     "2026-12-15: 旧高光成片新建发布稿时按原始证据和边界复核标签、标题、章节，不改历史正文。docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-15: 预告不算高光，保留随后发生的同名事件。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1698,9 +1706,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T28: unified honesty copy on plan cards/help — 描述代理评分、非画面理解／未做人评／投放未验证; cross-linked docs/references/creation-guide.md; tests/test_mode_honesty.py + browser copy contracts; docs/archive/sprints/sprint-t28-content-mode-honesty.md",
     "2026-11-20: explicit event evidence selects full highlight spans and same-run context. Current untrimmed anchors drive publication labels. Real Atom Boss attack and subsequent dodge -> MP4 -> Bilibili package. See sprint-highlight-evidence."
    ],
-   "done": "基于完整可核对区间提取高光，标签不覆盖否定，保留异句正例。实导核对三组各 360 帧、F06 转场和音量包络。优先完整指定主题与高光，再分普通邻镜；无后景可回收铺垫时长。",
-   "todo": "多类实拍高光、瞬时观察及剪辑节奏仍待核对。",
-   "updated": "2026-12-15",
+   "done": "基于完整可核对区间提取高光，标签不覆盖否定，保留异句正例。实导核对三组各 360 帧、F06 转场和音量包络。优先完整指定主题与高光，再分普通邻镜；无后景可回收铺垫时长。出片没保住已核帧的镜头不能挂高光标签，显式选段保全后可恢复瞬时和尾帧高光。",
+   "todo": "多类真实游戏的高光选择、铺垫和节奏仍待人评。",
+   "updated": "2026-12-17",
    "sprints": [
     "sprint-highlight-evidence",
     "sprint-content-modes"
@@ -1716,12 +1724,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-17: 工作台明确框选涵盖原观察和图证后，现代时标可生成卖点与演示两版及各自的原生 MP4 和七文件包。缺证据留缺口，不宣称投放已验。docs/exec-plans/studio-feature-connection.md#framed-ad-proof",
     "2026-12-15: 广告批量下载保留服务器中文名，缺少附名时使用 package.zip，文件摘要相同。docs/exec-plans/studio-feature-connection.md#ad-package-name",
     "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
     "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
@@ -1819,12 +1828,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
+   "remaining": "工程流程已验。按真实服务与账号核对账单须另行明确授权；测试使用隔离传输，不代表已向供应商发片或真实扣款。无批次回执的早期版本不能恢复原顺序。",
    "evidence": [
+    "2026-12-17：真实工作台与 SQLite 上，混合批次只补已核价的缺窗，一条失败不阻塞后续；进程中断后从记录按原序接续确证未发项，上代已被接走项目和未结任务不重发。见 docs/exec-plans/studio-feature-connection.md#batch-mixed-resume。",
     "2026-12-15: 未付费目标在接单和轮到本条时重新核对同源同配置历史。完整或部分命中、已付、未结或损坏均不发，目标报价摘要相同也不例外。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
     "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
     "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
@@ -1839,9 +1849,9 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/studio/batch-analysis.js",
     "docs/exec-plans/studio-review-v3.1.md"
    ],
-   "done": "逐条确认后顺序分析，失败继续下一条。新批次可翻查历史和费用。未知项先核对。可暂不补窗并继续用已核验画面。批次历史核对状态、费用和原任务；损坏记录只读拒绝，不自动重发。确认逐条绑定项目、来源、配置、上限和任务快照；排队后变更也不发送。未调用任务核价前读本机命中，不把缺窗预留当整段报价。接单、分派前再核，发现同源同配置已付、未结或不可读时停止该项。",
-   "todo": "未授权补窗实测；不得将离线拒发验证视为实拍复验。",
-   "updated": "2026-12-15",
+   "done": "逐条确认后顺序分析，失败继续下一条。新批次可翻查历史和费用。未知项先核对。可暂不补窗并继续用已核验画面。批次历史核对状态、费用和原任务；损坏记录只读拒绝，不自动重发。确认逐条绑定项目、来源、配置、上限和任务快照；排队后变更也不发送。未调用任务核价前读本机命中，不把缺窗预留当整段报价。接单、分派前再核。有可核对报价的部分命中录像在批内只补缺窗；重开按原序给确证未发项重新核价，未知或已被后续批次接走的项不会从旧批重发。",
+   "todo": "供应商账单实证待另行授权；测试不外发、不扣费。",
+   "updated": "2026-12-17",
    "sprints": []
   },
   {
@@ -1856,12 +1866,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版按词换镜限全分析、明确镜号、开头旁白和单镜等长，不支持按词缩时或换两处。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
+   "remaining": "已交付有界本机两轮试剪，保留手动和单轮原路径。看图仅中镜单帧，长时间、任意旧版、开放式跨版本修正和新增证据补采不属该试点。真实跨游戏质量及是否换默认需另行盲评。",
    "evidence": [
+    "2026-12-17: 工作台接入可选本机两轮导演，保留旧路径。实际 4B 文字选中末次、单帧蓝绿正反对照；确认后另存重开和 210 帧成片。独立重启并发不重复，真人游戏与默认替换未验。docs/exec-plans/studio-feature-connection.md#saved-local-director",
     "2026-12-16: 已保存的全分析手选 A/B/A 版可按明确镜号与画面词等长换一处中镜，保留开头旁白。见 docs/exec-plans/studio-feature-connection.md#manual-match",
     "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
     "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
@@ -2051,7 +2062,7 @@ window.PROGRESS_DATA = {
     "id": "1.2",
     "name": "素材和分析恢复",
     "status": "active",
-    "note": "已验准备时移除与恢复、同源版本隔离、批次重开、三种中断、保留 29/30、模拟补窗及实拍时间轴。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。真实补窗未验。"
+    "note": "已验准备时移除与恢复、同源版本隔离、批次重开、三种中断、保留 29/30、模拟补窗及实拍时间轴。 已验同一批次仅补已核定的缺窗，重启后按原序接续确证未发项，旧批不能重发已接走的录像。Edge 已验导入、手动标记、检索入篮、慢放保存、刷新重开及下载 ZIP。中断费用另用隔离批次复验。真实补窗未验。"
    },
    {
     "id": "1.3",
@@ -3148,13 +3159,7 @@ window.PROGRESS_DATA = {
   "每月预授权 ¥50，只用于你指定的素材；超出每次单独询问；硬发送门禁保留；未知费用不写成 0。",
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
- "now": [
-  "按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 的 B 至 G 组推进。B 组 P015 已核过期保护、逐题漏检、差额和时间误差，独立人评 0/8；C 组 P019 已测时长、改口与冲突，实模待验；D 已验 P028 尾音、进度和转场回收，P030 试音，P029 语种、混排、SRT 重叠与超长旁白，准确率待验；E 组 P034–037 本机出包检查已测，P035 中段短版已核末帧，P038 审核绑包、过期拦截、抖音包显示整文件离线核对，未实发。证据见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
-  "F 组 P039 回滚、迁移及 Windows 宿主自检已测，待干净机。P040 异常回原版；刻度与空格焦点已验。P041 已核本机换镜及口语裁切，复杂实模未验。P042 手录表现可影响下一份推荐；未实发。G 组已验否定过滤、实况跨镜、高光回收；P045 新稿剔除缺证或矛盾主张；P044 条款不替换指定平台；P049 下载名有后备；创意待人评。P053 按词单替重核四帧，五镜双替限避让一次，重开重核。P032 实导标题、滑入与定稿名条及证据章卡。P033 变速叠化不造原声，修复成片音轨时钟后混音包已核，实导待验。",
-  "素材页支持对白原句和校对稿、逐句回放、入篮、跨录像剪辑与 SRT 导出。检索验收支持十槽、漏检、计时、原片区间与半填评审恢复；正式复核仍需本人完成。见[实拍与计时](docs/exec-plans/studio-feature-connection.md#b-review)。",
-  "P016–018 可查同版观察、知识原件及引用版本。P009 英文识字、P026 英文语音已核。模拟 2 万事件和 5 千句对白，热检索中位 0.794 秒，未达 0.5 秒；真实长库和模型引文待验。关键句取景、节奏和字卡优先级见[原生审片纠偏](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。",
-  "P007 准备前拒绝 UNC。P008 核价分流全中、缺窗和未核清项。P050 坏账不覆盖。P051 审计隔离。P052 接单分派重核窗口和旧账。P053 按号换镜可保留整段旁白，坏帧可续查，首末次停。P054 [待补句查片、可选本机模型复看](docs/exec-plans/studio-feature-connection.md#script-visual-review)；2B 有误判，仍需手选。粗剪可选文字、配乐或只读报告避让一处黑场，取景可回查，非语义；Linux 音色限内测。P055 可逐镜锁定、局部重排。真实补窗及《蓝色星原：旅谣》接续未获新增发送许可。"
- ],
+ "now": [],
  "sprints": [
   {
    "file": "grok-heavy-development-20261115",
@@ -3169,7 +3174,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R3"
    ],
-   "date": "2026-11-15",
+   "date": "2026-12-17",
    "bytes": 20690
   },
   {
@@ -3182,7 +3187,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-11-15",
+   "date": "2026-12-17",
    "bytes": 12104
   },
   {
@@ -3191,7 +3196,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P020"
    ],
-   "date": "2026-11-01",
+   "date": "2026-12-17",
    "bytes": 6874
   },
   {
@@ -3200,7 +3205,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P049"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 3567
   },
   {
@@ -3211,7 +3216,7 @@ window.PROGRESS_DATA = {
     "P049",
     "R3"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 3736
   },
   {
@@ -3221,7 +3226,7 @@ window.PROGRESS_DATA = {
     "P049",
     "R3"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 4363
   },
   {
@@ -3232,7 +3237,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-18",
+   "date": "2026-12-17",
    "bytes": 3374
   },
   {
@@ -3243,7 +3248,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-17",
+   "date": "2026-12-17",
    "bytes": 2639
   },
   {
@@ -3253,7 +3258,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1734
   },
   {
@@ -3263,7 +3268,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1411
   },
   {
@@ -3273,7 +3278,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1382
   },
   {
@@ -3283,7 +3288,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1594
   },
   {
@@ -3294,7 +3299,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-18",
+   "date": "2026-12-17",
    "bytes": 3996
   },
   {
@@ -3304,7 +3309,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1722
   },
   {
@@ -3314,7 +3319,7 @@ window.PROGRESS_DATA = {
     "P025",
     "R3"
    ],
-   "date": "2026-11-15",
+   "date": "2026-12-17",
    "bytes": 5337
   },
   {
@@ -3324,7 +3329,7 @@ window.PROGRESS_DATA = {
     "J1",
     "R3"
    ],
-   "date": "2026-11-07",
+   "date": "2026-12-17",
    "bytes": 3296
   },
   {
@@ -3335,7 +3340,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-11-23",
+   "date": "2026-12-17",
    "bytes": 3844
   },
   {
@@ -3346,7 +3351,7 @@ window.PROGRESS_DATA = {
     "P021",
     "R3"
    ],
-   "date": "2026-11-13",
+   "date": "2026-12-17",
    "bytes": 2878
   },
   {
@@ -3358,14 +3363,14 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-11-17",
+   "date": "2026-12-17",
    "bytes": 3377
   },
   {
    "file": "sprint-cache-reclamation",
    "title": "严重缓存事故：58.29 GiB测试中间文件（2026-10-31）",
    "ids": [],
-   "date": "2026-10-31",
+   "date": "2026-12-17",
    "bytes": 7590
   },
   {
@@ -3376,7 +3381,7 @@ window.PROGRESS_DATA = {
     "P044",
     "R3"
    ],
-   "date": "2026-11-23",
+   "date": "2026-12-17",
    "bytes": 2294
   },
   {
@@ -3387,7 +3392,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-07",
+   "date": "2026-12-17",
    "bytes": 3760
   },
   {
@@ -3396,7 +3401,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-H"
    ],
-   "date": "2026-10-31",
+   "date": "2026-12-17",
    "bytes": 9830
   },
   {
@@ -3406,7 +3411,7 @@ window.PROGRESS_DATA = {
     "P028",
     "R2-F"
    ],
-   "date": "2026-10-31",
+   "date": "2026-12-17",
    "bytes": 4192
   },
   {
@@ -3415,7 +3420,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-G"
    ],
-   "date": "2026-10-31",
+   "date": "2026-12-17",
    "bytes": 9362
   },
   {
@@ -3424,7 +3429,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P046"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1768
   },
   {
@@ -3436,7 +3441,7 @@ window.PROGRESS_DATA = {
     "P044",
     "P045"
    ],
-   "date": "2026-11-01",
+   "date": "2026-12-17",
    "bytes": 3927
   },
   {
@@ -3445,7 +3450,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-C"
    ],
-   "date": "2026-10-30",
+   "date": "2026-12-17",
    "bytes": 5840
   },
   {
@@ -3454,7 +3459,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-B"
    ],
-   "date": "2026-10-30",
+   "date": "2026-12-17",
    "bytes": 3360
   },
   {
@@ -3463,7 +3468,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-A"
    ],
-   "date": "2026-10-30",
+   "date": "2026-12-17",
    "bytes": 4722
   },
   {
@@ -3472,7 +3477,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P042"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 3049
   },
   {
@@ -3481,28 +3486,28 @@ window.PROGRESS_DATA = {
    "ids": [
     "R1"
    ],
-   "date": "2026-10-30",
+   "date": "2026-12-17",
    "bytes": 3248
   },
   {
    "file": "sprint-creation-render",
    "title": "R1第二切片：EDL真实渲染MP4",
    "ids": [],
-   "date": "2026-10-30",
+   "date": "2026-12-17",
    "bytes": 2775
   },
   {
    "file": "sprint-creation-subtitles",
    "title": "R2字幕：源语音映射到成片字幕",
    "ids": [],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 6011
   },
   {
    "file": "sprint-creation-workspace",
    "title": "R1工作台创作与持久任务历史",
    "ids": [],
-   "date": "2026-10-30",
+   "date": "2026-12-17",
    "bytes": 7497
   },
   {
@@ -3511,7 +3516,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P050"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 5213
   },
   {
@@ -3521,7 +3526,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1685
   },
   {
@@ -3530,7 +3535,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P039"
    ],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 8996
   },
   {
@@ -3541,7 +3546,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-11-17",
+   "date": "2026-12-17",
    "bytes": 5327
   },
   {
@@ -3550,7 +3555,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P011"
    ],
-   "date": "2026-11-23",
+   "date": "2026-12-17",
    "bytes": 3319
   },
   {
@@ -3559,7 +3564,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P051"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 6976
   },
   {
@@ -3570,7 +3575,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-11-15",
+   "date": "2026-12-17",
    "bytes": 3010
   },
   {
@@ -3579,7 +3584,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 8036
   },
   {
@@ -3594,7 +3599,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R3"
    ],
-   "date": "2026-11-16",
+   "date": "2026-12-17",
    "bytes": 2864
   },
   {
@@ -3603,7 +3608,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P045"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1613
   },
   {
@@ -3612,7 +3617,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P048"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1618
   },
   {
@@ -3624,7 +3629,7 @@ window.PROGRESS_DATA = {
     "P046",
     "P051"
    ],
-   "date": "2026-11-02",
+   "date": "2026-12-17",
    "bytes": 6748
   },
   {
@@ -3633,7 +3638,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "J1"
    ],
-   "date": "2026-11-07",
+   "date": "2026-12-17",
    "bytes": 14457
   },
   {
@@ -3642,7 +3647,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "J1"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 4652
   },
   {
@@ -3651,7 +3656,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-11-09",
+   "date": "2026-12-17",
    "bytes": 4202
   },
   {
@@ -3664,7 +3669,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-11-23",
+   "date": "2026-12-17",
    "bytes": 5149
   },
   {
@@ -3673,7 +3678,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P047"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 2414
   },
   {
@@ -3683,7 +3688,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R2-I"
    ],
-   "date": "2026-10-31",
+   "date": "2026-12-17",
    "bytes": 5312
   },
   {
@@ -3693,7 +3698,7 @@ window.PROGRESS_DATA = {
     "P023",
     "P024"
    ],
-   "date": "2026-11-24",
+   "date": "2026-12-17",
    "bytes": 5533
   },
   {
@@ -3704,7 +3709,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-18",
+   "date": "2026-12-17",
    "bytes": 2085
   },
   {
@@ -3713,7 +3718,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P030"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 1828
   },
   {
@@ -3724,7 +3729,7 @@ window.PROGRESS_DATA = {
     "P029",
     "R2"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1562
   },
   {
@@ -3733,7 +3738,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P025"
    ],
-   "date": "2026-10-31",
+   "date": "2026-12-17",
    "bytes": 1998
   },
   {
@@ -3742,7 +3747,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P009"
    ],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 6125
   },
   {
@@ -3752,7 +3757,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1505
   },
   {
@@ -3762,7 +3767,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1620
   },
   {
@@ -3773,7 +3778,7 @@ window.PROGRESS_DATA = {
     "P036",
     "R2"
    ],
-   "date": "2026-11-18",
+   "date": "2026-12-17",
    "bytes": 3352
   },
   {
@@ -3782,14 +3787,14 @@ window.PROGRESS_DATA = {
    "ids": [
     "TD026"
    ],
-   "date": "2026-11-09",
+   "date": "2026-12-17",
    "bytes": 2849
   },
   {
    "file": "sprint-phase0-publication-sync",
    "title": "Phase 0已验证版本推送与文档同步（2026-10-29）",
    "ids": [],
-   "date": "2026-11-01",
+   "date": "2026-12-17",
    "bytes": 5166
   },
   {
@@ -3800,7 +3805,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-11-18",
+   "date": "2026-12-17",
    "bytes": 3466
   },
   {
@@ -3810,7 +3815,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1436
   },
   {
@@ -3820,7 +3825,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1033
   },
   {
@@ -3830,7 +3835,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1482
   },
   {
@@ -3840,7 +3845,7 @@ window.PROGRESS_DATA = {
     "P034",
     "R2-E"
    ],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 6138
   },
   {
@@ -3852,7 +3857,7 @@ window.PROGRESS_DATA = {
     "P037",
     "R2"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1927
   },
   {
@@ -3862,7 +3867,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1512
   },
   {
@@ -3872,7 +3877,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1828
   },
   {
@@ -3881,7 +3886,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P033"
    ],
-   "date": "2026-11-21",
+   "date": "2026-12-17",
    "bytes": 15942
   },
   {
@@ -3890,7 +3895,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-D"
    ],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 4962
   },
   {
@@ -3900,7 +3905,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1430
   },
   {
@@ -3909,7 +3914,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P038"
    ],
-   "date": "2026-11-01",
+   "date": "2026-12-17",
    "bytes": 1639
   },
   {
@@ -3918,7 +3923,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P010"
    ],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 10420
   },
   {
@@ -3928,7 +3933,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-11-19",
+   "date": "2026-12-17",
    "bytes": 1369
   },
   {
@@ -3939,7 +3944,7 @@ window.PROGRESS_DATA = {
     "P043",
     "R2"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1684
   },
   {
@@ -3949,7 +3954,7 @@ window.PROGRESS_DATA = {
     "P043",
     "R1"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 1528
   },
   {
@@ -3958,7 +3963,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P029"
    ],
-   "date": "2026-11-07",
+   "date": "2026-12-17",
    "bytes": 3650
   },
   {
@@ -3967,14 +3972,14 @@ window.PROGRESS_DATA = {
    "ids": [
     "P029"
    ],
-   "date": "2026-11-07",
+   "date": "2026-12-17",
    "bytes": 4190
   },
   {
    "file": "sprint-studio-multi-platform-packages",
    "title": "Studio 同一发布版本的多平台包",
    "ids": [],
-   "date": "2026-11-22",
+   "date": "2026-12-17",
    "bytes": 6685
   },
   {
@@ -3983,7 +3988,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-11-08",
+   "date": "2026-12-17",
    "bytes": 7479
   },
   {
@@ -3994,14 +3999,14 @@ window.PROGRESS_DATA = {
     "P032",
     "P039"
    ],
-   "date": "2026-11-20",
+   "date": "2026-12-17",
    "bytes": 2396
   },
   {
    "file": "sprint-studio-workbench",
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
-   "date": "2026-11-29",
+   "date": "2026-12-17",
    "bytes": 22246
   },
   {
@@ -4010,7 +4015,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P028"
    ],
-   "date": "2026-11-07",
+   "date": "2026-12-17",
    "bytes": 4345
   },
   {
@@ -4019,7 +4024,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P041"
    ],
-   "date": "2026-11-01",
+   "date": "2026-12-17",
    "bytes": 2381
   },
   {
@@ -4028,7 +4033,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P033"
    ],
-   "date": "2026-12-14",
+   "date": "2026-12-17",
    "bytes": 3955
   },
   {
@@ -4040,14 +4045,14 @@ window.PROGRESS_DATA = {
     "P039",
     "TD029"
    ],
-   "date": "2026-11-14",
+   "date": "2026-12-17",
    "bytes": 4724
   },
   {
    "file": "sprint-workspace-runtime-identity",
    "title": "启动器拒绝旧运行时",
    "ids": [],
-   "date": "2026-11-07",
+   "date": "2026-12-17",
    "bytes": 3386
   }
  ],

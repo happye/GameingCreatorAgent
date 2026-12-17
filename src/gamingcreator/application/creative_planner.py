@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Any
 
@@ -39,12 +39,15 @@ from gamingcreator.application.showcase_topics import (
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.creation import CreativeBrief
 from gamingcreator.domain.media import MediaAsset
-from gamingcreator.domain.models import SemanticEvent, TranscriptSegment
+from gamingcreator.domain.models import EvidenceReference, SemanticEvent, TranscriptSegment
 from gamingcreator.domain.time import SourceRange
 
 # Generic structures keep shots at two seconds or longer instead of slicing every event.
 GENERIC_SHOT_SECONDS = 2
-AD_STUDIO_TEMPLATES = ("ad-evidence-hook", "ad-evidence-demo")
+AD_VARIANT_PLANS = ("ad-evidence-hook", "ad-evidence-demo")
+AD_VARIANTS_TEMPLATE = "ad-variants"
+AD_STUDIO_TEMPLATES = (*AD_VARIANT_PLANS, AD_VARIANTS_TEMPLATE)
+_NO_SELECTED_STRUCTURE = "当前素材不足以生成所选结构，请补充素材或换一种结构。"
 STUDIO_TEMPLATES = ("recommended", "chronological", "hook-first", *AD_STUDIO_TEMPLATES)
 
 
@@ -206,6 +209,7 @@ class CreationClip:
     asset: MediaAsset
     event: SemanticEvent
     source_range: SourceRange | None = None
+    source_evidence: tuple[EvidenceReference, ...] = ()
 
     @property
     def framing(self) -> SourceRange:
@@ -225,7 +229,7 @@ def candidates(
     found: dict[str, CreationClip] = {}
     for timeline in timelines:
         asset = timeline.run.asset
-        evidence = {item.evidence_id for item in timeline.evidence}
+        evidence = {item.evidence_id: item for item in timeline.evidence}
         for event in timeline.events:
             if (
                 event.run_id != timeline.run.run_id
@@ -234,10 +238,12 @@ def candidates(
                 or event.source_range.end_us > asset.duration_us
                 or event.event_id in found
                 or not event.evidence_ids
-                or not set(event.evidence_ids) <= evidence
+                or not set(event.evidence_ids) <= evidence.keys()
             ):
                 raise ValueError("Invalid event source or evidence identity.")
-            found[event.event_id] = CreationClip(asset, event)
+            found[event.event_id] = CreationClip(
+                asset, event, source_evidence=tuple(evidence[key] for key in event.evidence_ids)
+            )
     if set(event_ids) - found.keys():
         raise ValueError("Unknown selected event.")
     ranges = validate_clip_ranges(clip_ranges, event_ids)
@@ -250,7 +256,7 @@ def candidates(
             if row["runId"] != clip.event.run_id:
                 raise ValueError("Selected range belongs to another run.")
             source = selected_source_range(row, clip.event, clip.asset.duration_us)
-            clip = CreationClip(clip.asset, clip.event, source)
+            clip = replace(clip, source_range=source)
         result.append(clip)
     return tuple(result)
 
@@ -525,9 +531,7 @@ def _without_overlaps(clips: list[CreationClip]) -> list[CreationClip]:
                 end, frame.end_us, observed.start_us, observed.end_us, frame.duration_us
             ):
                 continue
-            clip = CreationClip(
-                clip.asset, clip.event, SourceRange(end, frame.end_us, frame.duration_us)
-            )
+            clip = replace(clip, source_range=SourceRange(end, frame.end_us, frame.duration_us))
         kept[index] = clip
         covered[clip.asset.sha256] = max(end or 0, clip.framing.end_us)
     return [kept[i] for i in sorted(kept)]
@@ -605,10 +609,29 @@ def _templates_for_selection(
         if feedback and feedback.source_plan_id != fallback[0]:
             return [fallback, *(item for item in choices if item[0] == feedback.source_plan_id)]
         return [fallback]
-    matches = [item for item in choices if item[0] == template]
+    matches = (
+        [item for item in recommended if item[0] in AD_VARIANT_PLANS]
+        if template == AD_VARIANTS_TEMPLATE
+        else [item for item in choices if item[0] == template]
+    )
     if not matches:
-        raise ValueError("当前素材不足以生成所选结构，请补充素材或换一种结构。")
+        raise ValueError(_NO_SELECTED_STRUCTURE)
     return matches
+
+
+def _selected_plans(
+    plans: list[dict[str, object]], template: str | None, distinct_intervals: int
+) -> tuple[list[dict[str, object]], str | None]:
+    if template == AD_VARIANTS_TEMPLATE:
+        kept = unique_rule_plans([plan for plan in plans if plan["ready"]])
+        if not kept:
+            raise ValueError(_NO_SELECTED_STRUCTURE)
+        reason = "当前只有一套可用的广告方案，不会用相同画面凑成两版。" if len(kept) == 1 else None
+        return kept, reason
+    if template is None:
+        kept = unique_rule_plans(plans)
+        return kept, candidate_count_reason(kept, distinct_intervals)
+    return plans[:1], None
 
 
 def _hook_template(picked: list[CreationClip], score: Score, selected: bool) -> PlanTemplate:
@@ -645,7 +668,10 @@ def plan_creation(
     """
     if type(fps) is not int or not 1 <= fps <= 120:
         raise ValueError("Output fps must be an integer in 1..120.")
-    if template is not None and template not in STUDIO_TEMPLATES:
+    if template is not None and (
+        template not in STUDIO_TEMPLATES
+        or (template == AD_VARIANTS_TEMPLATE and brief.content_type != "ad")
+    ):
         raise ValueError("无效的剪辑方案结构。")
     eligible = eligible_clips(brief, clips, fps)
     highlight_candidates = (
@@ -771,7 +797,12 @@ def plan_creation(
                                     "endUs": clip.framing.end_us,
                                 }
                             }
-                            if clip.source_range is not None and identity != "highlight-evidence"
+                            if clip.source_range is not None
+                            and (
+                                identity != "highlight-evidence"
+                                or clip.framing.start_us < event.source_range.start_us
+                                or clip.framing.end_us > event.source_range.end_us
+                            )
                             else {}
                         ),
                         "score": plan_scores[(event.run_id, event.event_id)],
@@ -828,9 +859,10 @@ def plan_creation(
                 ),
             }
         )
-    applied_feedback = _prefer_structure(plans, creator_feedback)
-    kept = unique_rule_plans(plans) if template is None else plans[:1]
-    reason = candidate_count_reason(kept, distinct_source_intervals(eligible))
+    applied_feedback = template != AD_VARIANTS_TEMPLATE and _prefer_structure(
+        plans, creator_feedback
+    )
+    kept, reason = _selected_plans(plans, template, distinct_source_intervals(eligible))
     return {
         "schemaVersion": "creation-plan-v1",
         "planner": "offline-template-v1",
@@ -863,5 +895,5 @@ def plan_creation(
         "fps": fps,
         "plans": kept,
         **({"selectedTemplate": template} if template is not None else {}),
-        **({"candidateCountReason": reason} if reason and template is None else {}),
+        **({"candidateCountReason": reason} if reason else {}),
     }

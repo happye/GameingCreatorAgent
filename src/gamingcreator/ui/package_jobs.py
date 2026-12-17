@@ -119,6 +119,40 @@ def _verify_metadata_files(jobs: Any, target: Path, copy: dict[str, Any]) -> Non
         raise ValueError("平台 ZIP 无法读取。") from error
 
 
+_HIGHLIGHT_CHECK = "单帧高光见证"
+
+
+def _highlight_status(
+    render: dict[str, Any],
+    profile: dict[str, Any],
+    checks: dict[str, str],
+    selection: dict[str, Any],
+) -> str | None:
+    if selection.get("selectedPlan") != "highlight-evidence" or not any(
+        row.get("topicUses") for row in selection.get("segments", [])
+    ):
+        return None
+    witnesses = render.get("highlightFrameWitnesses", [])
+    if any(row["status"] == "missing" for row in witnesses):
+        return "fail"
+    fields = profile["Fields"]
+    video = fields["video"]
+    cropped = (
+        video["fit"] == "crop"
+        and video["width"] * render["height"] != video["height"] * render["width"]
+    )
+    if (
+        not witnesses
+        or any(row["status"] != "retained" for row in witnesses)
+        or "variant" in fields
+        or "publicationText" in fields
+        or cropped
+        or (checks["frames"], checks["fps"]) != ("pass", "pass")
+    ):
+        return "unknown"
+    return "pass"
+
+
 async def save_package(jobs: Any, directory: Path, request: dict[str, Any]) -> None:
     profile = validate_profile(request["profile"])
     state, publication, render = await asyncio.to_thread(parent, jobs, request)
@@ -150,6 +184,13 @@ async def save_package(jobs: Any, directory: Path, request: dict[str, Any]) -> N
     )
     copy = fields.get("publicationCopy", publication)
     validation = _validate_output(profile, facts, copy, render)
+    selection = jobs.directory(publication["renderJobId"]) / "selection"
+    edl, _, digest = read_creation(jobs.safe(selection))
+    if digest != render["creationReceiptSha256"]:
+        raise ValueError("Render selection changed")
+    highlight_status = _highlight_status(render, profile, validation["checks"], edl)
+    if highlight_status is not None:
+        validation["checks"][_HIGHLIGHT_CHECK] = highlight_status
     for name, data in _metadata_files(copy).items():
         jobs.safe(target / name).write_bytes(data)
     jobs.save(
@@ -173,6 +214,7 @@ async def save_package(jobs: Any, directory: Path, request: dict[str, Any]) -> N
             "renderVideoSha256": render["files"]["video.mp4"],
             "watermark": watermark,
             "facts": facts,
+            **({"highlightWitness": highlight_status} if highlight_status is not None else {}),
             "files": {name: hash_file(jobs.safe(target / name)) for name in DOWNLOADS},
         },
     )
@@ -220,6 +262,15 @@ def verify(
         _verify_metadata_files(jobs, target, copy)
     legacy = receipt["schemaVersion"] == LEGACY_RECEIPT
     validation = _validate_output(profile, receipt["facts"], copy, render, legacy=legacy)
+    selection = jobs.directory(publication["renderJobId"]) / "selection"
+    edl, report, selection_digest = read_creation(jobs.safe(selection))
+    if selection_digest != render["creationReceiptSha256"]:
+        raise ValueError("Render selection changed")
+    if "highlightWitness" in receipt:
+        status = _highlight_status(render, profile, validation["checks"], edl)
+        if status is None or status != receipt["highlightWitness"]:
+            raise ValueError("Highlight witness status changed")
+        validation["checks"][_HIGHLIGHT_CHECK] = status
     if jobs.read(target / "validation.json") != validation:
         raise ValueError("Validation changed")
     if legacy:
@@ -227,10 +278,6 @@ def verify(
         validation["checks"]["audioCodecs"] = "unknown"
         if validation["localChecks"] == "pass":
             validation["localChecks"] = "unknown"
-    selection = jobs.directory(publication["renderJobId"]) / "selection"
-    _, report, selection_digest = read_creation(jobs.safe(selection))
-    if selection_digest != render["creationReceiptSha256"]:
-        raise ValueError("Render selection changed")
     state["package"] = {
         "receiptSchemaVersion": receipt["schemaVersion"],
         "publicationJobId": request["publicationJobId"],

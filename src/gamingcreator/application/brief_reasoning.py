@@ -28,6 +28,8 @@ PROMPT_VERSION = "brief-understanding-prompt-v1"
 SCHEMA_VERSION = "brief-understanding-v1"
 PROMPT_VERSION_V2 = "brief-understanding-prompt-v2"
 SCHEMA_VERSION_V2 = "brief-understanding-v2"
+PROMPT_VERSION_V3 = "brief-understanding-prompt-v3"
+SCHEMA_VERSION_V3 = "brief-understanding-v3"
 PARSER = "ai-deepseek-v1"
 GAME_LIMIT = 20
 TOPIC_COUNT = 10
@@ -93,9 +95,33 @@ SYSTEM_V2 = (
     .replace("targetDurationSeconds, platform,", "targetDurationSeconds, platforms,")
     .replace(SCHEMA_VERSION, SCHEMA_VERSION_V2)
 )
+SYSTEM_V3 = (
+    SYSTEM_V2.replace(
+        "Return an array of at most four distinct entries; [] when unspecified.",
+        "Return an array of at most four distinct entries. For an undecided alternative "
+        "(such as 发B站或者抖音), return [] rather than choosing for the creator. "
+        "An explicit final correction can replace earlier choices.\n"
+        "excludedPlatforms: all platforms explicitly ruled out by the final instruction, "
+        "from the same allowed names; [] when none. Do not put an excluded platform in platforms.\n"
+        "platformConflict: boolean, true only if the creator has not resolved alternatives "
+        "or their platform instructions conflict. A request with no platform information "
+        "is not a conflict; return both lists empty and false.",
+    )
+    .replace(
+        "targetDurationSeconds, platforms,",
+        "targetDurationSeconds, platforms, excludedPlatforms, platformConflict,",
+    )
+    .replace(SCHEMA_VERSION_V2, SCHEMA_VERSION_V3)
+)
+_V2_KEYS = (KEYS - {"platform"}) | {"platforms"}
 _VERSIONS = {
     PROMPT_VERSION: (SYSTEM, SCHEMA_VERSION, KEYS),
-    PROMPT_VERSION_V2: (SYSTEM_V2, SCHEMA_VERSION_V2, (KEYS - {"platform"}) | {"platforms"}),
+    PROMPT_VERSION_V2: (SYSTEM_V2, SCHEMA_VERSION_V2, _V2_KEYS),
+    PROMPT_VERSION_V3: (
+        SYSTEM_V3,
+        SCHEMA_VERSION_V3,
+        _V2_KEYS | {"excludedPlatforms", "platformConflict"},
+    ),
 }
 
 
@@ -207,13 +233,36 @@ def _separate_platform_exclusions(
     if ambiguous or blocked.intersection(platforms):
         fields["platformConflict"] = True
         notes.append("目标平台有备选或冲突，请明确要发的平台")
+    explicit = fields.get("excludedPlatforms")
+    if isinstance(explicit, list):
+        blocked = set(blocked).union(explicit)
     if blocked:
-        if not platforms:
+        if not platforms and not explicit:
             fields["excludedPlatforms"] = sorted(blocked)
         names = {alias for alias, (key, _) in PLATFORM_ALIASES.items() if key in blocked}
         exclude = [item for item in exclude if item.casefold().replace(" ", "") not in names]
-        notes.append("不发布到：" + "、".join(PLATFORM_LABELS[key] for key in sorted(blocked)))
+        if not explicit:
+            notes.append("不发布到：" + "、".join(PLATFORM_LABELS[key] for key in sorted(blocked)))
     return exclude
+
+
+def _platform_intent(
+    output: dict[str, Any], requested: list[str]
+) -> tuple[list[str], dict[str, object], list[str]]:
+    excluded = _platforms(output["excludedPlatforms"])
+    conflict = output["platformConflict"]
+    if type(conflict) is not bool:
+        raise ValueError("platformConflict must be a boolean.")
+    fields: dict[str, object] = {}
+    notes: list[str] = []
+    if excluded:
+        fields["excludedPlatforms"] = excluded
+        notes.append("不发：" + "、".join(PLATFORM_LABELS[item] for item in excluded))
+    if conflict or any(item in excluded for item in requested):
+        fields["platformConflict"] = True
+        notes.append("目标平台待确认")
+        requested = []
+    return requested, fields, notes
 
 
 def validate_brief(snapshot: BriefSnapshot, output: Any) -> dict[str, Any]:
@@ -233,6 +282,10 @@ def validate_brief(snapshot: BriefSnapshot, output: Any) -> dict[str, Any]:
     fields: dict[str, object] = {"objective": snapshot.payload["sentence"]}
     notes: list[str] = []
     exclude = _items(output["exclude"])
+    if schema == SCHEMA_VERSION_V3:
+        assert isinstance(platforms, list)
+        platforms, platform_fields, notes = _platform_intent(output, platforms)
+        fields.update(platform_fields)
     if isinstance(platforms, list):
         exclude = _separate_platform_exclusions(
             snapshot.payload["sentence"], platforms, exclude, fields, notes
@@ -271,7 +324,11 @@ def validate_brief(snapshot: BriefSnapshot, output: Any) -> dict[str, Any]:
         raise ValueError("notes must be text.")
     return {
         "schemaVersion": "brief-sentence-v1",
-        "parser": PARSER if schema == SCHEMA_VERSION else "ai-deepseek-v2",
+        "parser": {
+            SCHEMA_VERSION: PARSER,
+            SCHEMA_VERSION_V2: "ai-deepseek-v2",
+            SCHEMA_VERSION_V3: "ai-deepseek-v3",
+        }[schema],
         "fields": fields,
         "recognized": notes,
         "notes": _text(output["notes"], NOTE_CHARS),

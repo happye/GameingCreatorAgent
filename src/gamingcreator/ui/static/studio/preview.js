@@ -47,7 +47,11 @@ export function editTimeline(clips, fps, planId = "") {
         const item = {...clip, rate: clip.speed.numerator / clip.speed.denominator, outStartFrame: out, outFrames: frames, transitionFrames: clip.transitionIn?.frames || 0, fps, outStartUs: out * 1e6 / fps, outDurUs: duration};
         const position = positionRole(planId, index, clips.length, clip.role);
         if (position) item.role = position;
-        else if (clip.guideStep) item.role = `第${++step}步 · ${clip.guideStep}`;
+        else if (clip.guideStep) {
+            const proof = clip.guideStepEvidence;
+            const label = proof && clip.startUs <= proof.startUs && proof.endUs <= clip.endUs ? proof.label : "";
+            item.role = label ? `第${++step}步 · ${label}` : "原观察 · 当前区间未保留完整步骤依据";
+        }
         out += frames;
         return item;
     });

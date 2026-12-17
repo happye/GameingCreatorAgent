@@ -5,6 +5,7 @@ import json
 import shutil
 import sqlite3
 import threading
+from contextlib import closing
 from copy import deepcopy
 from urllib.parse import urlencode
 
@@ -18,7 +19,7 @@ from gamingcreator.ui.analysis_jobs import AnalysisJobs
 
 
 def advance_same_price(project, run_id):
-    with sqlite3.connect(project / "timeline.sqlite3") as db:
+    with closing(sqlite3.connect(project / "timeline.sqlite3")) as db, db:
         cursor = db.execute(
             "UPDATE stage_checkpoints SET attempt=attempt+1 WHERE run_id=? AND stage_id='media'",
             (run_id,),

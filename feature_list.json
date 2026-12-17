@@ -535,8 +535,9 @@
             "group": "A",
             "name": "分析窗口缓存与复用",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：原卡三项工程验收完成：按原片／配置／帧来源核复用，只对未发缺窗核价并执行，真实工作台刷新保留未知费用且原报价无法重发。见 docs/exec-plans/studio-feature-connection.md#window-reuse-delivery。",
                 "2026-12-15: 批任务在受理和执行前复核窗口，不能将零个有效命中当作没有历史调用。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
                 "2026-12-15: 工作台批次只读查同源窗口，完整、部分命中和未核清项转单条重核；缺窗仅列明细。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 混合命中只读列缺窗、采样点与含重叠帧次。仅本机价表匹配且无相关未知费用才给每缺窗一次的参考预留；无补发凭据。docs/exec-plans/studio-feature-connection.md#mixed-window-preflight",
@@ -557,7 +558,8 @@
                 "1.2",
                 "1.4",
                 "4"
-            ]
+            ],
+            "remaining": "真实外部模型的扣款、回执和画面效果须在明确授权后单独验收；封闭替身测试未外发、未产生费用。"
         },
         {
             "id": "P009",
@@ -770,8 +772,9 @@
             "group": "C",
             "name": "Creative Brief：一句话需求→结构化需求",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：AI 需求结果区分肯定、排除、待决定的平台。真实工作台经明确确认填入两个有序平台，旧回执可回读；明确否定或二选一不静默沿用默认平台。见 docs/exec-plans/studio-feature-connection.md#brief-ai-platform-intent。",
                 "2026-12-15: 局部镜头缩时不改全片时长，主题改口移出反向栏；同名冲突不登记新方案。docs/exec-plans/studio-feature-connection.md#brief-corrections",
                 "2026-12-15 · 本机解析 1:30、1分30 与平台否定列表，区分原片时间、比分和画幅；Studio 先预览后填写，刷新保留。docs/exec-plans/studio-feature-connection.md#brief-clock",
                 "2026-12-14 · 本机解析区分整片时长、片头片尾及平台否定。真实 Studio 表单预览、确认填入与刷新见 tests/test_studio_edit_browser.py::test_local_brief_distinguishes_shot_time_and_rejected_platform。",
@@ -785,8 +788,8 @@
             ],
             "quality_status": "template_draft_not_human_accepted",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "A real one-line brief kept two ordered platforms through planning, rendering and their packages. The new AI multi-platform contract passed simulated transport checks, with live provider behavior and broader briefs still to verify.",
+            "implementation_status": "delivered",
+            "remaining": "工程链路与旧版真实闭环已核；v3 新结果结构用封闭替身验，真实模型对更广范围需求的理解质量仍单独待验。",
             "batches": [
                 "1.1",
                 "2",
@@ -1039,8 +1042,9 @@
             "group": "D",
             "name": "镜头字幕、逐词高亮与字幕导出",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：同一成片可按实际录像分别绑定已核对的词级结果。真实工作台预览与原生导出检验不同来源的中英文词时、独立整句 SRT；见 docs/exec-plans/studio-feature-connection.md#multi-source-word-caption。",
                 "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
                 "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
                 "2026-12-15: 逐词显示仅作用于烧入画面。工作台真导出两版 SRT 字节相同、逐词与整段切换不丢校对码。docs/exec-plans/studio-feature-connection.md#word-burn-only",
@@ -1076,8 +1080,8 @@
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
-            "implementation_status": "partial",
-            "remaining": "混合词句及只裁到回退整句的工作台烧录已验。全段缺时仍拒绝逐词，不虚构时钟。真实多语种人声准确率、逐帧同步质量、跨设备字体和样式往返待验。",
+            "implementation_status": "delivered",
+            "remaining": "工程已交付；真实语音的识别准确率与逐帧同步质量、不同电脑字体呈现、剪辑软件样式往返仍待人工验收。常用字体缺失时会回退，不承诺跨机器像素相同。",
             "scope_change": "revised",
             "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
             "batches": [
@@ -1428,8 +1432,9 @@
             "group": "G",
             "name": "玩法展示",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 同镜反证不进入新发布草稿或本机旁白。实片跨游戏、同作双源原生导出 270 帧及七文件包，缺证不写进文案。输入为既有画面事实，不算自动识别或人评。docs/exec-plans/studio-feature-connection.md#showcase-cross-game",
                 "2026-12-15: 否定、预告或未来描述不再由同名标签恢复为玩法证据，保留原始引文。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Showcase publication drafts use current edit order and only retained topic evidence for source-matched plans. Verified 420→300 frames and title, description and tags in actual ZIP. Cross-game human assessment remains pending. docs/exec-plans/studio-feature-connection.md#showcase-current",
                 "2026-11-01: feature showcase mode (richest-description opening hook, ordered showcase, closing) real instance demo-phase0 -> 10-shot MP4 373 frames -> cover/text -> Bilibili package, all configured checks pass (.cache/content-modes-e2e.json); hook chosen by description detail, not visual understanding",
@@ -1448,8 +1453,9 @@
             "group": "G",
             "name": "活动投稿",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 新活动人工备忘从工作台保存，重开实际竖版成片仍保留画幅。两次本机直出和抖音七件 ZIP 同为 720×1280/180 帧；旧规则仍是提示，真实账号资格另验。docs/exec-plans/studio-feature-connection.md#campaign-reopen-aspect",
                 "2026-12-15: 历史条款只提示差异，不再悄悄改选平台。合成素材 B站本机 180 帧 ZIP、重新勾选及清空重开均通过。docs/exec-plans/studio-feature-connection.md#explicit-package-platform",
                 "2026-12-15: 活动优先选择肯定主题；新草稿复查旧章节、标题和标签，不替用户改投稿要求。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: Per-platform campaign checks use the actual export geometry, trimmed frame count and platform tag overrides. Separate predicted vs measured results and unavailable inputs. docs/exec-plans/studio-feature-connection.md#campaign-variant-checks",
@@ -1468,8 +1474,9 @@
             "group": "G",
             "name": "攻略",
             "first_product": true,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：已保存攻略裁掉一步的原画面后，重开时检查器与时间轴不再沿用旧步号；其余步骤与旁白、发布章节点一致，原观察可核对。见 docs/exec-plans/studio-feature-connection.md#retained-guide-steps-studio。",
                 "2026-12-15: 已完成的攻略/解说证据成片可按真实镜头核对、选择并一笔添加原主题章卡到草稿，支持撤销、重开和再导出，不自动确认步骤因果。见 docs/exec-plans/studio-feature-connection.md#chapter-cards",
                 "2026-12-15: 按肯定观察生成步骤，草稿重新核对旧版映射。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 顺序攻略删镜、调序后现场重编步骤，按成片起帧生成章节；原始证据与手稿保留。docs/exec-plans/studio-feature-connection.md#guide-order",
@@ -1482,7 +1489,8 @@
             "batches": [
                 "3",
                 "5"
-            ]
+            ],
+            "remaining": "工程流程已验；真实游戏操作的因果、适用条件、知识正确性和攻略节奏仍待独立人评。"
         },
         {
             "id": "P046",
@@ -1510,8 +1518,9 @@
             "group": "G",
             "name": "实况精剪",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：真实工作台短预算内缩去单镜的多余首尾，保留完整存在时标的原声对白；可容纳的原跨镜对白仍优先。已实际出片和重开。见 docs/exec-plans/studio-feature-connection.md#live-cut-short-utterance。",
                 "2026-12-15: 按同一条转写串联跨镜对白，不与无声邻镜捆绑；4 秒实导保留完整话音。docs/exec-plans/studio-feature-connection.md#dialogue-groups",
                 "2026-12-15: 相邻同源移动在肯定分句内才可判重复；否定、不确定、跨句或已切场的反例得到保留。docs/exec-plans/studio-feature-connection.md#live-travel",
                 "2026-12-15: 否定并列项和零次数不再把等待片段误判为主题命中。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1524,15 +1533,17 @@
             "release_status": "not_released",
             "batches": [
                 "5"
-            ]
+            ],
+            "remaining": "工程流程已验；代表性真人实况的选段、对白内容和节奏仍待独立人评。"
         },
         {
             "id": "P048",
             "group": "G",
             "name": "高光",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：关键高光帧必须实际落在出片区间。丢见证降为普通候选不写高光标签；已明确框选并保全证据的瞬时或尾帧高光可输出。实际渲染与平台包复验见 docs/exec-plans/studio-feature-connection.md#highlight-witness-in-render。",
                 "2026-12-15: 优先完整指定主题与高光，再分普通邻镜；无后景可回收铺垫时长。docs/exec-plans/studio-feature-connection.md#protected-highlights",
                 "2026-12-15: 旧高光成片新建发布稿时按原始证据和边界复核标签、标题、章节，不改历史正文。docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-15: 预告不算高光，保留随后发生的同名事件。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
@@ -1545,15 +1556,17 @@
             "release_status": "not_released",
             "batches": [
                 "5"
-            ]
+            ],
+            "remaining": "不同真实游戏高光的选择、铺垫与节奏待独立人评；本地平台包不是实际投稿。"
         },
         {
             "id": "P049",
             "group": "G",
             "name": "广告／买量",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 工作台明确框选涵盖原观察和图证后，现代时标可生成卖点与演示两版及各自的原生 MP4 和七文件包。缺证据留缺口，不宣称投放已验。docs/exec-plans/studio-feature-connection.md#framed-ad-proof",
                 "2026-12-15: 广告批量下载保留服务器中文名，缺少附名时使用 package.zip，文件摘要相同。docs/exec-plans/studio-feature-connection.md#ad-package-name",
                 "2026-12-15: 同一来源先否定后实测，可保留肯定卖点；不接受预告与未来时。 docs/exec-plans/studio-feature-connection.md#mode-assertions",
                 "2026-12-14: 广告卖点按原句分句核实，重新生成旁白、自动字幕和发布稿时重新检查旧映射。docs/exec-plans/studio-feature-connection.md#ad-denials",
@@ -1621,8 +1634,9 @@
             "group": "A",
             "name": "批量分析、失败处理与重启接续",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17：真实工作台与 SQLite 上，混合批次只补已核价的缺窗，一条失败不阻塞后续；进程中断后从记录按原序接续确证未发项，上代已被接走项目和未结任务不重发。见 docs/exec-plans/studio-feature-connection.md#batch-mixed-resume。",
                 "2026-12-15: 未付费目标在接单和轮到本条时重新核对同源同配置历史。完整或部分命中、已付、未结或损坏均不发，目标报价摘要相同也不例外。docs/exec-plans/studio-feature-connection.md#batch-reuse-recheck",
                 "2026-12-15: 核价先读无远端调用的可用项，明确零命中才进入原批确认；跳去单条不继承勾选。docs/exec-plans/studio-feature-connection.md#batch-reuse-preflight",
                 "2026-12-15: 单任务只读摘要绑定项目、来源、配置、窗口、上限与任务快照。批量确认逐项预检，排队期间变更不发送；旧批次只读照常。见 docs/exec-plans/studio-feature-connection.md#batch-confirmed-snapshot",
@@ -1641,7 +1655,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "素材页发起批量分析，总览重开原批次。一条失败不阻塞其他已确认项。重启逐条找回成功、拒绝和未发窗口，未知不重发。",
-            "remaining": "已验保留 29/30 和模拟补窗，真实补窗未验。旧版本未保留批次顺序，只能按原任务查询。",
+            "remaining": "工程流程已验。按真实服务与账号核对账单须另行明确授权；测试使用隔离传输，不代表已向供应商发片或真实扣款。无批次回执的早期版本不能恢复原顺序。",
             "batches": [
                 "1.2",
                 "1.3"
@@ -1652,8 +1666,9 @@
             "group": "C",
             "name": "跨录像多步导演试剪",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 工作台接入可选本机两轮导演，保留旧路径。实际 4B 文字选中末次、单帧蓝绿正反对照；确认后另存重开和 210 帧成片。独立重启并发不重复，真人游戏与默认替换未验。docs/exec-plans/studio-feature-connection.md#saved-local-director",
                 "2026-12-16: 已保存的全分析手选 A/B/A 版可按明确镜号与画面词等长换一处中镜，保留开头旁白。见 docs/exec-plans/studio-feature-connection.md#manual-match",
                 "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
                 "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
@@ -1680,7 +1695,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版按词换镜限全分析、明确镜号、开头旁白和单镜等长，不支持按词缩时或换两处。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
+            "remaining": "已交付有界本机两轮试剪，保留手动和单轮原路径。看图仅中镜单帧，长时间、任意旧版、开放式跨版本修正和新增证据补采不属该试点。真实跨游戏质量及是否换默认需另行盲评。",
             "batches": [
                 "1.3",
                 "2",
