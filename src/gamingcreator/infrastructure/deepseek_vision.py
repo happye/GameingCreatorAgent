@@ -15,7 +15,7 @@ from typing import cast
 from uuid import uuid4
 
 from gamingcreator.application.budget import BudgetLedger, InvocationRecorder
-from gamingcreator.application.pricing import PriceSnapshot, pricing_period
+from gamingcreator.application.pricing import QWEN4_MAX, PriceSnapshot, pricing_period
 from gamingcreator.application.providers import (
     CancellationContext,
     InvocationMetadata,
@@ -859,6 +859,7 @@ class DeepSeekVisionProvider:
             )
         ):
             raise ValueError("Invalid stage or retry policy.")
+        self._bailian = price_snapshot == QWEN4_MAX
         self._transport = transport
         self._budget = budget
         self._reservation_cny = reservation_cny
@@ -890,8 +891,8 @@ class DeepSeekVisionProvider:
         self, request: VisionRequest, context: CancellationContext
     ) -> ProviderResult[tuple[SemanticEvent, ...]]:
         metadata = InvocationMetadata(
-            "deepseek",
-            MODEL,
+            "bailian" if self._bailian else "deepseek",
+            "qwen4-max" if self._bailian else MODEL,
             None,
             None,
             request.prompt_version,
@@ -907,6 +908,21 @@ class DeepSeekVisionProvider:
             if not _IDENTIFIER.fullmatch(request.stage_id):
                 raise _SchemaError
             payload = _payload(request, context)
+            if self._bailian:
+                from gamingcreator.infrastructure.qwen_vision import (
+                    analysis_payload,
+                    credential,
+                    endpoint,
+                )
+
+                if request.prompt_version != PROMPT_VERSION_V6:
+                    raise _SchemaError
+                analysis_payload(payload)
+                # Missing local credentials must not create a paid invocation record.
+                endpoint()
+                credential()
+        except TransportError as error:
+            return self._failed(metadata, error.code)
         except (OSError, _SchemaError, ValueError, TypeError, AttributeError):
             return self._failed(metadata, "provider.input")
         logical_request_id = uuid4().hex
@@ -1000,7 +1016,7 @@ class DeepSeekVisionProvider:
                     usage = _usage(decoded)
                     if self._price_snapshot is not None:
                         usage = self._price_snapshot.estimate_usage(
-                            usage, metadata.actual_model, MODEL, period=period
+                            usage, metadata.actual_model, metadata.requested_model, period=period
                         )
                     metadata = replace(metadata, usage=usage)
                     events = _events(decoded, request)

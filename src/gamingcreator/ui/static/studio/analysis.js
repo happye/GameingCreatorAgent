@@ -84,7 +84,7 @@ export function selectedQuote(document, project, row) {
         || !positive(progress.plannedUploadFrames) || !analysisCap(cap)) {
         throw new Error("这段视频暂时无法开始分析。请查看导入记录中的任务状态。");
     }
-    return {cap, windows: progress.plannedWindows, frames: progress.plannedUploadFrames,
+    return {cap, ...(row.label && task.configuration?.analysis?.model ? {label:row.label + " · " + task.configuration.analysis.model} : {}), windows: progress.plannedWindows, frames: progress.plannedUploadFrames,
         previousFailure: task.runStatus === "failed"};
 }
 
@@ -513,7 +513,7 @@ async function loadQuote(project, row, active, setState, direct) {
         if (!quote && !visibleJob) {
             setState({error: `核对分析任务失败。${quoteError}`, cost, checkingReuse});
         } else {
-            setState({...(quote || {}), job, cost, checkingReuse,
+            setState({...(quote || {}), job, cost, checkingReuse, model:task?.configuration?.analysis?.model,
                 error: quoteError && !ACTIVE.includes(job?.status) ? `${recovery ? "无法安全接续。" : ""}${quoteError}` : ""});
         }
         if (checkingReuse) {
@@ -607,13 +607,14 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
         </div>` : html`<p class="hint">${state.reuse.message || "暂无可用于整段分析的本地缓存。"}</p>`)}
         ${state.reuse?.missing && html`<${MissingWindows} key=${state.reuse.missing.evidenceSha256} report=${state.reuse.missing} />`}
         ${state.reuse?.missing && (offer && state.cap ? html`<div>
-            <p class="hint">只向 DeepSeek 上传上面列出的窗口。相邻窗口共用的画面会再次上传，每窗最多发送一次。</p>
+            <p class="hint">只向 ${state.model} 上传上面列出的窗口。相邻窗口共用的画面会再次上传，每窗最多发送一次。</p>
             <label class="check"><input type="checkbox" checked=${!!state.missingConsent} disabled=${!!state.busy || running}
                 onChange=${event => setState(value => ({...value, missingConsent: event.currentTarget.checked}))} />我同意上传缺窗画面，费用最高 ¥${offer.maxCostCny}。</label>
             <button type="button" class="btn" disabled=${!state.missingConsent || !!state.busy || running}
                 onClick=${() => start("missing")}>只分析缺少的 ${state.reuse.missing.windows.length} 窗</button>
         </div>` : html`<p class="hint">请核对同一录像的原任务和费用记录。当前无法单独发送缺窗。</p>`)}
         ${state.cap && !state.checkingReuse && !state.reuse?.missing && !state.reuse?.eligible && !state.done && !analysisJumpRun(state.job) ? html`<div>
+            <p class="hint">画面解析模型 · ${state.model === "qwen4-max" ? "阿里云百炼北京区 Qwen4-Max" : state.model}</p>
             ${state.recovery ? html`<p class="hint">已完成 ${state.recovery.completedStageIds.length} 窗，跳过已拒绝的 ${state.recovery.rejectedStageIds.length} 窗。接续计划包含未发送的 ${state.recovery.remainingWindows} 窗、${state.recovery.remainingFrames} 帧次。相邻窗口共用的画面会随新窗口再次上传。已有结果和账本会保留。</p>
                 <p class="hint">本运行累计上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。有缺口的素材保留部分结果，暂不会进入完成态检索。</p>` : html`
             <p class="hint">保存的分析上限 ¥${state.cap}（实际费用以账单为准） · 计划 ${state.windows} 个窗口、${state.frames} 张上传帧。</p>

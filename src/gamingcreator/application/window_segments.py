@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from gamingcreator.application.analysis_reuse import analysis_identity
 from gamingcreator.application.inputs import AnalysisConfig
+from gamingcreator.application.pricing import supported_vision
 from gamingcreator.application.storage import StoredRun, WindowReuse
 from gamingcreator.domain.models import EvidenceReference, SemanticEvent
 from gamingcreator.domain.time import SourceInstant, SourceRange
@@ -87,7 +88,7 @@ def rebind_window_events(
 def supports_cross_run_reuse(config: AnalysisConfig) -> bool:
     return (
         config.schema_version == 2
-        and config.provider == "deepseek"
+        and supported_vision(config.provider, config.model, config.price_version)
         and config.vision_prompt_version
         in (
             "phase0-vision-v2",

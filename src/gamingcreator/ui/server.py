@@ -1495,6 +1495,13 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     review_candidate,
                 )
 
+                cloud = (
+                    isinstance(value, dict)
+                    and value.get("model") == "qwen4-max"
+                    and value.get("consent") is True
+                )
+                if cloud:
+                    value = {k: v for k, v in value.items() if k not in ("model", "consent")}
                 if (
                     not isinstance(value, dict)
                     or set(value) - {"sampling"}
@@ -1511,6 +1518,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         value["searchSha256"],
                         value["candidateId"],
                         dense="sampling" in value,
+                        **({"qwen_consent": True} if cloud else {}),
                     )
                 )
                 self._json(200, review)

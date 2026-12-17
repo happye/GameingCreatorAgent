@@ -1,4 +1,4 @@
-"""Explicit, loopback-only visual check on one saved sentence search. No timeline edits."""
+"""Explicit local or confirmed cloud visual check on one saved sentence search. No timeline edits."""
 
 import base64
 import hashlib
@@ -187,11 +187,19 @@ def _check_local(
 
 
 async def review_candidate(
-    project: Path, search_id: str, digest: str, candidate_id: str, *, dense: bool = False
+    project: Path,
+    search_id: str,
+    digest: str,
+    candidate_id: str,
+    *,
+    dense: bool = False,
+    qwen_consent: bool = False,
 ) -> dict[str, Any]:
     model = os.getenv("GCA_VISION_MODEL", "").strip()
     raw_port = os.getenv("GCA_VISION_PORT", "")
-    if (
+    if qwen_consent:
+        model = "qwen4-max"
+    elif (
         not model
         or not raw_port.isdecimal()
         or len(raw_port) > 5
@@ -223,7 +231,7 @@ async def review_candidate(
         "query": query,
         "frames": frames,
         "model": model,
-        "port": int(raw_port),
+        **({} if qwen_consent else {"port": int(raw_port)}),
         "promptSha256": hashlib.sha256(PROMPT.encode()).hexdigest(),
         **{
             key: candidate[key]
@@ -232,4 +240,8 @@ async def review_candidate(
     }
     if dense:
         identity["sampling"] = DENSE_SAMPLING
+    if qwen_consent:
+        from gamingcreator.infrastructure.qwen_review import check_qwen
+
+        return await check_qwen(search_directory(project, search_id), payload, identity)
     return _check_local(search_directory(project, search_id), int(raw_port), payload, identity)

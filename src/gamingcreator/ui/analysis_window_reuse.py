@@ -23,7 +23,7 @@ from gamingcreator.application.analysis_reliability import (
 from gamingcreator.application.analysis_reuse import paid_calls, stored_identity
 from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.inputs import PreparedAnalyze
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
+from gamingcreator.application.pricing import vision_price
 from gamingcreator.application.providers import (
     CancellationContext,
     CostStatus,
@@ -53,7 +53,6 @@ from gamingcreator.infrastructure import analysis_runtime
 from gamingcreator.infrastructure.deepseek_vision import (
     MAX_IMAGE_WIDTH_V5,
     MAX_IMAGES_V3,
-    MODEL,
     vision_prompt_fingerprint,
 )
 from gamingcreator.infrastructure.entitlement_usage import admit_workspace_analysis
@@ -147,16 +146,15 @@ async def missing_preview(
     """Keep the evidence hash distinct from consent to a bounded, single pass."""
     target = plan.target
     config = target.configuration.analysis
-    pricing = DEEPSEEK_FLASH_20261004
+    pricing = vision_price(config.provider, config.model, config.price_version)
     unknown, clean = await _history(store, plan)
     priced = (
-        config.model == MODEL
-        and config.price_version == pricing.version
+        pricing is not None
         and config.vision_prompt_hash == vision_prompt_fingerprint(config.vision_prompt_version)
         and stored_identity(target.configuration) == planned_identity(config)
     )
     reservation = None
-    if priced and unknown == 0:
+    if priced and unknown == 0 and pricing is not None:
         per_window = pricing.reservation_cny(pricing.context_limit_tokens, config.max_output_tokens)
         reservation = str(per_window * len(plan.missing))
     report: dict[str, object] = {
@@ -166,7 +164,7 @@ async def missing_preview(
         "frameUses": sum(int(row["frames"]) for row in plan.missing),
         "windows": list(plan.missing),
         "unknownAttempts": unknown,
-        "priceVersion": pricing.version if priced else None,
+        "priceVersion": pricing.version if priced and pricing else None,
         "onePassReservationCny": reservation,
     }
     report["evidenceSha256"] = digest(
@@ -178,6 +176,7 @@ async def missing_preview(
     )
     if (
         not clean
+        or pricing is None
         or reservation is None
         or not plan.origins
         or not plan.missing

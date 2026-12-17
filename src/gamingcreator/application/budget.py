@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import uuid4
 
+from gamingcreator.application.pricing import VISION_PROVIDERS
 from gamingcreator.application.providers import InvocationMetadata
 from gamingcreator.application.storage import InvocationStatus, StoredInvocation
 from gamingcreator.domain.errors import AppError, ExitCode
@@ -105,7 +106,7 @@ class BudgetLedger:
         if self.requests or self._reservations or self._settled or self.known_cost_cny:
             raise ValueError("Only a fresh run ledger may restore persisted attempts.")
         for item in invocations:
-            if item.metadata.provider != "deepseek":
+            if item.metadata.provider not in VISION_PROVIDERS:
                 continue
             try:
                 details = json.loads(item.metadata.execution_details or "{}")

@@ -30,6 +30,7 @@ from gamingcreator.infrastructure.http_transport import (
 )
 from gamingcreator.infrastructure.local_files import write_exclusive_text
 from gamingcreator.infrastructure.project_search_files import read_project_search
+from gamingcreator.infrastructure.qwen_review import parse_review, prepare_review
 from gamingcreator.infrastructure.script_visual import PROMPT, _request, _verdict, _window
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.studio_materials import removed_sources
@@ -104,7 +105,7 @@ async def prepare(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, A
     if args.model == DS:
         payload["thinking"] = {"type": "disabled"}
     else:
-        payload["enable_thinking"] = False
+        prepare_review(payload)
     identity = {
         k: candidate[k]
         for k in ("candidateId", "runId", "eventId", "sourceSha256", "startUs", "endUs")
@@ -205,15 +206,21 @@ async def review(identity: dict[str, Any], payload: dict[str, Any], *, send: boo
         if cost is None:
             raise SystemExit("模型或计费数据未核实，请核对服务商记录。")
         choice = data["choices"][0]
+        evidence["finishReason"] = choice["finish_reason"]
         if choice["finish_reason"] != "stop":
             raise SystemExit("模型未完整返回判断。")
-        evidence.update(_verdict(_json(choice["message"]["content"]), identity["frames"]))
+        content = choice["message"]["content"]
+        answer = parse_review(content, identity["frames"]) if model == QWEN else _json(content)
+        evidence.update(_verdict(answer, identity["frames"]))
         print(
             evidence["verdict"],
             json.dumps(evidence["reason"], ensure_ascii=False),
             "标价估算（元）",
             cost,
         )
+    except _SchemaError as exc:
+        evidence["error"] = exc.code
+        raise
     finally:
         write_exclusive_text(
             folder / "receipt.json", json.dumps(evidence, ensure_ascii=False, indent=2)

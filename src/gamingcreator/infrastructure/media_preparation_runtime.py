@@ -13,10 +13,10 @@ from gamingcreator.application.media_batch import (
     loads_batch_input,
     run_media_batch,
 )
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
+from gamingcreator.application.pricing import vision_price
 from gamingcreator.domain.errors import AppError, ExitCode, invalid_config
 from gamingcreator.infrastructure.analysis_runtime import require_project_space
-from gamingcreator.infrastructure.deepseek_vision import MODEL, vision_prompt_fingerprint
+from gamingcreator.infrastructure.deepseek_vision import vision_prompt_fingerprint
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.local_files import LocalInputReader
 from gamingcreator.infrastructure.local_paths import resolve_existing
@@ -64,9 +64,8 @@ def require_media_preparation_config(config: AnalysisConfig | None) -> AnalysisC
     if (
         config is None
         or config.schema_version != 2
-        or config.provider != "deepseek"
-        or config.model != MODEL
-        or config.price_version != DEEPSEEK_FLASH_20261004.version
+        or (config.provider == "bailian" and config.vision_prompt_version != "phase0-vision-v6")
+        or vision_price(config.provider, config.model, config.price_version) is None
         or (
             config.vision_prompt_hash is not None
             and config.vision_prompt_hash != vision_prompt_fingerprint(config.vision_prompt_version)

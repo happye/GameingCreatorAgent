@@ -16,7 +16,7 @@ from gamingcreator.application.analysis_reliability import (
 )
 from gamingcreator.application.analysis_reuse import stored_identity
 from gamingcreator.application.budget import BudgetLedger
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
+from gamingcreator.application.pricing import vision_price
 from gamingcreator.application.storage import (
     InvocationStatus,
     RunStatus,
@@ -52,7 +52,11 @@ def _inventory(
     stages = {
         row.stage_id: row for row in snapshot.checkpoints if row.stage_id.startswith("vision-")
     }
-    attempts = {row.stage_id for row in snapshot.invocations if row.metadata.provider == "deepseek"}
+    attempts = {
+        row.stage_id
+        for row in snapshot.invocations
+        if row.metadata.provider == snapshot.run.configuration.analysis.provider
+    }
     planned = {f"vision-{index:06d}": len(window) for index, window in enumerate(windows)}
     if not attempts <= stages.keys() <= planned.keys():
         raise _blocked(run_id, "有窗口调用缺少对应检查点或超出原计划，不能安全续跑。")
@@ -96,11 +100,9 @@ def _validate_saved_run(snapshot: RunTaskSnapshot) -> None:
         or stored_identity(run.configuration) != planned_identity(config)
         or sha256(run.configuration.pipeline_version.encode()).hexdigest()
         != run.configuration.pipeline_hash
-        or config.provider != "deepseek"
-        or config.model != "deepseek-flash"
-        or config.price_version != DEEPSEEK_FLASH_20261004.version
+        or (tariff := vision_price(config.provider, config.model, config.price_version)) is None
         or not 0 <= config.window_overlap < config.window_frames
-        or not 1 <= config.max_output_tokens <= DEEPSEEK_FLASH_20261004.context_limit_tokens
+        or not 1 <= config.max_output_tokens <= tariff.context_limit_tokens
         or config.max_requests <= 0
         or config.max_input_frames <= 0
         or not {"media", "asr"} <= checkpoints.keys()
@@ -123,7 +125,7 @@ def _validate_saved_run(snapshot: RunTaskSnapshot) -> None:
         row.run_id != run.run_id
         or row.status == InvocationStatus.RUNNING
         or (
-            row.metadata.provider != "deepseek"
+            row.metadata.provider != config.provider
             and (row.stage_id != "asr" or row.metadata.usage.cost_cny != 0)
         )
         for row in snapshot.invocations
@@ -164,7 +166,8 @@ async def isolated_resume_quote(
     cap = run.configuration.max_cost_cny
     ledger = BudgetLedger(cap, config.max_requests, config.max_input_frames)
     ledger.restore(snapshot.invocations)
-    price = DEEPSEEK_FLASH_20261004
+    price = vision_price(config.provider, config.model, config.price_version)
+    assert price is not None
     minimum_reservation = price.reservation_cny(
         price.context_limit_tokens, config.max_output_tokens
     )

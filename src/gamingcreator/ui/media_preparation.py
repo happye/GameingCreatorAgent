@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from gamingcreator.application.entitlements import EntitlementError
 from gamingcreator.application.media_batch import MediaBatchPlan
+from gamingcreator.application.pricing import QWEN4_MAX
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.entitlement_usage import (
     load_selection,
@@ -36,6 +37,7 @@ PROFILES = {
     "frames": "config.example.json",
     "temporal": "config.temporal.example.json",
     "detailed": "config.detailed-v6.example.json",
+    "qwen4-max": "config.detailed-v6.example.json",
 }
 TERMINAL = {"finished", "partial", "failed", "cancelled"}
 
@@ -218,6 +220,12 @@ class MediaPreparationJobs:
                 config_path = config_directory / PROFILES[profile]
                 require_media_preparation_config(LocalInputReader().load_config(config_path))
                 config_bytes = config_path.read_bytes()
+                if profile == "qwen4-max":
+                    settings = json.loads(config_bytes)
+                    settings["vision"].update(
+                        provider="bailian", model="qwen4-max", priceVersion=QWEN4_MAX.version
+                    )
+                    config_bytes = json.dumps(settings, ensure_ascii=False).encode()
             except (InvalidOperation, ValueError, OSError, AppError):
                 raise _invalid("准备方案或以后每段分析上限无效。") from None
             items = []

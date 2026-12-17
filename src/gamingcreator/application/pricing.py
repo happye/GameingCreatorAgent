@@ -67,7 +67,7 @@ class PriceSnapshot:
             or requested_model.casefold() not in known
             or usage.input_tokens is None
             or usage.output_tokens is None
-            or usage.cached_input_tokens is None
+            or (usage.cached_input_tokens is None and self != QWEN4_MAX)
         ):
             return replace(
                 usage,
@@ -85,8 +85,8 @@ class PriceSnapshot:
             uncached_rate = self.offpeak_uncached_input_per_million
             output_rate = self.offpeak_output_per_million
         amount = (
-            Decimal(usage.cached_input_tokens) * cached_rate
-            + Decimal(usage.input_tokens - usage.cached_input_tokens) * uncached_rate
+            Decimal(usage.cached_input_tokens or 0) * cached_rate
+            + Decimal(usage.input_tokens - (usage.cached_input_tokens or 0)) * uncached_rate
             + Decimal(usage.output_tokens) * output_rate
         ) / _MILLION
         return replace(
@@ -160,3 +160,44 @@ def pricing_period(requested_at: datetime) -> tuple[str, str]:
     if 9 <= local.hour < 12 or 14 <= local.hour < 18:
         return "peak", "weekday_peak_or_holiday_unknown_conservative"
     return "offpeak", "outside_china_peak_hours"
+
+
+# Beijing list prices before account-specific credits. 32K is our per-window
+# reservation limit: at most nine 1 MP frames plus the fixed v6 prompt and labels.
+QWEN4_MAX = PriceSnapshot(
+    version="qwen4-max-beijing-cny-2026-12-17",
+    source_url="https://help.aliyun.com/zh/model-studio/qwen4-max",
+    captured_date="2026-12-17",
+    effective_date=None,
+    model_version="qwen4-max",
+    model_aliases=("qwen4-max",),
+    currency="CNY",
+    context_limit_tokens=32768,
+    peak_cached_input_per_million=Decimal("10"),
+    peak_uncached_input_per_million=Decimal("10"),
+    peak_output_per_million=Decimal("30"),
+    offpeak_cached_input_per_million=Decimal("10"),
+    offpeak_uncached_input_per_million=Decimal("10"),
+    offpeak_output_per_million=Decimal("30"),
+)
+VISION_PROVIDERS = ("deepseek", "bailian")
+
+
+def vision_price(provider: str, model: str, version: str | None) -> PriceSnapshot | None:
+    if (provider, model, version) == ("bailian", "qwen4-max", QWEN4_MAX.version):
+        return QWEN4_MAX
+    if (provider, model, version) == (
+        "deepseek",
+        "deepseek-flash",
+        DEEPSEEK_FLASH_20261004.version,
+    ):
+        return DEEPSEEK_FLASH_20261004
+    return None
+
+
+def supported_vision(provider: str, model: str, version: str | None) -> bool:
+    return vision_price(provider, model, version) is not None or (provider, model, version) == (
+        "deepseek",
+        "deepseek-flash",
+        None,
+    )

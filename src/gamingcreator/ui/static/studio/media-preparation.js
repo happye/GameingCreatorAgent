@@ -459,7 +459,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
         setError("");
         const base = {project: scope, timeoutSeconds: 3600};
         const body = resume ? {...base, resume}
-            : {...base, paths: entries.map(row => row.path), profile: "detailed", maxCostCny: "5"};
+            : {...base, paths: entries.map(row => row.path), profile: "qwen4-max", maxCostCny: "5"};
         void write(signal => client.prepareMedia(body, signal), null, resume).then(accepted => {
             if (accepted && !resume) { setEntries([]); setShowVideos(false); }
         });

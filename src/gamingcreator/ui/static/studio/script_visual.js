@@ -67,9 +67,10 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
     const answer = answers[sampling ?? "standard"];
     const [preview, setPreview] = useState(false);
     const clip = proposedClip(answer, run, row, rows, fps);
-    const review = () => guarded("本机模型正在按时间顺序看图…", async (signal, check) => {
+    const review = (cloud = false) => guarded(cloud ? "Qwen4-Max 正在核对这句口播…" : "本机模型正在按时间顺序看图…", async (signal, check) => {
+        if (cloud && !window.confirm("将这句口播、时间点和候选区间前后的采样图（最多 14 张）发送给阿里云百炼北京区 Qwen4-Max。按每百万输入 10 元、输出 30 元计费。确认发送？")) return;
         const result = await api("/api/script-visual-review", {}, {signal,
-            body:{project, searchId, searchSha256, candidateId:candidate.candidateId, sampling}});
+            body:{project, searchId, searchSha256, candidateId:candidate.candidateId, sampling, ...(cloud ? {model:"qwen4-max", consent:true} : {})}});
         check();
         setAnswers({...answers, [sampling ?? "standard"]:checkedReview(result, search, candidate, view, sampling)});
         setPreview(false);
@@ -90,12 +91,13 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
         <p class="hint">${candidate.displayFacts?.[0] || candidate.observableFacts?.[0]}</p>
         ${more && html`<label class="check"><input type="checkbox" aria-label="更多已登记帧" checked=${dense}
             disabled=${busy} onChange=${e => { setDense(e.currentTarget.checked); setPreview(false); }} />
-            更多已登记帧（区间内最多 12 张）。不重新抽帧或分析原片，切换后点核对才调用本机模型。</label>`}
+            更多已登记帧（区间内最多 12 张）。不重新抽帧或分析原片，点击核对后才会调用所选模型。</label>`}
         <div class="actions-row">
             <button class="btn ghost" onClick=${() => setPreview(true)}>${clip ? "预览实际选段" : "回看候选原片"}</button>
-            ${!answer && html`<button class="btn ghost" disabled=${busy} onClick=${review}>本机看图核对</button>`}
+            ${!answer && html`<button class="btn ghost" disabled=${busy} onClick=${() => review(true)}>Qwen4-Max 云端核对</button>
+            <button class="btn ghost" disabled=${busy} onClick=${() => review(false)}>本机看图核对</button>`}
         </div>
-        ${answer && html`<p role="status">模型判断：${labels[answer.verdict]} · ${answer.reason}（${answer.model}）</p>
+        ${answer && html`<p role="status">模型判断：${labels[answer.verdict]} · ${answer.reason}（${answer.model}）${answer.costCny && " · 标价估算 ¥" + answer.costCny}</p>
             <button type="button" class="btn ghost" onClick=${() => downloadReview(answer)}>下载核对记录（JSON）</button>
             <span class="hint">输入 ${answer.frames.length} 帧，引用 ${answer.cited.length} 帧。记录含时间与摘要，不含图片或口播原文。</span>
             <div class="actions-row">${answer.cited.map(f => html`<span><img width="100" alt="引用帧"
@@ -120,7 +122,7 @@ export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, u
     return html`<div class="field">
         <button class="btn ghost" disabled=${busy} onClick=${search}>按这句找片</button>
         ${result && (result.hits.length ? html`<p class="hint">按整句检索，最多展示前三条画面候选。${row.choice ? "确认选用前保留原画面。" : "不自动选用。"}
-            「本机看图核对」为试验功能，每次只把这句口播与该处采样帧交给本机服务。请仅配置可信、不会转发的离线模型。</p>
+            云端核对需确认上传这句口播与采样图。本机核对使用另行配置的离线模型。</p>
             ${result.hits.map(hit => html`<${VisualCandidate} key=${result.search.searchId + hit.candidate.candidateId}
                 hit=${hit} view=${sources.find(s => s.run.id === hit.run.id).view} search=${result.search} row=${row}
                 rows=${rows} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`)}`

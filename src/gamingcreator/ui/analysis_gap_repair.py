@@ -22,7 +22,7 @@ from gamingcreator.application.analysis_reliability import (
 from gamingcreator.application.analysis_reuse import find_matches, stored_identity
 from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.inputs import PreparedAnalyze
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
+from gamingcreator.application.pricing import vision_price
 from gamingcreator.application.storage import RunStatus, StoredRun, WindowReuse
 from gamingcreator.application.tasks import task_payload
 from gamingcreator.application.window_segments import (
@@ -75,8 +75,7 @@ async def _plan(
         source.status != RunStatus.FAILED
         or source.error_code != "analysis.coverage_gap"
         or not supports_cross_run_reuse(config)
-        or config.model != "deepseek-flash"
-        or config.price_version != DEEPSEEK_FLASH_20261004.version
+        or (pricing := vision_price(config.provider, config.model, config.price_version)) is None
         or config.vision_prompt_hash != vision_prompt_fingerprint(config.vision_prompt_version)
         or stored_identity(source.configuration) != planned_identity(config)
     ):
@@ -121,7 +120,6 @@ async def _plan(
             raise _cannot_repair(run_id, "仍有未处理或无法核验的窗口，先处理原分析。")
         await verified_reused_events(store, target_run, window, origin, {run_id: timeline})
         origins[stage] = origin
-    pricing = DEEPSEEK_FLASH_20261004
     cap = pricing.reservation_cny(pricing.context_limit_tokens, config.max_output_tokens) * len(
         targets
     )

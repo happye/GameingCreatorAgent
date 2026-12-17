@@ -26,13 +26,12 @@ from gamingcreator.application.analysis_reuse import (
 from gamingcreator.application.asr import LocalAsrSettings
 from gamingcreator.application.budget import BudgetLedger, InvocationRecorder
 from gamingcreator.application.inputs import AnalysisConfig, PreparedAnalyze
-from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
+from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004, QWEN4_MAX, supported_vision
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.storage import RunStatus
 from gamingcreator.domain.errors import AppError, ExitCode, invalid_config
 from gamingcreator.infrastructure.asr_models import load_pinned_asr_settings
 from gamingcreator.infrastructure.deepseek_vision import (
-    MODEL,
     DeepSeekVisionProvider,
     vision_prompt_fingerprint,
 )
@@ -77,6 +76,12 @@ def vision_for_run(
     *,
     max_attempts: int = 3,
 ) -> DeepSeekVisionProvider:
+    if price_version == QWEN4_MAX.version:
+        from gamingcreator.infrastructure.qwen_vision import QwenVisionTransport
+
+        return DeepSeekVisionProvider(
+            QwenVisionTransport(), budget, None, recorder, price_snapshot=QWEN4_MAX, max_attempts=1
+        )
     if price_version is not None and price_version != DEEPSEEK_FLASH_20261004.version:
         raise invalid_config()
     return DeepSeekVisionProvider(
@@ -91,7 +96,9 @@ def vision_for_run(
 
 def require_analysis_config(config: AnalysisConfig) -> None:
     """A new run's configuration must name the supported model and its pinned prompt."""
-    if config.provider != "deepseek" or config.model != MODEL:
+    if not supported_vision(config.provider, config.model, config.price_version) or (
+        config.provider == "bailian" and config.vision_prompt_version != "phase0-vision-v6"
+    ):
         raise invalid_config()
     if config.vision_prompt_hash is not None and config.vision_prompt_hash != (
         vision_prompt_fingerprint(config.vision_prompt_version)
@@ -197,8 +204,7 @@ async def _resume(
                 != vision_prompt_fingerprint(stored_config.vision_prompt_version)
             ):
                 raise invalid_config()
-            if stored_config.provider != "deepseek" or stored_config.model != MODEL:
-                raise invalid_config()
+            require_analysis_config(stored_config)
             if not allow_reanalysis and not paid_calls(await store.load_invocations(run_id)):
                 # A freely prepared run has paid for nothing yet; continuing it must not
                 # repeat a result another run with the same settings already paid for.

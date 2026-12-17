@@ -23,6 +23,7 @@ from gamingcreator.application.detail_refinement_budget import canonical_detail_
 from gamingcreator.application.inspection import InspectionView, inspection_view
 from gamingcreator.application.invocation_diagnostics import invocation_failure_diagnostics
 from gamingcreator.application.observation_text import FACTS_PROJECTION_VERSION, display_facts
+from gamingcreator.application.pricing import VISION_PROVIDERS
 from gamingcreator.application.retrieval import (
     RETRIEVAL_VERSION,
     CandidateClip,
@@ -629,7 +630,7 @@ def cost_payload(invocations: tuple[StoredInvocation, ...]) -> dict[str, object]
         if (
             usage.cost_cny is None
             or usage.cost_status.value == "unverified"
-            or metadata.provider == "deepseek"
+            or metadata.provider in VISION_PROVIDERS
             and not metadata.price_version
         ):
             unknown += 1

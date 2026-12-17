@@ -12,6 +12,7 @@ from gamingcreator.application.analysis_reliability import (
     load_coverage_document,
 )
 from gamingcreator.application.coverage_gap_report import resolve_run_coverage_path
+from gamingcreator.application.pricing import VISION_PROVIDERS, supported_vision
 from gamingcreator.application.providers import CostStatus
 from gamingcreator.application.storage import (
     InvocationStatus,
@@ -167,7 +168,7 @@ def task_payload(
     frames_complete = True
     for invocation in snapshot.invocations:
         metadata, usage = invocation.metadata, invocation.metadata.usage
-        is_remote = metadata.provider == "deepseek"
+        is_remote = metadata.provider in VISION_PROVIDERS
         cost_unknown = (
             usage.cost_cny is None
             or usage.cost_status == CostStatus.UNVERIFIED
@@ -196,7 +197,7 @@ def task_payload(
         run.status != RunStatus.COMPLETED
         and "vision" not in completed
         and any(
-            item.metadata.provider == "deepseek"
+            item.metadata.provider in VISION_PROVIDERS
             and item.stage_id not in completed
             and (
                 item.status
@@ -233,7 +234,7 @@ def task_payload(
         blockers.append("legacy_stopped")
     if coverage is False and next_action == "analyze":
         blockers.append("coverage_limit")
-    if config.provider != "deepseek" or config.model != "deepseek-flash":
+    if not supported_vision(config.provider, config.model, config.price_version):
         blockers.append("unsupported_cli_provider")
     search_eligible = run.status == RunStatus.COMPLETED
     payload = {

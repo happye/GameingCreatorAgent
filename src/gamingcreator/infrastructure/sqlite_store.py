@@ -19,6 +19,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
 from gamingcreator.application.inputs import AnalysisConfig
+from gamingcreator.application.pricing import VISION_PROVIDERS
 from gamingcreator.application.providers import CostStatus, InvocationMetadata, ProviderUsage
 from gamingcreator.application.retrieval import SearchResult, assert_persisted_retrieval_contract
 from gamingcreator.application.storage import (
@@ -1389,7 +1390,7 @@ class SqliteTimelineStore:
             )
             if any(before[key] != after[key] for key in immutable):
                 raise _error("storage.invocation_identity")
-            if before["provider"] == "deepseek":
+            if before["provider"] in VISION_PROVIDERS:
                 old_details = _object(before["execution_details"] or "{}")
                 new_details = _object(after["execution_details"] or "{}")
                 if any(

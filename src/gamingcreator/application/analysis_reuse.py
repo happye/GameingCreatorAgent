@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from gamingcreator.application.inputs import AnalysisConfig
+from gamingcreator.application.pricing import VISION_PROVIDERS
 from gamingcreator.application.storage import (
     RunConfiguration,
     RunStatus,
@@ -58,7 +59,7 @@ def analysis_identity(
 
 def paid_calls(invocations: Sequence[StoredInvocation]) -> int:
     """Remote model calls; local speech recognition never charges."""
-    return sum(1 for item in invocations if item.metadata.provider == "deepseek")
+    return sum(1 for item in invocations if item.metadata.provider in VISION_PROVIDERS)
 
 
 def stored_identity(configuration: RunConfiguration) -> dict[str, object]:

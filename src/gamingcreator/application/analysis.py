@@ -34,6 +34,7 @@ from gamingcreator.application.analysis_reuse import analysis_identity
 from gamingcreator.application.asr_audio import audio_request_for_bundle
 from gamingcreator.application.inputs import AnalysisConfig, PreparedAnalyze
 from gamingcreator.application.media import MediaProcessor, SamplingParameters
+from gamingcreator.application.pricing import VISION_PROVIDERS, supported_vision
 from gamingcreator.application.providers import (
     AsrProvider,
     AsrRequest,
@@ -1115,8 +1116,11 @@ async def resume_analysis(
         configuration.pipeline_version != version
         or configuration.pipeline_hash != hashlib.sha256(version.encode()).hexdigest()
         or configuration.required_stages != REQUIRED_STAGES
-        or configuration.analysis.provider != "deepseek"
-        or configuration.analysis.model != "deepseek-flash"
+        or not supported_vision(
+            configuration.analysis.provider,
+            configuration.analysis.model,
+            configuration.analysis.price_version,
+        )
     ):
         raise AppError("input.resume", "续跑不能改用另一套流水线。", ExitCode.INPUT, run_id)
     if window_pipeline:
@@ -1127,7 +1131,7 @@ async def resume_analysis(
         if (
             "vision" not in completed_stages
             and any(
-                item.metadata.provider == "deepseek"
+                item.metadata.provider in VISION_PROVIDERS
                 and (
                     item.status
                     in (

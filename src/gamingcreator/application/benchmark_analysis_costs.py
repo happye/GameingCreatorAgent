@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from gamingcreator.application.benchmark import BenchmarkCosts
+from gamingcreator.application.pricing import VISION_PROVIDERS
 from gamingcreator.application.providers import CostStatus
 from gamingcreator.application.storage import StoredTimeline
 
@@ -21,9 +22,9 @@ def benchmark_analysis_costs(
                 known = False
             else:
                 cold += usage.cost_cny
-            if attempt.metadata.provider == "deepseek" and attempt.metadata.price_version:
+            if attempt.metadata.provider in VISION_PROVIDERS and attempt.metadata.price_version:
                 versions.add(attempt.metadata.price_version)
-            elif attempt.metadata.provider == "deepseek":
+            elif attempt.metadata.provider in VISION_PROVIDERS:
                 known = False
     return BenchmarkCosts(
         cold if known else None,
