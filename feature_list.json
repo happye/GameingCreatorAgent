@@ -1666,8 +1666,9 @@
             "group": "C",
             "name": "跨录像多步导演试剪",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-17: 工作台接入可选本机两轮导演，保留旧路径。实际 4B 文字选中末次、单帧蓝绿正反对照；确认后另存重开和 210 帧成片。独立重启并发不重复，真人游戏与默认替换未验。docs/exec-plans/studio-feature-connection.md#saved-local-director",
                 "2026-12-16: 已保存的全分析手选 A/B/A 版可按明确镜号与画面词等长换一处中镜，保留开头旁白。见 docs/exec-plans/studio-feature-connection.md#manual-match",
                 "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
                 "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
@@ -1694,7 +1695,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
-            "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版按词换镜限全分析、明确镜号、开头旁白和单镜等长，不支持按词缩时或换两处。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
+            "remaining": "已交付有界本机两轮试剪，保留手动和单轮原路径。看图仅中镜单帧，长时间、任意旧版、开放式跨版本修正和新增证据补采不属该试点。真实跨游戏质量及是否换默认需另行盲评。",
             "batches": [
                 "1.3",
                 "2",

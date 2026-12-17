@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 55,
   "delivery": {
-   "delivered": 48,
-   "partial": 7
+   "delivered": 49,
+   "partial": 6
   },
   "changes": {
    "retained": 35,
@@ -1866,12 +1866,13 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "从一条复杂需求找候选、复看证据、交叉试剪并给出可核对提案。缺证据或超限即停，用户选用前不写入工程。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "双源 A/B/A 原旁白保护、已存全分析非手选版按词等长换中镜或同时缩短 1、2 秒、已选与已预览两阶段同源断点已验。手选版按词换镜限全分析、明确镜号、开头旁白和单镜等长，不支持按词缩时或换两处。非手选双源可按原画面词定位，2–6 处肯定命中须点选，更多请写镜号；不自动猜测。双镜可指定两个递增且不相邻的 A/B/A 中镜，限全分析非手选版、原速直切、等长。整段旁白仅支持逐句可核的本机录音与明确镜号，不替换含原片对白的区间。开放式跨版本多步修正与新证据补采待做。",
+   "remaining": "已交付有界本机两轮试剪，保留手动和单轮原路径。看图仅中镜单帧，长时间、任意旧版、开放式跨版本修正和新增证据补采不属该试点。真实跨游戏质量及是否换默认需另行盲评。",
    "evidence": [
+    "2026-12-17: 工作台接入可选本机两轮导演，保留旧路径。实际 4B 文字选中末次、单帧蓝绿正反对照；确认后另存重开和 210 帧成片。独立重启并发不重复，真人游戏与默认替换未验。docs/exec-plans/studio-feature-connection.md#saved-local-director",
     "2026-12-16: 已保存的全分析手选 A/B/A 版可按明确镜号与画面词等长换一处中镜，保留开头旁白。见 docs/exec-plans/studio-feature-connection.md#manual-match",
     "2026-12-15: 已分析非手选版支持“保留整段旁白”并等长换一处或两处中镜，重读本机旁白逐句采样时钟，换入换出含原片对白均停止。见 docs/exec-plans/studio-feature-connection.md#whole-voice",
     "2026-12-15: 已分析长版可按镜号一起等长替换两处不相邻的 A/B/A 中镜，核对两组原帧、共享邻镜和取材时钟，见 docs/exec-plans/studio-feature-connection.md#long-pair",
@@ -3173,7 +3174,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 20690
   },
   {
@@ -3186,7 +3187,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 12104
   },
   {
@@ -3195,7 +3196,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P020"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6874
   },
   {
@@ -3204,7 +3205,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P049"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3567
   },
   {
@@ -3215,7 +3216,7 @@ window.PROGRESS_DATA = {
     "P049",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3736
   },
   {
@@ -3225,7 +3226,7 @@ window.PROGRESS_DATA = {
     "P049",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4363
   },
   {
@@ -3236,7 +3237,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3374
   },
   {
@@ -3247,7 +3248,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2639
   },
   {
@@ -3257,7 +3258,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1734
   },
   {
@@ -3267,7 +3268,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1411
   },
   {
@@ -3277,7 +3278,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1382
   },
   {
@@ -3287,7 +3288,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1594
   },
   {
@@ -3298,7 +3299,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3996
   },
   {
@@ -3308,7 +3309,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1722
   },
   {
@@ -3318,7 +3319,7 @@ window.PROGRESS_DATA = {
     "P025",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5337
   },
   {
@@ -3328,7 +3329,7 @@ window.PROGRESS_DATA = {
     "J1",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3296
   },
   {
@@ -3339,7 +3340,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3844
   },
   {
@@ -3350,7 +3351,7 @@ window.PROGRESS_DATA = {
     "P021",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2878
   },
   {
@@ -3362,14 +3363,14 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3377
   },
   {
    "file": "sprint-cache-reclamation",
    "title": "严重缓存事故：58.29 GiB测试中间文件（2026-10-31）",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 7590
   },
   {
@@ -3380,7 +3381,7 @@ window.PROGRESS_DATA = {
     "P044",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2294
   },
   {
@@ -3391,7 +3392,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3760
   },
   {
@@ -3400,7 +3401,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-H"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 9830
   },
   {
@@ -3410,7 +3411,7 @@ window.PROGRESS_DATA = {
     "P028",
     "R2-F"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4192
   },
   {
@@ -3419,7 +3420,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-G"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 9362
   },
   {
@@ -3428,7 +3429,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P046"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1768
   },
   {
@@ -3440,7 +3441,7 @@ window.PROGRESS_DATA = {
     "P044",
     "P045"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3927
   },
   {
@@ -3449,7 +3450,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-C"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5840
   },
   {
@@ -3458,7 +3459,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-B"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3360
   },
   {
@@ -3467,7 +3468,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-A"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4722
   },
   {
@@ -3476,7 +3477,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P042"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3049
   },
   {
@@ -3485,28 +3486,28 @@ window.PROGRESS_DATA = {
    "ids": [
     "R1"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3248
   },
   {
    "file": "sprint-creation-render",
    "title": "R1第二切片：EDL真实渲染MP4",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2775
   },
   {
    "file": "sprint-creation-subtitles",
    "title": "R2字幕：源语音映射到成片字幕",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6011
   },
   {
    "file": "sprint-creation-workspace",
    "title": "R1工作台创作与持久任务历史",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 7497
   },
   {
@@ -3515,7 +3516,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P050"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5213
   },
   {
@@ -3525,7 +3526,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1685
   },
   {
@@ -3534,7 +3535,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P039"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 8996
   },
   {
@@ -3545,7 +3546,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5327
   },
   {
@@ -3554,7 +3555,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P011"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3319
   },
   {
@@ -3563,7 +3564,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P051"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6976
   },
   {
@@ -3574,7 +3575,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3010
   },
   {
@@ -3583,7 +3584,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 8036
   },
   {
@@ -3598,7 +3599,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2864
   },
   {
@@ -3607,7 +3608,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P045"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1613
   },
   {
@@ -3616,7 +3617,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P048"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1618
   },
   {
@@ -3628,7 +3629,7 @@ window.PROGRESS_DATA = {
     "P046",
     "P051"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6748
   },
   {
@@ -3637,7 +3638,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "J1"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 14457
   },
   {
@@ -3646,7 +3647,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "J1"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4652
   },
   {
@@ -3655,7 +3656,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4202
   },
   {
@@ -3668,7 +3669,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5149
   },
   {
@@ -3677,7 +3678,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P047"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2414
   },
   {
@@ -3687,7 +3688,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R2-I"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5312
   },
   {
@@ -3697,7 +3698,7 @@ window.PROGRESS_DATA = {
     "P023",
     "P024"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5533
   },
   {
@@ -3708,7 +3709,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2085
   },
   {
@@ -3717,7 +3718,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P030"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1828
   },
   {
@@ -3728,7 +3729,7 @@ window.PROGRESS_DATA = {
     "P029",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1562
   },
   {
@@ -3737,7 +3738,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P025"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1998
   },
   {
@@ -3746,7 +3747,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P009"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6125
   },
   {
@@ -3756,7 +3757,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1505
   },
   {
@@ -3766,7 +3767,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1620
   },
   {
@@ -3777,7 +3778,7 @@ window.PROGRESS_DATA = {
     "P036",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3352
   },
   {
@@ -3786,14 +3787,14 @@ window.PROGRESS_DATA = {
    "ids": [
     "TD026"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2849
   },
   {
    "file": "sprint-phase0-publication-sync",
    "title": "Phase 0已验证版本推送与文档同步（2026-10-29）",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 5166
   },
   {
@@ -3804,7 +3805,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3466
   },
   {
@@ -3814,7 +3815,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1436
   },
   {
@@ -3824,7 +3825,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1033
   },
   {
@@ -3834,7 +3835,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1482
   },
   {
@@ -3844,7 +3845,7 @@ window.PROGRESS_DATA = {
     "P034",
     "R2-E"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6138
   },
   {
@@ -3856,7 +3857,7 @@ window.PROGRESS_DATA = {
     "P037",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1927
   },
   {
@@ -3866,7 +3867,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1512
   },
   {
@@ -3876,7 +3877,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1828
   },
   {
@@ -3885,7 +3886,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P033"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 15942
   },
   {
@@ -3894,7 +3895,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-D"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4962
   },
   {
@@ -3904,7 +3905,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1430
   },
   {
@@ -3913,7 +3914,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P038"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1639
   },
   {
@@ -3922,7 +3923,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P010"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 10420
   },
   {
@@ -3932,7 +3933,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1369
   },
   {
@@ -3943,7 +3944,7 @@ window.PROGRESS_DATA = {
     "P043",
     "R2"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1684
   },
   {
@@ -3953,7 +3954,7 @@ window.PROGRESS_DATA = {
     "P043",
     "R1"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 1528
   },
   {
@@ -3962,7 +3963,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P029"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3650
   },
   {
@@ -3971,14 +3972,14 @@ window.PROGRESS_DATA = {
    "ids": [
     "P029"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4190
   },
   {
    "file": "sprint-studio-multi-platform-packages",
    "title": "Studio 同一发布版本的多平台包",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 6685
   },
   {
@@ -3987,7 +3988,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 7479
   },
   {
@@ -3998,14 +3999,14 @@ window.PROGRESS_DATA = {
     "P032",
     "P039"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2396
   },
   {
    "file": "sprint-studio-workbench",
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 22246
   },
   {
@@ -4014,7 +4015,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P028"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4345
   },
   {
@@ -4023,7 +4024,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P041"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 2381
   },
   {
@@ -4032,7 +4033,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P033"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3955
   },
   {
@@ -4044,14 +4045,14 @@ window.PROGRESS_DATA = {
     "P039",
     "TD029"
    ],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 4724
   },
   {
    "file": "sprint-workspace-runtime-identity",
    "title": "启动器拒绝旧运行时",
    "ids": [],
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "bytes": 3386
   }
  ],

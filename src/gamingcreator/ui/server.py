@@ -875,6 +875,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/draft-detail-query",
                     "/api/search-project",
                     "/api/script-visual-review",
+                    "/api/studio/local-director",
                     "/api/match-project-details",
                     "/api/match-search-details",
                     "/api/prepare-media-batch",
@@ -1488,6 +1489,31 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 ):
                     raise ValueError("Expected exact cancellation identity.")
                 self._json(200, self.preparation_jobs.cancel(value["project"], value["job"]))
+                return
+            if path == "/api/studio/local-director":
+                from gamingcreator.ui.local_director import decide
+
+                if self.headers.get("Origin") is None:
+                    self._json(403, {"code": "input.origin", "message": "请从本机工作台访问。"})
+                    return
+                if not isinstance(value, dict) or not all(
+                    isinstance(value.get(k), str) for k in ("project", "parent")
+                ):
+                    raise ValueError("Expected saved parent and project.")
+                key = resolve_budget_key(
+                    self.creation_jobs,
+                    value["parent"],
+                    value["project"],
+                    self.creation_reasoning._prepared,
+                )
+                self._json(
+                    200,
+                    decide(
+                        self.creation_jobs,
+                        value,
+                        key.removeprefix("work:") if key.startswith("work:") else None,
+                    ),
+                )
                 return
             if path == "/api/script-visual-review":
                 from gamingcreator.infrastructure.script_visual import (
