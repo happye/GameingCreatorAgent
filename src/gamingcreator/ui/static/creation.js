@@ -838,7 +838,7 @@
             if (!Array.isArray(data.voices) || data.voices.some((v) => typeof v.voiceId !== "string" || !v.voiceId)) throw new Error("声音列表无效。");
             // Older local-only responses predate the paid flag. This panel cannot confirm cloud charges.
             narr.voices = data.voices.filter(v => (v.paid === false || v.paid === undefined)
-                && v.available !== false && !v.voiceId.startsWith("cosyvoice:"));
+                && v.available !== false && !/^(cosyvoice|qwen-tts):/.test(v.voiceId));
             narr.license = data.licenseStatus;
             narr.voiceId = (narr.voices.find(v => v.voiceId === data.defaultVoiceId)
                 || narr.voices.find(v => voiceLanguages(v.language).includes("804"))

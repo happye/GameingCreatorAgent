@@ -55,7 +55,7 @@ export function checkedRecording(saved, job, project, text) {
     if (job?.kind !== "narration" || job.status !== "completed" || job.projectId !== project
         || job.jobId !== saved.id || asset?.assetJobId !== saved.id || asset.text !== text
         || asset.receiptSha256 !== saved.receipt || typeof saved.voice !== "string" || !saved.voice
-        || saved.voice.startsWith("cosyvoice:") || asset.voice?.voiceId !== saved.voice) {
+        || /^(cosyvoice|qwen-tts):/.test(saved.voice) || asset.voice?.voiceId !== saved.voice) {
         throw Error("原录音或回执与草稿不一致，仅保留正文。");
     }
     return asset;
@@ -86,7 +86,7 @@ export function savedRecordingSource(editor) {
         || !id(editor.parentJobId) || !digest(editor.expectedParentReceiptSha256) || !digest(editor.rootReceiptSha256)
         || !id(asset.assetJobId) || !digest(asset.receiptSha256) || selected?.assetJobId !== asset.assetJobId
         || selected.receiptSha256 !== asset.receiptSha256 || typeof asset.text !== "string" || !asset.text.trim()
-        || typeof asset.voice?.voiceId !== "string" || !asset.voice.voiceId || asset.voice.voiceId.startsWith("cosyvoice:")
+        || typeof asset.voice?.voiceId !== "string" || !asset.voice.voiceId || /^(cosyvoice|qwen-tts):/.test(asset.voice.voiceId)
         || asset.audioUrl !== `/api/creation/jobs/${asset.assetJobId}/narration-files/narration.wav`) return null;
     return {parent:editor.parentJobId, plan:editor.planId, root:plan[0].jobId,
         parentReceipt:editor.expectedParentReceiptSha256, rootReceipt:editor.rootReceiptSha256, selected, asset};

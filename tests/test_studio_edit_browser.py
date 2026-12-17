@@ -797,7 +797,14 @@ def test_narration_draft_synthesize_and_save(narrated, monkeypatch):  # noqa: F8
         server.server_close()
 
 
-def test_cloud_voice_confirms_cost_before_paying(narrated, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize(
+    ("voice", "script", "amount"),
+    [
+        ("cosyvoice:longanyang", "测试旁白", "0.0008"),
+        ("qwen-tts:xunanchuan_v3.1", "中 文。", "0.00084"),
+    ],
+)
+def test_cloud_voice_confirms_cost_before_paying(narrated, monkeypatch, voice, script, amount):  # noqa: F811
     """Free local voice stays default; explicitly choosing cloud requires cost confirmation."""
     playwright = pytest.importorskip("playwright.sync_api")
     import io
@@ -807,6 +814,8 @@ def test_cloud_voice_confirms_cost_before_paying(narrated, monkeypatch):  # noqa
     import gamingcreator.ui.server as server_module
 
     calls = []
+    if voice.startswith("qwen-tts:"):
+        narrated.engine.voices = []  # A cloud VM has no Windows voice.
 
     def fake(text, name, timeout=60.0, transport=None):
         calls.append(name)
@@ -829,6 +838,7 @@ def test_cloud_voice_confirms_cost_before_paying(narrated, monkeypatch):  # noqa
         }
 
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only")
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
     monkeypatch.setattr(tts, "synthesize", fake)
     monkeypatch.setattr(server_module, "project_runs_payload", runs)
     server = create_server("127.0.0.1", 0, narrated.jobs.repository)
@@ -853,18 +863,28 @@ def test_cloud_voice_confirms_cost_before_paying(narrated, monkeypatch):  # noqa
                 "aria-selected", "true"
             )
             import_txt_draft(page)
-            page.get_by_role("textbox", name="旁白稿", exact=True).fill("测试旁白")
+            page.get_by_role("textbox", name="旁白稿", exact=True).fill(script)
             voices = page.get_by_label("声音", exact=False).first
-            playwright.expect(voices).to_have_value("v1")
+            playwright.expect(voices).to_have_value("v1" if narrated.engine.voices else "")
             playwright.expect(
                 page.get_by_role("button", name="合成旁白", exact=True)
             ).to_be_visible()
             assert calls == []
-            voices.select_option("cosyvoice:longanyang")
-            pay = page.get_by_role("button", name=re.compile(r"确认付费合成（约 [¥￥]0\.0008）"))
+            models = page.get_by_label("配音模型", exact=True)
+            models.select_option("cosyvoice-v3-flash")
+            playwright.expect(voices).to_have_value("cosyvoice:longanyang")
+            if voice.startswith("qwen-tts:"):
+                models.select_option("qwen-audio-3.1-tts-plus")
+                playwright.expect(voices).to_have_value(voice)
+                voices.select_option("qwen-tts:longanfengyue_v3.1")
+                assert not calls
+            voices.select_option(voice)
+            pay = page.get_by_role("button", name=f"确认付费合成（约 ￥{amount}）", exact=True)
+            playwright.expect(pay).to_be_visible()
+            assert not calls
             pay.click()
             playwright.expect(page.locator(".lane.voice")).to_contain_text("秒")
-            assert calls == ["longanyang"]
+            assert calls == [voice.split(":")[1]]
             assert not errors
             browser.close()
     finally:

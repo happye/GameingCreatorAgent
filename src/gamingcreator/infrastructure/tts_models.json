@@ -1,0 +1,24 @@
+[
+  {
+    "model": "qwen-audio-3.1-tts-plus",
+    "protocol": "qwen-tts",
+    "yuanPer10kCharacters": 1.4,
+    "voices": {
+      "xunanchuan_v3.1": "许南川 · 游戏解说（推荐）",
+      "longanfengyue_v3.1": "龙安风悦 · 女声"
+    }
+  },
+  {
+    "model": "cosyvoice-v3-flash",
+    "protocol": "cosyvoice",
+    "yuanPer10kCharacters": 1.0,
+    "voices": {
+      "longanyang": "龙安洋 · 阳光大男孩",
+      "longxiu_v3": "龙修 · 博才说书男",
+      "longyue_v3": "龙悦 · 温暖磁性女",
+      "longshuo_v3": "龙硕 · 博才干练男（新闻）",
+      "longmiao_v3": "龙妙 · 抑扬顿挫女",
+      "longxiaochun_v3": "龙小淳 · 知性积极女"
+    }
+  }
+]

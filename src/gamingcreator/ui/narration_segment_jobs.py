@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from gamingcreator.application.narration import NarrationArtifact, NarrationRequest
 from gamingcreator.application.providers import CancellationContext
+from gamingcreator.infrastructure.cosyvoice_tts import CLOUD_PREFIXES
 from gamingcreator.infrastructure.sapi_narration import (
     expected_merged_narration_text,
     splice_local_narration,
@@ -73,7 +74,7 @@ def resolve(jobs: Any, request: dict[str, Any]) -> NarrationSegment:
         or any(not isinstance(value, str) or not value for value in scope.values())
         or not re.fullmatch(r"[a-f0-9]{64}", scope["clipId"])
         or not re.fullmatch(r"[a-f0-9]{64}", scope["expectedParentReceiptSha256"])
-        or request["voiceId"].startswith("cosyvoice:")
+        or request["voiceId"].startswith(CLOUD_PREFIXES)
         or "costConfirmationYuan" in request
     ):
         raise SegmentNarrationError("分段旁白需要有效的已保存镜头、本机声音和版本身份。")

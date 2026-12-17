@@ -1,29 +1,59 @@
-"""Paid cloud speech synthesis through Alibaba Cloud Model Studio (CosyVoice), plain HTTP.
+"""Paid cloud speech synthesis through Alibaba Cloud Model Studio (Qwen Audio and CosyVoice), plain HTTP.
 
 The key is read only from the sending process's DASHSCOPE_API_KEY and never written anywhere.
 Callers own the fee gate: this module sends exactly one request per call and reports the
 billed character count the provider returns (None when it returns none).
 """
 
+import json
 import os
+import re
+import unicodedata
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
-MODEL = "cosyvoice-v3-flash"
-YUAN_PER_10K_CHARACTERS = 1.0  # Beijing list price, 2026-11; the console is authoritative.
+# Only the original receipts omitted the model from voiceId.
+LEGACY_MODELS = {"cosyvoice": "cosyvoice-v3-flash", "qwen-tts": "qwen-audio-3.1-tts-plus"}
+CLOUD_PREFIXES = tuple(f"{family}:" for family in LEGACY_MODELS)
 MAX_TEXT = 2000
 MAX_AUDIO_BYTES = 50 * 1024 * 1024
-# System voices for cosyvoice-v3-flash suited to Chinese narration (provider voice list, 2026-11).
-VOICES = {
-    "longanyang": "龙安洋 · 阳光大男孩",
-    "longxiu_v3": "龙修 · 博才说书男",
-    "longyue_v3": "龙悦 · 温暖磁性女",
-    "longshuo_v3": "龙硕 · 博才干练男（新闻）",
-    "longmiao_v3": "龙妙 · 抑扬顿挫女",
-    "longxiaochun_v3": "龙小淳 · 知性积极女",
-}
+CATALOG = Path(__file__).with_name("tts_models.json")
+
+
+@dataclass(frozen=True, slots=True)
+class Voice:
+    model: str
+    protocol: str
+    rate: float
+    name: str
+    label: str
+
+
+@cache
+def catalog() -> dict[str, Voice]:
+    """One startup snapshot; new models get distinct request, fee and reuse identities."""
+    voices: dict[str, Voice] = {}
+    for entry in json.loads(CATALOG.read_text(encoding="utf-8")):
+        model, family, rate = entry["model"], entry["protocol"], entry["yuanPer10kCharacters"]
+        if (
+            family not in LEGACY_MODELS
+            or not re.fullmatch(r"[\w.-]+", model)
+            or (family == "qwen-tts" and "3.1-tts-flash" in model)
+            or type(rate) not in (int, float)
+            or not 0 < rate < float("inf")
+            or round(rate, 1) != rate
+        ):
+            raise ValueError("请核对 tts_models.json 的模型、协议与每万字符单价（最多一位小数）。")
+        for name, label in entry["voices"].items():
+            key = name if model == LEGACY_MODELS[family] else f"{model}:{name}"
+            if not re.fullmatch(r"[\w.-]+", name) or key in voices:
+                raise ValueError("请核对 tts_models.json 中的音色编号。")
+            voices[key] = Voice(model, family, rate, name, label)
+    return voices
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,40 +63,72 @@ class CloudSpeech:
     request_id: str
 
 
-def endpoint() -> str:
+def voice_id(name: str) -> str:
+    return f"{catalog()[name].protocol}:{name}"
+
+
+def voice_name(identifier: str) -> str:
+    name = identifier.partition(":")[2]
+    if name not in catalog() or identifier != voice_id(name):
+        raise ValueError("Requested cloud voice is not offered.")
+    return name
+
+
+def workspace_ready() -> bool:
+    return bool(
+        re.fullmatch(
+            r"[a-zA-Z0-9][a-zA-Z0-9-]{0,62}", os.getenv("DASHSCOPE_WORKSPACE_ID", "").strip()
+        )
+    )
+
+
+def endpoint(name: str) -> str:
     workspace = os.environ.get("DASHSCOPE_WORKSPACE_ID", "").strip()
     host = f"{workspace}.cn-beijing.maas.aliyuncs.com" if workspace else "dashscope.aliyuncs.com"
-    if workspace and not workspace.replace("-", "").isalnum():
-        raise ValueError("DASHSCOPE_WORKSPACE_ID must be a plain workspace identifier.")
+    if (workspace or catalog()[name].protocol == "qwen-tts") and not workspace_ready():
+        raise ValueError("请设置北京业务空间 DASHSCOPE_WORKSPACE_ID 后重启工作台。")
     return f"https://{host}/api/v1/services/audio/tts/SpeechSynthesizer"
 
 
-def estimated_characters(text: str) -> int:
-    """Upper bound used for the fee gate: CJK characters count twice."""
+def estimated_characters(text: str, name: str = "") -> int:
+    """Qwen counts Han characters twice, punctuation and other characters once."""
+    if name and catalog()[name].protocol == "qwen-tts":
+        return len(text) + sum(
+            unicodedata.name(c, "").startswith(
+                ("CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-")
+            )
+            for c in text
+        )
     return sum(2 if "⺀" <= char <= "鿿" or "豈" <= char <= "￯" else 1 for char in text)
+
+
+def validate(text: str, voice: str) -> str:
+    if voice not in catalog():
+        raise ValueError("Unknown cloud system voice.")
+    if not text.strip() or len(text) > MAX_TEXT:
+        raise ValueError(f"Text must contain 1..{MAX_TEXT} characters.")
+    return endpoint(voice)
 
 
 def synthesize(
     text: str, voice: str, timeout: float = 60.0, transport: httpx.BaseTransport | None = None
 ) -> CloudSpeech:
-    if voice not in VOICES:
-        raise ValueError("Unknown CosyVoice system voice.")
-    if not text.strip() or len(text) > MAX_TEXT:
-        raise ValueError(f"Text must contain 1..{MAX_TEXT} characters.")
+    target = validate(text, voice)
     key = os.environ.get("DASHSCOPE_API_KEY", "")
     if not key.strip() or any(c in key for c in "\r\n"):
         raise ValueError("Set DASHSCOPE_API_KEY in this terminal first.")
-    body = {
-        "model": MODEL,
-        "input": {"text": text, "voice": voice, "format": "wav", "sample_rate": 24000},
-    }
+    selected = catalog()[voice]
+    params = {"text": text, "voice": selected.name, "format": "wav", "sample_rate": 24000}
+    if selected.protocol == "qwen-tts":
+        params["instruction"] = "请用普通话，像和朋友分享游戏体验一样自然地讲解，关键动作稍加重音。"
+    body = {"model": selected.model, "input": params}
     with httpx.Client(
         trust_env=False, follow_redirects=False, timeout=timeout, transport=transport
     ) as client:
-        response = client.post(endpoint(), json=body, headers={"Authorization": "Bearer " + key})
+        response = client.post(target, json=body, headers={"Authorization": "Bearer " + key})
         if response.status_code != 200:
-            # The provider's message is safe to show; the key is never part of it.
-            raise ValueError(f"CosyVoice HTTP {response.status_code}: {response.text[:300]}")
+            # Avoid copying a reflected credential into the permanent billing ledger.
+            raise ValueError(f"{selected.model} HTTP {response.status_code}")
         data = response.json()
         url = data["output"]["audio"]["url"]
         parsed = urlparse(url)

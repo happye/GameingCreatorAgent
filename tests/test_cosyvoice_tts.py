@@ -58,3 +58,28 @@ def test_refusals(monkeypatch, env, voice, url, status):
 
 def test_fee_estimate_counts_chinese_twice():
     assert tts.estimated_characters("你好ab") == 6
+
+
+def test_qwen_sends_only_to_workspace_and_counts_han_not_punctuation(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only.1")
+    monkeypatch.delenv("DASHSCOPE_WORKSPACE_ID", raising=False)
+    seen = []
+    with pytest.raises(ValueError, match="DASHSCOPE_WORKSPACE_ID"):
+        tts.synthesize("中 文。", "xunanchuan_v3.1", transport=transport(seen))
+    assert not seen
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
+    speech = tts.synthesize("中 文。", "xunanchuan_v3.1", transport=transport(seen))
+    post, download = seen
+    assert post.url == (
+        "https://ws-example.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer"
+    )
+    assert post.headers["Authorization"] == "Bearer test-only.1"
+    assert "Authorization" not in download.headers
+    body = json.loads(post.content)
+    assert body["model"] == "qwen-audio-3.1-tts-plus"
+    assert body["input"]["voice"] == "xunanchuan_v3.1"
+    assert body["input"]["text"] == "中 文。" and "游戏" in body["input"]["instruction"]
+    assert body["input"]["format"] == "wav" and body["input"]["sample_rate"] == 24000
+    assert speech.billed_characters == 12
+    assert tts.estimated_characters("中 文。", "xunanchuan_v3.1") == 6
+    assert tts.estimated_characters("中A文123", "xunanchuan_v3.1") == 8

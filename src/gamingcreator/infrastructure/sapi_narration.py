@@ -21,13 +21,13 @@ from gamingcreator.application.narration import (
 )
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.infrastructure import piper_local
+from gamingcreator.infrastructure import cosyvoice_tts, piper_local
 from gamingcreator.infrastructure.app_paths import scripts_directory
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.media_process import run_media_process
 
 _HELPER = scripts_directory() / "sapi-narration.ps1"
-ENGINES = ("windows-sapi", "cosyvoice-v3-flash", piper_local.ENGINE)
+ENGINES = ("windows-sapi", *cosyvoice_tts.LEGACY_MODELS.values(), piper_local.ENGINE)
 _CAPTION_BREAK = re.compile(r"(?:[。！？!?；;\n]+|\.(?=[\s”’」』）)】]|$))[”’」』）)】]*")
 _RECEIPT_V1 = "creation-narration-receipt-v1"
 _RECEIPT_V2 = "creation-narration-receipt-v2"
@@ -221,7 +221,12 @@ def read_narration_artifact(
         or not isinstance(receipt["jobId"], str)
     ):
         raise ValueError("Invalid narration splice receipt.")
-    if receipt["engine"] not in ENGINES or receipt["licenseStatus"] != "unknown":
+    if receipt["engine"] not in ENGINES and not any(
+        receipt["voice"]["voiceId"].startswith(f"{prefix}{receipt['engine']}:")
+        for prefix in cosyvoice_tts.CLOUD_PREFIXES
+    ):
+        raise ValueError("Invalid narration engine.")
+    if receipt["licenseStatus"] != "unknown":
         raise ValueError("Invalid narration engine or license declaration.")
     voice_record = receipt["voice"]
     voice = LocalVoice(
@@ -359,13 +364,10 @@ async def synthesize_piper_narration(
 async def synthesize_cloud_narration(
     request: NarrationRequest, output_directory: Path, context: CancellationContext
 ) -> tuple[NarrationArtifact, int | None, str]:
-    """One paid CosyVoice call; returns the asset, billed characters and provider request id."""
-    from gamingcreator.infrastructure import cosyvoice_tts
-
-    name = request.voice_id.removeprefix("cosyvoice:")
-    if name not in cosyvoice_tts.VOICES or not request.voice_id.startswith("cosyvoice:"):
-        raise ValueError("Requested cloud voice is not offered.")
-    voice = LocalVoice(request.voice_id, cosyvoice_tts.VOICES[name], "zh-CN", "cosyvoice-v3-flash")
+    """One paid call; returns the asset, billed characters and provider request id."""
+    name = cosyvoice_tts.voice_name(request.voice_id)
+    selected = cosyvoice_tts.catalog()[name]
+    voice = LocalVoice(request.voice_id, selected.label, "zh-CN", selected.model)
     directory = Path(output_directory).absolute()
     if any(is_link(p) for p in (directory, *directory.parents)):
         raise ValueError("Narration output cannot use links.")
@@ -375,7 +377,7 @@ async def synthesize_cloud_narration(
         speech = await asyncio.to_thread(cosyvoice_tts.synthesize, request.text, name)
         with (directory / "narration.wav").open("xb") as stream:
             stream.write(speech.audio)
-        artifact = _seal(directory, request, voice, "cosyvoice-v3-flash", context)
+        artifact = _seal(directory, request, voice, voice.engine, context)
         return artifact, speech.billed_characters, speech.request_id
     except BaseException:
         _discard(directory)

@@ -16,6 +16,7 @@ from gamingcreator.domain.creation_narration import (
     NarrationSelection,
     validate_narration_fit,
 )
+from gamingcreator.domain.errors import AppError
 from gamingcreator.infrastructure import cosyvoice_tts, piper_local
 from gamingcreator.infrastructure.sapi_narration import (
     list_local_voices,
@@ -26,8 +27,7 @@ from gamingcreator.infrastructure.sapi_narration import (
 )
 from gamingcreator.ui.media import MediaResource
 
-CLOUD = "cosyvoice:"
-DEFAULT_CLOUD_VOICE = CLOUD + "longanyang"  # chosen by the user after the audition, 2026-11-03
+DEFAULT_CLOUD_VOICE = "cosyvoice:longanyang"  # chosen by the user after the audition, 2026-11-03
 # Hard monthly ceiling for paid narration; every call is also confirmed with its cost first.
 MONTHLY_CAP_YUAN = 5.0
 
@@ -40,42 +40,53 @@ def _simplified_chinese(language: object) -> bool:
 
 
 def voices(repository: Path) -> dict[str, Any]:
-    installed = (
-        (piper_local.VOICE,)
-        if piper_local.configured(repository)
-        else asyncio.run(list_local_voices())
-    )
+    configured = bool(os.environ.get("DASHSCOPE_API_KEY", "").strip())
+    try:
+        installed = (
+            (piper_local.VOICE,)
+            if piper_local.configured(repository)
+            else asyncio.run(list_local_voices())
+        )
+    except AppError as error:
+        if error.code != "narration.windows_required" or not configured:
+            raise
+        installed = ()
     local = [
         {"voiceId": v.voice_id, "description": v.description, "language": v.language, "paid": False}
         for v in installed
     ]
-    configured = bool(os.environ.get("DASHSCOPE_API_KEY", "").strip())
     preferred = next(
         (v for v in local if _simplified_chinese(v["language"])),
         local[0] if local else None,
     )
     cloud = [
         {
-            "voiceId": CLOUD + name,
-            "description": f"{label}（云端，付费）",
+            "voiceId": cosyvoice_tts.voice_id(name),
+            "model": voice.model,
+            "description": f"{voice.label}（云端，付费）",
             "language": "zh-CN",
             "paid": True,
-            "available": configured,
-            "yuanPer10kCharacters": cosyvoice_tts.YUAN_PER_10K_CHARACTERS,
+            "available": configured
+            and (voice.protocol != "qwen-tts" or cosyvoice_tts.workspace_ready()),
+            "yuanPer10kCharacters": voice.rate,
         }
-        for name, label in cosyvoice_tts.VOICES.items()
+        for name, voice in cosyvoice_tts.catalog().items()
     ]
     return {
         "voices": local + cloud,
         "defaultVoiceId": preferred["voiceId"] if preferred else None,
         "monthlyCapYuan": MONTHLY_CAP_YUAN,
-        "spentThisMonthYuan": round(_spent(_rows(repository)), 4),
+        "spentThisMonthYuan": round(_spent(_rows(repository)), 5),
         "licenseStatus": "unknown",
     }
 
 
-def estimate_yuan(text: str) -> float:
-    return cosyvoice_tts.estimated_characters(text) * cosyvoice_tts.YUAN_PER_10K_CHARACTERS / 10000
+def estimate_yuan(text: str, voice_id: str = DEFAULT_CLOUD_VOICE) -> float:
+    name = cosyvoice_tts.voice_name(voice_id)
+    return round(
+        cosyvoice_tts.estimated_characters(text, name) * cosyvoice_tts.catalog()[name].rate / 10000,
+        5,
+    )
 
 
 def _ledger(repository: Path) -> Path:
@@ -114,7 +125,7 @@ def paid_gate(jobs: Any, request: dict[str, Any]) -> str | None:
     same narration is never paid for twice.
     """
     confirmed = request.get("costConfirmationYuan")
-    if not request["voiceId"].startswith(CLOUD):
+    if not request["voiceId"].startswith(cosyvoice_tts.CLOUD_PREFIXES):
         if request["voiceId"].startswith("piper:"):
             if request["voiceId"] != piper_local.VOICE.voice_id:
                 raise ValueError("这里仅支持已配置的固定 Piper 试听音色。")
@@ -126,9 +137,10 @@ def paid_gate(jobs: Any, request: dict[str, Any]) -> str | None:
         raise ValueError(
             "云端语音未配置：在启动工作台的终端里设置 DASHSCOPE_API_KEY 后重启工作台。"
         )
-    cost = estimate_yuan(request["text"])
-    if not isinstance(confirmed, int | float) or float(confirmed) + 1e-9 < round(cost, 4):
-        raise ValueError(f"这次合成预计 ¥{cost:.4f}，请先确认费用。")
+    cosyvoice_tts.validate(request["text"], cosyvoice_tts.voice_name(request["voiceId"]))
+    cost = estimate_yuan(request["text"], request["voiceId"])
+    if confirmed is None or type(confirmed) not in (int, float) or confirmed != cost:
+        raise ValueError(f"这次合成预计 ¥{cost:.5f}，请先确认费用。")
     rows = _rows(jobs.repository)
     key = (
         request["projectId"],
@@ -311,19 +323,24 @@ async def generate(jobs: Any, directory: Path, request: dict[str, Any]) -> None:
             jobs.repository, narration, jobs.safe(directory / "result"), context
         )
         return
-    if not narration.voice_id.startswith(CLOUD):
+    if not narration.voice_id.startswith(cosyvoice_tts.CLOUD_PREFIXES):
         await synthesize_local_narration(narration, jobs.safe(directory / "result"), context)
         return
     row = {
         "jobId": directory.name,
         "projectId": narration.project_id,
         "voiceId": narration.voice_id,
-        "model": cosyvoice_tts.MODEL,
+        "model": cosyvoice_tts.catalog()[cosyvoice_tts.voice_name(narration.voice_id)].model,
         "textSha256": hashlib.sha256(narration.text.encode("utf-8")).hexdigest(),
     }
     # Planned before sending, so a crash mid-call still counts against the month.
     _record(
-        jobs.repository, {"event": "planned", **row, "estimatedYuan": estimate_yuan(narration.text)}
+        jobs.repository,
+        {
+            "event": "planned",
+            **row,
+            "estimatedYuan": estimate_yuan(narration.text, narration.voice_id),
+        },
     )
     try:
         _, billed, provider_id = await synthesize_cloud_narration(
