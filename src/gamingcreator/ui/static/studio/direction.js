@@ -50,7 +50,7 @@ export function placeShots(shots, candidates, rows) {
         }
     }
     // Closely spaced actions can use a distinct replay of the cited instant.
-    for (const shot of result.filter(s=>s.gap && s.event)) {
+    for (const shot of result.filter(s=>s.gap && candidates[s.event-1])) {
         const item=candidates[shot.event-1];
         const {run,event}=item;
         const duration=Math.ceil(shot.frames*1e6/30);
@@ -89,7 +89,7 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
     if (problem) throw Error(problem);
     const record=text=>measure(project,text,id,signal,()=>signal.throwIfAborted());
     const measured=locked && script.trim() ? await record(script.trim()) : null;
-    const payload={mode,script,instruction,lockedLines:measured?measured.rows.map(r=>r.text):[],
+    const payload={mode,script,instruction,lockedLines:measured?measured.rows.map(r=>r.text.trim()):[],
         events:candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,Math.round(event.startUs/1000),Math.round(event.endUs/1000),fact])};
     progress("正在按稿件和画面选择剪辑方向…");
     const q=await reason({action:"prepare_direction",projectId:project,workId,payload},signal);
