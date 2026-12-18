@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-17",
+ "nodesUpdated": "2026-12-18",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -12,15 +12,16 @@ window.PROGRESS_DATA = {
   "H": "商业化"
  },
  "summary": {
-  "planned": 55,
+  "planned": 60,
   "delivery": {
    "delivered": 49,
-   "partial": 6
+   "partial": 6,
+   "not_started": 5
   },
   "changes": {
-   "retained": 35,
-   "revised": 16,
-   "added": 4
+   "retained": 33,
+   "revised": 18,
+   "added": 9
   },
   "first": 22,
   "firstDelivery": {
@@ -159,9 +160,9 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [],
-   "done": "模型Provider可替换；11-09起付费Provider原始输出在校验前留存（TD026），已合main",
-   "todo": "真实付费调用应用校验失败原因待新证据；质量未评估",
-   "updated": "2026-11-09",
+   "done": "新导入精细解析与候选画面复核已接百炼 Qwen4-Max。DeepSeek 负责理解需求和写稿。保留旧分析版本及独立本机核对入口。",
+   "todo": "按模型核对用量及未知费用。真实样片不代表独立检索质量通过。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-paid-output-evidence"
    ]
@@ -442,7 +443,7 @@ window.PROGRESS_DATA = {
     "2",
     "4"
    ],
-   "criteria": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。",
+   "criteria": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。同库同查询记录冷热耗时及排序，2 万事件热查询中位目标 0.5 秒。顺序变化或未达标分别记录。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -458,8 +459,8 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
    "done": "跨录像一句话搜索保留原排名，可记录漏检和耗时。已验绝对时间、片头片尾、事件及对白前后、覆盖提示和刷新后剪辑。同源多版按所选版本定位，切换版本提示重查。首屏复用已核验命中，连续搜索可复用同版向量并查看耗时明细。",
-   "todo": "模拟 2 万事件热查询中位 0.794 秒，未到 0.5 秒。待长库实测和独立时间标注。固定十槽人评见 P015。",
-   "updated": "2026-12-14",
+   "todo": "模拟 2 万事件热查询中位 0.794 秒，未到 0.5 秒。待长库实测和独立时间标注。固定十槽人评见 P015。 保留未打包计时，补工作台长库实测。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-studio-workbench"
    ]
@@ -472,7 +473,7 @@ window.PROGRESS_DATA = {
    "batches": [
     "4"
    ],
-   "criteria": "",
+   "criteria": "事前冻结独立原片、查询和参考区间。逐条主玩法查询固定十槽，至少七条可用；单列稀疏与反例、漏检、错时码、耗时和费用。",
    "first": true,
    "delivery": "partial",
    "impl": null,
@@ -492,8 +493,8 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
    "done": "正式八步和日常十槽已联通。八步提交核对版本；仅最新可核查的评分报告显示质量结论。更换录像须重选声明和查询归属，实质改动撤原确认或复核，三步覆盖异稿前需确认。原片标注换题保留输入，第二和第七步均可选本机草稿，判分可跳到下一待评项。日常回看可恢复同版同序判断与漏检，重复事件或相同原片区间只计一次。原片参考可自动保存、重开、清空，当前录像可批量对照、逐题回看并下载指标和漏检记录。第八步分列空槽、重复、未判、漏检事件和时间误差，按已判主查询说明距 7/10 的差额。",
-   "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。",
-   "updated": "2026-12-15",
+   "todo": "正式独立验收 0/8。需先登记独立素材、事前查询及参考区间，再关联分析并人工评分。 完成独立检索评审，保留八步原始记录。",
+   "updated": "2026-12-18",
    "sprints": []
   },
   {
@@ -518,8 +519,8 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
    "done": "从事件或时间搜索进入多帧动作核对。实拍定位四个相邻帧并限段回放。离线已测否定、语音与画面文字冲突及缺帧。",
-   "todo": "首末、成功与冲突由人核对。页面观察临时保留，动作质量待人评。",
-   "updated": "2026-12-13",
+   "todo": "首末、成功与冲突由人核对。页面观察临时保留，动作质量待人评。 F009 用真实动作和静止反例核对先后与全部成本，单帧不得证明动作。",
+   "updated": "2026-12-18",
    "sprints": []
   },
   {
@@ -547,8 +548,8 @@ window.PROGRESS_DATA = {
     "src/gamingcreator/ui/static/video-retrieval-acceptance.html"
    ],
    "done": "可导入观察、按同一主体跨集合分页检索、看证据图、定位原片。旧实发结果已重开并跳至 28.500 秒。新单帧实测报价，确认及恢复经离线验证。",
-   "todo": "新一轮真实外发与失败恢复未实发复验，须另行确认。细节准确率待人评。",
-   "updated": "2026-12-13",
+   "todo": "新一轮真实外发与失败恢复未实发复验，须另行确认。细节准确率待人评。 F010 原片人评须核对同人、同部位和共同证据；跨人物拼接及未知属性不得全匹配。",
+   "updated": "2026-12-18",
    "sprints": []
   },
   {
@@ -1162,7 +1163,7 @@ window.PROGRESS_DATA = {
    "batches": [
     "5"
    ],
-   "criteria": "",
+   "criteria": "同项目分别导入 FCPXML、OTIO、Premiere XML 对应目标软件，移动素材后重链并重开。核对剪点、原声、音量点、字幕和混音参照。记录软件版本和不支持项，不以 XML 解析代替实导。",
    "first": false,
    "delivery": "partial",
    "impl": "partial",
@@ -1193,8 +1194,8 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
    "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。",
-   "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。",
-   "updated": "2026-12-16",
+   "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。 补动态音量和字幕样式交接，标明各格式可编辑项与随包文件。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"
@@ -1333,7 +1334,7 @@ window.PROGRESS_DATA = {
    "batches": [
     "5"
    ],
-   "criteria": "未连接明确显示，沙箱不写成真实发布。真实发布需单独授权，核对回执和失败恢复。",
+   "criteria": "未连接、模拟和真实记录分开。经单独授权用审核通过的包核对真实平台作品 ID，断网后先查状态，重开无重复投稿。未接平台不得显示成功。",
    "first": false,
    "delivery": "partial",
    "impl": null,
@@ -1349,8 +1350,8 @@ window.PROGRESS_DATA = {
     "2026-11-01: publishing adapter boundary with a local sandbox target only: package re-verification, local-check and blocked-eligibility gates, persisted submitted->processing->published simulation with status and history APIs; real platform targets refused pending official API access, account authorization and user approval; real guide package sandbox-published"
    ],
    "done": "本机模拟每包只登记一次。丢响应先只读核对，并发、重开和完成后重放均沿用原记录；重试仍校验审核与可用性；坏记录拒绝重写，刷新不沿用旧成功。审核绑定项目、包及归档摘要。旧审核仅作历史，重审与过期页保护已验。抖音包可做内部离线协议核对，发布页按包内视频实测显示整文件离线核对，不上传、不连接平台，不能查询公开状态。",
-   "todo": "未接真实平台；官方接口、账号授权和你的单独同意均不可省略",
-   "updated": "2026-12-16",
+   "todo": "未接真实平台；官方接口、账号授权和你的单独同意均不可省略 先联调已定义的抖音授权、上传和回执，其他平台逐一取证。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-sandbox-publish"
    ]
@@ -1363,7 +1364,7 @@ window.PROGRESS_DATA = {
    "batches": [
     "5"
    ],
-   "criteria": "",
+   "criteria": "干净 Windows 11 无开发环境安装启动，导入实片、剪辑导出、升级失败回滚并重开原作，再卸载。分别记录签名、依赖许可、Release 和 J3 试用结果。",
    "first": true,
    "delivery": "partial",
    "impl": "partial",
@@ -1386,8 +1387,8 @@ window.PROGRESS_DATA = {
     "2026-11-22: unpacked portable installer works without a source argument and preserves data on upgrade/uninstall. An installed copy with bundled preparation profiles prepared real Comic Stars footage on the development host without a model call or reservation."
    ],
    "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据。只读检查随包解释器和 Studio 入口，提示旧路径风险。Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。",
-   "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载，签名、第三方许可待确认",
-   "updated": "2026-12-15",
+   "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载，签名、第三方许可待确认 补干净机安装与分发材料。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-desktop-host"
    ]
@@ -1403,7 +1404,7 @@ window.PROGRESS_DATA = {
     "1.4",
     "5"
    ],
-   "criteria": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。",
+   "criteria": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。从总览与命令面板核对目标控件，操作后重开原版本。缺前提能返回补齐，取消不改当前作品。逐条记录，历史点查不能算本轮完成。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -1422,8 +1423,8 @@ window.PROGRESS_DATA = {
     "docs/exec-plans/studio-feature-connection.md"
    ],
    "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。失败任务回原版，刷新保留目标且不重发。46 张卡已点查，16 项遇到前提。进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。剪辑刻度原点与轨道对齐；90 秒合成片四档缩放共 12 次定位到预期帧。空格不再抢当前按钮或展开项；无控件焦点仍可预览。",
-   "todo": "补齐前提后复验，补素材盘点及共用画面入口。两段实拍时间轴已验。",
-   "updated": "2026-12-16",
+   "todo": "补齐前提后复验，补素材盘点及共用画面入口。两段实拍时间轴已验。 逐条补齐原 16 个缺前提入口的素材、作品或版本。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -1757,17 +1758,17 @@ window.PROGRESS_DATA = {
    "id": "P050",
    "group": "H",
    "name": "创作者版（Free／Creator／Pro）",
-   "change": "retained",
+   "change": "revised",
    "batches": [
     "5"
    ],
-   "criteria": "",
+   "criteria": "恢复排期并获支付授权后，核对订单与权益，重复通知只生效一次，失败不升级，重开可查。当前只保留本机套餐与用量。",
    "first": false,
    "delivery": "partial",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "暂缓支付与订阅。将来仅按微信、支付宝渠道分别联调。",
    "evidence": [
     "2026-12-15: 只在未选择套餐时默认 founder；已有本机选择损坏则拒绝读写，不覆盖原配置和用量，不接支付。docs/exec-plans/studio-feature-connection.md#plan-selection-integrity",
     "tests/test_entitlement_selection.py",
@@ -1778,8 +1779,8 @@ window.PROGRESS_DATA = {
     "2026-11-21: Free local evaluation enforces 60 source minutes per UTC month at base analysis admission. Real Atom footage was prepared locally, then both a new analysis and a resume were blocked at capacity with zero provider invocations. Studio displays admitted usage separately from project completion and preparation."
    ],
    "done": "本机套餐显示成片、准备和分析用量；Free 的分析额度已用代号 Atom 新分析及续跑验证，单项目完成统计可单独查看。本机选择或账本损坏时停止读写，不默认为无限套餐。",
-   "todo": "支付、订阅和签名许可证待交付",
-   "updated": "2026-12-15",
+   "todo": "暂缓支付与订阅。将来仅按微信、支付宝渠道分别联调。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-creator-plans"
    ]
@@ -1788,17 +1789,17 @@ window.PROGRESS_DATA = {
    "id": "P051",
    "group": "H",
    "name": "企业版",
-   "change": "retained",
+   "change": "revised",
    "batches": [
     "5"
    ],
-   "criteria": "",
+   "criteria": "沿用普通创作者流程，无需选角色即可完成创作和导出。跨设备与外部 API 将来分别以同一作品异机重开、授权接口读取对应版本验收，本轮不开发。",
    "first": false,
    "delivery": "partial",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "遵照用户决定，跳过角色分级，席位计费暂缓。保留已有团队工具，跨设备协作和外部 API 单列待定。",
    "evidence": [
     "2026-12-15: 逐行核对本地审计项目和可查发布包，日志与审核记录冲突时 JSON/CSV 都停止导出，保留自报姓名。docs/exec-plans/studio-feature-connection.md#audit-project",
     "tests/test_enterprise_audit.py",
@@ -1811,8 +1812,8 @@ window.PROGRESS_DATA = {
     "2026-11-21: Project owners curated a receipt-bound local music library of user-declared tracks in Studio. Concurrent additions merged on refresh. An Atom edit previewed and saved a curated track, then rendered and packaged the same audio after the track was removed from the project library."
    ],
    "done": "Studio 支持团队审核、审计、品牌模板和项目配乐库；实测品牌图层及团队配乐进入代号 Atom 成片和抖音包。审核按项目和归档核对身份与版本，旧批准不沿用；不是外部身份认证。审计导出拒绝错项目、错包与同一事件意见冲突。",
-   "todo": "账号认证、跨设备素材协作、外部 API、席位计费和真实发布待交付",
-   "updated": "2026-12-15",
+   "todo": "遵照用户决定，跳过角色分级，席位计费暂缓。保留已有团队工具，跨设备协作和外部 API 单列待定。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-enterprise-basics"
    ]
@@ -1896,8 +1897,8 @@ window.PROGRESS_DATA = {
     "2026-12-13: Reviewed real 29/30 coverage gap in Edge and verified a second export with only the middle source interval changed. Earliest/latest applies to known matches only. Edge also verified middle-shot replacement, undo and redo without writes."
    ],
    "done": "双源三镜可中止、重开；坏图限原事件原区间换帧。可套用唯一试剪、保留开头旁白并缩短中镜。已存全分析手选 A/B/A 可按镜号与画面词等长换一处中镜，保留开头旁白。已存全分析非手选 A/B/A 可按成片镜号和画面词换中镜并缩短 1 或 2 秒；已选候选在预览请求前可停、重开后显式复核原帧，不继承确认。单替绑定原三帧和新帧字节，旧记录须重做预览。双源可用原画面词代替镜号，命中 2–6 镜须明确点选，重核完整命中、候选及原帧字节。长版可按镜号与两个词等长替换两处不相邻的 A/B/A 中镜，后者遇重叠可核对一次备选，整组复核与应用。旧五镜断点仍可复核。等长换一镜或两镜也可明确保留整段本机旁白，重核逐句时间。",
-   "todo": "超过 6 镜请写镜号，不自动猜测。任意旧时间线、开放式多步局部修正及自动补采仍待做。",
-   "updated": "2026-12-16",
+   "todo": "本机两轮试点限三镜中镜单帧。多组候选先定位，缺覆盖不能断言最后一次。开放式编排见 P056、P060。",
+   "updated": "2026-12-18",
    "sprints": []
   },
   {
@@ -1931,9 +1932,9 @@ window.PROGRESS_DATA = {
     "2026-12-13: Studio P054 matched a two-line script to two recordings using one measured local voice. Verified preview, missing shots, re-selection, named work, lost revision response and a 104-frame MP4. See docs/exec-plans/studio-feature-connection.md.",
     "2026-12-13: Unanalysed recordings can fill every measured slot manually. Verified exact start, duration, overlap refusal, no analysis request and a two-source export of 111 frames from prepared-only footage."
    ],
-   "done": "按实测录音逐句找片；自动匹配完整短语和肯定画面观察，弱子串和标签不计证据；手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。可按勾选顺序和范围补空镜，跳过已用区间；只对齐时长，不推断画面语义。首版可选一镜无旁白原片补至指定整数秒。整片自动粗剪保留已核画面，按章节线索与时长补空，可加本机试音配乐，也可仅读已存报告避让一处黑场。新首版可回查取景方式申报，服务端核原片区间和逐句录音帧。可选已保存的画面文字整行线索；只读已准备报告，保留采样帧和报告凭据，多源或多时点不采。待补句可按原句查片，逐条试用本机模型看帧，确认后记为手选。",
-   "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。本机 2B 在原片反例误判，不默认采用；真实语义与配音听感待人评。",
-   "updated": "2026-12-16",
+   "done": "按实测录音逐句找片；自动匹配完整短语和肯定画面观察，弱子串和标签不计证据；手选或重找后可跨会话恢复。可复用同作品原录音；跨标签提交前核对草稿，已提交后遇冲突则停止下一步。隔离 Linux 试点已验 Piper 整篇合成、句级测时和混音；音色授权未知，只作内部试听。可按勾选顺序和范围补空镜，跳过已用区间；只对齐时长，不推断画面语义。首版可选一镜无旁白原片补至指定整数秒。整片自动粗剪保留已核画面，按章节线索与时长补空，可加本机试音配乐，也可仅读已存报告避让一处黑场。新首版可回查取景方式申报，服务端核原片区间和逐句录音帧。可选已保存的画面文字整行线索；只读已准备报告，保留采样帧和报告凭据，多源或多时点不采。待补和已匹配句均可查片，能选本机或确认后用 Qwen4-Max 复核。心动小镇四处核对通过，终剪为手动选镜。",
+   "todo": "上限 100 镜、定稿一万字；更长稿件需拆分。本机 2B 在原片反例误判，不默认采用；真实语义与配音听感待人评。 全片按语义自动编排见 P056。",
+   "updated": "2026-12-18",
    "sprints": []
   },
   {
@@ -1958,8 +1959,113 @@ window.PROGRESS_DATA = {
     "2026-12-13: Saved protection survives child revisions and restart. Explicit unlock leaves parent unchanged. See tests/test_version_protection.py and studio-feature-connection.md for the two-source 166-frame export."
    ],
    "done": "逐镜保护、锁顺序、旁白、字幕及图层已接通。本机按指定区间倒序或按成片时长稳定排序，确认后可撤销。六镜重开后 330 帧及两条锁定字幕已核对",
-   "todo": "保护序号和内容，不锁绝对时间；AI 自主导演和实拍质量未验",
-   "updated": "2026-12-14",
+   "todo": "保护内容及顺序，不锁绝对时间。P056、P060 应验证锁镜、旁白和已有图层在局改后保持原样。",
+   "updated": "2026-12-18",
+   "sprints": []
+  },
+  {
+   "id": "P056",
+   "group": "C",
+   "name": "按稿件或画面选择剪辑方向",
+   "change": "added",
+   "batches": [
+    "2.1"
+   ],
+   "criteria": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "计划入口「策划 → 剪辑方向」。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。",
+   "evidence": [],
+   "done": "",
+   "todo": "计划入口「策划 → 剪辑方向」。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。",
+   "updated": "2026-12-18",
+   "sprints": []
+  },
+  {
+   "id": "P057",
+   "group": "D",
+   "name": "常用视频转场",
+   "change": "added",
+   "batches": [
+    "3.1"
+   ],
+   "criteria": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "计划入口「剪辑 → 镜头交界」。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。",
+   "evidence": [],
+   "done": "",
+   "todo": "计划入口「剪辑 → 镜头交界」。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。",
+   "updated": "2026-12-18",
+   "sprints": []
+  },
+  {
+   "id": "P058",
+   "group": "D",
+   "name": "镜头推拉与局部强调",
+   "change": "added",
+   "batches": [
+    "3.2"
+   ],
+   "criteria": "用实机 HUD 和动作段，逐项对照起、中、末帧。焦点可见，虚化不盖目标，不露黑边。预览与成片位置和时间一致，镜头帧数、原声及相邻镜不变。可撤销，重开可修改。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "计划入口「剪辑 → 单镜画面」。在一镜内选起止、焦点或区域，提供缓推、缓拉、平移、局部放大、区域外虚化。仅固定区域或两端位置，不做目标追踪。",
+   "evidence": [],
+   "done": "",
+   "todo": "计划入口「剪辑 → 单镜画面」。在一镜内选起止、焦点或区域，提供缓推、缓拉、平移、局部放大、区域外虚化。仅固定区域或两端位置，不做目标追踪。",
+   "updated": "2026-12-18",
+   "sprints": []
+  },
+  {
+   "id": "P059",
+   "group": "D",
+   "name": "动态说明与画面标注",
+   "change": "added",
+   "batches": [
+    "3.3"
+   ],
+   "criteria": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "计划入口「剪辑 → 图层与字卡」。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。",
+   "evidence": [],
+   "done": "",
+   "todo": "计划入口「剪辑 → 图层与字卡」。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。",
+   "updated": "2026-12-18",
+   "sprints": []
+  },
+  {
+   "id": "P060",
+   "group": "C",
+   "name": "Agent 按内容编排动效",
+   "change": "added",
+   "batches": [
+    "3.4"
+   ],
+   "criteria": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。",
+   "first": false,
+   "delivery": "not_started",
+   "impl": null,
+   "quality": "not_separately_assessed",
+   "release": "not_released",
+   "remaining": "计划入口「剪辑 → 助手提案」。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。",
+   "evidence": [],
+   "done": "",
+   "todo": "计划入口「剪辑 → 助手提案」。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。",
+   "updated": "2026-12-18",
    "sprints": []
   }
  ],
@@ -2083,10 +2189,40 @@ window.PROGRESS_DATA = {
     "note": "选两段已分析录像，按关键词查找并回看三镜，确认后建方案。已验 7 秒实拍导出。可回看未核验窗口，按已存证据定位首次或末次候选。第二镜支持手动替换与撤销。已接已有手选（须全部分析完成）及非手选版本的唯一 A/B/A 窗口，核验锁定与等时换中镜。可在原事件内缩短中镜并保留开头旁白；多组 A/B/A 须按成片镜号指定。全分析非手选版可直接按画面词等长换中镜，无需先建素材试剪草稿，同源重开可复核待选提案。开放式多步自动修正未验。"
    },
    {
+    "id": "2.1",
+    "name": "按稿件或画面选择剪辑方向",
+    "status": "todo",
+    "note": "P056。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。验收时，同素材换稿或只给画面，结构和取景随依据变化，缺证据留空。"
+   },
+   {
     "id": "3",
     "name": "稿件与素材双向创作",
     "status": "active",
-    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。待补句可查整句候选，按需试验本机模型看图，已有误判，仍需手动确认。自主导演与实拍质量另验。"
+    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。待补及已匹配句可查候选，支持本机或确认后用 Qwen4-Max 看图，仍需手动选用。自主导演与实拍质量另验。"
+   },
+   {
+    "id": "3.1",
+    "name": "常用视频转场",
+    "status": "todo",
+    "note": "P057。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。验收时，逐项核对交界、帧数和音画同步。"
+   },
+   {
+    "id": "3.2",
+    "name": "镜头推拉与局部强调",
+    "status": "todo",
+    "note": "P058。在一镜内选起止、焦点或区域，提供缓推、缓拉、平移、局部放大、区域外虚化。仅固定区域或两端位置，不做目标追踪。验收时，逐镜核对焦点、画幅及相邻镜不变。"
+   },
+   {
+    "id": "3.3",
+    "name": "动态说明与画面标注",
+    "status": "todo",
+    "note": "P059。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。验收时，横竖版核对指向、文字、可见帧及重开编辑。"
+   },
+   {
+    "id": "3.4",
+    "name": "Agent 按内容编排动效",
+    "status": "todo",
+    "note": "P060。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。验收时，对照无动效版，锁镜和拒绝项不得改变。"
    },
    {
     "id": "4",
@@ -2097,8 +2233,8 @@ window.PROGRESS_DATA = {
    {
     "id": "5",
     "name": "分发与商业验证",
-    "status": "todo",
-    "note": "七种模式逐一验收，分别验证安装、账号、授权发布与支付。"
+    "status": "partial",
+    "note": "七种模式已有工程路径，分别验收代表性样片。P033 核对第三方重链，P038 核对授权回执，P039 验干净机，P050 微信与支付宝暂缓，P051 跳过角色分级。"
    }
   ]
  },
@@ -3174,7 +3310,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-15",
    "bytes": 20690
   },
   {
@@ -3187,7 +3323,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-15",
    "bytes": 12104
   },
   {
@@ -3196,7 +3332,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P020"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-01",
    "bytes": 6874
   },
   {
@@ -3205,7 +3341,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P049"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 3567
   },
   {
@@ -3216,7 +3352,7 @@ window.PROGRESS_DATA = {
     "P049",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 3736
   },
   {
@@ -3226,7 +3362,7 @@ window.PROGRESS_DATA = {
     "P049",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 4363
   },
   {
@@ -3237,7 +3373,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-18",
    "bytes": 3374
   },
   {
@@ -3248,7 +3384,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-17",
    "bytes": 2639
   },
   {
@@ -3258,7 +3394,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1734
   },
   {
@@ -3268,7 +3404,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1411
   },
   {
@@ -3278,7 +3414,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1382
   },
   {
@@ -3288,7 +3424,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1594
   },
   {
@@ -3299,7 +3435,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-18",
    "bytes": 3996
   },
   {
@@ -3309,7 +3445,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1722
   },
   {
@@ -3319,7 +3455,7 @@ window.PROGRESS_DATA = {
     "P025",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-15",
    "bytes": 5337
   },
   {
@@ -3329,7 +3465,7 @@ window.PROGRESS_DATA = {
     "J1",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-07",
    "bytes": 3296
   },
   {
@@ -3340,7 +3476,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-23",
    "bytes": 3844
   },
   {
@@ -3351,7 +3487,7 @@ window.PROGRESS_DATA = {
     "P021",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-13",
    "bytes": 2878
   },
   {
@@ -3363,14 +3499,14 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-17",
    "bytes": 3377
   },
   {
    "file": "sprint-cache-reclamation",
    "title": "严重缓存事故：58.29 GiB测试中间文件（2026-10-31）",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-10-31",
    "bytes": 7590
   },
   {
@@ -3381,7 +3517,7 @@ window.PROGRESS_DATA = {
     "P044",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-23",
    "bytes": 2294
   },
   {
@@ -3392,7 +3528,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-12-07",
    "bytes": 3760
   },
   {
@@ -3401,7 +3537,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-H"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-31",
    "bytes": 9830
   },
   {
@@ -3411,7 +3547,7 @@ window.PROGRESS_DATA = {
     "P028",
     "R2-F"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-31",
    "bytes": 4192
   },
   {
@@ -3420,7 +3556,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-G"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-31",
    "bytes": 9362
   },
   {
@@ -3429,7 +3565,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P046"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1768
   },
   {
@@ -3441,7 +3577,7 @@ window.PROGRESS_DATA = {
     "P044",
     "P045"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-01",
    "bytes": 3927
   },
   {
@@ -3450,7 +3586,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-C"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-30",
    "bytes": 5840
   },
   {
@@ -3459,7 +3595,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-B"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-30",
    "bytes": 3360
   },
   {
@@ -3468,7 +3604,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-A"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-30",
    "bytes": 4722
   },
   {
@@ -3477,7 +3613,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P042"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 3049
   },
   {
@@ -3486,28 +3622,28 @@ window.PROGRESS_DATA = {
    "ids": [
     "R1"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-30",
    "bytes": 3248
   },
   {
    "file": "sprint-creation-render",
    "title": "R1第二切片：EDL真实渲染MP4",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-10-30",
    "bytes": 2775
   },
   {
    "file": "sprint-creation-subtitles",
    "title": "R2字幕：源语音映射到成片字幕",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 6011
   },
   {
    "file": "sprint-creation-workspace",
    "title": "R1工作台创作与持久任务历史",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-10-30",
    "bytes": 7497
   },
   {
@@ -3516,7 +3652,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P050"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 5213
   },
   {
@@ -3526,7 +3662,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1685
   },
   {
@@ -3535,7 +3671,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P039"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 8996
   },
   {
@@ -3546,7 +3682,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-17",
    "bytes": 5327
   },
   {
@@ -3555,7 +3691,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P011"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-23",
    "bytes": 3319
   },
   {
@@ -3564,7 +3700,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P051"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 6976
   },
   {
@@ -3575,7 +3711,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-15",
    "bytes": 3010
   },
   {
@@ -3584,7 +3720,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 8036
   },
   {
@@ -3599,7 +3735,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-16",
    "bytes": 2864
   },
   {
@@ -3608,7 +3744,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P045"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1613
   },
   {
@@ -3617,7 +3753,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P048"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1618
   },
   {
@@ -3629,7 +3765,7 @@ window.PROGRESS_DATA = {
     "P046",
     "P051"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-02",
    "bytes": 6748
   },
   {
@@ -3638,7 +3774,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "J1"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-07",
    "bytes": 14457
   },
   {
@@ -3647,7 +3783,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "J1"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 4652
   },
   {
@@ -3656,7 +3792,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-09",
    "bytes": 4202
   },
   {
@@ -3669,7 +3805,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-23",
    "bytes": 5149
   },
   {
@@ -3678,7 +3814,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P047"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 2414
   },
   {
@@ -3688,7 +3824,7 @@ window.PROGRESS_DATA = {
     "R2",
     "R2-I"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-31",
    "bytes": 5312
   },
   {
@@ -3698,7 +3834,7 @@ window.PROGRESS_DATA = {
     "P023",
     "P024"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-24",
    "bytes": 5533
   },
   {
@@ -3709,7 +3845,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-18",
    "bytes": 2085
   },
   {
@@ -3718,7 +3854,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P030"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 1828
   },
   {
@@ -3729,7 +3865,7 @@ window.PROGRESS_DATA = {
     "P029",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1562
   },
   {
@@ -3738,7 +3874,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P025"
    ],
-   "date": "2026-12-17",
+   "date": "2026-10-31",
    "bytes": 1998
   },
   {
@@ -3747,7 +3883,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P009"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 6125
   },
   {
@@ -3757,7 +3893,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1505
   },
   {
@@ -3767,7 +3903,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1620
   },
   {
@@ -3778,7 +3914,7 @@ window.PROGRESS_DATA = {
     "P036",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-18",
    "bytes": 3352
   },
   {
@@ -3787,14 +3923,14 @@ window.PROGRESS_DATA = {
    "ids": [
     "TD026"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-09",
    "bytes": 2849
   },
   {
    "file": "sprint-phase0-publication-sync",
    "title": "Phase 0已验证版本推送与文档同步（2026-10-29）",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-11-01",
    "bytes": 5166
   },
   {
@@ -3805,7 +3941,7 @@ window.PROGRESS_DATA = {
     "P040",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-18",
    "bytes": 3466
   },
   {
@@ -3815,7 +3951,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1436
   },
   {
@@ -3825,7 +3961,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1033
   },
   {
@@ -3835,7 +3971,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1482
   },
   {
@@ -3845,7 +3981,7 @@ window.PROGRESS_DATA = {
     "P034",
     "R2-E"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 6138
   },
   {
@@ -3857,7 +3993,7 @@ window.PROGRESS_DATA = {
     "P037",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1927
   },
   {
@@ -3867,7 +4003,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1512
   },
   {
@@ -3877,7 +4013,7 @@ window.PROGRESS_DATA = {
     "P035",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1828
   },
   {
@@ -3886,7 +4022,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P033"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-21",
    "bytes": 15942
   },
   {
@@ -3895,7 +4031,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "R2-D"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 4962
   },
   {
@@ -3905,7 +4041,7 @@ window.PROGRESS_DATA = {
     "P042",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1430
   },
   {
@@ -3914,7 +4050,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P038"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-01",
    "bytes": 1639
   },
   {
@@ -3923,7 +4059,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P010"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 10420
   },
   {
@@ -3933,7 +4069,7 @@ window.PROGRESS_DATA = {
     "P041",
     "R3"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-19",
    "bytes": 1369
   },
   {
@@ -3944,7 +4080,7 @@ window.PROGRESS_DATA = {
     "P043",
     "R2"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1684
   },
   {
@@ -3954,7 +4090,7 @@ window.PROGRESS_DATA = {
     "P043",
     "R1"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 1528
   },
   {
@@ -3963,7 +4099,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P029"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-07",
    "bytes": 3650
   },
   {
@@ -3972,14 +4108,14 @@ window.PROGRESS_DATA = {
    "ids": [
     "P029"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-07",
    "bytes": 4190
   },
   {
    "file": "sprint-studio-multi-platform-packages",
    "title": "Studio 同一发布版本的多平台包",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-11-22",
    "bytes": 6685
   },
   {
@@ -3988,7 +4124,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P018"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-08",
    "bytes": 7479
   },
   {
@@ -3999,14 +4135,14 @@ window.PROGRESS_DATA = {
     "P032",
     "P039"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-20",
    "bytes": 2396
   },
   {
    "file": "sprint-studio-workbench",
    "title": "Sprint：创作工作台（/studio）",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-11-29",
    "bytes": 22246
   },
   {
@@ -4015,7 +4151,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P028"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-07",
    "bytes": 4345
   },
   {
@@ -4024,7 +4160,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P041"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-01",
    "bytes": 2381
   },
   {
@@ -4033,7 +4169,7 @@ window.PROGRESS_DATA = {
    "ids": [
     "P033"
    ],
-   "date": "2026-12-17",
+   "date": "2026-12-14",
    "bytes": 3955
   },
   {
@@ -4045,14 +4181,14 @@ window.PROGRESS_DATA = {
     "P039",
     "TD029"
    ],
-   "date": "2026-12-17",
+   "date": "2026-11-14",
    "bytes": 4724
   },
   {
    "file": "sprint-workspace-runtime-identity",
    "title": "启动器拒绝旧运行时",
    "ids": [],
-   "date": "2026-12-17",
+   "date": "2026-11-07",
    "bytes": 3386
   }
  ],

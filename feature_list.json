@@ -666,7 +666,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
-            "acceptance": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。",
+            "acceptance": "原语义搜索保留交付证据。新增绝对时间、片头片尾与相对事件定位，结果按原片时钟回看，明确未覆盖范围。同库同查询记录冷热耗时及排序，2 万事件热查询中位目标 0.5 秒。顺序变化或未达标分别记录。",
             "batches": [
                 "1.4",
                 "2",
@@ -695,7 +695,8 @@
             "release_status": "not_released",
             "batches": [
                 "4"
-            ]
+            ],
+            "acceptance": "事前冻结独立原片、查询和参考区间。逐条主玩法查询固定十槽，至少七条可用；单列稀疏与反例、漏检、错时码、耗时和费用。"
         },
         {
             "id": "P016",
@@ -1214,7 +1215,8 @@
             "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
             "batches": [
                 "5"
-            ]
+            ],
+            "acceptance": "同项目分别导入 FCPXML、OTIO、Premiere XML 对应目标软件，移动素材后重链并重开。核对剪点、原声、音量点、字幕和混音参照。记录软件版本和不支持项，不以 XML 解析代替实导。"
         },
         {
             "id": "P034",
@@ -1311,7 +1313,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
-            "acceptance": "未连接明确显示，沙箱不写成真实发布。真实发布需单独授权，核对回执和失败恢复。",
+            "acceptance": "未连接、模拟和真实记录分开。经单独授权用审核通过的包核对真实平台作品 ID，断网后先查状态，重开无重复投稿。未接平台不得显示成功。",
             "batches": [
                 "5"
             ]
@@ -1343,7 +1345,8 @@
             "remaining": "License/gap visibility after build/install/smoke is present; clean-machine test, code signing, and resolving gaps.json redistribution questions remain.",
             "batches": [
                 "5"
-            ]
+            ],
+            "acceptance": "干净 Windows 11 无开发环境安装启动，导入实片、剪辑导出、升级失败回滚并重开原作，再卸载。分别记录签名、依赖许可、Release 和 J3 试用结果。"
         },
         {
             "id": "P040",
@@ -1365,7 +1368,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
-            "acceptance": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。",
+            "acceptance": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。从总览与命令面板核对目标控件，操作后重开原版本。缺前提能返回补齐，取消不改当前作品。逐条记录，历史点查不能算本轮完成。",
             "batches": [
                 "1.1",
                 "1.2",
@@ -1604,7 +1607,10 @@
             "release_status": "not_released",
             "batches": [
                 "5"
-            ]
+            ],
+            "scope_change": "revised",
+            "remaining": "暂缓支付与订阅。将来仅按微信、支付宝渠道分别联调。",
+            "acceptance": "恢复排期并获支付授权后，核对订单与权益，重复通知只生效一次，失败不升级，重开可查。当前只保留本机套餐与用量。"
         },
         {
             "id": "P051",
@@ -1627,7 +1633,10 @@
             "release_status": "not_released",
             "batches": [
                 "5"
-            ]
+            ],
+            "scope_change": "revised",
+            "remaining": "遵照用户决定，跳过角色分级，席位计费暂缓。保留已有团队工具，跨设备协作和外部 API 单列待定。",
+            "acceptance": "沿用普通创作者流程，无需选角色即可完成创作和导出。跨设备与外部 API 将来分别以同一作品异机重开、授权接口读取对应版本验收，本轮不开发。"
         },
         {
             "id": "P052",
@@ -1752,6 +1761,86 @@
             "remaining": "限定本机规则、用户指定区间并确认；自主 AI 重排及实拍成片质量未经验证。",
             "batches": [
                 "3"
+            ]
+        },
+        {
+            "id": "P056",
+            "group": "C",
+            "name": "按稿件或画面选择剪辑方向",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。",
+            "remaining": "计划入口「策划 → 剪辑方向」。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。",
+            "batches": [
+                "2.1"
+            ]
+        },
+        {
+            "id": "P057",
+            "group": "D",
+            "name": "常用视频转场",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。",
+            "remaining": "计划入口「剪辑 → 镜头交界」。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。",
+            "batches": [
+                "3.1"
+            ]
+        },
+        {
+            "id": "P058",
+            "group": "D",
+            "name": "镜头推拉与局部强调",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "用实机 HUD 和动作段，逐项对照起、中、末帧。焦点可见，虚化不盖目标，不露黑边。预览与成片位置和时间一致，镜头帧数、原声及相邻镜不变。可撤销，重开可修改。",
+            "remaining": "计划入口「剪辑 → 单镜画面」。在一镜内选起止、焦点或区域，提供缓推、缓拉、平移、局部放大、区域外虚化。仅固定区域或两端位置，不做目标追踪。",
+            "batches": [
+                "3.2"
+            ]
+        },
+        {
+            "id": "P059",
+            "group": "D",
+            "name": "动态说明与画面标注",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。",
+            "remaining": "计划入口「剪辑 → 图层与字卡」。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。",
+            "batches": [
+                "3.3"
+            ]
+        },
+        {
+            "id": "P060",
+            "group": "C",
+            "name": "Agent 按内容编排动效",
+            "first_product": false,
+            "delivery_status": "not_started",
+            "implementation_evidence": [],
+            "quality_status": "not_separately_assessed",
+            "release_status": "not_released",
+            "scope_change": "added",
+            "acceptance": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。",
+            "remaining": "计划入口「剪辑 → 助手提案」。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。",
+            "batches": [
+                "3.4"
             ]
         }
     ],
