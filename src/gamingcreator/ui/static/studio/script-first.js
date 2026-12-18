@@ -54,7 +54,7 @@ export function measuredRows(timing, asset, project) {
     return rows;
 }
 
-async function measure(project, text, voiceId, signal, check) {
+export async function measure(project, text, voiceId, signal, check) {
     const payload = {projectId: project, text, voiceId};
     const scope = "script-first:" + await payloadHash(payload);
     check();
@@ -224,7 +224,7 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin}, signal, check) {
+export async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
     const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips, ...(scriptOrigin ? {scriptOrigin} : {})};
     const scope = "script-first:" + await payloadHash([asset.assetJobId, payload]);
@@ -268,7 +268,7 @@ async function createVersion(project, workId, game, {rows, asset, fromVersion, a
     if (child.parentJobId !== done.jobId || child.planId !== "manual" || child.fps !== fps
         || Object.keys(narration).some(key => child.narration?.[key] !== narration[key])
         || (audioMix && (audioMix.sourceGainDb !== child.audioMix?.sourceGainDb || audioMix.ducking !== child.audioMix?.ducking
-            || Object.keys(audioMix.bgm).some(key => child.audioMix?.bgm?.[key] !== audioMix.bgm[key])))
+            || (audioMix.bgm == null ? child.audioMix?.bgm != null : Object.keys(audioMix.bgm).some(key => child.audioMix?.bgm?.[key] !== audioMix.bgm[key]))))
         || child.clips.length !== rows.length || child.clips.some((clip, i) =>
             clip.outputFrames !== rows[i].frames || clip.outputStartFrame !== rows[i].startFrame
             || Object.keys(clips[i]).some(key => clips[i][key] !== clip[key]))) {
@@ -388,7 +388,7 @@ async function readFile(file, signal) {
     return data.text;
 }
 
-async function freeVoices(signal) {
+export async function freeVoices(signal) {
     try {
         const data = await client.api("/api/creation/voices", {}, {signal});
         const local = data.voices.filter(v => v.paid === false && v.available !== false

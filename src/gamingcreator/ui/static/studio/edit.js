@@ -3,6 +3,7 @@ import {CampaignMemo} from "./activity.js";
 import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {DirectionPanel} from "./direction.js";
 import {ScriptFirst} from "./script-first.js";
 import {usePrefill} from "./hub.js";
 import * as client from "./api.js";
@@ -897,6 +898,8 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
             <div class="panel-body">
                 ${workControls}
+                <${DirectionPanel} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
+                    blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     savedEditor=${active && workId && matchesAdoptedEditor && editing.status === "ready" ? editing.editor : null}
                     blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
