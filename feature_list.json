@@ -1768,13 +1768,15 @@
             "group": "C",
             "name": "按稿件或画面选择剪辑方向",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "delivered",
+            "implementation_evidence": [
+                "2026-12-19 剪辑 → 需求 → 策划 · 剪辑方向。参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。 见 docs/exec-plans/director-acceptance.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。",
-            "remaining": "计划入口「策划 → 剪辑方向」。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。",
+            "remaining": "实片语义吻合度和成片节奏待人评。",
             "batches": [
                 "2.1"
             ]
@@ -1784,13 +1786,15 @@
             "group": "D",
             "name": "常用视频转场",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "delivered",
+            "implementation_evidence": [
+                "2026-12-19 剪辑 → 镜头 → 进入方式。十种新转场可调帧、预览、保存与移除。实片逐项核过 108 帧，取消后恢复 120 帧。 见 docs/exec-plans/director-acceptance.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。",
-            "remaining": "计划入口「剪辑 → 镜头交界」。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。",
+            "remaining": "浏览器即时预览是示意，精确效果看渲染成片。",
             "batches": [
                 "3.1"
             ]
@@ -1800,13 +1804,15 @@
             "group": "D",
             "name": "镜头推拉与局部强调",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "delivered",
+            "implementation_evidence": [
+                "2026-12-19 剪辑 → 镜头 → 单镜画面。缓推、缓拉、平移、放大、区域外虚化按镜内帧和区域保存。实片核对画面、原声与相邻镜。 见 docs/exec-plans/director-acceptance.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "用实机 HUD 和动作段，逐项对照起、中、末帧。焦点可见，虚化不盖目标，不露黑边。预览与成片位置和时间一致，镜头帧数、原声及相邻镜不变。可撤销，重开可修改。",
-            "remaining": "计划入口「剪辑 → 单镜画面」。在一镜内选起止、焦点或区域，提供缓推、缓拉、平移、局部放大、区域外虚化。仅固定区域或两端位置，不做目标追踪。",
+            "remaining": "只支持固定区域或两端位置。",
             "batches": [
                 "3.2"
             ]
@@ -1816,13 +1822,15 @@
             "group": "D",
             "name": "动态说明与画面标注",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "delivered",
+            "implementation_evidence": [
+                "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。",
-            "remaining": "计划入口「剪辑 → 图层与字卡」。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。",
+            "remaining": "竖版长句配大号字幕可能横向裁切，已记录。",
             "batches": [
                 "3.3"
             ]
@@ -1832,13 +1840,15 @@
             "group": "C",
             "name": "Agent 按内容编排动效",
             "first_product": false,
-            "delivery_status": "not_started",
-            "implementation_evidence": [],
+            "delivery_status": "delivered",
+            "implementation_evidence": [
+                "2026-12-19 剪辑 → 叠加 → 助手提案。按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 见 docs/exec-plans/director-acceptance.md"
+            ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。",
-            "remaining": "计划入口「剪辑 → 助手提案」。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。",
+            "remaining": "定位框依赖本机识字证据，已铺满的旁白保留原切点。",
             "batches": [
                 "3.4"
             ]
