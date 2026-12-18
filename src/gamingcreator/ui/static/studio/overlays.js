@@ -26,7 +26,7 @@ export function overlayGeometry(item, asset, width, height) {
 
 // Integer output-frame clock, the same quadratic distance as overlay_render.slide_strip.
 export function overlayLeft(item, asset, geometry, frame, fps) {
-    if (asset.preset !== "game-slide") return geometry.x;
+    if (asset.preset !== "game-slide" && item.motion !== "slide") return geometry.x;
     const duration = item.endFrame - item.startFrame;
     const frames = Math.min(Math.floor((duration - 1) / 2), Math.max(2, Math.floor((3 * fps + 5) / 10)));
     if (duration < 5 || !Number.isSafeInteger(frames)) return -geometry.width;
@@ -58,6 +58,7 @@ export function overlayProblem(items = [], assets = [], totalFrames, width, heig
             || !/^[0-9a-f]{64}$/.test(item.assetReceiptSha256)) return prefix + "素材或登记回执不匹配，请重新添加。";
         if (item.kind === "text" && (textProblem(item.text) || item.text !== asset.text)) return prefix + "文字与登记素材不一致，请重新登记文字。";
         if (!["text", "image"].includes(item.kind)) return prefix + "不支持的素材类型。";
+        if (item.motion && duration < 5) return prefix + "动态文字至少需要五帧。";
         if (asset.preset === "game-slide" && duration < 5) return prefix + "左滑游戏名至少需要 5 帧，短镜头请使用普通游戏名条。";
         if (!overlayGeometry(item, asset, width, height)) return prefix + "精灵高度或宽度超出画布，请减小宽度或调整位置。";
         if (!spriteUrl(asset)) return prefix + "素材地址无效。";
@@ -79,8 +80,12 @@ export function OverlayPreview({items = [], assets = [], outUs, fps, width, heig
         ${items.map((item) => {
             const asset = assetFor(item, assets), geometry = overlayGeometry(item, asset, width, height);
             const url = asset && spriteUrl(asset), opacity = overlayOpacity(item, frame);
+            const t = Math.max(0, Math.min(1, (frame - item.startFrame + 1) / Math.min(item.endFrame - item.startFrame, Math.max(4, Math.floor(fps / 2)))));
+            const count = Array.from(item.text || "").length;
+            const transform = item.motion === "pop" ? "scale(" + (1 - .35 * (1 - t) ** 3) + ")" : undefined;
+            const clipPath = item.motion === "type" ? "inset(0 " + (100 * (1 - Math.ceil(count * t) / count)) + "% 0 0)" : undefined;
             return geometry && url ? html`<img key=${item.overlayId} data-overlay-id=${item.overlayId} src=${url} alt="" draggable=${false}
-                style=${{position: "absolute", left: `${overlayLeft(item, asset, geometry, frame, fps)}px`, top: `${geometry.y}px`, width: `${geometry.width}px`, height: `${geometry.height}px`, opacity, pointerEvents: "none"}} />` : null;
+                style=${{position: "absolute", left: `${overlayLeft(item, asset, geometry, frame, fps)}px`, top: `${geometry.y}px`, width: `${geometry.width}px`, height: `${geometry.height}px`, opacity, transform, clipPath, pointerEvents: "none"}} />` : null;
         })}
     </div>`;
 }
@@ -140,7 +145,35 @@ function updateText(item, asset, previous, width, height) {
         ? {...updated, ...cardLayout(asset, width, height)} : updated;
 }
 
-function newItem(asset, totalFrames, width, height, fps, interval) {
+export function annotationBody(annotation, label) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 240;
+    const ctx = canvas.getContext("2d");
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (annotation === "box") ctx.roundRect(14, 14, 612, 212, 22);
+    if (annotation === "arrow") {
+        ctx.moveTo(22, 22); ctx.lineTo(614, 214); ctx.lineTo(516, 110);
+        ctx.moveTo(614, 214); ctx.lineTo(470, 220);
+    }
+    if (annotation === "callout") {
+        if (textProblem(label) || [...label].length > 16) throw Error("指示线说明需要 1–16 字单行文字。");
+        ctx.moveTo(380, 58); ctx.lineTo(498, 58); ctx.lineTo(606, 208);
+        ctx.moveTo(620, 208); ctx.arc(606, 208, 14, 0, Math.PI * 2);
+    }
+    ctx.strokeStyle = "#102437"; ctx.lineWidth = 22; ctx.stroke();
+    ctx.strokeStyle = "#ffdd59"; ctx.lineWidth = 12; ctx.stroke();
+    if (annotation === "callout") {
+        ctx.beginPath(); ctx.roundRect(4, 4, 460, 108, 28);
+        ctx.fillStyle = "#102437"; ctx.fill();
+        ctx.lineWidth = 6; ctx.stroke();
+        ctx.fillStyle = "white"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.font = "bold 54px Microsoft YaHei"; ctx.fillText(label, 234, 58, 420);
+    }
+    return {kind:"image", fileName:annotation + ".png", dataBase64:canvas.toDataURL().split(",")[1]};
+}
+
+export function newItem(asset, totalFrames, width, height, fps, interval) {
     const item = {overlayId: newOverlayId(),
         kind: asset.kind, startFrame: 0, endFrame: totalFrames, x: 0, y: 0, width: 3000,
         fadeInFrames: 0, fadeOutFrames: 0, assetId: asset.assetId, assetReceiptSha256: asset.assetReceiptSha256};
@@ -163,14 +196,18 @@ function NumberField({label, value, factor, onChange}) {
 }
 
 function OverlayRow({item, preset, index, count, fps, update, move, remove, register}) {
-    const [text, setText] = useState(item.text || "");
-    useEffect(() => setText(item.text || ""), [item.text]);
+    const [text, setText] = useState(item.text || item.label || "");
+    useEffect(() => setText(item.text || item.label || ""), [item.text, item.label]);
     const timeFields = [["开始秒", "startFrame"], ["结束秒", "endFrame"], ["淡入秒", "fadeInFrames"], ["淡出秒", "fadeOutFrames"]];
     const geometryFields = [["横向位置%", "x"], ["纵向位置%", "y"], ["宽度%", "width"]];
     return html`<div class="overlay-row" data-overlay-id=${item.overlayId}>
-        <strong>图层 ${index + 1} · ${item.kind === "text" ? labelFor(preset) : "PNG"}</strong>
+        <strong>图层 ${index + 1} · ${item.kind === "text" ? labelFor(preset) : ({arrow:"箭头",box:"描框",callout:"指示线"})[item.annotation] || "PNG"}</strong>
         ${item.kind === "text" ? html`<label>文字<input aria-label="图层文字" value=${text} onInput=${(e) => setText(e.currentTarget.value)} /></label>
             <button type="button" disabled=${text === item.text} onClick=${() => register({kind: "text", text, ...(preset ? {preset} : {})}, item.overlayId)}>更新文字</button>` : null}
+        ${item.kind === "text" && preset !== "game-slide" && html`<label>入场动画<select value=${item.motion || ""} onChange=${e => update({motion:e.currentTarget.value || undefined})}>
+            <option value="">无</option><option value="slide">滑入</option><option value="pop">弹出</option><option value="type">逐字显现</option></select></label>`}
+        ${item.annotation === "callout" && html`<label>指示线说明<input value=${text} onInput=${e => setText(e.currentTarget.value)} /></label>
+            <button type="button" disabled=${text === item.label} onClick=${() => register(() => annotationBody("callout",text),item.overlayId,{annotation:"callout", label:text})}>更新说明</button>`}
         ${timeFields.map(([label, field]) => html`<${NumberField} key=${field} label=${label} value=${item[field]} factor=${fps} onChange=${(v) => update({[field]: v})} />`)}
         ${geometryFields.map(([label, field]) => html`<${NumberField} key=${field} label=${label} value=${item[field]} factor=${100} onChange=${(v) => update({[field]: v})} />`)}
         <button type="button" disabled=${index === count - 1} onClick=${() => move(1)}>上移一层</button>
@@ -361,7 +398,7 @@ export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], o
     const cardScope = useRef("");
     cardScope.current = JSON.stringify([editing.editEpoch, editing.selectedId, interval, canvasWidth, canvasHeight, fps, totalFrames]);
     const apply = (next) => editing.ops.overlays(next, retainAssets(next, assets));
-    async function register(body, overlayId) {
+    async function register(body, overlayId, mark) {
         if (pending.current || disabled || (!overlayId && items.length >= 16)) return;
         const snapshot = latest.current, epoch = snapshot.overlayEpoch, before = cardScope.current;
         const identity = (e) => JSON.stringify([e.project, e.base?.jobId, e.base?.planId, e.overlayEpoch]);
@@ -375,11 +412,12 @@ export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], o
             if (asset.preset !== value.preset || (value.preset && (asset.kind !== "text" || asset.text !== value.text))) {
                 throw Error("字卡登记回执不符，请重新添加。");
             }
-            if (value.preset && cardScope.current !== before) throw Error("所选镜头、剪辑或画布已变化，未套用字卡。请重新确认。");
+            if ((value.preset || mark) && cardScope.current !== before) throw Error("所选镜头、剪辑或画布已变化，未套用字卡。请重新确认。");
             const current = latest.current;
             const next = overlayId ? current.overlays.map((item) => item.overlayId === overlayId
-                ? updateText(item, asset, assetFor(item, current.overlayAssets), canvasWidth, canvasHeight) : item)
-                : [...current.overlays, newItem(asset, totalFrames, canvasWidth, canvasHeight, fps, interval)];
+                ? mark ? {...item, ...mark, assetId:asset.assetId, assetReceiptSha256:asset.assetReceiptSha256}
+                    : updateText(item, asset, assetFor(item, current.overlayAssets), canvasWidth, canvasHeight) : item)
+                : [...current.overlays, {...newItem(asset, totalFrames, canvasWidth, canvasHeight, fps, interval), ...(mark && {...interval, ...mark})}];
             current.ops.overlays(next, retainAssets(next, [...current.overlayAssets, asset]), epoch);
             if (!overlayId) setText("");
         } catch (err) { if (alive.current && identity(latest.current) === identity(snapshot)) setError(err.message || "登记叠加素材失败。"); }
@@ -467,6 +505,9 @@ export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], o
                     : editing.selectedId ? "该镜头没有独立显示区间，无法添加游戏名。" : "请先在时间轴选一个镜头，再加游戏名。"}
                 左滑游戏名从画面左侧滑入，约 0.3 秒，短镜头最多占前半段；不足 5 帧请使用普通游戏名条。
                 字卡时间固定，不随镜头移动。换字会自动调整默认布局；手调过的位置与宽度不变。</p>
+            <div class="actions-row">${[["arrow","箭头"],["box","描框"],["callout","指示线"]].map(([annotation,name]) =>
+                html`<button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register(() => annotationBody(annotation,text), null, {annotation, ...(annotation === "callout" ? {label:text} : {})})}>添加${name}</button>`)}</div>
+            <p class="hint">指示线用上方文字作为说明，最多 16 字。标注默认跟随所选镜头的独立区间，未选镜头时覆盖全片。</p>
             <label>上传 PNG（≤8 MiB）<input type="file" accept="image/png,.png" aria-label="上传PNG叠加" disabled=${items.length >= 16 || !totalFrames}
                 onChange=${(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) register(() => fileBody(file)); }} /></label>
             ${items.map((item, index) => html`<${OverlayRow} key=${item.overlayId} item=${item} preset=${assetFor(item, assets)?.preset} index=${index} count=${items.length} fps=${fps} register=${register}

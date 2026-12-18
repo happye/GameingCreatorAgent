@@ -22,7 +22,25 @@ def slide_strip(
     The incoming card's right edge travels from 0 to x+width with quadratic ease-out.
     Both movie and ProRes use this exact filter, with global and layer-local starts.
     """
-    if asset.preset != "game-slide":
+    if item.motion in ("pop", "type"):
+        # Animate only the sprite. Both export paths use zero-based local N.
+        length = min(item.end_frame - item.start_frame, max(4, fps // 2))
+        clock = f"clip((N-{start}+1)/{length},0,1)"
+        if item.motion == "type":
+            count = len(item.text or "")
+            visible = f"lt(X,W*ceil({count}*{clock})/{count})"
+            rgb = "r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+            alpha = f"alpha(X,Y)*{visible}"
+        else:
+            scale = f"(1-0.35*pow(1-{clock},3))"
+            sx, sy = f"((X-W/2)/{scale}+W/2)", f"((Y-H/2)/{scale}+H/2)"
+            rgb = ":".join(f"{c}='{c}({sx},{sy})'" for c in "rgb")
+            alpha = f"alpha({sx},{sy})*between({sx},0,W-1)*between({sy},0,H-1)"
+        return (
+            x,
+            f"format=gbrap,geq={rgb}:a='{alpha}':enable='between(n,{start},{start + length - 1})',format=rgba",
+        )
+    if item.motion != "slide" and asset.preset != "game-slide":
         return x, ""
     duration = item.end_frame - item.start_frame
     if duration < 5:

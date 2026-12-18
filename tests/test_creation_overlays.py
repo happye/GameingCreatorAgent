@@ -34,6 +34,30 @@ def item(**changes: object) -> OverlayItem:
     return OverlayItem.from_json(payload)
 
 
+@pytest.mark.parametrize("motion", ["slide", "pop", "type"])
+def test_card_motion_round_trip(motion: str) -> None:
+    card = item(motion=motion)
+    assert OverlayItem.from_json(card.to_json()) == card
+    assert card.to_json()["motion"] == motion
+    with pytest.raises(ValueError):
+        replace(card, end_frame=34, fade_in_frames=0, fade_out_frames=0)
+
+
+@pytest.mark.parametrize("annotation", ["arrow", "box", "callout"])
+def test_annotation_round_trip(annotation: str) -> None:
+    mark = replace(
+        item(),
+        kind="image",
+        text=None,
+        annotation=annotation,
+        label="注意这里" if annotation == "callout" else None,
+    )
+    assert OverlayItem.from_json(mark.to_json()) == mark
+    assert "text" not in mark.to_json()
+    with pytest.raises(ValueError):
+        replace(mark, motion="pop")
+
+
 def test_canonical_identity_and_layer_order() -> None:
     bottom = item()
     top = item(overlayId="d" * 32, kind="text", text="第二层")

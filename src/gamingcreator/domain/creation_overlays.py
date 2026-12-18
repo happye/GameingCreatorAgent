@@ -67,6 +67,9 @@ class OverlayItem:
     asset_id: str
     asset_receipt_sha256: str
     text: str | None = None
+    motion: str | None = None
+    annotation: str | None = None
+    label: str | None = None
 
     def __post_init__(self) -> None:
         _hex(self.overlay_id, 32)
@@ -89,6 +92,16 @@ class OverlayItem:
         _integer(self.fade_out_frames, 0, duration, "fade out")
         if self.fade_in_frames + self.fade_out_frames > duration:
             raise ValueError("Overlay fades exceed duration.")
+        if self.motion is not None:
+            if self.kind != "text" or self.motion not in ("slide", "pop", "type") or duration < 5:
+                raise ValueError("动态文字至少需要五帧。")
+        if self.annotation is not None:
+            if self.kind != "image" or self.annotation not in ("arrow", "box", "callout"):
+                raise ValueError("未知标注。")
+            if self.annotation == "callout":
+                validate_overlay_text(self.label)
+        if self.label is not None and self.annotation != "callout":
+            raise ValueError("只有指示线可带说明。")
         if self.kind == "image" and self.text is not None:
             raise ValueError("Image overlay cannot contain text.")
         if self.kind == "text":
@@ -99,6 +112,7 @@ class OverlayItem:
         if not isinstance(value, dict):
             raise ValueError("Invalid overlay item.")
         expected = _FIELDS | ({"text"} if value.get("kind") == "text" else set())
+        expected.update(k for k in ("motion", "annotation", "label") if value.get(k) is not None)
         if set(value) != expected:
             raise ValueError("Invalid overlay item fields.")
         return cls(
@@ -114,6 +128,9 @@ class OverlayItem:
             value["assetId"],
             value["assetReceiptSha256"],
             value.get("text"),
+            value.get("motion"),
+            value.get("annotation"),
+            value.get("label"),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -132,6 +149,9 @@ class OverlayItem:
         }
         if self.kind == "text":
             result["text"] = self.text
+        for key in ("motion", "annotation", "label"):
+            if getattr(self, key) is not None:
+                result[key] = getattr(self, key)
         return result
 
     def opacity_at(self, output_frame: int) -> Fraction:

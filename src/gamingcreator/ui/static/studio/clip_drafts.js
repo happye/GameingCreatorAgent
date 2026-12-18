@@ -96,7 +96,7 @@ export function fullFields(state) {
 }
 const overlayFields = item => {
     const {overlayId, kind, startFrame, endFrame, x, y, width, fadeInFrames, fadeOutFrames, assetId, assetReceiptSha256, text} = item;
-    return {overlayId, kind, startFrame, endFrame, x, y, width, fadeInFrames, fadeOutFrames, assetId, assetReceiptSha256, ...(kind === "text" ? {text} : {})};
+    return {overlayId, kind, startFrame, endFrame, x, y, width, fadeInFrames, fadeOutFrames, assetId, assetReceiptSha256, ...(kind === "text" ? {text} : {}), ...(item.motion && {motion:item.motion}), ...(item.annotation && {annotation:item.annotation}), ...(item.label && {label:item.label})};
 };
 export function replacementFields(state) {
     const kept = new Set(state.clips.map(c => c.clipId));
