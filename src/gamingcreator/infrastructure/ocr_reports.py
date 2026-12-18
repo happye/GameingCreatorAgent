@@ -34,6 +34,7 @@ async def build_run_ocr_report(
     scratch: Path,
     *,
     every: int = 1,
+    window_us: tuple[int, int] | None = None,
     languages: Sequence[str] = DEFAULT_LANGUAGES,
     before_scan: Callable[[Path], None] | None = None,
 ) -> dict[str, object]:
@@ -71,6 +72,11 @@ async def build_run_ocr_report(
         extracted = await frames.extract(asset, interval, len(saved), workspace, context)
         await require_unchanged_source(asset, context, _SOURCE_CHANGED)
         paired = matched_frames(asset, saved, extracted)[::every]
+        if window_us is not None:
+            start, end = window_us
+            paired = tuple(row for row in paired if start <= row[1] < end)
+            if not paired:
+                raise AppError("input.ocr", "镜头内没有取帧。", ExitCode.INPUT)
         seconds["extract"] = round(perf_counter() - started, 3)
         started = perf_counter()
         batch = await engine.recognize([image for _, _, image in paired], languages, context)

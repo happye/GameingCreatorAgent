@@ -80,12 +80,17 @@ def _prepare_brief(service: CreationReasoningService, value: dict[str, Any]) -> 
 
 
 def reasoning_post(service: CreationReasoningService, value: Any) -> dict[str, Any]:
-    if isinstance(value, dict) and value.get("action") == "prepare_direction":
+    if isinstance(value, dict) and value.get("action") in ("prepare_direction", "prepare_effects"):
         if set(value) != {"action", "projectId", "workId", "payload"} or not all(
             isinstance(value[k], str) for k in ("projectId", "workId")
         ):
             raise ValueError("请先选择作品。")
-        return service.prepare_direction(value["projectId"], value["workId"], value["payload"])
+        return service.prepare_direction(
+            value["projectId"],
+            value["workId"],
+            value["payload"],
+            effects=value["action"] == "prepare_effects",
+        )
     if isinstance(value, dict) and value.get("action") == "prepare_brief":
         return _prepare_brief(service, value)
     fields = {

@@ -243,6 +243,8 @@ export function useClipEditor(project, workId = null) {
             const {sourceEnvelope: _old, ...mix} = s.audio.mix;
             return {...s, audio: {...s.audio, mix: points.length ? {...mix, sourceEnvelope: points} : mix}, dirty: true};
         }, key),
+        effects: (patch, epoch) => edit(s => s.status === "ready" && epoch === editEpoch.current
+            ? {...s, ...patch, dirty:true} : s),
         overlays: (items, assets, expectedEpoch, expectedEdit) => edit((s) => (s.status === "ready" && (expectedEpoch === undefined || expectedEpoch === overlayEpoch.current)
             && (expectedEdit === undefined || expectedEdit === editEpoch.current)
             ? {...s, overlays: items, overlayAssets: assets ?? s.overlayAssets, dirty: true} : s)),

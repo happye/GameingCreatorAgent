@@ -28,6 +28,7 @@ from gamingcreator.infrastructure.ffmpeg_shots import FfmpegShotDetector
 from gamingcreator.infrastructure.knowledge_store import KnowledgeStore
 from gamingcreator.infrastructure.music_library import MusicLibrary
 from gamingcreator.infrastructure.narration_draft_import import UPLOAD_LIMIT, read_narration_draft
+from gamingcreator.infrastructure.ocr_reports import build_run_ocr_report
 from gamingcreator.infrastructure.overlay_assets import OverlayAssetLibrary
 from gamingcreator.infrastructure.proxy_inventory import (
     proxy_space_csv,
@@ -145,6 +146,7 @@ ASSETS = {
     ),
     "/assets/studio/works.js": ("studio/works.js", "text/javascript; charset=utf-8"),
     "/assets/studio/hub.js": ("studio/hub.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/effects.js": ("studio/effects.js", "text/javascript; charset=utf-8"),
     "/assets/studio/direction.js": ("studio/direction.js", "text/javascript; charset=utf-8"),
     "/assets/studio/reasoning.js": ("studio/reasoning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/waveform.js": ("studio/waveform.js", "text/javascript; charset=utf-8"),
@@ -893,6 +895,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/benchmark-step",
                     "/api/detect-shots",
                     "/api/ocr-frames",
+                    "/api/ocr-region",
                     "/api/make-proxy-batch",
                     "/api/reclaim-proxy",
                     "/api/knowledge-import",
@@ -1628,6 +1631,28 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         )
                     ),
                 )
+                return
+            if path == "/api/ocr-region":
+                if (
+                    not isinstance(value, dict)
+                    or set(value) != {"project", "run", "startUs", "endUs"}
+                    or not all(isinstance(value[k], str) for k in ("project", "run"))
+                    or not all(type(value[k]) is int for k in ("startUs", "endUs"))
+                    or not 0 <= value["startUs"] < value["endUs"]
+                ):
+                    raise ValueError("请选择有效的定位区间。")
+                scratch = self.repository / ".cache" / "ocr-frames"
+                report = asyncio.run(
+                    build_run_ocr_report(
+                        resolve_project(self.repository, value["project"]),
+                        value["run"],
+                        FfmpegFullResolutionFrames(self.repository),
+                        WindowsOcrEngine(scratch),
+                        scratch,
+                        window_us=(value["startUs"], value["endUs"]),
+                    )
+                )
+                self._json(200, {k: report[k] for k in ("runId", "sourceSha256", "frames")})
                 return
             if path == "/api/ocr-frames":
                 if (

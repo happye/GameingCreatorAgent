@@ -71,6 +71,7 @@ from gamingcreator.application.creation_reasoning import (
 from gamingcreator.application.creation_replacement_proposals import SCOPED_REPLACEMENT_PROMPT
 from gamingcreator.application.creation_replacements import candidate_manifest_sha
 from gamingcreator.application.direction import Direction
+from gamingcreator.application.effects import Effects
 from gamingcreator.application.knowledge import planning_knowledge
 from gamingcreator.application.narration_reasoning import (
     NarrationSnapshot,
@@ -133,7 +134,13 @@ OUTPUT_SCHEMA = "creation-reasoning-provider-output-v1"
 CONFIRMATION_SCHEMA = "creation-reasoning-confirmation-v1"
 BUDGET_SOURCE = "monthly-budget-policy"
 Snapshot = (
-    Direction | EditingSnapshot | PlanSnapshot | CopySnapshot | BriefSnapshot | NarrationSnapshot
+    Effects
+    | Direction
+    | EditingSnapshot
+    | PlanSnapshot
+    | CopySnapshot
+    | BriefSnapshot
+    | NarrationSnapshot
 )
 
 
@@ -445,11 +452,18 @@ class CreationReasoningService:
         snapshot, project_id = self._narration_snapshot(job_id, plan_id)
         return self._prepare(snapshot, project_id, job_id, plan_id, "", "narration")
 
-    def prepare_direction(self, project: str, work: str, payload: Any) -> dict[str, Any]:
+    def prepare_direction(
+        self, project: str, work: str, payload: Any, *, effects: bool = False
+    ) -> dict[str, Any]:
         self.jobs.project(project)
         CreationWorkStore(self.jobs.safe(self.jobs.root / "works")).read(work, project)
         return self._prepare(
-            Direction.create(payload), project, "work:" + work, "", "", "direction"
+            Effects.create(payload) if effects else Direction.create(payload),
+            project,
+            "work:" + work,
+            "",
+            "",
+            "effects" if effects else "direction",
         )
 
     def prepare_brief(
@@ -538,7 +552,7 @@ class CreationReasoningService:
                 else len(snapshot.payload["shots"])
                 if isinstance(snapshot, CopySnapshot)
                 else 0
-                if isinstance(snapshot, (BriefSnapshot, Direction))
+                if isinstance(snapshot, (BriefSnapshot, Direction, Effects))
                 else len(snapshot.payload["parent_edl"]["segments"]),
             },
         }
@@ -596,8 +610,9 @@ class CreationReasoningService:
             return self._current_plan(record)
         if record.get("purpose") == "copy":
             return self._current_copy(record)
-        if record.get("purpose") == "direction":
-            snap = Direction.create(json.loads(record["request"]["user"]))
+        if record.get("purpose") in ("direction", "effects"):
+            factory = Effects if record["purpose"] == "effects" else Direction
+            snap = factory.create(json.loads(record["request"]["user"]))
             if (
                 snap.fingerprint != record["snapshotFingerprint"]
                 or asdict(snap.request()) != record["request"]
@@ -1325,7 +1340,7 @@ def _request_for(snapshot: Snapshot, instruction: str) -> ReasoningRequest:
         return plan_reasoning_request(snapshot)
     if isinstance(snapshot, CopySnapshot):
         return copy_request(snapshot)
-    if isinstance(snapshot, Direction):
+    if isinstance(snapshot, (Direction, Effects)):
         return snapshot.request()
     if isinstance(snapshot, BriefSnapshot):
         return brief_request(snapshot)
@@ -1378,6 +1393,8 @@ def _validated_output(snapshot: Snapshot, output: Any) -> dict[str, Any]:
             return _validated_plan_output(snapshot, output)
         if isinstance(snapshot, CopySnapshot):
             return {"purpose": "copy", "copy": validate_copy(snapshot, output)}
+        if isinstance(snapshot, Effects):
+            return {"purpose": "effects", **snapshot.validate(output)}
         if isinstance(snapshot, Direction):
             return {"purpose": "direction", "direction": snapshot.validate(output)}
         if isinstance(snapshot, BriefSnapshot):

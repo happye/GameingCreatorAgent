@@ -3,6 +3,7 @@ import {CampaignMemo} from "./activity.js";
 import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
+import {EffectsPanel} from "./effects.js";
 import {DirectionPanel} from "./direction.js";
 import {ScriptFirst} from "./script-first.js";
 import {usePrefill} from "./hub.js";
@@ -281,7 +282,10 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
     const commandRows = command?.rows;
     const setCommandRows = useCallback((rows, projection = null) => setCommand(current => rows
         ? {rows, projection, owner: "assistant"} : current?.owner === "assistant" ? null : current), []);
-    const setBeatRows = useCallback((rows, projection = null) => setCommand(current => current?.owner === "assistant"
+    const previewEffects = useCallback(patch => setCommand(current => patch
+        ? {owner:"effects", rows:patch.clips, projection:{overlays:{items:patch.overlays}}, assets:patch.overlayAssets}
+        : current?.owner === "effects" ? null : current), []);
+    const setBeatRows = useCallback((rows, projection = null) => setCommand(current => current?.owner === "assistant" || current?.owner === "effects"
         ? current : rows ? {rows, projection, owner: "beat"} : null), []);
     const [commandOverlays, setCommandOverlays] = useState(null);
     const commandPreview = !!commandRows || !!commandOverlays;
@@ -947,7 +951,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                         <${SubtitlePreview} sidecarClips=${subtitles === "sidecar" ? shownClips : null} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
                             font=${subtitles === "burn" ? subtitleFont : undefined} color=${subtitles === "burn" ? subtitleColor : undefined}
                             wordHighlights=${captionPreview.wordHighlights} subtitleSource=${captionPreview.subtitleSource} />
-                        <${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />
+                        <${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${command?.assets ?? editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />
                     </div>` : null}
                     </div>
                     ${!previewingProposal && mode === "plan" && (previewProblem || player.error) ? html`<div class="empty">${previewProblem || player.error}</div>` : null}
@@ -1093,6 +1097,11 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     : html`<p class="note">${plan ? "这个方案还不能编辑声音（正在读取或只能导出）。" : "先在左侧选一个方案，再在这里加旁白和配乐。"}</p>`}
                 </div>
                 <div hidden=${inspTab !== "overlay"} inert=${editing.pendingManualSwap || undefined}>
+                ${editable && matchesAdoptedEditor && html`<${EffectsPanel}
+                    key=${JSON.stringify([project,workId,editing.base,editing.editEpoch,canvasWidth,canvasHeight])}
+                    editing=${editing} workId=${workId} locks=${protection.flags} width=${canvasWidth} height=${canvasHeight}
+                    blocked=${!!busy || audioBusy || overlayBusy || (commandPreview && command?.owner !== "effects")}
+                    preview=${previewEffects} seek=${frame => { setMode("plan"); setProposalView(null); void player.seek(frame*1e6/fps,false); }} />`}
                 ${editable ? html`<${OverlayPanel} key=${`${project}:${editing.base?.jobId}:${editing.base?.planId}`} editing=${editing} timeline=${items} fps=${fps} totalFrames=${totalFrames}
                     scriptPlan=${plan} runs=${availableRuns}
                     referenceRender=${!dirty && !audioBusy && !editing.pendingManualSwap ? referenceRender : null}
@@ -1104,7 +1113,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
     </div>
     <${CommandDock} editing=${editing} locks=${protection.flags}
         trial=${{game: trialGame, runs: availableRuns, active, workId, planJobId: planJob?.jobId, planWorkId: planJob?.workId || null,
-            planGame: planJob?.brief?.game, disabled: dirty || audioBusy || overlayBusy || !matchesAdoptedEditor}} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy || editing.pendingManualSwap} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
+            planGame: planJob?.brief?.game, disabled: dirty || audioBusy || overlayBusy || !matchesAdoptedEditor}} manual=${planJob?.sourceMode === "manual"} blocked=${!!busy || editing.pendingManualSwap || command?.owner === "effects"} showingPreview=${commandPreview} onPreview=${setCommandRows} onOverlayPreview=${setCommandOverlays} />`;
 }
 
 function audioLanes(audio, tracks, fps, totalUs) {
