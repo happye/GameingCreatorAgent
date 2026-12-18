@@ -18,6 +18,7 @@ from gamingcreator.application.entitlements import EntitlementError
 from gamingcreator.application.media_batch import MediaBatchPlan
 from gamingcreator.application.pricing import QWEN4_MAX
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.infrastructure.deepseek_vision import MODEL as DEEPSEEK_MODEL
 from gamingcreator.infrastructure.entitlement_usage import (
     load_selection,
     preparation_key,
@@ -37,8 +38,13 @@ PROFILES = {
     "frames": "config.example.json",
     "temporal": "config.temporal.example.json",
     "detailed": "config.detailed-v6.example.json",
-    "qwen4-max": "config.detailed-v6.example.json",
+    QWEN4_MAX.model_version: "config.detailed-v6.example.json",
 }
+# Listed in Studio's preferred order. Historical profiles remain readable and resumable.
+SELECTABLE_PROFILES = (
+    (QWEN4_MAX.model_version, "阿里云百炼（北京）", QWEN4_MAX.model_version),
+    ("detailed", "DeepSeek", DEEPSEEK_MODEL),
+)
 TERMINAL = {"finished", "partial", "failed", "cancelled"}
 
 
@@ -201,10 +207,10 @@ class MediaPreparationJobs:
             profile = document["profile"]
             paths = document["paths"]
             budget = document["maxCostCny"]
+            if type(profile) is not str or profile not in PROFILES:
+                raise _invalid("所选画面解析模型不受此版本支持。请刷新列表并重新选择。")
             if (
-                type(profile) is not str
-                or profile not in PROFILES
-                or type(paths) is not list
+                type(paths) is not list
                 or not 1 <= len(paths) <= 100
                 or type(budget) is not str
                 or len(budget) > 64
@@ -220,10 +226,12 @@ class MediaPreparationJobs:
                 config_path = config_directory / PROFILES[profile]
                 require_media_preparation_config(LocalInputReader().load_config(config_path))
                 config_bytes = config_path.read_bytes()
-                if profile == "qwen4-max":
+                if profile == QWEN4_MAX.model_version:
                     settings = json.loads(config_bytes)
                     settings["vision"].update(
-                        provider="bailian", model="qwen4-max", priceVersion=QWEN4_MAX.version
+                        provider="bailian",
+                        model=QWEN4_MAX.model_version,
+                        priceVersion=QWEN4_MAX.version,
                     )
                     config_bytes = json.dumps(settings, ensure_ascii=False).encode()
             except (InvalidOperation, ValueError, OSError, AppError):
@@ -452,6 +460,10 @@ class MediaPreparationJobs:
             "projectExists": (project / "timeline.sqlite3").is_file(),
             "project": project_reference,
             "batches": batches,
+            "analysisProfiles": [
+                {"id": key, "providerLabel": label, "model": model}
+                for key, label, model in SELECTABLE_PROFILES
+            ],
             "total": len(directories),
             "offset": offset,
             "limit": limit,

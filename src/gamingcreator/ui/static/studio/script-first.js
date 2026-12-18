@@ -392,7 +392,7 @@ async function freeVoices(signal) {
     try {
         const data = await client.api("/api/creation/voices", {}, {signal});
         const local = data.voices.filter(v => v.paid === false && v.available !== false
-            && v.voiceId && !v.voiceId.startsWith("cosyvoice:"));
+            && v.voiceId && !/^(cosyvoice|qwen-tts):/.test(v.voiceId));
         if (!local.length) return {problem: "未找到可用的免费本机音色。Windows 请安装兼容 SAPI 的中文语音包；Linux 请核对已预置的本机 Piper 试听环境，再重新读取。"};
         return {local, id: preferLocal(local, data.defaultVoiceId).voiceId};
     } catch (error) {

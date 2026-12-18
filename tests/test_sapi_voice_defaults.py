@@ -50,6 +50,7 @@ def test_name_cannot_override_locale_or_enumeration_order(tmp_path, monkeypatch)
 
 def test_voice_endpoint_never_defaults_to_paid_and_keeps_piper(tmp_path, monkeypatch):
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only")
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
     local = AsyncMock(return_value=())
     monkeypatch.setattr(jobs, "list_local_voices", local)
     with workspace(tmp_path) as base:
@@ -63,3 +64,22 @@ def test_voice_endpoint_never_defaults_to_paid_and_keeps_piper(tmp_path, monkeyp
         assert status == 200
         assert json.loads(body)["defaultVoiceId"] == jobs.piper_local.VOICE.voice_id
     local.assert_awaited_once()
+
+
+def test_qwen_can_be_selected_without_sapi_or_piper(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from gamingcreator.infrastructure import sapi_narration
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only")
+    monkeypatch.delenv("DASHSCOPE_WORKSPACE_ID", raising=False)
+    monkeypatch.setattr(sapi_narration, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(jobs.piper_local, "configured", lambda root: False)
+    assert not jobs.voices(tmp_path)["voices"][0]["available"]
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
+    data = jobs.voices(tmp_path)
+    assert data["defaultVoiceId"] is None
+    voice = data["voices"][0]
+    assert voice["voiceId"] == "qwen-tts:xunanchuan_v3.1"
+    assert voice["paid"] and voice["available"] and voice["yuanPer10kCharacters"] == 1.4
+    assert "test-only" not in str(data)

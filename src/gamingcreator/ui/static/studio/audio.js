@@ -403,9 +403,12 @@ function MusicSuggestions({tracks, durationUs, cutUs, cutCount, timeline, scope,
     </div>`;
 }
 
-// Same upper bound as the server's fee gate: CJK characters count twice.
-const billedCharacters = (text) => [...text].reduce((n, c) => n + ((c >= "\u2e80" && c <= "\u9fff") || (c >= "\uf900" && c <= "\uffef") ? 2 : 1), 0);
-const costOf = (text, voice) => (voice?.paid ? Math.round(billedCharacters(text) * voice.yuanPer10kCharacters) / 10000 : 0);
+// Match the server's paid gate, including Qwen's single-count punctuation.
+const isQwen = voice => voice?.voiceId?.startsWith("qwen-tts:");
+const billedCharacters = (text, voice) => isQwen(voice)
+    ? [...text].reduce((n, c) => n + (/[\p{Unified_Ideograph}\uf900-\ufaff\u{2f800}-\u{2fa1f}]/u.test(c) ? 2 : 1), 0)
+    : [...text].reduce((n, c) => n + ((c >= "\u2e80" && c <= "\u9fff") || (c >= "\uf900" && c <= "\uffef") ? 2 : 1), 0);
+const costOf = (text, voice) => (voice?.paid ? Math.round(billedCharacters(text, voice) * voice.yuanPer10kCharacters * 10) / 100000 : 0);
 
 const projectMusicPath = "/api/enterprise/brand-music-library";
 const maxProjectTracks = 50;
@@ -576,7 +579,7 @@ function ProjectMusicLibrary(props) {
 }
 
 const localVoice = v => v?.paid === false && v.available !== false
-    && typeof v.voiceId === "string" && !!v.voiceId && !v.voiceId.startsWith("cosyvoice:");
+    && typeof v.voiceId === "string" && !!v.voiceId && !/^(cosyvoice|qwen-tts):/.test(v.voiceId);
 const usableVoice = v => localVoice(v) || (v?.paid === true && v.available === true && !!v.voiceId);
 const simplifiedChinese = language => typeof language === "string" && language.split(";")
     .some(tag => ["804", "0804", "zh-cn"].includes(tag.trim().toLowerCase()));
@@ -1242,6 +1245,21 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
         trackId: track.trackId, trackReceiptSha256: track.trackReceiptSha256, gainDb: bgm?.gainDb ?? -12,
     } : null});
     const selected = voices.find(v => usableVoice(v) && v.voiceId === voiceId), paid = !!selected?.paid, cost = costOf(text.trim(), selected);
+    const modelOf = v => v.paid ? v.model : "本机免费";
+    const models = [...new Set(voices.map(modelOf))];
+    const showModels = voices.some(v => v.paid && v.model);
+    const currentModel = selected ? modelOf(selected) : "";
+    const matchingVoices = showModels ? voices.filter(v => modelOf(v) === currentModel) : voices;
+    const chooseVoice = value => {
+        setVoicePreference(value);
+        setExplicitCloudId(voices.some(v => v.voiceId === value && v.paid && usableVoice(v)) ? value : "");
+        persistFreeDraft(text, value);
+    };
+    const chooseModel = model => {
+        const options = voices.filter(v => modelOf(v) === model && usableVoice(v));
+        const chosen = options.find(v => v.voiceId === voicePreference || v.voiceId === defaultLocalVoiceId) || options[0];
+        if (chosen) chooseVoice(chosen.voiceId);
+    };
     const revisionVoice = voices.find(v => localVoice(v) && v.voiceId === revisionVoiceId);
     const loadingVoices = voicesStatus === "正在读取本机音色…";
     const estimate = text.trim() ? text.trim().length / (script?.charactersPerSecond || 3.5) : 0;
@@ -1383,18 +1401,25 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
                     <button type="button" class="btn ghost" disabled=${draftMode !== "drafted" || !editedAway} aria-label="恢复起草原文" onClick=${restoreOriginal}>恢复起草原文</button>
                     <button type="button" class="btn ghost" aria-label="清除本机草稿" onClick=${clearFreeDraft}>清除本机草稿</button>
                 </div>
-                <label class="form-row">声音<select class="select local-voice" value=${voiceId} onChange=${(e) => {
-                    const value = e.currentTarget.value;
-                    setVoicePreference(value);
-                    setExplicitCloudId(voices.some(v => v.voiceId === value && v.paid && usableVoice(v)) ? value : "");
-                    persistFreeDraft(text, value);
-                }}>
-                    ${!voiceId && html`<option value="">未找到本机声音，请选择声音</option>`}
-                    ${voices.map((v) => html`<option value=${v.voiceId} disabled=${!usableVoice(v)}>${v.description}${!usableVoice(v) ? "（不可用）" : ""}</option>`)}</select></label>
-                ${paid ? html`<p class="hint">云端付费，约 ￥${cost.toFixed(4)}（${billedCharacters(text.trim())} 计费字符上限）。本月已用约 ￥${billing.spent.toFixed(2)} / 上限 ￥${billing.cap.toFixed(0)}；同样的文字和音色不会重复付费。</p>`
+                ${showModels && html`<label class="form-row">配音模型<select class="select" aria-label="配音模型" value=${currentModel}
+                    disabled=${!!working} onChange=${e => chooseModel(e.currentTarget.value)}>
+                    ${!currentModel && html`<option value="" disabled>请选择配音模型</option>`}
+                    ${models.map(model => {
+                        const options = voices.filter(v => modelOf(v) === model);
+                        const first = options[0];
+                        return html`<option value=${model} disabled=${!options.some(usableVoice)}>
+                            ${model}${first.paid ? ' · ￥' + first.yuanPer10kCharacters + '/万计费字符' : ''}
+                        </option>`;
+                    })}</select></label>`}
+                <label class="form-row">声音<select class="select local-voice" value=${voiceId}
+                    disabled=${!!working || !matchingVoices.length} onChange=${e => chooseVoice(e.currentTarget.value)}>
+                    ${!voiceId && html`<option value="">请先选择模型</option>`}
+                    ${matchingVoices.map((v) => html`<option value=${v.voiceId} disabled=${!usableVoice(v)}>${v.description}${!usableVoice(v) ? "（不可用）" : ""}</option>`)}</select></label>
+                ${paid ? html`<p class="hint">云端付费，约 ￥${cost.toFixed(Number.isInteger(selected.yuanPer10kCharacters) ? 4 : 5)}（${billedCharacters(text.trim(), selected)} 计费字符上限）。本月已用约 ￥${billing.spent.toFixed(2)} / 上限 ￥${billing.cap.toFixed(0)}；同项目已完成的同模型、音色和文字可复用。</p>`
                     : voiceId?.startsWith("piper:") ? html`<p class="note">Piper 离线整篇合成，不收取接口费用。音色授权未知，仅限内部试听，不代表获得商用或分发授权。</p>`
-                    : html`<p class="hint">本机 Windows 语音，免费离线，听感偏机械。${voices.some((v) => v.paid && !v.available) ? "云端音色需在启动工作台的终端里设置 DASHSCOPE_API_KEY 后重启。" : ""}</p>`}
-                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !!voicesStatus || !text.trim() || !selected} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(4)}）` : "合成旁白"}</button>
+                    : html`<p class="hint">${selected ? "本机 Windows 语音，免费离线，听感偏机械。" : "请手动选择配音模型，确认费用后才会合成。"}</p>`}
+                ${voices.some(v => isQwen(v) && !v.available) && html`<p class="hint">千问配音需设置北京业务空间 DASHSCOPE_WORKSPACE_ID 和有语音权限的 DASHSCOPE_API_KEY 后重启工作台。</p>`}
+                <div class="actions-row"><button type="button" class="btn" disabled=${importing || !!working || !!voicesStatus || !text.trim() || !selected} onClick=${synthesize}>${working === "voice" ? "正在合成…" : paid ? `确认付费合成（约 ￥${cost.toFixed(Number.isInteger(selected.yuanPer10kCharacters) ? 4 : 5)}）` : "合成旁白"}</button>
                     ${working === "voice" && narrationJobId && html`<button type="button" class="btn ghost" onClick=${stopNarration}>停止生成</button>`}</div>`
             : null}
         <${ShotNarration} key=${segmentScope} scope=${segmentScope} segment=${segment} editing=${editing} project=${project}

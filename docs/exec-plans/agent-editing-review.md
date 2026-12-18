@@ -1,6 +1,6 @@
 # Agent 能剪到哪一步，下一步补什么
 
-2026-12-18 · 对照版本 725122ec · [离线开发板](../progress/index.html#features) · [执行总表](studio-roadmap-v3.1.md) · [逐项入口](studio-feature-connection.md)
+2026-12-18 · 对照版本 725122ec，含后续 0a0d8714、2c7c021a · [离线开发板](../progress/index.html#features) · [执行总表](studio-roadmap-v3.1.md) · [逐项入口](studio-feature-connection.md)
 
 ## 结论
 
@@ -14,7 +14,7 @@
 
 | 总方案要求 | 已经可用 | 仍需交付或取证 |
 | --- | --- | --- |
-| 输入 1，准备、分析与恢复 | P001–011、P052 可本机准备、移除恢复、记录来源、按窗复用与接续。新导入支持百炼 | P008、P052 要用授权批次核对补窗、重开和供应商账单。单次成功分析不证明中断后未重复付费 |
+| 输入 1，准备、分析与恢复 | P001–011、P052 可本机准备、移除恢复、记录来源、按窗复用与接续。新导入可选百炼 Qwen4-Max 或 DeepSeek，续跑保留原模型 | P008、P052 要用授权批次核对补窗、重开和供应商账单。单次成功分析不证明中断后未重复付费 |
 | 输入 1，按内容找片 | P012–018 已连语音、画面文字、跨录像检索、时序及静态复核、知识来源 | P014 真实工作台长库未达成计时结论；P015 独立评审 0/8。P016–018 核对动作、同一人物属性和带版本的真实引用。F006、F009、F010 仍未通过 |
 | 输入 2，先稿或先片 | P019–026、P053–055 支持需求、结构模板、候选评分、缺口、导稿、本机测时和局部保护 | P019 新版平台字段需真实模型复验。完整短语匹配、按章节时长补空和三镜试剪各有适用范围。跨整篇按意图排镜列 P056 |
 | 输入 3，预览提案再选用 | P027–032、P040–042 能看简案、选片、改剪、调音、编辑和反馈 | P040 补原点查缺前提的 16 项。P041 单轮编辑不覆盖自主编排。新效果列 P057–059，选择时机列 P060 |
@@ -33,6 +33,8 @@
 | 单轮改剪 | 可建议修剪、删除、重排、换镜、插入、半速/原速/双速、直切或线性叠化。现有图层提案限结束时间与淡出。用户检查再应用 | [提案约束](../../src/gamingcreator/application/creation_reasoning.py)、[图层](../../src/gamingcreator/application/creation_overlay_proposals.py)、[应用](../../src/gamingcreator/ui/static/studio/reasoning.js) |
 | 本机导演 | 两路来源、三镜交叉试剪，围绕中镜候选复核并给预览或停止。已有时间线的指定窗口修改另有规则路径 | [试剪](../../src/gamingcreator/ui/local_director.py)、[时间线桥接](../../src/gamingcreator/ui/static/studio/crosscut_bridge.js) |
 | 制作与后续 | 工作台支持旁白、BGM、压低原声、字幕高亮、标题、章卡、名条、淡入淡出、版本和导出。当前没有让模型任意调度这些控件、实际投稿或付款的通用入口 | [时间线渲染](../../src/gamingcreator/infrastructure/ffmpeg_render.py)、[图层](../../src/gamingcreator/domain/creation_overlays.py)、[联通清单](studio-feature-connection.md) |
+
+**配音补充**　默认使用本机声音。新合入的[声音页](../../src/gamingcreator/ui/static/studio/audio.js)支持整篇选择千问或 CosyVoice，再选配套音色。按稿找片、分段重录仍限本机。云端语音只核对了入口与[验收说明](manual-acceptance-checklist.md)，本轮未发送语音请求。
 
 ## 动效选型
 

@@ -675,13 +675,22 @@ def test_accepted_cancel_survives_a_crash_before_the_final_status(narrated):
     assert "narrationAsset" not in recovered
 
 
-def test_cloud_narration_is_confirmed_capped_recorded_and_never_repaid(narrated, monkeypatch):
+@pytest.mark.parametrize(
+    ("voice", "model", "cost"),
+    [
+        ("cosyvoice:longanyang", "cosyvoice-v3-flash", 0.0004),
+        ("qwen-tts:xunanchuan_v3.1", "qwen-audio-3.1-tts-plus", 0.00056),
+    ],
+)
+def test_cloud_narration_is_confirmed_capped_recorded_and_never_repaid(
+    narrated, monkeypatch, voice, model, cost
+):
     """Paid voice: cost confirmation required, ledger before/after, reuse, monthly cap."""
     import gamingcreator.infrastructure.cosyvoice_tts as tts
     from gamingcreator.ui import narration_jobs
 
     jobs = narrated.jobs
-    voice = "cosyvoice:longanyang"
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
     request = {
         "requestId": "c" * 32,
         "projectId": "artifacts/project",
@@ -708,7 +717,13 @@ def test_cloud_narration_is_confirmed_capped_recorded_and_never_repaid(narrated,
         return tts.CloudSpeech(buffer.getvalue(), 4, "provider-1")
 
     monkeypatch.setattr(tts, "synthesize", fake)
-    confirmed = {**request, "costConfirmationYuan": narration_jobs.estimate_yuan("旁白")}
+    assert narration_jobs.estimate_yuan("旁白", voice) == cost
+    confirmed = {**request, "costConfirmationYuan": cost}
+    with pytest.raises(Exception, match="确认费用"):
+        jobs.submit("narration", {**confirmed, "costConfirmationYuan": cost - 0.00001})
+    with pytest.raises(Exception, match="2000"):
+        jobs.submit("narration", {**confirmed, "text": "a" * 2001})
+    assert not narration_jobs._rows(jobs.repository)
     first = jobs.submit("narration", confirmed)
     state = finish(jobs, first["jobId"])
     assert state["status"] == "completed", state.get("error")
@@ -720,6 +735,8 @@ def test_cloud_narration_is_confirmed_capped_recorded_and_never_repaid(narrated,
         .splitlines()
     ]
     assert [r["event"] for r in rows] == ["planned", "completed"]
+    assert rows[0]["estimatedYuan"] == cost and all(r["model"] == model for r in rows)
+    assert jobs.read(jobs.directory(first["jobId"]) / "result/receipt.json")["engine"] == model
     assert rows[1]["billedCharacters"] == 4 and rows[1]["providerRequestId"] == "provider-1"
     # Same text and voice under a new request id: the finished asset is reused, nothing is paid.
     again = jobs.submit("narration", {**confirmed, "requestId": "d" * 32})
@@ -733,10 +750,113 @@ def test_cloud_narration_is_confirmed_capped_recorded_and_never_repaid(narrated,
                 **confirmed,
                 "requestId": "e" * 32,
                 "text": "别的旁白",
-                "costConfirmationYuan": narration_jobs.estimate_yuan("别的旁白"),
+                "costConfirmationYuan": narration_jobs.estimate_yuan("别的旁白", voice),
             },
         )
     assert len(calls) == 1
+
+
+def test_catalog_model_switch_does_not_reuse_another_models_audio(narrated, monkeypatch, tmp_path):
+    import io
+    from functools import partial
+
+    import httpx
+
+    from gamingcreator.infrastructure import cosyvoice_tts as tts
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only.1")
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
+    config = tmp_path / "tts_models.json"
+    original = json.loads(tts.CATALOG.read_text(encoding="utf-8"))
+    custom = {**original[0], "model": "fixture-next", "yuanPer10kCharacters": 1.1}
+    config.write_text(json.dumps([*original, custom]))
+    monkeypatch.setattr(tts, "CATALOG", config)
+    calls = []
+
+    def send(request):
+        if request.method == "POST":
+            body = json.loads(request.content)
+            calls.append((body["model"], body["input"]["voice"]))
+            return httpx.Response(
+                200, json={"output": {"audio": {"url": "https://fixture.aliyuncs.com/test.wav"}}}
+            )
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+            wav.writeframes(bytes([16, 0]) * 2400)
+        return httpx.Response(200, content=buffer.getvalue())
+
+    monkeypatch.setattr(
+        tts, "synthesize", partial(tts.synthesize, transport=httpx.MockTransport(send))
+    )
+    jobs = narrated.jobs
+    request = {
+        "requestId": "d1" * 16,
+        "projectId": "artifacts/project",
+        "text": "中 文。",
+        "voiceId": "qwen-tts:xunanchuan_v3.1",
+        "costConfirmationYuan": 0.00084,
+    }
+    tts.catalog.cache_clear()
+    try:
+        first = finish(jobs, jobs.submit("narration", request)["jobId"])
+        new = {
+            **request,
+            "requestId": "d2" * 16,
+            "voiceId": "qwen-tts:fixture-next:xunanchuan_v3.1",
+        }
+        with pytest.raises(AppError, match="确认费用"):
+            jobs.submit("narration", new)
+        new["costConfirmationYuan"] = 0.00066
+        second = finish(jobs, jobs.submit("narration", new)["jobId"])
+        assert first["status"] == second["status"] == "completed"
+        assert first["jobId"] != second["jobId"]
+        assert calls == [
+            ("qwen-audio-3.1-tts-plus", "xunanchuan_v3.1"),
+            ("fixture-next", "xunanchuan_v3.1"),
+        ]
+        config.write_text(json.dumps(original))
+        tts.catalog.cache_clear()
+        assert CreationJobs(jobs.repository).get(second["jobId"])["status"] == "completed"
+        with pytest.raises(AppError, match="not offered"):
+            jobs.submit("narration", {**new, "requestId": "d3" * 16})
+        assert len(calls) == 2
+    finally:
+        tts.catalog.cache_clear()
+
+
+def test_failed_qwen_call_never_switches_to_local_or_logs_credentials(narrated, monkeypatch):
+    from functools import partial
+
+    import httpx
+
+    from gamingcreator.infrastructure import cosyvoice_tts as tts
+
+    calls = []
+
+    def fail(request):
+        calls.append(request.method)
+        return httpx.Response(403, text=request.headers["Authorization"])
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only.1")
+    monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "ws-example")
+    monkeypatch.setattr(
+        tts, "synthesize", partial(tts.synthesize, transport=httpx.MockTransport(fail))
+    )
+    jobs = narrated.jobs
+    request = {
+        "requestId": "c" * 32,
+        "projectId": "artifacts/project",
+        "text": "中 文。",
+        "voiceId": "qwen-tts:xunanchuan_v3.1",
+        "costConfirmationYuan": 0.00084,
+    }
+    result = finish(jobs, jobs.submit("narration", request)["jobId"])
+    assert result["status"] == "failed" and "narrationAsset" not in result
+    assert calls == ["POST"] and not narrated.engine.synthesized
+    rows = narration_jobs._rows(jobs.repository)
+    assert [r["event"] for r in rows] == ["planned", "failed"]
+    assert "test-only.1" not in str((rows, result))
 
 
 def test_local_segment_attaches_then_splices_with_saved_shot_identity(narrated, monkeypatch):

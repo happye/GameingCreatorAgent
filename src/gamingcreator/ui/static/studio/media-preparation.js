@@ -397,6 +397,7 @@ function VideoLocations({entries, toggle, disabled}) {
 export function ImportRecordings({project: scope, history = false, onClose, onOpenProject, onProgress,
     hiddenImports, removedSources, onImportChange}) {
     const [entries, setEntries] = useState([]);
+    const [chosenProfile, setChosenProfile] = useState(null);
     const [showVideos, setShowVideos] = useState(false);
     const picker = useRef(null);
     const [picking, setPicking] = useState(false);
@@ -426,7 +427,10 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
     const hasPrepared = rows => rows.some(canPreview);
     const ready = hasPrepared(visible) || history && catalog?.batches.some(batch => batch.readable
         && hasPrepared(batch.items.filter(row => !removal(batch.batchId, row))));
-    const canSubmit = !locked && !!catalog && entries.length > 0;
+    const profiles = catalog?.analysisProfiles ?? [];
+    const profile = chosenProfile ?? profiles[0]?.id;
+    const profileAvailable = profiles.some(option => option.id === profile);
+    const canSubmit = !locked && profileAvailable && entries.length > 0;
     const failed = job?.batchId && !active && visible.some(row => !canPreview(row));
 
     useEffect(() => () => picker.current?.abort(), []);
@@ -459,7 +463,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
         setError("");
         const base = {project: scope, timeoutSeconds: 3600};
         const body = resume ? {...base, resume}
-            : {...base, paths: entries.map(row => row.path), profile: "qwen4-max", maxCostCny: "5"};
+            : {...base, paths: entries.map(row => row.path), profile, maxCostCny: "5"};
         void write(signal => client.prepareMedia(body, signal), null, resume).then(accepted => {
             if (accepted && !resume) { setEntries([]); setShowVideos(false); }
         });
@@ -499,6 +503,19 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                     </li>`)}
                 </ul>`}
             ${showVideos && html`<p class="hint">勾选要添加的视频，可以跨文件夹多选。</p>`}
+            ${!history && entries.length > 0 && catalog && html`
+                <label class="form-row">画面解析模型
+                    <select class="select" value=${profileAvailable ? profile : ""} disabled=${locked || !profiles.length}
+                        onChange=${e => setChosenProfile(e.currentTarget.value)}>
+                        ${!profileAvailable && html`<option value="" disabled>请选择模型</option>`}
+                        ${profiles.map(({id, providerLabel, model}) => html`<option key=${id} value=${id}>${providerLabel} · ${model}</option>`)}
+                    </select>
+                </label>
+                <p class="hint">仅用于新导入的录像。确认后续云端解析时才会发送；继续旧批次仍使用原模型。</p>
+                ${!profileAvailable && html`<p role="alert">${profiles.length
+                    ? "之前选择的模型不再可用，请重新选择。"
+                    : "未读到画面解析模型，请更新并重启工作台。"}</p>`}
+            `}
             <div class="actions-row">
                 ${!history && entries.length > 0 && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}

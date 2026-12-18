@@ -160,7 +160,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [],
-   "done": "新导入精细解析与候选画面复核已接百炼 Qwen4-Max。DeepSeek 负责理解需求和写稿。保留旧分析版本及独立本机核对入口。",
+   "done": "新录像可选百炼 Qwen4-Max 或 DeepSeek 解析，续跑保持原模型。候选复核支持 Qwen4-Max。DeepSeek 负责理解需求和写稿。保留旧分析版本及独立本机核对入口。",
    "todo": "按模型核对用量及未知费用。真实样片不代表独立检索质量通过。",
    "updated": "2026-12-18",
    "sprints": [
@@ -846,9 +846,9 @@ window.PROGRESS_DATA = {
     "2026-11-08: Studio edits attached narration, restores per-asset local drafts and resynthesizes with free local voices into a new revision. Late results and asset-switch draft isolation verified; real WAV/MP4/7-file package chain uses explicit fake voice engine. Voice quality and human acceptance remain unassessed.",
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
-   "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致",
-   "todo": "Windows 英文 SAPI 另有两句独立检查。中文实机、安装体验、真实音色和创作听感待验",
-   "updated": "2026-12-15",
+   "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致。另有整篇配音模型和音色选择，按稿找片与分段重录仍用本机。",
+   "todo": "Windows 英文 SAPI 另有两句独立检查。中文实机、安装体验、真实音色和创作听感待验。千问和 CosyVoice 仅记录可选入口，本次未发云端语音。",
+   "updated": "2026-12-18",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",

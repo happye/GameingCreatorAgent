@@ -9,6 +9,9 @@ from test_inspection_http import workspace
 from test_media_batch import batch  # noqa: F401
 from test_media_preparation_jobs import preparation  # noqa: F401
 
+from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004, QWEN4_MAX
+from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles
+
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
 
@@ -328,7 +331,26 @@ def check_batch_analysis_recovery(page, project, runs):
     page.unroute("**/api/analyze*", respond)
 
 
-def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparation):  # noqa: F811
+@pytest.mark.parametrize(
+    ("profile", "provider", "model_id", "price"),
+    [
+        pytest.param("qwen4-max", "bailian", "qwen4-max", QWEN4_MAX, id="default-qwen"),
+        pytest.param(
+            "detailed",
+            "deepseek",
+            "deepseek-flash",
+            DEEPSEEK_FLASH_20261004,
+            id="explicit-deepseek",
+        ),
+    ],
+)
+def test_studio_import_remembers_and_explicitly_resumes_nested_project(
+    preparation,  # noqa: F811
+    profile,
+    provider,
+    model_id,
+    price,
+):
     jobs, document, media = preparation
     project = "artifacts/series/recordings"
     (jobs.repository / "artifacts/series").mkdir(parents=True, exist_ok=True)
@@ -441,6 +463,13 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             playwright.expect(
                 dialog.get_by_text("这一步不调用分析模型", exact=False)
             ).to_be_visible()
+            model = dialog.get_by_label("画面解析模型")
+            playwright.expect(model).to_have_value("qwen4-max")
+            playwright.expect(model.locator("option")).to_have_text(
+                ["阿里云百炼（北京） · qwen4-max", "DeepSeek · deepseek-flash"]
+            )
+            if profile != "qwen4-max":
+                model.select_option(profile)
             dialog.get_by_role("button", name="添加到此项目").click()
             playwright.expect(dialog.get_by_text("部分准备完成", exact=False)).to_be_visible(
                 timeout=15000
@@ -452,9 +481,16 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(preparati
             )
             assert len(original) == 3 and len(posts) == 1
             assert posts[0]["paths"] == document["paths"]
+            assert posts[0]["profile"] == profile
             batch_id = page.request.get(
                 f"{base}/api/media-batches", params={"project": project}
             ).json()["batches"][0]["batchId"]
+            config = MediaBatchFiles(jobs.repository / project, batch_id).load()[0].config
+            assert (config.provider, config.model, config.price_version) == (
+                provider,
+                model_id,
+                price.version,
+            )
             dialog.get_by_role("button", name="关闭", exact=True).click()
             page.get_by_role("tab", name="素材", exact=True).click()
             playwright.expect(
