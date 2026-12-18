@@ -122,7 +122,15 @@ def run_local_parity(tmp_path, monkeypatch, modes):
             ):
                 if "output_limit" in kw:
                     name = kw["output_limit"].path.name
-                    _commands.append(tuple(arg.replace(str(_target), "TARGET") for arg in args))
+                    # The ASS filter uses escaped forward-slash paths on Windows.
+                    _commands.append(
+                        tuple(
+                            arg.replace(ffmpeg_render.filter_path(_target), "TARGET").replace(
+                                str(_target), "TARGET"
+                            )
+                            for arg in args
+                        )
+                    )
                     result = await original(args, context, **kw)
                     _samples.append(
                         (

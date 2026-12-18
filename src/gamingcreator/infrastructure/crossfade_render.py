@@ -50,9 +50,11 @@ async def compose_transitions(
                     ]
                 )
             if overlap:
+                kind = plan.transition_types[index] if plan.transition_types else "crossfade"
+                effect = "fade" if kind == "crossfade" else kind
                 inputs.extend(
                     [
-                        f"[v0][v1]xfade=transition=fade:duration={overlap / plan.fps:.12f}:"
+                        f"[v0][v1]xfade=transition={effect}:duration={overlap / plan.fps:.12f}:"
                         f"offset={(previous_frames - overlap) / plan.fps:.12f}[video]",
                         f"[a0][a1]acrossfade=ns={round(Fraction(overlap * 48000, plan.fps))}:c1=tri:c2=tri[audio]",
                     ]

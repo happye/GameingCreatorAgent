@@ -138,7 +138,7 @@ def _speed(row: dict[str, Any]) -> Fraction:
 
 def _overlap(row: dict[str, Any]) -> int:
     transition = row.get("transitionIn") or {"type": "cut", "frames": 0}
-    return int(transition["frames"]) if transition["type"] == "crossfade" else 0
+    return int(transition["frames"]) if transition["type"] != "cut" else 0
 
 
 def layout(edl: dict[str, Any]) -> list[dict[str, Any]]:

@@ -15,6 +15,20 @@ from gamingcreator.domain.media import MediaAsset
 from gamingcreator.domain.models import SemanticEvent
 from gamingcreator.domain.time import SourceRange
 
+TRANSITIONS = (
+    "crossfade",
+    "fadeblack",
+    "fadewhite",
+    "wipeleft",
+    "wiperight",
+    "slideleft",
+    "slideright",
+    "circleopen",
+    "dissolve",
+    "hblur",
+    "zoomin",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class RenderClip:
@@ -37,10 +51,19 @@ class RenderPlan:
     clips: tuple[RenderClip, ...]
     fps: int
     transition_frames: tuple[int, ...] = ()
+    transition_types: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.transition_frames) is not tuple:
             raise ValueError("Transition frames must be an immutable tuple.")
+        if self.transition_types and (
+            len(self.transition_types) != len(self.transition_frames)
+            or any(
+                (t not in TRANSITIONS if n else t != "cut")
+                for t, n in zip(self.transition_types, self.transition_frames, strict=True)
+            )
+        ):
+            raise ValueError("转场类型与镜头时长不匹配。")
         if self.transition_frames:
             output_start_frames(tuple(c.output_frames for c in self.clips), self.transition_frames)
 

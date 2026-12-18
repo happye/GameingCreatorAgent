@@ -57,6 +57,40 @@ export function editTimeline(clips, fps, planId = "") {
     });
 }
 
+export const joins = {crossfade:"交叉淡化",fadeblack:"淡黑",fadewhite:"淡白",wipeleft:"向左擦除",
+    wiperight:"向右擦除",slideleft:"向左推移",slideright:"向右推移",circleopen:"圆形展开",
+    dissolve:"颗粒溶解",hblur:"横向模糊",zoomin:"推近"};
+
+function paintJoin(video, type, t, top) {
+    const style=video.style;
+    style.clipPath=style.transform=style.filter=style.maskImage="";
+    if (!type || type==="crossfade") return;
+    style.opacity="1";
+    const dir=type.endsWith("left") ? -1 : 1;
+    if (type.startsWith("slide")) style.transform="translateX("+(100*dir*(top?t-1:t))+"%)";
+    if (type==="fadeblack" || type==="fadewhite") {
+        style.opacity=(t>=.5)===Boolean(top)?"1":"0";
+        const a=Math.abs(2*t-1);
+        style.filter=type==="fadeblack"?"brightness("+a+")":"contrast("+a+") brightness("+(2-a)+")";
+    }
+    if (type==="hblur" || type==="zoomin") {
+        if(top) style.opacity=String(t);
+        style.filter=type==="hblur"?"blur("+Math.sin(t*Math.PI)*12+"px)":"";
+        if (!top && type==="zoomin") style.transform="scale("+(1+t)+")";
+    }
+    if (!top) return;
+    const edge=(1-t)*100+"%";
+    if(type.startsWith("wipe")) style.clipPath=dir<0?"inset(0 0 0 "+edge+")":"inset(0 "+edge+" 0 0)";
+    if(type==="circleopen") style.clipPath="circle("+71*t+"% at center)";
+    if(type==="dissolve") {
+        const grain=document.createElement("canvas");
+        grain.width=grain.height=64;
+        const ctx=grain.getContext("2d");
+        for(let i=0;i<4096;i++) if ((Math.sin(i*123.456)*10000%1+1)%1<t) ctx.fillRect(i%64,i>>6,1,1);
+        style.maskImage="url("+grain.toDataURL()+")";
+    }
+}
+
 // Source targets and linear dissolve weights share one output clock.
 export function compositionAt(items, outUs) {
     const active = items.flatMap((item, index) => outUs >= item.outStartUs
@@ -273,6 +307,8 @@ class PlanPlayback {
         for (const slot of this.slots) {
             const part = composition.find(part => part.index === slot.index);
             slot.video.style.opacity = String(part?.opacity || 0);
+            const join=composition[1];
+            paintJoin(slot.video,part && join && this.items[join.index].transitionIn?.type,join?.gain,part?.layer);
             slot.video.style.zIndex = String(part ? part.layer + 2 : 1);
             slot.video.dataset.previewGain = String(part?.gain || 0);
             if (slot.video.studioAudioGraph) slot.video.studioAudioGraph.slot(slot.video, part?.gain || 0);

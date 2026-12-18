@@ -1,6 +1,6 @@
 // Browser-local supported editing snapshot; assets are resolved only on explicit restore.
 import {useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
-import {editTimeline} from "./preview.js";
+import {editTimeline, joins} from "./preview.js";
 export const SCHEMA = "studio-clip-draft-v1";
 export const FULL_SCHEMA = "studio-clip-draft-v2";
 export const V3_SCHEMA = "studio-clip-draft-v3";
@@ -40,7 +40,7 @@ export function rebuild(payload, editor, speeds, frames, problem) {
         if (![row.startUs, row.endUs, s?.numerator, s?.denominator, t?.frames].every(Number.isSafeInteger)
             || (![V3_SCHEMA, V4_SCHEMA].includes(payload.schemaVersion) && (row.startUs < parent.startUs || row.endUs > parent.endUs)) || row.startUs < 0 || row.startUs >= row.endUs
             || !speeds.some(([n, d]) => s.numerator === n && s.denominator === d)
-            || !(t.type === "cut" && t.frames === 0 || t.type === "crossfade" && t.frames > 0)) throw Error("镜头快照字段或范围无效");
+            || !(t.type === "cut" && t.frames === 0 || Object.hasOwn(joins,t.type) && t.frames > 0)) throw Error("镜头快照字段或范围无效");
         const clip = {...parent, clipId: row.clipId, startUs: row.startUs, endUs: row.endUs,
             speed: {numerator: s.numerator, denominator: s.denominator}, transitionIn: {type: t.type, frames: t.frames}};
         if (frames(clip, editor.fps) < 1) throw Error("镜头快照含零帧镜头");

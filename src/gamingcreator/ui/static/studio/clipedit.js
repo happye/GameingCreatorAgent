@@ -5,7 +5,7 @@ import {h} from "../vendor/preact.module.js";
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
-import {clipFrames, positionRole} from "./preview.js";
+import {clipFrames, positionRole, joins} from "./preview.js";
 import {ReasoningDock} from "./reasoning.js";
 import {usePrefill} from "./hub.js";
 import {openMatch, previousMatch, checkMatchSlot, readMatch, updateMatch, hasPickedMatch, stoppedMatch, previewMatch} from "./crosscut_drafts.js";
@@ -195,7 +195,7 @@ export function useClipEditor(project, workId = null) {
             return clips;
         }, `trim:${id}:${field}`),
         speed: (id, numerator, denominator) => change((clips) => { clips.find((c) => c.clipId === id).speed = {numerator, denominator}; return clips; }),
-        transition: (id, frames) => change((clips) => { clips.find((c) => c.clipId === id).transitionIn = frames ? {type: "crossfade", frames} : {type: "cut", frames: 0}; return clips; }),
+        transition: (id, frames, type="crossfade") => change((clips) => { clips.find((c) => c.clipId === id).transitionIn = frames ? {type, frames} : {type: "cut", frames: 0}; return clips; }),
         move: (id, delta) => change((clips) => {
             const i = clips.findIndex((c) => c.clipId === id), j = i + delta;
             if (j < 0 || j >= clips.length) return clips;
@@ -361,7 +361,9 @@ export function ClipInspector({project, editing, index, previewRole, onSeek, bas
     const clip = editing.clips[index]; if (!clip) return null;
     const fps = editing.editor.fps, bound = editing.bounds[clip.clipId];
     const frames = clipFrames(clip, fps), seconds = (us) => (us / 1e6).toFixed(2);
-    const fade = (s) => Math.round(s * fps);
+    const previous=editing.clips[index-1];
+    const limit=previous ? Math.max(0,Math.min(clipFrames(previous,fps)-previous.transitionIn.frames,frames-(editing.clips[index+1]?.transitionIn.frames||0))-1) : 0;
+    const join=clip.transitionIn;
     const replacing = !!editing.replacements[clip.clipId], inserted = isPendingInsertion(editing, clip.clipId);
     const mustCut = !!forcedCut(editing.clips, index, editing.replacements);
     const correction = manual && !replacing ? clipCorrection(project, clip) : "";
@@ -384,10 +386,12 @@ export function ClipInspector({project, editing, index, previewRole, onSeek, bas
             <label class="form-row">速度<select class="select" disabled=${replacing} value=${`${clip.speed.numerator}/${clip.speed.denominator}`}
                 onChange=${(e) => { const [n, d] = e.currentTarget.value.split("/").map(Number); editing.ops.speed(clip.clipId, n, d); }}>
                 ${SPEEDS.map(([n, d, label]) => html`<option value=${`${n}/${d}`}>${label}</option>`)}</select></label>
-            <label class="form-row">进入方式<select class="select" disabled=${index === 0 || mustCut} value=${String(clip.transitionIn.frames)}
-                onChange=${(e) => editing.ops.transition(clip.clipId, Number(e.currentTarget.value))}>
-                <option value="0">直接切换</option><option value=${String(fade(0.25))}>交叉淡化 0.25 秒</option><option value=${String(fade(0.5))}>交叉淡化 0.5 秒</option></select></label>
-        </div><p class="hint">${mustCut ? "替换镜头及其下一段使用直接切换。" : "即时预览支持交叉淡化；镜头需足够长，才能容纳两侧转场。"}</p></div>
+            <label class="form-row">进入方式<select class="select" disabled=${index === 0 || mustCut} value=${join.type}
+                onChange=${e => editing.ops.transition(clip.clipId,e.target.value==="cut"?0:join.frames||Math.min(limit,Math.round(fps*.4)),e.target.value)}>
+                <option value="cut">直接切换</option>${Object.entries(joins).map(([type,label])=>html`<option disabled=${!limit} value=${type}>${label}</option>`)}</select></label>
+            ${join.frames>0 && html`<label>转场帧数<input class="input" type="number" min="1" max=${limit} value=${join.frames}
+                onChange=${e=>{if(e.target.reportValidity() && e.target.value)editing.ops.transition(clip.clipId,+e.target.value,join.type);else e.target.value=join.frames;}}/></label>`}
+        </div><p class="hint">${mustCut ? "替换镜头及其下一段使用直接切换。" : `此交界最多 ${limit} 帧。即时预览示意运动，精确效果见渲染成片。`}</p></div>
         <div class="field">
             <label class="form-row">镜头字幕<textarea class="input" rows="3" disabled=${replacing} value=${caption?.text ?? ""}
                 onInput=${(e) => editing.ops.caption(clip.clipId, e.currentTarget.value)} /></label>

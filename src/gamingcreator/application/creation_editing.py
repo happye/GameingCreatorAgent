@@ -7,6 +7,7 @@ from typing import Any
 
 from gamingcreator.application.creative_planner import overlaps_observation
 from gamingcreator.application.rendering import (
+    TRANSITIONS,
     RenderClip,
     RenderPlan,
     output_start_frames,
@@ -206,6 +207,9 @@ def validate_revision(
         tuple(_transition(row["transitionIn"]) for row in revision_rows)
         if revision_edl.get("schemaVersion") == REVISION_SCHEMA_V3
         else (),
+        tuple(row["transitionIn"]["type"] for row in revision_rows)
+        if revision_edl.get("schemaVersion") == REVISION_SCHEMA_V3
+        else (),
     )
 
 
@@ -228,10 +232,12 @@ def _transition(value: Any) -> int:
         or type(value.get("frames")) is not int
         or not (
             (value.get("type") == "cut" and value["frames"] == 0)
-            or (value.get("type") == "crossfade" and value["frames"] > 0)
+            or (value.get("type") in TRANSITIONS and value["frames"] > 0)
         )
     ):
-        raise ValueError("Transition requires cut/0 or crossfade/positive integer frames.")
+        raise ValueError(
+            "Transition requires cut/0 or supported transition/positive integer frames."
+        )
     return int(value["frames"])
 
 

@@ -11,7 +11,7 @@ from copy import deepcopy
 from fractions import Fraction
 from typing import Any
 
-from gamingcreator.application.rendering import output_start_frames
+from gamingcreator.application.rendering import TRANSITIONS, output_start_frames
 
 SPEEDS = {Fraction(1, 2): "0.5倍", Fraction(1): "原速", Fraction(2): "2倍"}
 EXAMPLES = (
@@ -109,7 +109,7 @@ def _check(clips: object, fps: object) -> list[dict[str, Any]]:
             or not isinstance(transition, dict)
             or set(transition) != {"type", "frames"}
             or type(transition.get("frames")) is not int
-            or transition.get("type") not in ("cut", "crossfade")
+            or transition.get("type") not in ("cut", *TRANSITIONS)
         ):
             raise CommandError("镜头字段无效。")
         rows.append(deepcopy(clip))
@@ -455,6 +455,8 @@ def guard_transitions(rows: list[dict[str, Any]], fps: int) -> list[str]:
             frames + outgoing >= _frames(rows[i], fps)
             or frames + rows[i - 1]["transitionIn"]["frames"] >= _frames(rows[i - 1], fps)
         ):
+            if rows[i]["transitionIn"]["type"] != "crossfade":
+                raise CommandError(f"第 {i + 1} 镜转场过长，请缩短转场。")
             rows[i]["transitionIn"] = {"type": "cut", "frames": 0}
             changes.append(f"第{i + 1}个镜头太短，入场淡化改为直接切换")
     return changes

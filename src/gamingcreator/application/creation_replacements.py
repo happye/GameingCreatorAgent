@@ -363,6 +363,7 @@ def validate_revision_v4(
         tuple(rendered),
         rebuilt["fpsNumerator"],
         tuple(r["transitionIn"]["frames"] for r in rebuilt["segments"]),
+        tuple(r["transitionIn"]["type"] for r in rebuilt["segments"]),
     )
 
 
