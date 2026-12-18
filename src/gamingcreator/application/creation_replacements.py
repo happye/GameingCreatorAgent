@@ -16,6 +16,7 @@ from gamingcreator.application.browser_source_clock import build_source_clock
 from gamingcreator.application.creation_editing import build_revision, editable_clips
 from gamingcreator.application.rendering import RenderClip, RenderPlan, allowed_source_range
 from gamingcreator.application.storage import RunStatus, StoredTimeline
+from gamingcreator.domain.camera import Camera
 from gamingcreator.domain.time import SourceInstant, SourceRange
 
 REVISION_SCHEMA_V4 = "edit-decision-revision-v4"
@@ -245,7 +246,7 @@ def build_revision_v4(
         or not clips
         or any(
             not isinstance(c, dict)
-            or set(c) != {"clipId", "startUs", "endUs", "speed", "transitionIn"}
+            or set(c) - {"camera"} != {"clipId", "startUs", "endUs", "speed", "transitionIn"}
             for c in clips
         )
     ):
@@ -357,6 +358,7 @@ def validate_revision_v4(
                 SourceRange(row["startUs"], row["endUs"], asset.duration_us),
                 row["outputFrames"],
                 Fraction(row["speed"]["numerator"], row["speed"]["denominator"]),
+                Camera.read(row.get("camera"), row["outputFrames"]),
             )
         )
     return RenderPlan(

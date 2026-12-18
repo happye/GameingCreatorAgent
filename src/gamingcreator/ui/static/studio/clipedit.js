@@ -32,6 +32,7 @@ export function transitionProblem(clips, fps) {
                 : clip.startUs < p.analysisEndUs && clip.endUs > p.analysisStartUs;
             if (!overlaps) return `第 ${i + 1} 个镜头不含原观察画面，请保留观察位置或替换镜头`;
         }
+        if (clip.camera && !(clip.camera.start>=0 && clip.camera.end>clip.camera.start && clip.camera.end<=clipFrames(clip,fps))) return `第 ${i+1} 镜动效超出镜头，请调整起止帧`;
         const t = clips[i].transitionIn, next = clips[i + 1]?.transitionIn.frames || 0;
         if (i === 0 && (t.type !== "cut" || t.frames !== 0)) return "第一个镜头不能有入场转场";
         if (t.frames + next >= clipFrames(clips[i], fps)) return `第 ${i + 1} 个镜头太短，放不下两侧的转场`;
@@ -53,7 +54,7 @@ const keptCaptions = (overrides, clips) => overrides.filter((o) => clips.some((c
 // The sound of a version: source and music levels, and an optional narration asset placed in the output.
 const audioOf = (editor) => ({mix: editor.audioMix || {bgm: null, sourceGainDb: 0, ducking: "off"}, narration: editor.narration || null, asset: editor.narrationAsset || null});
 
-const rows = (clips) => clips.map(({clipId, startUs, endUs, speed, transitionIn}) => ({clipId, startUs, endUs, speed, transitionIn}));
+const rows = (clips) => clips.map(({clipId, startUs, endUs, speed, transitionIn, camera}) => ({clipId, startUs, endUs, speed, transitionIn, ...(camera!==undefined?{camera}:{})}));
 const overlaysOf = (editor) => ({overlays: editor.overlays?.items || [], overlayAssets: editor.overlayAssets || []});
 function companionFields(state, proposal) {
     return {
@@ -195,6 +196,7 @@ export function useClipEditor(project, workId = null) {
             return clips;
         }, `trim:${id}:${field}`),
         speed: (id, numerator, denominator) => change((clips) => { clips.find((c) => c.clipId === id).speed = {numerator, denominator}; return clips; }),
+        camera: (id, camera) => change(clips => clips.map(c=>c.clipId===id?{...c,camera}:c)),
         transition: (id, frames, type="crossfade") => change((clips) => { clips.find((c) => c.clipId === id).transitionIn = frames ? {type, frames} : {type: "cut", frames: 0}; return clips; }),
         move: (id, delta) => change((clips) => {
             const i = clips.findIndex((c) => c.clipId === id), j = i + delta;
@@ -364,6 +366,8 @@ export function ClipInspector({project, editing, index, previewRole, onSeek, bas
     const previous=editing.clips[index-1];
     const limit=previous ? Math.max(0,Math.min(clipFrames(previous,fps)-previous.transitionIn.frames,frames-(editing.clips[index+1]?.transitionIn.frames||0))-1) : 0;
     const join=clip.transitionIn;
+    const camera=clip.camera;
+    const setCamera=patch=>editing.ops.camera(clip.clipId,patch && {start:0,end:frames,x:50,y:50,size:32,...camera,...patch});
     const replacing = !!editing.replacements[clip.clipId], inserted = isPendingInsertion(editing, clip.clipId);
     const mustCut = !!forcedCut(editing.clips, index, editing.replacements);
     const correction = manual && !replacing ? clipCorrection(project, clip) : "";
@@ -382,6 +386,14 @@ export function ClipInspector({project, editing, index, previewRole, onSeek, bas
                 <label class="form-row">出点<input class="input" type="number" step="0.1" min=${seconds(bound.startUs)} max=${seconds(bound.endUs)} value=${seconds(clip.endUs)}
                     onChange=${(e) => editing.ops.trim(clip.clipId, "endUs", Number(e.currentTarget.value))} /></label>
             </div></div>
+        <div class="field"><label>单镜画面<select class="select" value=${camera?.kind||""} disabled=${replacing}
+            onChange=${e=>setCamera(e.target.value?{kind:e.target.value}:null)}>
+            <option value="">无动效</option><option value="push">缓推</option><option value="pull">缓拉</option>
+            <option value="pan">平移至焦点</option><option value="magnify">局部放大</option><option value="isolate">区域外虚化</option></select></label>
+        ${camera && [["start","起始帧",0,frames-1],["end","结束帧（不含）",1,frames],["x","焦点横向 %",0,100],["y","焦点纵向 %",0,100],
+            ...(["isolate","magnify"].includes(camera.kind)?[["size","区域大小 %",10,80]]:[])].map(([key,label,min,max])=>html`
+            <label class="form-row">${label}<input class="input" type="number" min=${min} max=${max} value=${camera[key]}
+            onChange=${e=>{if(e.target.reportValidity())setCamera({[key]:+e.target.value});}}/></label>`)}</div>
         <div class="field"><div class="pair even">
             <label class="form-row">速度<select class="select" disabled=${replacing} value=${`${clip.speed.numerator}/${clip.speed.denominator}`}
                 onChange=${(e) => { const [n, d] = e.currentTarget.value.split("/").map(Number); editing.ops.speed(clip.clipId, n, d); }}>

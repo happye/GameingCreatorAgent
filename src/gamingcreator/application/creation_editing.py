@@ -14,6 +14,7 @@ from gamingcreator.application.rendering import (
     validate_render_plan,
 )
 from gamingcreator.application.storage import StoredTimeline
+from gamingcreator.domain.camera import Camera
 from gamingcreator.domain.time import SourceRange
 
 REVISION_SCHEMA = "edit-decision-revision-v1"
@@ -22,7 +23,7 @@ REVISION_SCHEMA_V3 = "edit-decision-revision-v3"
 _EDIT_KEYS_V2 = {"clipId", "startUs", "endUs", "speed"}
 _EDIT_KEYS_V3 = _EDIT_KEYS_V2 | {"transitionIn"}
 _EDIT_KEYS = {"clipId", "startUs", "outputFrames"}
-_ROW_VARIABLES = _EDIT_KEYS | {"endUs", "outputStartFrame", "speed", "transitionIn"}
+_ROW_VARIABLES = _EDIT_KEYS | {"endUs", "outputStartFrame", "speed", "transitionIn", "camera"}
 
 
 def editable_clips(edl: dict[str, Any], root_receipt_sha: str) -> list[dict[str, Any]]:
@@ -58,6 +59,17 @@ def editable_clips(edl: dict[str, Any], root_receipt_sha: str) -> list[dict[str,
     return result
 
 
+def _apply_visuals(row: dict[str, Any], edit: dict[str, Any], frames: int) -> None:
+    if "camera" in edit:
+        if edit["camera"] is None:
+            row.pop("camera", None)
+        else:
+            row["camera"] = deepcopy(edit["camera"])
+    Camera.read(row.get("camera"), frames)
+    _transition(edit["transitionIn"])
+    row["transitionIn"] = deepcopy(edit["transitionIn"])
+
+
 def build_revision(
     parent_edl: dict[str, Any], root_receipt_sha: str, edits: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -68,7 +80,7 @@ def build_revision(
         raise ValueError("Invalid output clock.")
     if not isinstance(edits, list) or not edits:
         raise ValueError("An edit must retain at least one clip.")
-    v3 = all(isinstance(edit, dict) and set(edit) == _EDIT_KEYS_V3 for edit in edits)
+    v3 = all(isinstance(edit, dict) and set(edit) - {"camera"} == _EDIT_KEYS_V3 for edit in edits)
     v2 = v3 or all(isinstance(edit, dict) and set(edit) == _EDIT_KEYS_V2 for edit in edits)
     keys = _EDIT_KEYS_V3 if v3 else _EDIT_KEYS_V2 if v2 else _EDIT_KEYS
     if not v3 and parent_edl.get("schemaVersion") == REVISION_SCHEMA_V3:
@@ -80,7 +92,7 @@ def build_revision(
     output: list[dict[str, Any]] = []
     offset = 0
     for edit in edits:
-        if not isinstance(edit, dict) or set(edit) != keys:
+        if not isinstance(edit, dict) or (set(edit) - ({"camera"} if v3 else set())) != keys:
             raise ValueError("Clips must uniformly use exact v1, v2 or v3 editing fields.")
         clip_id = edit["clipId"]
         if not isinstance(clip_id, str) or clip_id not in available or clip_id in seen:
@@ -124,8 +136,7 @@ def build_revision(
         if v2:
             row["speed"] = deepcopy(edit["speed"])
         if v3:
-            _transition(edit["transitionIn"])
-            row["transitionIn"] = deepcopy(edit["transitionIn"])
+            _apply_visuals(row, edit, frames)
         output.append(row)
         offset += frames
         seen.add(clip_id)
@@ -179,9 +190,13 @@ def validate_revision(
         source_edit = _edit(row, parent_edl)
         if parent_v3:
             source_edit.pop("transitionIn")
+            source_edit.pop("camera", None)
         expected = build_revision(root_edl, root_receipt_sha, [source_edit])["segments"][0]
         if parent_v3:
             expected["transitionIn"] = deepcopy(row["transitionIn"])
+            if "camera" in row:
+                Camera.read(row["camera"], row["outputFrames"])
+                expected["camera"] = row["camera"]
         expected["outputStartFrame"] = parent_starts[index]
         if not _same(expected, row):
             raise ValueError("Invalid parent source range or frame mapping.")
@@ -200,6 +215,7 @@ def validate_revision(
                 _speed(row["speed"])
                 if revision_edl.get("schemaVersion") in (REVISION_SCHEMA_V2, REVISION_SCHEMA_V3)
                 else Fraction(1),
+                Camera.read(row.get("camera"), row["outputFrames"]),
             )
             for row in revision_rows
         ),
@@ -222,7 +238,10 @@ def _edit(row: dict[str, Any], edl: dict[str, Any]) -> dict[str, Any]:
         if schema == REVISION_SCHEMA_V2
         else _EDIT_KEYS
     )
-    return {key: row.get(key) for key in keys}
+    result = {key: row.get(key) for key in keys}
+    if schema == REVISION_SCHEMA_V3:
+        result["camera"] = row.get("camera")
+    return result
 
 
 def _transition(value: Any) -> int:

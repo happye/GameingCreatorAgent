@@ -11,6 +11,7 @@ from gamingcreator.application.manual_selection import (
     manual_segments,
 )
 from gamingcreator.application.storage import StoredTimeline
+from gamingcreator.domain.camera import Camera
 from gamingcreator.domain.media import MediaAsset
 from gamingcreator.domain.models import SemanticEvent
 from gamingcreator.domain.time import SourceRange
@@ -36,6 +37,7 @@ class RenderClip:
     source_range: SourceRange
     output_frames: int
     speed: Fraction = Fraction(1, 1)
+    camera: Camera | None = None
 
     def __post_init__(self) -> None:
         if type(self.speed) is not Fraction or self.speed not in (

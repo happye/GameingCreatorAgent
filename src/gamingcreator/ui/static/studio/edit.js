@@ -35,10 +35,11 @@ function protectionConflict(editor, draft, flags) {
         const after = draft.clips[i];
         if (!after || draft.replacements?.[before.clipId]
             || ["clipId", "startUs", "endUs"].some(key => before[key] !== after[key])
+            || ["kind","start","end","x","y","size"].some(k=>before.camera?.[k]!==after.camera?.[k])
             || speed(before) !== speed(after) || join(before) !== join(after)
             || join(editor.clips[i+1]) !== join(draft.clips[i+1])) {
             const label = first ? "首镜" : `第 ${i + 1} 镜`;
-            conflicts.push(label + "的画面、序号、入出点、速度或转场设置已改变");
+            conflicts.push(label + "的画面、序号、入出点、速度、动效或转场设置已改变");
             break;
         }
     }
@@ -478,7 +479,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         // omit the source fields, and a deletion alone should not mark later clips.
         const key = c => JSON.stringify([c.runId, c.eventId, c.sourceSha256, c.startUs, c.endUs,
             c.speed?.numerator ?? 1, c.speed?.denominator ?? 1,
-            c.transitionIn?.type ?? "cut", c.transitionIn?.frames ?? 0]);
+            c.transitionIn?.type ?? "cut", c.transitionIn?.frames ?? 0,c.camera]);
         const before = new Map(editing.clips.map(c => [c.clipId, key(c)]));
         const kept = new Set(shownClips.map(c => c.clipId));
         const expected = editing.clips.map(c => c.clipId).filter(id => kept.has(id));

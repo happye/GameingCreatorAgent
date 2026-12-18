@@ -20,6 +20,7 @@ from gamingcreator.domain.creation_presentation import (
     safe_area_crop_filter,
 )
 from gamingcreator.domain.creation_subtitles import SubtitleCue, quantize_srt, serialize_srt
+from gamingcreator.infrastructure.camera_filter import camera_filter
 from gamingcreator.infrastructure.crossfade_render import compose_transitions, try_reclaim_join
 from gamingcreator.infrastructure.ffmpeg_filters import filter_path, paired_ducking_inputs
 from gamingcreator.infrastructure.ffmpeg_media import hash_source
@@ -78,7 +79,7 @@ def clip_filter(clip: RenderClip, fps: int, width: int, height: int) -> str:
         f"{speed_filter}fps={fps}:start_time=0,scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
         f"tpad=stop_mode=clone:stop=-1,trim=end_frame={clip.output_frames},"
-        f"settb=expr=1/{fps},setpts=N[v]"
+        f"settb=expr=1/{fps},setpts=N{camera_filter(clip.camera, width, height, fps)}[v]"
     )
     audio = next((stream for stream in clip.asset.streams if stream.kind == "audio"), None)
     if (

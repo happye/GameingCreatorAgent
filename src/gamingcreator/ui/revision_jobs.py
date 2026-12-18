@@ -148,7 +148,7 @@ def _check_protected_shots(
         raise ValueError("版本保护包含不属于原版本的镜头，请重新选择。")
     cut = {"type": "cut", "frames": 0}
     normal = {"numerator": 1, "denominator": 1}
-    keys = ("clipId", "runId", "sourceSha256", "startUs", "endUs", "outputFrames")
+    keys = ("clipId", "runId", "sourceSha256", "startUs", "endUs", "outputFrames", "camera")
 
     def join(rows: list[dict[str, Any]], index: int) -> Any:
         return rows[index].get("transitionIn", cut) if index < len(rows) else cut

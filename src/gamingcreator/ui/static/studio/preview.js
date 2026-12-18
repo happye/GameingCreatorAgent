@@ -61,6 +61,47 @@ export const joins = {crossfade:"交叉淡化",fadeblack:"淡黑",fadewhite:"淡
     wiperight:"向右擦除",slideleft:"向左推移",slideright:"向右推移",circleopen:"圆形展开",
     dissolve:"颗粒溶解",hblur:"横向模糊",zoomin:"推近"};
 
+// Keep the video as the audio/seek source. Use a canvas only for local pixel effects.
+function paintCamera(slot, item, out) {
+    if(slot.lens) slot.lens.hidden=true;
+    const camera=item?.camera, v=slot.video;
+    if(!camera || v.readyState<2) return;
+    const n=Math.floor((out-item.outStartUs)*item.fps/1e6+1e-6);
+    const {kind,start,end}=camera;
+    if(n<start || n>=end) return;
+    const t=(n-start)/Math.max(1,end-start-1), x=camera.x/100, y=camera.y/100;
+    const clamp=(v,max)=>Math.min(max,Math.max(0,v));
+    if(!["magnify","isolate"].includes(kind)) {
+        const scale=1+.22*(kind==="push"?t:kind==="pull"?1-t:1);
+        const cx=kind==="pan"?(x<.5?.59:.41)*(1-t)+Math.min(.59,Math.max(.41,x))*t:x;
+        const offset=q=>(scale-1)/2-clamp(q*scale-.5,scale-1);
+        v.style.transform+=" translate("+100*offset(cx)+"%,"+100*offset(y)+"%) scale("+scale+")";
+        return;
+    }
+    if(!slot.lens) {
+        slot.lens=document.createElement("canvas");
+        v.after(slot.lens);
+    }
+    const panel=slot.lens, w=v.clientWidth,h=v.clientHeight;
+    if(!w||!h||!v.videoWidth) return;
+    panel.hidden=false;
+    if(panel.width!==w) panel.width=w;
+    if(panel.height!==h) panel.height=h;
+    panel.style.cssText=v.style.cssText;
+    Object.assign(panel.style,{position:"absolute",left:v.offsetLeft+"px",top:v.offsetTop+"px",pointerEvents:"none"});
+    v.style.opacity="0";
+    const ctx=panel.getContext("2d"), ratio=Math.min(w/v.videoWidth,h/v.videoHeight);
+    const dw=v.videoWidth*ratio,dh=v.videoHeight*ratio,size=camera.size/100;
+    const draw=()=>ctx.drawImage(v,(w-dw)/2,(h-dh)/2,dw,dh);
+    ctx.save();
+    ctx.fillStyle="black";ctx.fillRect(0,0,w,h);
+    if(kind==="isolate")ctx.filter="blur(8px)";
+    draw();ctx.filter="none";
+    ctx.beginPath();ctx.rect(w*clamp(x-size/2,1-size),h*clamp(y-size/2,1-size),w*size,h*size);ctx.clip();
+    if(kind==="magnify"){ctx.translate(-.7*x*w,-.7*y*h);ctx.scale(1.7,1.7);}
+    draw();ctx.restore();
+}
+
 function paintJoin(video, type, t, top) {
     const style=video.style;
     style.clipPath=style.transform=style.filter=style.maskImage="";
@@ -238,6 +279,7 @@ class PlanPlayback {
         this.slots[0].video.studioAudioGraph?.reset();
         this.run++; this.live = false; cancelAnimationFrame(this.frame);
         this.slots.forEach(slot => {
+            slot.lens?.remove(); slot.lens=null;
             slot.pending?.abort(); slot.video.pause();
             slot.index = -1; slot.ready = false; slot.loading = false; slot.run = -1; slot.error = "";
         });
@@ -310,6 +352,7 @@ class PlanPlayback {
             const join=composition[1];
             paintJoin(slot.video,part && join && this.items[join.index].transitionIn?.type,join?.gain,part?.layer);
             slot.video.style.zIndex = String(part ? part.layer + 2 : 1);
+            paintCamera(slot,part && this.items[part.index],this.out);
             slot.video.dataset.previewGain = String(part?.gain || 0);
             if (slot.video.studioAudioGraph) slot.video.studioAudioGraph.slot(slot.video, part?.gain || 0);
             else slot.video.volume = part ? Math.min(1, Number(slot.video.dataset.sourceLevel ?? 1) * part.gain) : 0;

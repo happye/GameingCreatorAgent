@@ -15,7 +15,7 @@ export async function payloadHash(payload) {
     const bytes = new TextEncoder().encode(JSON.stringify(payload));
     return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
 }
-export const clipRows = clips => clips.map(c => ({clipId: c.clipId, startUs: c.startUs, endUs: c.endUs,
+export const clipRows = clips => clips.map(c => ({clipId: c.clipId, startUs: c.startUs, endUs: c.endUs, ...(c.camera !== undefined ? {camera:c.camera} : {}),
     speed: {numerator: c.speed.numerator, denominator: c.speed.denominator},
     transitionIn: {type: c.transitionIn.type, frames: c.transitionIn.frames}}));
 export function rebuild(payload, editor, speeds, frames, problem) {
@@ -41,7 +41,7 @@ export function rebuild(payload, editor, speeds, frames, problem) {
             || (![V3_SCHEMA, V4_SCHEMA].includes(payload.schemaVersion) && (row.startUs < parent.startUs || row.endUs > parent.endUs)) || row.startUs < 0 || row.startUs >= row.endUs
             || !speeds.some(([n, d]) => s.numerator === n && s.denominator === d)
             || !(t.type === "cut" && t.frames === 0 || Object.hasOwn(joins,t.type) && t.frames > 0)) throw Error("镜头快照字段或范围无效");
-        const clip = {...parent, clipId: row.clipId, startUs: row.startUs, endUs: row.endUs,
+        const clip = {...parent, camera:row.camera, clipId: row.clipId, startUs: row.startUs, endUs: row.endUs,
             speed: {numerator: s.numerator, denominator: s.denominator}, transitionIn: {type: t.type, frames: t.frames}};
         if (frames(clip, editor.fps) < 1) throw Error("镜头快照含零帧镜头");
         return clip;
