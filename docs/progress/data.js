@@ -14,12 +14,12 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 60,
   "delivery": {
-   "delivered": 54,
-   "partial": 6
+   "delivered": 52,
+   "partial": 8
   },
   "changes": {
-   "retained": 33,
-   "revised": 18,
+   "retained": 32,
+   "revised": 19,
    "added": 9
   },
   "first": 22,
@@ -829,14 +829,15 @@ window.PROGRESS_DATA = {
     "3",
     "5"
    ],
-   "criteria": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。",
+   "criteria": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。限时模式下三份原稿各自完整配音并在 180 秒内导出。最高档仍超时须报实测时长，禁止删稿或截音。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": null,
+   "remaining": "语速与人声听感待人评。保留本机默认和云端整篇配音入口。",
    "evidence": [
+    "2026-12-19 导演可勾选评测限时三分钟。本机慧慧缩短句尾静音，按实测逐档试速，三份正文逐字保留。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-15: 增加独立 Windows en-US SAPI 检查，要求生产合成器逐句生成有声 PCM、时间连续且回执回读一致，缺语言时明确未验证。检查本身不代表已运行或中文效果达标。",
     "2026-12-14 · 仅默认选可用本机音色，缺失提示安装并可重查；恢复草稿不自动选择付费声音。关闭背景压低也可按镜头出片，见 docs/exec-plans/studio-feature-connection.md#narration-voices。",
     "2026-10-31 R2-I: local Windows SAPI narration asset jobs, preview, output-frame attachment with gain/ducking, inherit/remove/ancestor restore, three-way mix render; 165 targeted tests (.cache/narration-main.xml), real Huihui 5.688s voice located at 3.000s in a 360-frame MP4 (.cache/narration-real-render.json), Bilibili seven-file package from the narrated render; code-quality-guard PASS; voice license unknown",
@@ -845,9 +846,9 @@ window.PROGRESS_DATA = {
     "2026-11-08: Studio edits attached narration, restores per-asset local drafts and resynthesizes with free local voices into a new revision. Late results and asset-switch draft isolation verified; real WAV/MP4/7-file package chain uses explicit fake voice engine. Voice quality and human acceptance remain unassessed.",
     "2026-11-20: Windows synthesis captures sample offsets for each spoken sentence in an optional verified receipt field. Existing narration can be reopened and locally re-synthesized. See sprint-narration-captions."
    ],
-   "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致。另有整篇配音模型和音色选择，按稿找片与分段重录仍用本机。",
-   "todo": "Windows 英文 SAPI 另有两句独立检查。中文实机、安装体验、真实音色和创作听感待验。千问和 CosyVoice 仅记录可选入口，本次未发云端语音。",
-   "updated": "2026-12-18",
+   "done": "默认本机配音，音色缺失提示安装和重查，不从旧稿自动选付费。两段 SRT 与真实成片声音区间逐 10 毫秒核对一致。另有整篇配音模型和音色选择，按稿找片与分段重录仍用本机。 导演可勾选评测限时三分钟。本机慧慧缩短句尾静音，按实测逐档试速，三份正文逐字保留。",
+   "todo": "语速与人声听感待人评。保留本机默认和云端整篇配音入口。",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-narration-captions",
     "sprint-local-narration",
@@ -912,7 +913,7 @@ window.PROGRESS_DATA = {
     "3",
     "5"
    ],
-   "criteria": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。",
+   "criteria": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。保持 4 GiB 临时预算，长稿含硬切与连续转场时核对导出帧数和末尾音轨。",
    "first": true,
    "delivery": "delivered",
    "impl": "delivered",
@@ -920,6 +921,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "已核跨录像、受保护字幕、混合帧率与变速淡化。更广泛的真实创作质量待人评。",
    "evidence": [
+    "2026-12-19 长片分组处理相邻转场，释放已拼接分段，三个 720p 版本均完整解码。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-15: 转场链完成下一次合成后回收上一个中间文件。8 镜 246 帧夹具采样峰值约降 49%，各帧时钟和成片、PCM、字幕摘要未变；不代表纯直切提速，见 docs/exec-plans/studio-feature-connection.md#rolling-join",
     "2026-12-15: 方案或修订版导出时，原工作台可显示实际已处理镜头数、最终合成与编码、核验阶段；进度不作完成凭据。见 docs/exec-plans/studio-feature-connection.md#render-stage",
     "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
@@ -952,9 +954,9 @@ window.PROGRESS_DATA = {
     "tests/test_overlay_composition.py",
     "tests/test_studio_overlays_browser.py"
    ],
-   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码。开场标题、游戏名和烧录字幕在导出 MP4 中的像素已核。左侧滑入名条与透明 MOV 实测位移一致。导出时原服务可显示已处理镜头数、合成编码或核验阶段。转场中间文件滚动回收，8 镜夹具峰值下降约 49%，成片摘要不变。",
+   "done": "实测 MP4 整片解码，核对跨源换镜、保护字幕、时序和六个声音采样点；拒绝空洞、偏移、长短音轨和错误编码。开场标题、游戏名和烧录字幕在导出 MP4 中的像素已核。左侧滑入名条与透明 MOV 实测位移一致。导出时原服务可显示已处理镜头数、合成编码或核验阶段。转场中间文件滚动回收，8 镜夹具峰值下降约 49%，成片摘要不变。 长片分组处理相邻转场，释放已拼接分段，三个 720p 版本均完整解码。",
    "todo": "更大范围真实作品和创作质量待人评",
-   "updated": "2026-12-15",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-creation-render",
     "sprint-clip-speed",
@@ -971,7 +973,7 @@ window.PROGRESS_DATA = {
     "3",
     "5"
    ],
-   "criteria": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
+   "criteria": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。横竖画幅与大字各核长句，每页最多两行，预览与烧录按同一时间换页。不得将换行写回配音稿。",
    "first": true,
    "delivery": "delivered",
    "impl": "delivered",
@@ -979,6 +981,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "工程已交付；真实语音的识别准确率与逐帧同步质量、不同电脑字体呈现、剪辑软件样式往返仍待人工验收。常用字体缺失时会回退，不承诺跨机器像素相同。",
    "evidence": [
+    "2026-12-19 预览和烧录共用中文长句分行与分页，显示换页提示，保留原句时钟及 SRT。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-17：同一成片可按实际录像分别绑定已核对的词级结果。真实工作台预览与原生导出检验不同来源的中英文词时、独立整句 SRT；见 docs/exec-plans/studio-feature-connection.md#multi-source-word-caption。",
     "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
     "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
@@ -1013,9 +1016,9 @@ window.PROGRESS_DATA = {
     "2026-11-20: verified narration intervals follow draft and saved audio placement in Studio, SRT, FFmpeg burn-in and FCPXML. Four real narration captions exported on a 60-second Comic Stars video and carried into the local Bilibili package. See sprint-narration-captions.",
     "2026-11-21: Studio independently downloaded the saved Comic Stars revision's SRT and FFprobe read five cues beginning at 2.5 seconds. OTIO, FCPXML and Premiere XML retained the five corresponding frame intervals."
    ],
-   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。跨录像可同时逐词高亮，各源独立核对，SRT 仍保留整句；旧单录像兼容。",
+   "done": "同镜按时间区间切换逐词与整句，无逐词的后句不再消失；烧入像素和独立 SRT 已复核，旁白、手写与留空保留。本机逐词可选中文、英文或自动，按请求语种隔离复用；旧版仍可读取。仅烧入模式启用词级预览和导出，SRT 与轨道一条对应一块，旁白与原声重叠时可分行定位。删镜后原旁白过长仍可改镜头字幕，不截短录音、不允许带冲突出片。跨录像可同时逐词高亮，各源独立核对，SRT 仍保留整句；旧单录像兼容。 预览和烧录共用中文长句分行与分页，显示换页提示，保留原句时钟及 SRT。",
    "todo": "真人中英文识别及词级同步、不同电脑字体与剪辑软件样式往返待验",
-   "updated": "2026-12-17",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-narration-captions",
     "sprint-premiere-narration-track",
@@ -1028,13 +1031,13 @@ window.PROGRESS_DATA = {
   {
    "id": "P030",
    "group": "D",
-   "name": "BGM 选择与节奏匹配",
-   "change": "retained",
+   "name": "BGM 选择、节奏匹配与定点音效",
+   "change": "revised",
    "batches": [
     "3",
     "5"
    ],
-   "criteria": "",
+   "criteria": "核对配乐切点、无配乐选项和一次性音效起点及音量。导出后解码核查音效不循环，越界有提示，测试音不得进入正式包。",
    "first": true,
    "delivery": "delivered",
    "impl": null,
@@ -1042,6 +1045,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-19 导演可匹配已声明授权的配乐或选择本机试音。另选一个音效，按建议点播一次，可调整、移除、保存和重开。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-15: 两种本机合成试音，确认后以授权未知登记、手选混入，真实浏览器和双声道回读见 docs/exec-plans/studio-feature-connection.md#music-sketches",
     "2026-12-14: Local music matching respects the exclusive MP4 end across loops. Verified 12 measured HTTP boundaries and six seconds of looped audio. See docs/exec-plans/studio-feature-connection.md#audible-beats",
     "docs/exec-plans/sprint-creation-audio-mix.md",
@@ -1052,9 +1056,9 @@ window.PROGRESS_DATA = {
     "tests/test_creation_audio_jobs.py",
     "tests/test_creation_audio_browser.py"
    ],
-   "done": "七种模式按节奏与切点推荐本机曲目，试听、重开和出包已验。仅命中成片内可听拍点，含循环末拍边界。本机可试听两首合成曲，登记后手选，不自动改片",
+   "done": "七种模式按节奏与切点推荐本机曲目，试听、重开和出包已验。仅命中成片内可听拍点，含循环末拍边界。本机可试听两首合成曲，登记后手选，不自动改片 导演可匹配已声明授权的配乐或选择本机试音。另选一个音效，按建议点播一次，可调整、移除、保存和重开。",
    "todo": "风格理解、响度与听感待人评；商用授权由创作者核实",
-   "updated": "2026-12-15",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-creation-audio-mix",
     "sprint-ad-rhythm-matching",
@@ -1403,7 +1407,7 @@ window.PROGRESS_DATA = {
     "1.4",
     "5"
    ],
-   "criteria": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。从总览与命令面板核对目标控件，操作后重开原版本。缺前提能返回补齐，取消不改当前作品。逐条记录，历史点查不能算本轮完成。",
+   "criteria": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。从总览与命令面板核对目标控件，操作后重开原版本。缺前提能返回补齐，取消不改当前作品。逐条记录，历史点查不能算本轮完成。Windows 创建并再次保存项目，列表显示本地创建时间，不能以最后编辑时间充当创建时间。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -1411,6 +1415,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": null,
    "evidence": [
+    "2026-12-19 打开已有项目显示本机项目库的创建日期与时间。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-15: 方案时间轴按实际刻度位置定位，四档缩放、横向滚动及拖动已验。docs/exec-plans/studio-feature-connection.md#ruler-source",
     "2026-12-15: 进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。docs/exec-plans/studio-feature-connection.md#verified-link",
     "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
@@ -1421,9 +1426,9 @@ window.PROGRESS_DATA = {
     "2026-11-22: Studio verified a prepared Comic Stars run against live task metadata and copied its original CLI resume command with the app environment bootstrap. Browser handoff remained read-only and the command was not executed.",
     "docs/exec-plans/studio-feature-connection.md"
    ],
-   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。失败任务回原版，刷新保留目标且不重发。46 张卡已点查，16 项遇到前提。进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。剪辑刻度原点与轨道对齐；90 秒合成片四档缩放共 12 次定位到预期帧。空格不再抢当前按钮或展开项；无控件焦点仍可预览。",
+   "done": "总览、Ctrl+K、素材移除恢复、时间轴和跨页草稿已有入口。失败任务回原版，刷新保留目标且不重发。46 张卡已点查，16 项遇到前提。进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。剪辑刻度原点与轨道对齐；90 秒合成片四档缩放共 12 次定位到预期帧。空格不再抢当前按钮或展开项；无控件焦点仍可预览。 打开已有项目显示本机项目库的创建日期与时间。",
    "todo": "补齐前提后复验，补素材盘点及共用画面入口。两段实拍时间轴已验。 逐条补齐原 16 个缺前提入口的素材、作品或版本。",
-   "updated": "2026-12-18",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-studio-workbench",
     "sprint-creation-workspace",
@@ -1970,18 +1975,19 @@ window.PROGRESS_DATA = {
    "batches": [
     "2.1"
    ],
-   "criteria": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。",
+   "criteria": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。同稿同旁白时钟对照仅首选与多候选。优先取有证据且未用的区间，素材不足标出实际复用，缺证据留空。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "实片语义吻合度和成片节奏待人评。",
+   "remaining": "同源区间避让已验。暖暖仍大量复用，跨文件相似镜头识别与语义质量待验证。",
    "evidence": [
+    "2026-12-19 每镜可给首选和至多三个备选。全篇优先分配可选画面少的句子，按原片指纹及区间避让，显示重复时长。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 需求 → 策划 · 剪辑方向。参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。",
-   "todo": "实片语义吻合度和成片节奏待人评。",
+   "done": "参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。 每镜可给首选和至多三个备选。全篇优先分配可选画面少的句子，按原片指纹及区间避让，显示重复时长。",
+   "todo": "同源区间避让已验。暖暖仍大量复用，跨文件相似镜头识别与语义质量待验证。",
    "updated": "2026-12-19",
    "sprints": []
   },
@@ -1993,7 +1999,7 @@ window.PROGRESS_DATA = {
    "batches": [
     "3.1"
    ],
-   "criteria": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。",
+   "criteria": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。有余量时应用转场，拒绝时还原入点，无余量不挤占旁白。核对字幕、音频和总帧数。",
    "first": false,
    "delivery": "delivered",
    "impl": null,
@@ -2001,9 +2007,10 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "浏览器即时预览是示意，精确效果看渲染成片。",
    "evidence": [
+    "2026-12-19 导演可从入镜原片前方取九帧做转场，保持配音和后续切点。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 镜头 → 进入方式。十种新转场可调帧、预览、保存与移除。实片逐项核过 108 帧，取消后恢复 120 帧。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "十种新转场可调帧、预览、保存与移除。实片逐项核过 108 帧，取消后恢复 120 帧。",
+   "done": "十种新转场可调帧、预览、保存与移除。实片逐项核过 108 帧，取消后恢复 120 帧。 导演可从入镜原片前方取九帧做转场，保持配音和后续切点。",
    "todo": "浏览器即时预览是示意，精确效果看渲染成片。",
    "updated": "2026-12-19",
    "sprints": []
@@ -2039,18 +2046,19 @@ window.PROGRESS_DATA = {
    "batches": [
     "3.3"
    ],
-   "criteria": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。",
+   "criteria": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。按入点开始循环 GIF，到出点消失。暂停或拖动后预览需与导出显示同一动画帧。",
    "first": false,
-   "delivery": "delivered",
+   "delivery": "partial",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "竖版长句配大号字幕可能横向裁切，已记录。",
+   "remaining": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
    "evidence": [
+    "2026-12-19 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。",
-   "todo": "竖版长句配大号字幕可能横向裁切，已记录。",
+   "done": "标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。",
+   "todo": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
    "updated": "2026-12-19",
    "sprints": []
   },
@@ -2062,18 +2070,19 @@ window.PROGRESS_DATA = {
    "batches": [
     "3.4"
    ],
-   "criteria": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。",
+   "criteria": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。创作者可提供配乐、音效、表情、动图、插入视频及特效素材。按说明选择或留白。用指定素材验入出点、拒绝、重开和成片，不得以其他素材替代。",
    "first": false,
-   "delivery": "delivered",
+   "delivery": "partial",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "定位框依赖本机识字证据，已铺满的旁白保留原切点。",
+   "remaining": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
    "evidence": [
+    "2026-12-19 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 叠加 → 助手提案。按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。",
-   "todo": "定位框依赖本机识字证据，已铺满的旁白保留原切点。",
+   "done": "按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。",
+   "todo": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
    "updated": "2026-12-19",
    "sprints": []
   }
@@ -2171,7 +2180,7 @@ window.PROGRESS_DATA = {
     "id": "1.1",
     "name": "总览与一句话操作",
     "status": "active",
-    "note": "已修搜索模式、命令预填和跨作品确认。原 46 张卡已点查，16 项需补齐前提后再验。新增 P053–P055 已从命令面板定位。"
+    "note": "已修搜索模式、命令预填和跨作品确认。原 46 张卡已点查，16 项需补齐前提后再验。新增 P053–P055 已从命令面板定位。P040 打开已有项目显示本机创建时间，改稿保存后核对日期不变。"
    },
    {
     "id": "1.2",
@@ -2201,19 +2210,19 @@ window.PROGRESS_DATA = {
     "id": "2.1",
     "name": "按稿件或画面选择剪辑方向",
     "status": "done",
-    "note": "P056。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。验收时，同素材换稿或只给画面，结构和取景随依据变化，缺证据留空。"
+    "note": "P056。有稿按段意与实测旁白排镜，无稿按可回看的事件组织结构。遵守指定类型和锁定内容。复用现有模式、检索和简案，只提一案，按需对照。验收时，同素材换稿或只给画面，结构和取景随依据变化，缺证据留空。按整篇分配首选与备选，核对同一原片上重复取用的秒数。"
    },
    {
     "id": "3",
     "name": "稿件与素材双向创作",
     "status": "active",
-    "note": "已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。待补及已匹配句可查候选，支持本机或确认后用 Qwen4-Max 看图，仍需手动选用。自主导演见 2.1 和 3.4，成片质量待人评。"
+    "note": "P026、028–030 已用原稿验证三分钟限时、长片渲染、长字幕分页及配乐。单独核对音效定点播放与重开。已验当前版本首镜、顺序、旁白、已有字幕设置与图层保护。可只改第二镜、另存和重开。选方案前可锁稿、按本机录音分镜、换片、生成带旁白首版。已验两源实拍。手动补片可用未分析录像。保护已跨版本继承，可另存解除。已验 100 镜长稿恢复；可锁定指定镜头，另选直接切换区间手动预览并确认规则重排。待补及已匹配句可查候选，支持本机或确认后用 Qwen4-Max 看图，仍需手动选用。自主导演见 2.1 和 3.4，成片质量待人评。"
    },
    {
     "id": "3.1",
     "name": "常用视频转场",
     "status": "done",
-    "note": "P057。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。验收时，逐项核对交界、帧数和音画同步。"
+    "note": "P057。沿用直切和线性叠化，新增淡黑、淡白、左右擦除、左右推移、圆形展开、颗粒溶解、横向模糊、推近共十种。可改持续帧数、预览和移除。验收时，逐项核对交界、帧数和音画同步。有旁白的导演方案可用入镜前九帧，拒绝后保留稿句起止。"
    },
    {
     "id": "3.2",
@@ -2224,14 +2233,14 @@ window.PROGRESS_DATA = {
    {
     "id": "3.3",
     "name": "动态说明与画面标注",
-    "status": "done",
-    "note": "P059。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。验收时，横竖版核对指向、文字、可见帧及重开编辑。"
+    "status": "partial",
+    "note": "P059。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。验收时，横竖版核对指向、文字、可见帧及重开编辑。已接 PNG 与循环 GIF，拖动或暂停后仍需与导出逐帧核对动图内容。"
    },
    {
     "id": "3.4",
     "name": "Agent 按内容编排动效",
-    "status": "done",
-    "note": "P060。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。验收时，对照无动效版，锁镜和拒绝项不得改变。"
+    "status": "partial",
+    "note": "P060。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。验收时，对照无动效版，锁镜和拒绝项不得改变。可传入表情、动图、音效并另选配乐。待接独立插入视频和外部特效素材，按创作者指定内容核对原件、时机、撤销及重开。"
    },
    {
     "id": "4",

@@ -934,6 +934,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 导演可勾选评测限时三分钟。本机慧慧缩短句尾静音，按实测逐档试速，三份正文逐字保留。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-15: 增加独立 Windows en-US SAPI 检查，要求生产合成器逐句生成有声 PCM、时间连续且回执回读一致，缺语言时明确未验证。检查本身不代表已运行或中文效果达标。",
                 "2026-12-14 · 仅默认选可用本机音色，缺失提示安装并可重查；恢复草稿不自动选择付费声音。关闭背景压低也可按镜头出片，见 docs/exec-plans/studio-feature-connection.md#narration-voices。",
                 "2026-10-31 R2-I: local Windows SAPI narration asset jobs, preview, output-frame attachment with gain/ducking, inherit/remove/ancestor restore, three-way mix render; 165 targeted tests (.cache/narration-main.xml), real Huihui 5.688s voice located at 3.000s in a 360-frame MP4 (.cache/narration-real-render.json), Bilibili seven-file package from the narrated render; code-quality-guard PASS; voice license unknown",
@@ -945,11 +946,12 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
-            "acceptance": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。",
+            "acceptance": "优先使用免费本机声音，缺失时提示安装，不自动切到云端。按实测时长核对字幕和镜头。限时模式下三份原稿各自完整配音并在 180 秒内导出。最高档仍超时须报实测时长，禁止删稿或截音。",
             "batches": [
                 "3",
                 "5"
-            ]
+            ],
+            "remaining": "语速与人声听感待人评。保留本机默认和云端整篇配音入口。"
         },
         {
             "id": "P027",
@@ -994,6 +996,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 长片分组处理相邻转场，释放已拼接分段，三个 720p 版本均完整解码。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-15: 转场链完成下一次合成后回收上一个中间文件。8 镜 246 帧夹具采样峰值约降 49%，各帧时钟和成片、PCM、字幕摘要未变；不代表纯直切提速，见 docs/exec-plans/studio-feature-connection.md#rolling-join",
                 "2026-12-15: 方案或修订版导出时，原工作台可显示实际已处理镜头数、最终合成与编码、核验阶段；进度不作完成凭据。见 docs/exec-plans/studio-feature-connection.md#render-stage",
                 "2026-12-15: 增加用户主动选择的左侧滑入名条，浏览器、MP4 与透明 MOV 按同一输出帧定位；不足 5 帧仅使用普通名条。见 docs/exec-plans/studio-feature-connection.md#native-slide",
@@ -1031,7 +1034,7 @@
             "implementation_status": "delivered",
             "remaining": "已核跨录像、受保护字幕、混合帧率与变速淡化。更广泛的真实创作质量待人评。",
             "scope_change": "revised",
-            "acceptance": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。",
+            "acceptance": "核对所选版本实际 MP4 的解码、时长、音画轨道、字幕与关键镜头，不以预览或计划文件替代。保持 4 GiB 临时预算，长稿含硬切与连续转场时核对导出帧数和末尾音轨。",
             "batches": [
                 "2",
                 "3",
@@ -1045,6 +1048,7 @@
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 预览和烧录共用中文长句分行与分页，显示换页提示，保留原句时钟及 SRT。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-17：同一成片可按实际录像分别绑定已核对的词级结果。真实工作台预览与原生导出检验不同来源的中英文词时、独立整句 SRT；见 docs/exec-plans/studio-feature-connection.md#multi-source-word-caption。",
                 "2026-12-15: 删镜后原旁白过长，预览仍可改镜头字幕，保存与出片仍拦截。撤销恢复原录音和两条 SRT。docs/exec-plans/studio-feature-connection.md#caption-overflow",
                 "2026-12-15: SRT 轨道保持整条起止，重叠旁白与原声可分行定位，悬停精确到毫秒。docs/exec-plans/studio-feature-connection.md#srt-whole-cues",
@@ -1084,7 +1088,7 @@
             "implementation_status": "delivered",
             "remaining": "工程已交付；真实语音的识别准确率与逐帧同步质量、不同电脑字体呈现、剪辑软件样式往返仍待人工验收。常用字体缺失时会回退，不承诺跨机器像素相同。",
             "scope_change": "revised",
-            "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。",
+            "acceptance": "逐词模式需要真实词级时间。无词级结果保留整段字幕，核对 SRT、烧入画面和时间线。横竖画幅与大字各核长句，每页最多两行，预览与烧录按同一时间换页。不得将换行写回配音稿。",
             "batches": [
                 "3",
                 "5"
@@ -1093,10 +1097,11 @@
         {
             "id": "P030",
             "group": "D",
-            "name": "BGM 选择与节奏匹配",
+            "name": "BGM 选择、节奏匹配与定点音效",
             "first_product": true,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 导演可匹配已声明授权的配乐或选择本机试音。另选一个音效，按建议点播一次，可调整、移除、保存和重开。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-15: 两种本机合成试音，确认后以授权未知登记、手选混入，真实浏览器和双声道回读见 docs/exec-plans/studio-feature-connection.md#music-sketches",
                 "2026-12-14: Local music matching respects the exclusive MP4 end across loops. Verified 12 measured HTTP boundaries and six seconds of looped audio. See docs/exec-plans/studio-feature-connection.md#audible-beats",
                 "docs/exec-plans/sprint-creation-audio-mix.md",
@@ -1112,7 +1117,9 @@
             "batches": [
                 "3",
                 "5"
-            ]
+            ],
+            "scope_change": "revised",
+            "acceptance": "核对配乐切点、无配乐选项和一次性音效起点及音量。导出后解码核查音效不循环，越界有提示，测试音不得进入正式包。"
         },
         {
             "id": "P031",
@@ -1355,6 +1362,7 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 打开已有项目显示本机项目库的创建日期与时间。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-15: 方案时间轴按实际刻度位置定位，四档缩放、横向滚动及拖动已验。docs/exec-plans/studio-feature-connection.md#ruler-source",
                 "2026-12-15: 进入版本链接先核对目标再显示剪辑或发布页，可主动恢复上次页面，迟到响应不改选择。docs/exec-plans/studio-feature-connection.md#verified-link",
                 "2026-12-14: Studio inbox links the six most recent failed, interrupted or cancelled tasks to the verified original version, not the newest one. Confirmed old publication and original plan reload, dirty cancellation and no automatic retries. docs/exec-plans/studio-feature-connection.md#hub-recovery",
@@ -1368,7 +1376,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "revised",
-            "acceptance": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。从总览与命令面板核对目标控件，操作后重开原版本。缺前提能返回补齐，取消不改当前作品。逐条记录，历史点查不能算本轮完成。",
+            "acceptance": "按项目、作品、版本打开正确控件。收起面板可恢复，未绑定的指令可取消。手动选段和素材管理不依赖付费分析。从总览与命令面板核对目标控件，操作后重开原版本。缺前提能返回补齐，取消不改当前作品。逐条记录，历史点查不能算本轮完成。Windows 创建并再次保存项目，列表显示本地创建时间，不能以最后编辑时间充当创建时间。",
             "batches": [
                 "1.1",
                 "1.2",
@@ -1770,13 +1778,14 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 每镜可给首选和至多三个备选。全篇优先分配可选画面少的句子，按原片指纹及区间避让，显示重复时长。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 需求 → 策划 · 剪辑方向。参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。 见 docs/exec-plans/director-acceptance.md"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
-            "acceptance": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。",
-            "remaining": "实片语义吻合度和成片节奏待人评。",
+            "acceptance": "同两段原片分别给攻略稿、反转故事稿和无稿高光需求。攻略保留步骤顺序，故事保留铺垫和揭晓，高光能回指精彩动作及上下文。逐段显示选镜理由、片源区间和时长。删掉关键证据要标待补。确认前不改工程，选用后重开可逐镜核对。同稿同旁白时钟对照仅首选与多候选。优先取有证据且未用的区间，素材不足标出实际复用，缺证据留空。",
+            "remaining": "同源区间避让已验。暖暖仍大量复用，跨文件相似镜头识别与语义质量待验证。",
             "batches": [
                 "2.1"
             ]
@@ -1788,12 +1797,13 @@
             "first_product": false,
             "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 导演可从入镜原片前方取九帧做转场，保持配音和后续切点。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 镜头 → 进入方式。十种新转场可调帧、预览、保存与移除。实片逐项核过 108 帧，取消后恢复 120 帧。 见 docs/exec-plans/director-acceptance.md"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
-            "acceptance": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。",
+            "acceptance": "每种用两段各 60 帧的真视频，重叠 12 帧应得 108 帧。与同长叠化逐帧比，差异只在第 48 至 59 帧（从零计），交界有实际变化。核对声音、字幕和保存重开的 MP4。移除恢复 120 帧；过短镜头指出可用上限，不偷偷改成直切。有余量时应用转场，拒绝时还原入点，无余量不挤占旁白。核对字幕、音频和总帧数。",
             "remaining": "浏览器即时预览是示意，精确效果看渲染成片。",
             "batches": [
                 "3.1"
@@ -1822,15 +1832,16 @@
             "group": "D",
             "name": "动态说明与画面标注",
             "first_product": false,
-            "delivery_status": "delivered",
+            "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
-            "acceptance": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。",
-            "remaining": "竖版长句配大号字幕可能横向裁切，已记录。",
+            "acceptance": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。按入点开始循环 GIF，到出点消失。暂停或拖动后预览需与导出显示同一动画帧。",
+            "remaining": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
             "batches": [
                 "3.3"
             ]
@@ -1840,15 +1851,16 @@
             "group": "C",
             "name": "Agent 按内容编排动效",
             "first_product": false,
-            "delivery_status": "delivered",
+            "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 叠加 → 助手提案。按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 见 docs/exec-plans/director-acceptance.md"
             ],
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "scope_change": "added",
-            "acceptance": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。",
-            "remaining": "定位框依赖本机识字证据，已铺满的旁白保留原切点。",
+            "acceptance": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。创作者可提供配乐、音效、表情、动图、插入视频及特效素材。按说明选择或留白。用指定素材验入出点、拒绝、重开和成片，不得以其他素材替代。",
+            "remaining": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
             "batches": [
                 "3.4"
             ]
