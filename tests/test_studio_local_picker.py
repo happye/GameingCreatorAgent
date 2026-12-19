@@ -55,7 +55,17 @@ def test_browse_project_locations_and_reject_escaping_paths(tmp_path: Path):
         "histories": [],
     }
     locations = picker.studio_project_locations(tmp_path, "artifacts/工作目录")
-    assert locations["projects"] == [{"path": "artifacts/工作目录/已建", "name": "已建"}]
+    (saved,) = locations["projects"]
+    assert (saved["path"], saved["name"]) == ("artifacts/工作目录/已建", "已建")
+    db = project / "timeline.sqlite3"
+    if hasattr(db.stat(), "st_birthtime"):
+        from datetime import datetime
+
+        assert (
+            abs(datetime.fromisoformat(saved["createdAt"]).timestamp() - db.stat().st_birthtime)
+            < 0.001
+        )
+    os.utime(db, (1, 1))
     assert locations["folders"] == [
         {"path": "artifacts/工作目录/外链数据库", "name": "外链数据库"},
         {"path": "artifacts/工作目录/已建", "name": "已建"},
@@ -83,7 +93,8 @@ def test_frozen_batch_discovered_without_database(tmp_path: Path):
 
     (project / "timeline.sqlite3").touch()
     assert picker.studio_project_locations(tmp_path, "artifacts")["histories"] == []
-    assert picker.studio_project_locations(tmp_path, "artifacts")["projects"] == expected
+    (saved,) = picker.studio_project_locations(tmp_path, "artifacts")["projects"]
+    assert (saved["name"], saved["path"]) == ("frozen", folder)
 
     (project / "timeline.sqlite3").unlink()
     (batch / "receipt.json").unlink()

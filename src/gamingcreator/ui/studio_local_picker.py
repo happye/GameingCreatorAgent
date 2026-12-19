@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 
@@ -400,7 +401,12 @@ def studio_project_locations(repository: Path, folder: str) -> dict[str, object]
             if not valid_project_path(path):
                 continue
             if (path / "timeline.sqlite3").is_file():
-                projects.append(entry(path))
+                project = entry(path)
+                # Studio creates the database when an existing folder becomes a project.
+                created = getattr((path / "timeline.sqlite3").stat(), "st_birthtime", None)
+                if created is not None:
+                    project["createdAt"] = datetime.fromtimestamp(created, UTC).isoformat()
+                projects.append(project)
             elif _has_batch_history(path):
                 histories.append(entry(path))
     except OSError:

@@ -247,9 +247,10 @@ function ProjectLocations({start = "artifacts", selectFolder, openProject, onHis
             : !current ? html`<p role="status">正在读取目录…</p>`
             : html`
                 ${openProject && current.projects.length > 0 && html`<ul class="project-list" aria-label="可打开的项目">
-                    ${current.projects.map(({path, name}) => html`<li key=${path}>
+                    ${current.projects.map(({path, name, createdAt}) => html`<li key=${path}>
                         <button class="project-choice" type="button" disabled=${busy} onClick=${() => openProject(path)}>
                             <strong>${name}</strong><span>${path}</span>
+                            ${createdAt && html`<time dateTime=${createdAt}>创建于 ${new Date(createdAt).toLocaleString("zh-CN", {hour12:false})}</time>`}
                         </button>
                         <button class="btn ghost" type="button" disabled=${busy} aria-label=${`查看 ${name} 的导入记录`}
                             onClick=${() => onHistory(path)}>导入记录</button>
@@ -284,7 +285,7 @@ export function OpenStudioProject({onClose, onOpenProject, onHistory}) {
         finally { opening.current = null; if (!controller.signal.aborted) setBusy(false); }
     };
     return html`<${ProjectDialog} title="打开已有项目" onClose=${onClose}>
-        <p>点击项目名称进入剪辑。项目下方显示保存位置。</p>
+        <p>点击项目名称进入剪辑。项目下方显示保存位置和本机创建时间。</p>
         ${busy && html`<p role="status">正在打开项目…</p>`}
         ${error && html`<p role="alert">${error}</p>`}
         <${ProjectLocations} openProject=${open} onHistory=${onHistory} busy=${busy} />

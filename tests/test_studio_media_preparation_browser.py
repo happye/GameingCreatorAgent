@@ -567,7 +567,10 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(
             playwright.expect(playable_project).to_have_value(project)
             open_project.click()
             browser_dialog.get_by_role("button", name="series 浏览文件夹").click()
-            browser_dialog.get_by_role("button", name=f"recordings {project}").click()
+            choice = browser_dialog.get_by_role("button", name=f"recordings {project}")
+            if hasattr((jobs.repository / project / "timeline.sqlite3").stat(), "st_birthtime"):
+                playwright.expect(choice.locator("time")).to_contain_text("创建于")
+            choice.click()
             playwright.expect(page.get_by_role("tab", name="剪辑", exact=True)).to_have_attribute(
                 "aria-selected", "true"
             )
