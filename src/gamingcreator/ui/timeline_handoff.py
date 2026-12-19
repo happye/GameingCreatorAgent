@@ -100,6 +100,16 @@ def _dry_source_envelope(chain: Chain) -> tuple[GainPoint, ...]:
     return mix.source_envelope
 
 
+def _retimed_source_audio_only(chain: Chain) -> bool:
+    # Existing dry sources are declared at zero; do not derive a new relink clock here.
+    return (
+        chain.narration is None
+        and chain.audio_mix.bgm is None
+        and chain.audio_mix.effect is None
+        and all(clip.asset.origin_seconds == 0 for clip in chain.plan.clips)
+    )
+
+
 def _known_silent_sources(chain: Chain) -> frozenset[tuple[str, str]]:
     return frozenset(
         (str(clip.asset.source_path), clip.asset.sha256)
@@ -147,6 +157,7 @@ def _documents(
         narration_db=chain.narration.gain_db if chain.narration else 0,
         music_db=chain.audio_mix.bgm.gain_db if chain.audio_mix.bgm else 0,
     )
+    source_envelope = _dry_source_envelope(chain) if reference_mix is None else ()
     if "fcpxml" in formats:
         documents["fcpxml"] = to_fcpxml(
             chain.edl,
@@ -159,9 +170,10 @@ def _documents(
             layers=layers,
             reference_mix=reference_mix,
             gains=gains,
-            source_envelope=_dry_source_envelope(chain) if reference_mix is None else (),
+            source_envelope=source_envelope,
             known_silent_sources=_known_silent_sources(chain),
             subtitle_presentation=subtitle_presentation,
+            retimed_source_audio_only=bool(source_envelope) and _retimed_source_audio_only(chain),
         ).encode("utf-8")
     if "otio" in formats:
         documents["otio"] = to_otio(
@@ -187,7 +199,7 @@ def _documents(
             layers=layers,
             reference_mix=reference_mix,
             canvas=canvas,
-            source_envelope=_dry_source_envelope(chain) if reference_mix is None else (),
+            source_envelope=source_envelope,
             known_silent_sources=_known_silent_sources(chain),
             gains=gains,
         ).encode("utf-8")
@@ -366,17 +378,21 @@ def _automation_document(
     has_source_audio = any(
         stream.kind == "audio" for clip in chain.plan.clips for stream in clip.asset.streams
     )
-    if has_source_audio and fcpxml_source_curve(
-        chain.edl, _dry_source_envelope(chain), chain.audio_mix.source_gain_db
-    ):
-        record["nativeAutomationExported"] = True
-        record["nativeSourceEnvelope"] = {
-            "file": "timeline.fcpxml",
-            "premiereFile": "timeline-premiere.xml",
-            "target": "dry-source",
-            "includesStaticGain": True,
-            "importVerified": False,
-        }
+    if has_source_audio:
+        points, gain_db = _dry_source_envelope(chain), chain.audio_mix.source_gain_db
+        premiere_curve = fcpxml_source_curve(chain.edl, points, gain_db)
+        fcpxml_curve = premiere_curve or fcpxml_source_curve(
+            chain.edl, points, gain_db, allow_retime=_retimed_source_audio_only(chain)
+        )
+        if fcpxml_curve:
+            record["nativeAutomationExported"] = True
+            record["nativeSourceEnvelope"] = {
+                "file": "timeline.fcpxml",
+                **({"premiereFile": "timeline-premiere.xml"} if premiere_curve else {}),
+                "target": "dry-source",
+                "includesStaticGain": True,
+                "importVerified": False,
+            }
     return (json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode(
         "utf-8"
     )

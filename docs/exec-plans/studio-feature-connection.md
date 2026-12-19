@@ -773,6 +773,13 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 独立 Chromium 实点同一测试版本的默认烧录、自选 #23a5e1、仅外挂、大字及半透明底框五种导出，每份 84 帧。实际成片核对颜色和大字亮像素，对照回执、原 ASS 和 ZIP，普通及混音 FCPXML 两条字幕均保留 [0,36)、[36,84) 帧区间；仅在相应版本保留字色或粗体。对照的独立 FCPXML、SRT、OTIO 与 Premiere XML 字节不变。见[项目原生入口回归](../../tests/test_studio_fcpxml_silent_browser.py)。
 - 只实现全局字幕前景色和大字粗体的交接，未带入字体、字号、背景或逐词高亮样式，未验 Final Cut、DaVinci 或 Premiere 实际导入、重链和往返。P033 仍为部分交付。
 
+<a id="retimed-source-volume-handoff"></a>
+
+### 2026-12-19：P033 FCPXML 交接变速直切的原声音量
+
+- 分轨 FCPXML 可保留只有原声、源时钟从零开始、入出点对齐整帧的变速直切音量。原片裁切和速度仍写在内层素材；外层按成片帧记录音量点，切口两侧音量连续，固定音量只加一次。旁白、配乐、音效、自动压低、叠化和时钟不匹配的变速方案不扩展原规则。Premiere XML、OTIO、带成片混音的时间线、参考 WAV 和 MP4 均不改。
+- 真实工作台从已保存版本导出 0.5×、2× 两段单原声音轨合成素材并下载交接包。改前原声随关键帧起伏但两份分轨 FCPXML 无音量点，改后按序列时钟核对，两段切口两侧分贝一致。直接、分轨及混音 FCPXML 通过 Apple 1.9 DTD；基线和修复版的参考 WAV 哈希一致。未验商业剪辑软件实际导入、重链、回写或多音轨，P033 仍为部分交付。见[原生工作台回归](../../tests/test_studio_fcpxml_silent_browser.py)及 [Apple 时间映射说明](https://developer.apple.com/documentation/professional-video-applications/timemap)。
+
 <a id="timeline-mix-automation"></a>
 
 ### 2026-12-14：P033 二轮：保留音量点和压低设置

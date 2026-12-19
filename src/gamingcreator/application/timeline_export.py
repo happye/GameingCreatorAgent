@@ -314,9 +314,13 @@ def _fcpxml_dry_audio(
 
 
 def fcpxml_source_curve(
-    edl: dict[str, Any], points: tuple[GainPoint, ...], gain_db: float
+    edl: dict[str, Any],
+    points: tuple[GainPoint, ...],
+    gain_db: float,
+    *,
+    allow_retime: bool = False,
 ) -> tuple[GainPoint, ...]:
-    """Export all of a dry original-sound curve or none; never guess a retime or a cut."""
+    """Export one dry source curve only when all its clip clocks are known."""
     if not points:
         return ()
     fps = edl.get("fpsNumerator")
@@ -330,8 +334,10 @@ def fcpxml_source_curve(
         or any(gain_db + point.gain_db < -60 for point in points)
     ):
         return ()
+    rows = _rows(edl)
+    retimed = allow_retime and any(_speed(row) != 1 for row in rows)
     offset = 0
-    for row in _rows(edl):
+    for row in rows:
         start, end = row["startUs"], row["endUs"]
         speed = row.get("speed", {"numerator": 1, "denominator": 1})
         transition = row.get("transitionIn", {"type": "cut", "frames": 0})
@@ -341,11 +347,17 @@ def fcpxml_source_curve(
             or row["outputFrames"] <= 0
             or not 0 <= start < end <= row["sourceDurationUs"]
             or start * fps % 1_000_000
-            or (end - start) * fps // 1_000_000 != row["outputFrames"]
-            or speed != {"numerator": 1, "denominator": 1}
             or any(type(value) is not int for value in speed.values())
             or transition != {"type": "cut", "frames": 0}
             or type(transition["frames"]) is not int
+        ):
+            return ()
+        source_frames = Fraction((end - start) * fps, 1_000_000)
+        if retimed:
+            if source_frames.denominator != 1 or source_frames != row["outputFrames"] * _speed(row):
+                return ()
+        elif (
+            speed != {"numerator": 1, "denominator": 1} or int(source_frames) != row["outputFrames"]
         ):
             return ()
         offset += row["outputFrames"]
@@ -370,13 +382,18 @@ def _source_keys(
 
 
 def _fcpxml_source_volume(
-    item: dict[str, Any], frame: Fraction, gain_db: float, points: tuple[GainPoint, ...]
+    item: dict[str, Any],
+    frame: Fraction,
+    gain_db: float,
+    points: tuple[GainPoint, ...],
+    *,
+    origin: Fraction,
 ) -> str:
     if not points:
         return _fcpxml_volume(gain_db)
     keys = []
     for relative, value in _source_keys(item, gain_db, points):
-        time = item["sourceStart"] + relative * frame
+        time = origin + relative * frame
         db = format(value.normalize(), "f") if value else "0"
         keys.append(
             f'<keyframe time="{_seconds(time)}" value="{db}dB" interp="linear" curve="linear"/>'
@@ -403,7 +420,8 @@ def _fcpxml_video_clip(
     start = item["sourceStart"]
     offset = item["offset"] * frame
     retimed = item["speed"] != 1
-    wrapped = bool(anchors) and _fcpxml_needs_anchor_clip(item, frame)
+    retimed_volume = audio and retimed and bool(source_envelope)
+    wrapped = retimed_volume or (bool(anchors) and _fcpxml_needs_anchor_clip(item, frame))
     name = quoteattr(row.get("role") or Path(row["sourcePath"]).name)
     clip = (
         f'            <asset-clip ref="{asset}" offset="{_seconds(Fraction(0) if wrapped else offset)}" '
@@ -421,9 +439,10 @@ def _fcpxml_video_clip(
             "              </timeMap>"
         )
     # An intrinsic volume adjustment follows timing and precedes anchored clips.
-    if audio and (gain_db or source_envelope):
+    if audio and not retimed_volume and (gain_db or source_envelope):
         inner.append(
-            "              " + _fcpxml_source_volume(item, frame, gain_db, source_envelope)
+            "              "
+            + _fcpxml_source_volume(item, frame, gain_db, source_envelope, origin=start)
         )
     if not wrapped:
         inner.extend(anchors)
@@ -434,14 +453,17 @@ def _fcpxml_video_clip(
     else:
         clip += "/>"
     if wrapped:
-        clip = (
+        wrapper = [
             f'            <clip name={name} offset="{_seconds(offset)}" start="0s" '
-            f'duration="{_seconds(duration)}">\n'
-            + clip
-            + "\n"
-            + "\n".join(anchors)
-            + "\n            </clip>"
-        )
+            f'duration="{_seconds(duration)}">'
+        ]
+        if retimed_volume:
+            # The envelope acts after retiming; only the contained source clip has a time map.
+            wrapper.append(
+                "              "
+                + _fcpxml_source_volume(item, frame, gain_db, source_envelope, origin=Fraction(0))
+            )
+        clip = "\n".join([*wrapper, clip, *anchors, "            </clip>"])
     return clip
 
 
@@ -479,9 +501,19 @@ def to_fcpxml(
     source_envelope: tuple[GainPoint, ...] = (),
     known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
     subtitle_presentation: PresentationOptions | None = None,
+    *,
+    retimed_source_audio_only: bool = False,
 ) -> str:
     placed = layout(edl)
-    source_curve = fcpxml_source_curve(edl, source_envelope, gains.source_db)
+    source_curve = fcpxml_source_curve(
+        edl,
+        source_envelope,
+        gains.source_db,
+        allow_retime=retimed_source_audio_only
+        and narration is None
+        and music is None
+        and reference_mix is None,
+    )
     fps = int(edl["fpsNumerator"])
     frame = Fraction(1, fps)
     sources = list(dict.fromkeys(item["row"]["sourcePath"] for item in placed))

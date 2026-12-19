@@ -1194,6 +1194,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19: 仅原声的整帧变速直切按成片帧写入分轨 FCPXML 音量点，保留原片裁切、速度与参考混音。工作台实导及 1.9 DTD 校验通过，未验商业剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#retimed-source-volume-handoff",
                 "2026-12-19: 核对匹配实烧成片和 ASS 后，将实际自选字色与大字粗体写入混音交接 ZIP 的普通及混音 FCPXML iTT 字幕样式，原 SRT、时标及其他格式不改。真工作台实导验证，未验剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#matched-itt-style",
                 "2026-12-15: Premiere XML 原速直切跳过无声原片音轨，后段保留绝对帧，独立旁白与配乐仍交接。 docs/exec-plans/studio-feature-connection.md#silent-premiere",
                 "2026-12-15: OTIO 无声原片按原速直切的镜长写空位，整部无原声不建 A1。保留字幕、配音与配乐。 docs/exec-plans/studio-feature-connection.md#silent-otio",
