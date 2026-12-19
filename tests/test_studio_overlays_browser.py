@@ -644,7 +644,8 @@ def test_director_decline_removes_fx_preview_without_replacing_source(studio_aud
         });
         if (!result.ok) throw Error("Fixture sprite failed to register");
         const asset=await result.json();
-        const row = {startFrame:30,url:"/api/media?project=artifacts%2Fproject&run=run",
+        const {runs:[run]}=await (await fetch("/api/runs?project=artifacts%2Fproject")).json();
+        const row = {startFrame:30,url:run.videoUrl,sourceClock:run.sourceClock,
             choice:{clip:{startUs:0,endUs:1000000}}};
         const effect = {asset,layer:{kind:"image",overlayId:"a".repeat(32),assetId:asset.assetId,
             assetReceiptSha256:asset.assetReceiptSha256,startFrame:30,endFrame:60,x:0,y:0,
@@ -670,3 +671,147 @@ def test_director_decline_removes_fx_preview_without_replacing_source(studio_aud
     assert page.evaluate("() => window.declinePreviewFx()")
     expect(pane.locator("img[data-overlay-id]")).to_have_count(0)
     expect(pane.locator("video")).to_have_attribute("aria-label", "本镜原片")
+
+
+def test_director_preview_first_play_uses_prepared_nonzero_source_clock(tmp_path):
+    """Real local preparation and Chromium pixels, with no director/model request."""
+    import os
+    from pathlib import Path
+    from shutil import copyfile
+
+    import pytest
+    from test_inspection_http import workspace
+
+    pw = pytest.importorskip("playwright.sync_api")
+    root = Path(__file__).resolve().parents[1]
+    tools = tmp_path / ".tools/ffmpeg/bin"
+    tools.mkdir(parents=True)
+    for name in ("ffmpeg.exe", "ffprobe.exe"):
+        os.link(root / ".tools/ffmpeg/bin" / name, tools / name)
+    copyfile(root / "config.example.json", tmp_path / "config.example.json")
+    project = "artifacts/clock"
+    (tmp_path / project).mkdir(parents=True)
+    video = tmp_path / "late.mp4"
+    subprocess.run(
+        [
+            str(tools / "ffmpeg.exe"),
+            "-v",
+            "error",
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=96x54:r=30:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:s=96x54:r=30:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=4",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-map",
+            "2:a",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-output_ts_offset",
+            "2.5",
+            str(video),
+        ],
+        check=True,
+        timeout=20,
+        capture_output=True,
+    )
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        job = page.request.post(
+            base + "/api/prepare-media-batch",
+            data={
+                "project": project,
+                "paths": [str(video)],
+                "profile": "frames",
+                "maxCostCny": "0.10",
+                "timeoutSeconds": 30,
+            },
+        )
+        assert job.status == 202, job.text()
+        status = f"/api/media-preparation?project={project}&job={job.json()['jobId']}"
+        completed = page.evaluate(
+            """async url => {
+                const deadline=performance.now()+30000;
+                do {
+                    const job=await (await fetch(url)).json();
+                    if (!job.live) return job;
+                    await new Promise(resolve=>setTimeout(resolve,100));
+                } while (performance.now()<deadline);
+                throw Error('Local preparation did not finish');
+            }""",
+            status,
+        )
+        assert completed["status"] == "finished", completed
+        assert (
+            completed["result"]["modelInvocations"] == completed["result"]["newReservations"] == 0
+        )
+        (run,) = page.request.get(f"{base}/api/runs?project={project}").json()["runs"]
+        assert run["preparedPreview"] and run["sourceClock"]["originUs"] > 2_000_000
+        page.evaluate(
+            """async run => {
+            const {h,render}=await import('/assets/vendor/preact.module.js');
+            const {placeShots,DirectionShotPreview}=await import('/assets/studio/direction.js');
+            const candidate={
+                run,event:{eventId:'blue',startUs:3000000,endUs:3500000},
+                fact:'蓝色测试画面',url:run.videoUrl,
+            };
+            const [row]=placeShots([{event:1}],[candidate],[{startFrame:0,frames:15}]);
+            if (row.choice.clip.startUs!==3000000 || row.choice.clip.endUs!==3500000)
+                throw Error('Unexpected normalized test range');
+            const mount=document.createElement('div');
+            mount.style.width='360px';
+            mount.id='director-clock-regression';
+            document.body.prepend(mount);
+            render(h(DirectionShotPreview,{row,effect:null,width:360,height:202,plain:true}),mount);
+        }""",
+            run,
+        )
+        player = page.locator("#director-clock-regression video")
+        player.wait_for()
+        page.wait_for_function(
+            "() => document.querySelector('#director-clock-regression video').controls",
+            timeout=8000,
+        )
+        # Do not manually seek the player. This is the first frame presented on ordinary play.
+        shown = player.evaluate("""async video => {
+            const frame = new Promise((resolve,reject) => {
+                const deadline=setTimeout(()=>reject(Error('No video frame')),3000);
+                video.requestVideoFrameCallback((_,data)=>{
+                    clearTimeout(deadline);
+                    const canvas=document.createElement('canvas');
+                    canvas.width=canvas.height=1;
+                    const context=canvas.getContext('2d');
+                    context.drawImage(video,0,0,1,1);
+                    resolve({time:data.mediaTime,rgb:[...context.getImageData(0,0,1,1).data]});
+                });
+            });
+            video.muted=true;
+            await video.play();
+            return frame;
+        }""")
+        end = 3.5 + run["sourceClock"]["originUs"] / 1e6
+        assert end - 0.55 < shown["time"] < end - 0.43, shown
+        red, green, blue, _ = shown["rgb"]
+        assert blue > 230 and max(red, green) < 30, shown
+        page.wait_for_function(
+            "() => document.querySelector('#director-clock-regression video').paused", timeout=2500
+        )
+        assert abs(player.evaluate("video => video.currentTime") - end) < 0.05
+        browser.close()

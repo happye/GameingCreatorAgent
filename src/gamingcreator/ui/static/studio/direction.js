@@ -1,3 +1,4 @@
+import "../source-clock.js";
 import {h} from "../vendor/preact.module.js";
 import {useEffect,useLayoutEffect,useRef,useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
@@ -80,7 +81,8 @@ export function placeShots(shots, candidates, rows) {
             shot.why="改用第 "+id+" 号备选，避开已占用画面。依据："+item.fact;
         }
         delete shot.gap;
-        Object.assign(shot,{event:id,choice:{clip},eventId:item.event.eventId,name:item.run.sourceName,fact:item.fact,url:item.url});
+        Object.assign(shot,{event:id,choice:{clip},eventId:item.event.eventId,name:item.run.sourceName,fact:item.fact,
+            url:item.url,sourceClock:item.run.sourceClock});
         reserve(used,clip);
     }
     markRepeats(result);
@@ -205,17 +207,58 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
     return output.effects ? chooseEffects(output,output.effects) : output;
 }
 
-export function DirectionShotPreview({row,effect,width,height}) {
+export function DirectionShotPreview({row,effect,width,height,plain=false}) {
     const stage = useRef(null), video = useRef(null);
-    const [size,setSize] = useState(0), [offset,setOffset] = useState(0);
+    const [size,setSize] = useState(0), [offset,setOffset] = useState(0), [settled,setSettled] = useState(null);
     const {startUs,endUs} = row.choice.clip;
-    const source = row.url+"#t="+startUs/1e6+","+endUs/1e6;
-    const update = () => setOffset(Math.max(0,video.current.currentTime*1e6-startUs));
+    const clock = row.sourceClock, positiveOrigin = clock.originUs > 0;
+    const start = SourceClock.sourceUsToPlayerSeconds(clock,startUs), end = SourceClock.sourceUsToPlayerSeconds(clock,endUs);
+    const fragment = row.url+"#t="+start+","+end;
+    const source = positiveOrigin ? row.url : fragment;
+    const ready = !positiveOrigin || settled?.fragment === fragment && settled.ok;
+    const visible = size > 0;
+    const update = () => {
+        const player = video.current;
+        const currentUs = SourceClock.playerToSourceUs(clock,player.currentTime);
+        if (currentUs === null) return;
+        if (positiveOrigin && currentUs >= endUs && !player.paused) {
+            player.pause();
+            player.currentTime = end;
+        }
+        setOffset(Math.max(0,currentUs-startUs));
+    };
+    const replay = () => {
+        const player = video.current;
+        if (positiveOrigin && (player.currentTime < start || player.currentTime >= end))
+            player.currentTime = start;
+    };
     useLayoutEffect(() => {
         const observer = new ResizeObserver(([entry]) => setSize(Math.round(entry.contentRect.width)));
         observer.observe(stage.current);
         return () => observer.disconnect();
     }, []);
+    useEffect(() => {
+        if (!positiveOrigin || !visible) return;
+        const player = video.current, url = new URL(source,location.href).href;
+        let stopped = false;
+        const isCurrent = () => !stopped && video.current === player && player.currentSrc === url;
+        setSettled(null);
+        const prepare = async () => {
+            await SourceClock.prepare(player,url);
+            if (!isCurrent()) return;
+            // Chromium can initially clamp the in-point to the duration in the MP4 header.
+            // The first seek exposes the real axis; don't show it until the exact in-point settles.
+            const first = await SourceClock.settle(player,start);
+            if (!isCurrent()) return;
+            const toleranceSeconds = clock.axisToleranceUs / 1e6;
+            const actual = first !== null && Math.abs(first-start) <= toleranceSeconds
+                ? first : await SourceClock.settleExact(player,start,{toleranceSeconds,isCurrent});
+            if (!isCurrent()) return;
+            setSettled({fragment,ok:actual !== null});
+        };
+        void prepare().catch(() => { if (!stopped) setSettled({fragment,ok:false}); });
+        return () => { stopped = true; };
+    }, [fragment,visible]);
     useEffect(() => {
         const player=video.current;
         let next;
@@ -225,11 +268,14 @@ export function DirectionShotPreview({row,effect,width,height}) {
         };
         if (player.requestVideoFrameCallback) next=player.requestVideoFrameCallback(watch);
         return () => { if (next !== undefined) player.cancelVideoFrameCallback(next); };
-    }, [source]);
-    return html`<div ref=${stage} style=${{position:"relative",aspectRatio:width+"/"+height}}>
-        <video ref=${video} controls preload="none" src=${source} onTimeUpdate=${update} onSeeked=${update}
-            aria-label=${effect?"本镜原片与所选特效":"本镜原片"} style=${{width:"100%",height:"100%",objectFit:"contain"}}></video>
-        ${effect && size > 0 && html`<${OverlayPreview} items=${[effect.layer]} assets=${[effect.asset]}
+    }, [fragment]);
+    return html`<div ref=${stage} style=${plain?null:{position:"relative",aspectRatio:width+"/"+height}}>
+        <video ref=${video} controls=${ready} preload="none" src=${source} onPlay=${replay}
+            onTimeUpdate=${update} onSeeked=${update} aria-label=${effect?"本镜原片与所选特效":"本镜原片"}
+            style=${{width:"100%",...(!plain?{height:"100%",objectFit:"contain"}:{}),visibility:ready?"visible":"hidden"}}></video>
+        ${positiveOrigin && !ready && html`<p role="status">${settled?.fragment === fragment
+            ? "浏览器无法精确定位本镜原片。" : "正在定位本镜原片…"}</p>`}
+        ${effect && size > 0 && ready && html`<${OverlayPreview} items=${[effect.layer]} assets=${[effect.asset]}
             outUs=${row.startFrame*1e6/30+offset} fps=${30} width=${size} height=${Math.round(size*height/width)} />`}
     </div>`;
 }
@@ -347,8 +393,7 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
             return html`<details><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
                 ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
                 <p class="hint">${r.fact}</p>
-                ${fx ? html`<${DirectionShotPreview} row=${r} effect=${plan.effects?.includes(fx)?fx:null} width=${width} height=${height} />`
-                    : html`<video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}`}</details>`;
+                <${DirectionShotPreview} row=${r} effect=${plan.effects?.includes(fx)?fx:null} width=${width} height=${height} plain=${!fx} />`}</details>`;
         })}
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{
             setStatus("正在保存导演版本…");

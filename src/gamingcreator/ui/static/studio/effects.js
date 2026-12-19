@@ -99,7 +99,7 @@ export function bindSuppliedVisual(kind, supplied, shot, fps, width, height) {
     if (kind === "insert") {
         const {run,description} = supplied;
         const clip = insertClip(run,shot.end-shot.start,fps);
-        return {insert:{choice:{clip},name:run.sourceName,url:run.videoUrl,
+        return {insert:{choice:{clip},name:run.sourceName,url:run.videoUrl,sourceClock:run.sourceClock,
             fact:"创作者指定的插入视频："+description}};
     }
     const {asset,name} = supplied;
