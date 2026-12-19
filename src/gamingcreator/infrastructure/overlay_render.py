@@ -1,11 +1,32 @@
 """Output-frame overlay composition; input indices follow all soundtrack inputs."""
 
+from pathlib import Path
+
 from gamingcreator.domain.creation_overlays import (
     CreationOverlays,
     OverlayItem,
     overlay_pixel_geometry,
 )
 from gamingcreator.infrastructure.overlay_assets import OverlayAsset
+
+
+def sprite_input(source: Path, fps: int) -> list[str]:
+    if source.suffix == ".gif":
+        options = ["-f", "gif", "-ignore_loop", "1", "-stream_loop", "-1"]
+    else:
+        options = [
+            "-f",
+            "image2",
+            "-pattern_type",
+            "none",
+            "-loop",
+            "1",
+            "-framerate",
+            str(fps),
+            "-c:v",
+            "png",
+        ]
+    return ["-protocol_whitelist", "file", *options, "-i", str(source)]
 
 
 def slide_strip(
@@ -73,20 +94,13 @@ def overlay_filters(
     base = "overlay-base"
     for index, (item, asset) in enumerate(zip(overlays.items, assets, strict=True)):
         x, y, w, h = overlay_pixel_geometry(item, width, height, asset.width, asset.height)
-        inputs.extend(
-            [
-                "-protocol_whitelist",
-                "file",
-                "-loop",
-                "1",
-                "-framerate",
-                str(fps),
-                "-i",
-                str(asset.path),
-            ]
-        )
+        inputs.extend(sprite_input(asset.path, fps))
+        # Keep the GIF's own delays. The first visible overlay frame starts its loop.
+        animation = ""
+        if asset.path.suffix == ".gif":
+            animation = f"fps={fps},tpad=start={item.start_frame}:start_mode=clone,"
         sprite = (
-            f"[{first_input + index}:v:0]format=rgba,scale={w}:{h},"
+            f"[{first_input + index}:v:0]{animation}format=rgba,scale={w}:{h},"
             f"trim=end_frame={frames},settb=expr=1/{fps},setpts=N"
         )
         if item.fade_in_frames:

@@ -62,7 +62,7 @@ def test_real_http_overlay_proposal_saves_and_extends_export(studio_audio, servi
     expect = pytest.importorskip("playwright.sync_api").expect
     page = studio_audio
     page.get_by_role("tab", name="叠加", exact=True).click()
-    page.get_by_label("上传PNG叠加", exact=True).set_input_files(
+    page.get_by_label("上传PNG或GIF叠加", exact=True).set_input_files(
         {"name": "green.png", "mimeType": "image/png", "buffer": green_png()}
     )
     expect(page.get_by_label("结束秒", exact=True)).to_be_visible()

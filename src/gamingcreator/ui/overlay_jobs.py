@@ -17,6 +17,7 @@ from gamingcreator.infrastructure.overlay_assets import (
 def public_asset(asset: OverlayAsset) -> dict[str, Any]:
     return {
         **asset.public(),
+        **({"animated": True} if asset.path.suffix == ".gif" else {}),
         **({"preset": asset.preset} if asset.preset is not None else {}),
         "imageUrl": f"/api/creation/overlay-assets/{asset.asset_id}/image?"
         + urlencode({"receipt": asset.receipt_sha256}),
@@ -44,7 +45,9 @@ def register_asset(library: OverlayAssetLibrary, value: Any) -> dict[str, Any]:
     try:
         raw = base64.b64decode(encoded, validate=True)
     except (ValueError, UnicodeError) as error:
-        raise ValueError("Expected a base64 PNG.") from error
+        raise ValueError("Expected a base64 PNG or GIF.") from error
+    if name.lower().endswith(".gif"):
+        return public_asset(asyncio.run(library.register_gif(raw)))
     return public_asset(asyncio.run(library.register_png(raw, name)))
 
 

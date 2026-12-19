@@ -13,7 +13,7 @@ from gamingcreator.domain.creation_overlays import (
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.media_process import MediaOutputLimit, run_media_process
 from gamingcreator.infrastructure.overlay_assets import OverlayAsset
-from gamingcreator.infrastructure.overlay_render import slide_strip
+from gamingcreator.infrastructure.overlay_render import slide_strip, sprite_input
 
 MAX_LAYER_BYTES = 96 * 1024 * 1024
 
@@ -23,6 +23,8 @@ def _layer_filter(item: OverlayItem, asset: OverlayAsset, width: int, height: in
         item, width, height, asset.width, asset.height
     )
     filters = ["format=rgba", f"scale={sprite_width}:{sprite_height}"]
+    if asset.path.suffix == ".gif":
+        filters.insert(0, f"fps={fps}")
     frames = item.end_frame - item.start_frame
     if item.fade_in_frames:
         filters.append(f"fade=t=in:start_frame=0:nb_frames={item.fade_in_frames}:alpha=1")
@@ -102,20 +104,7 @@ async def _encode_layer(
             "error",
             "-nostdin",
             "-n",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            "image2",
-            "-pattern_type",
-            "none",
-            "-loop",
-            "1",
-            "-framerate",
-            str(fps),
-            "-c:v",
-            "png",
-            "-i",
-            str(source),
+            *sprite_input(source, fps),
             "-map",
             "0:v:0",
             "-an",

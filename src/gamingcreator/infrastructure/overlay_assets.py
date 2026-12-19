@@ -1,4 +1,4 @@
-"""Immutable local PNG assets and fixed-font text sprites; no client paths."""
+"""Immutable local PNG/GIF assets and fixed-font text sprites; no client paths."""
 
 import hashlib
 import json
@@ -37,6 +37,19 @@ def _safe(path: Path) -> Path:
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _gif(data: bytes) -> tuple[int, int]:
+    if (
+        not 13 < len(data) <= MAX_PNG_BYTES
+        or data[:6] not in (b"GIF87a", b"GIF89a")
+        or data[-1:] != b";"
+    ):
+        raise ValueError("需要完整的 GIF，文件最大 8 MiB。")
+    width, height = struct.unpack_from("<HH", data, 6)
+    if not (0 < width <= 4096 and 0 < height <= 4096 and width * height <= 16_000_000):
+        raise ValueError("GIF 尺寸超过图层像素上限。")
+    return width, height
 
 
 def _png(data: bytes) -> tuple[int, int]:
@@ -177,10 +190,11 @@ class OverlayAssetLibrary:
                 "-nostdin",
                 "-protocol_whitelist",
                 "file",
-                "-f",
-                "image2",
-                "-c:v",
-                "png",
+                *(
+                    ["-f", "gif", "-ignore_loop", "1"]
+                    if path.suffix == ".gif"
+                    else ["-f", "image2", "-c:v", "png"]
+                ),
                 "-i",
                 str(path),
                 "-f",
@@ -189,6 +203,15 @@ class OverlayAssetLibrary:
             ],
             context,
         )
+
+    async def register_gif(self, data: bytes) -> OverlayAsset:
+        width, height = _gif(data)
+        directory = self._directory()
+        path = directory / "sprite.gif"
+        with path.open("xb") as stream:
+            stream.write(data)
+        await self._decode(path, CancellationContext("overlay-gif", 30))
+        return self._publish(directory, data, width, height, None, gif=True)
 
     async def register_png(
         self,
@@ -312,9 +335,11 @@ class OverlayAssetLibrary:
         height: int,
         text: str | None,
         preset: str | None = None,
+        *,
+        gif: bool = False,
     ) -> OverlayAsset:
         receipt = {
-            "schemaVersion": 1 if preset is None else 2,
+            "schemaVersion": 3 if gif else (1 if preset is None else 2),
             **({"preset": preset} if preset is not None else {}),
             "assetId": directory.name,
             "kind": "image" if text is None else "text",
@@ -357,13 +382,17 @@ class OverlayAssetLibrary:
             preset = receipt.get("preset")
             if receipt.get("kind") != "text" or not isinstance(preset, str):
                 raise ValueError("Invalid overlay text preset.")
+        elif receipt["schemaVersion"] == 3:
+            if receipt.get("kind") != "image":
+                raise ValueError("Expected a GIF image.")
         elif receipt["schemaVersion"] != 1:
             raise ValueError("Unknown overlay receipt schema.")
         if set(receipt) != fields:
             raise ValueError("Invalid overlay receipt fields.")
-        path = _safe(directory / "sprite.png")
+        gif = receipt["schemaVersion"] == 3
+        path = _safe(directory / ("sprite.gif" if gif else "sprite.png"))
         raw = read_bounded(path, MAX_PNG_BYTES)
-        dimensions = _png(raw)
+        dimensions = _gif(raw) if gif else _png(raw)
         text = receipt["text"]
         if receipt["kind"] == "text":
             source = _text_source(text, preset)

@@ -174,3 +174,76 @@ def test_real_compositor_keeps_odd_pixel_coordinates():
     points = [(x, y) for y in range(30) for x in range(40) if raw[(y * 40 + x) * 3] > 180]
     assert (min(x for x, _ in points), min(y for _, y in points)) == (17, 11)
     assert (max(x for x, _ in points), max(y for _, y in points)) == (20, 14)
+
+
+def test_animated_gif_starts_at_in_point_loops_and_ends_on_cut(tmp_path):
+    ffmpeg = Path(".tools/ffmpeg/bin/ffmpeg.exe")
+    tool = tmp_path / ffmpeg
+    tool.parent.mkdir(parents=True)
+    shutil.copy(ffmpeg, tool)
+    # Red and blue each occupy two frames on a 10 fps timeline.
+    data = run(
+        ffmpeg,
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=16x16:r=5:d=0.2",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:s=16x16:r=5:d=0.2",
+            "-filter_complex",
+            "[0][1]concat=n=2:v=1:a=0",
+            "-r",
+            "5",
+            "-f",
+            "gif",
+            "-",
+        ],
+    )
+    library = OverlayAssetLibrary(tmp_path)
+    saved = asyncio.run(library.register_gif(data))
+    asset = library.resolve(saved.asset_id, saved.receipt_sha256)
+    assert asset.path.read_bytes() == data
+    item = dict(
+        overlayId="a" * 32,
+        kind="image",
+        startFrame=3,
+        endFrame=11,
+        x=0,
+        y=0,
+        width=5000,
+        fadeInFrames=0,
+        fadeOutFrames=0,
+        assetId=asset.asset_id,
+        assetReceiptSha256=asset.receipt_sha256,
+    )
+    overlays = CreationOverlays.from_json(
+        {"schemaVersion": "creation-overlays-v1", "items": [item]}
+    )
+    inputs, graph = overlay_filters(overlays, (asset,), 1, 12, 10, 32, 32, "null", "")
+    raw = run(
+        ffmpeg,
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=32x32:r=10:d=1.2",
+            *inputs,
+            "-filter_complex",
+            graph,
+            "-map",
+            "[overlay-video]",
+            "-frames:v",
+            "12",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
+    )
+    pixels = [tuple(raw[i : i + 3]) for i in range(0, len(raw), 32 * 32 * 3)]
+    colors = ["r" if r > 150 else "b" if b > 150 else "-" for r, g, b in pixels]
+    assert "".join(colors) == "---rrbbrrbb-"

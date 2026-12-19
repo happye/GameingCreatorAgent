@@ -222,7 +222,7 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
         <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
         <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>评测限时 3 分钟 · Windows 本机配音缩短句尾静音，逐档提速，保留全文</label>
         <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>{setMotion(e.target.checked);setImage(null);}}/>让导演按稿件和画面编排转场、运镜和说明（另计一次文字请求）</label>
-        ${motion && html`<label>可选表情包（PNG，最多 8 MiB，仅在本机使用）<input type="file" accept="image/png,.png"
+        ${motion && html`<label>可选表情包（PNG 或 GIF，最多 8 MiB，仅在本机使用）<input type="file" accept="image/png,.png,image/gif,.gif"
             onChange=${e=>setImage(e.target.files[0]||null)}/></label>
             ${image && html`<label>表情含义和使用场景（只发送这段说明）<input class="input" value=${description}
                 onInput=${e=>setDescription(e.target.value)} /></label>`}`}

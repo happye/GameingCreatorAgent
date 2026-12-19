@@ -2032,7 +2032,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     path.removeprefix("/api/creation/overlay-assets/").removesuffix("/image"),
                     query["receipt"],
                 )
-                self._serve_media(MediaResource(asset.path, asset.sprite_sha256, "image/png"))
+                mime = "image/gif" if asset.path.suffix == ".gif" else "image/png"
+                self._serve_media(MediaResource(asset.path, asset.sprite_sha256, mime))
                 return
             if path.startswith("/api/creation/music/") and path.endswith("/audio"):
                 if set(query) != {"receipt"}:

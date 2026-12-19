@@ -80,6 +80,7 @@ export function OverlayPreview({items = [], assets = [], outUs, fps, width, heig
         ${items.map((item) => {
             const asset = assetFor(item, assets), geometry = overlayGeometry(item, asset, width, height);
             const url = asset && spriteUrl(asset), opacity = overlayOpacity(item, frame);
+            if (asset?.animated && (frame<item.startFrame || frame>=item.endFrame)) return null;
             const t = Math.max(0, Math.min(1, (frame - item.startFrame + 1) / Math.min(item.endFrame - item.startFrame, Math.max(4, Math.floor(fps / 2)))));
             const count = Array.from(item.text || "").length;
             const transform = item.motion === "pop" ? "scale(" + (1 - .35 * (1 - t) ** 3) + ")" : undefined;
@@ -91,7 +92,7 @@ export function OverlayPreview({items = [], assets = [], outUs, fps, width, heig
 }
 
 export function fileBody(file) {
-    if (!file || !/\.png$/i.test(file.name) || file.size > 8 * 1024 * 1024 || !file.size) throw new Error("请选择不超过 8 MiB 的 PNG 图片。");
+    if (!file || !/\.(png|gif)$/i.test(file.name) || file.size > 8 * 1024 * 1024 || !file.size) throw new Error("请选择不超过 8 MiB 的 PNG 或 GIF。");
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error("读取 PNG 失败。"));
@@ -508,7 +509,7 @@ export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], o
             <div class="actions-row">${[["arrow","箭头"],["box","描框"],["callout","指示线"]].map(([annotation,name]) =>
                 html`<button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register(() => annotationBody(annotation,text), null, {annotation, ...(annotation === "callout" ? {label:text} : {})})}>添加${name}</button>`)}</div>
             <p class="hint">指示线用上方文字作为说明，最多 16 字。标注默认跟随所选镜头的独立区间，未选镜头时覆盖全片。</p>
-            <label>上传 PNG（≤8 MiB）<input type="file" accept="image/png,.png" aria-label="上传PNG叠加" disabled=${items.length >= 16 || !totalFrames}
+            <label>上传 PNG 或 GIF（≤8 MiB，动图从入点循环，精确帧请看导出）<input type="file" accept="image/png,.png,image/gif,.gif" aria-label="上传PNG或GIF叠加" disabled=${items.length >= 16 || !totalFrames}
                 onChange=${(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) register(() => fileBody(file)); }} /></label>
             ${items.map((item, index) => html`<${OverlayRow} key=${item.overlayId} item=${item} preset=${assetFor(item, assets)?.preset} index=${index} count=${items.length} fps=${fps} register=${register}
                 update=${(patch) => apply(items.map((row) => row.overlayId === item.overlayId ? {...row, ...patch} : row))}

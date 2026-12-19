@@ -57,7 +57,7 @@ def test_png_text_save_reload_preview_and_export(studio_audio, service, tmp_path
     page = studio_audio
     origin = page.url.removesuffix("/studio")
     page.get_by_role("tab", name="叠加", exact=True).click()
-    page.get_by_label("上传PNG叠加", exact=True).set_input_files(
+    page.get_by_label("上传PNG或GIF叠加", exact=True).set_input_files(
         {"name": "green.png", "mimeType": "image/png", "buffer": green_png()}
     )
     panel = page.locator(".overlay-row").first
