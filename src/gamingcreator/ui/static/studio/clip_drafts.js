@@ -90,6 +90,7 @@ export function fullFields(state) {
         subtitleOverrides: state.subtitleOverrides.map(({clipId, text}) => ({clipId, text})),
         audioMix: {bgm: bgm ? {trackId: bgm.trackId, trackReceiptSha256: bgm.trackReceiptSha256, gainDb: bgm.gainDb} : null,
             sourceGainDb: mix.sourceGainDb, ducking: mix.ducking,
+            ...(mix.effect ? {effect:{...mix.effect}} : {}),
             ...(mix.sourceEnvelope ? {sourceEnvelope: mix.sourceEnvelope.map(({frame, gainDb}) => ({frame, gainDb}))} : {})},
         narration: n ? {assetJobId: n.assetJobId, receiptSha256: n.receiptSha256, startFrame: n.startFrame, gainDb: n.gainDb, ducking: n.ducking} : null,
     };

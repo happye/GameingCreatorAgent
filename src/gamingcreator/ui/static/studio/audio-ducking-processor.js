@@ -1,11 +1,11 @@
-// Fixed Studio graph: two already-positioned source slots, music, narration.
+// Fixed Studio graph: two already-positioned source slots, music, narration and one timed effect.
 // Keys are measured before user gains. All gain controls are AudioParams.
 const definitions = [
   ['sourceGainDb', 0, -60, 0], ['musicGainDb', 0, -60, 0],
   ['narrationGainDb', 0, -60, 0], ['slotAGain', 1, 0, 1],
   ['slotBGain', 0, 0, 1], ['sourceDucking', 0, 0, 1],
   ['narrationDucking', 0, 0, 1], ['bedLimiter', 0, 0, 1],
-  ['finalLimiter', 0, 0, 1],
+  ['finalLimiter', 0, 0, 1], ['effectGainDb', 0, -60, 0],
 ];
 
 class Detector {
@@ -82,7 +82,7 @@ class StudioAudioProcessor extends AudioWorkletProcessor {
       let bed = raw.map((sample, c) => sample * gain('sourceGainDb') + input(2, c, i) * musicGain);
       if (value('bedLimiter', i) >= 0.5) bed = this.bed.tick(...bed);
       let mixed = bed.map((sample, c) => sample * (value('narrationDucking', i) >= 0.5 ? narrationKey : 1)
-        + voice[c] * gain('narrationGainDb'));
+        + voice[c] * gain('narrationGainDb') + input(4, c, i) * gain('effectGainDb'));
       if (value('finalLimiter', i) >= 0.5) mixed = this.final.tick(...mixed);
       output.forEach((channel, c) => { channel[i] = mixed[c % 2]; });
     }

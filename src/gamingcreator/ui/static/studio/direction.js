@@ -145,7 +145,11 @@ export function chooseEffects(plan, effects) {
         return {...row,choice:{clip:{...clip,startUs:clip.startUs-lead*1e6/30}}};
     });
     markRepeats(rows);
-    return {...plan,rows,effects};
+    const audioMix={...plan.audioMix};
+    const cue=effects.find(e=>e.sound);
+    if (cue) audioMix.effect=cue.sound;
+    else delete audioMix.effect;
+    return {...plan,rows,effects,audioMix};
 }
 
 async function matchScore(rows, tracks, signal) {
@@ -166,7 +170,7 @@ async function matchScore(rows, tracks, signal) {
     return track;
 }
 
-export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks,sticker}, signal) {
+export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks,sticker,sound}, signal) {
     if (plan.rows.some(row=>row.gap)) throw Error("请先补齐画面再编排后期。");
     const output={...plan};
     if (motion) {
@@ -177,14 +181,14 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
             return {...clip,availableLeadUs:clip.startUs-run.sourceClock.videoStartUs,
                 speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}};
         });
-        const state={project,clips,sticker,editor:{fps:30},overlays:[],subtitleOverrides:[],
+        const state={project,clips,sticker,sound,editor:{fps:30},overlays:[],subtitleOverrides:[],
             audio:{asset:plan.asset,narration:{startFrame:0},mix:plan.audioMix}};
         const proposal=await proposeEffects(state,workId,{},instruction,width,height,signal);
         output.effects=proposal.effects;
         output.effectsHash=proposal.preparedHash;
         output.blockedEffects=proposal.blockedEffects;
     }
-    if (track==="match") track=await matchScore(plan.rows,tracks,signal);
+    if (track==="match") track=await matchScore(plan.rows,tracks.filter(t=>t.trackId!==sound?.track.trackId),signal);
     if (track==="sketch") {
         const song=scoreForSpeech(plan.asset);
         output.song=song;
@@ -200,6 +204,7 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
 
 export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
+    const [cueId,setCueId]=useState(""),[cueText,setCueText]=useState("");
     const [image,setImage]=useState(null),[description,setDescription]=useState("");
     const [proposal,setProposal]=useState(null);
     const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
@@ -226,6 +231,11 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
             onChange=${e=>setImage(e.target.files[0]||null)}/></label>
             ${image && html`<label>表情含义和使用场景（只发送这段说明）<input class="input" value=${description}
                 onInput=${e=>setDescription(e.target.value)} /></label>`}`}
+        ${motion && html`<label>可选音效<select class="select" value=${cueId} onChange=${e=>setCueId(e.target.value)}>
+            <option value="">不加音效</option>
+            ${tracks.map(t=>html`<option value=${t.trackId}>${t.title}</option>`)}</select></label>
+            ${cueId && html`<label>音效和使用时机（只发送说明）<input class="input" value=${cueText}
+                onInput=${e=>setCueText(e.target.value)} /></label>`}`}
         <label>配乐<select class="select" value=${music} onChange=${e=>setMusic(e.target.value)}>
           <option value="">不加配乐</option><option value="sketch">按语速匹配本机试音曲（未确认使用权）</option>
           ${tracks.some(t=>t.licenseStatus==="user_declared") && html`<option value="match">按切点匹配已授权曲库</option>`}
@@ -236,7 +246,12 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
         <p class="hint">在新方案中试剪，保留已有版本。将稿件、要求和事件文字发给 DeepSeek，按作品预算计费。使用本机配音。</p>
         <button class="btn" disabled=${blocked||busy} onClick=${()=>run(async signal=>{
             setPlan(null);
-            let sticker;
+            let sticker,sound;
+            if (motion && cueId) {
+                const track=tracks.find(t=>t.trackId===cueId);
+                if (!track || !cueText.trim()) throw Error("请选好音效并填写使用时机。");
+                sound={track,description:cueText.trim()};
+            }
             if (motion && image) {
                 if (!description.trim()) throw Error("请填写表情含义和使用场景。");
                 const asset=await client.api("/api/creation/overlay-assets",{},{body:await fileBody(image),signal});
@@ -249,10 +264,11 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
             setStatus("正在编排后期…");
             const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
             if (music && !track) throw Error("曲库已变化，请重选配乐。");
-            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks,sticker},signal);
+            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks,sticker,sound},signal);
             setProposal({rows:result.rows,effects:finished.effects});
             setPlan(finished);
-            setStatus(sticker && !finished.effects?.some(e=>e.kind==="sticker")?"本次提案没有选用表情包。":"");
+            setStatus([sticker && !finished.effects?.some(e=>e.kind==="sticker")?"本次未选用表情包。":"",
+                sound && !finished.audioMix.effect?"本次未选用音效。":""].join(""));
         })}>生成导演提案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
@@ -271,7 +287,7 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{
             setStatus("正在保存导演版本…");
             const check=()=>signal.throwIfAborted();
-            const audioMix=plan.song?await assemblyMusic(plan,signal,check):plan.audioMix;
+            const audioMix=plan.song?{...plan.audioMix,...await assemblyMusic(plan,signal,check)}:plan.audioMix;
             const done=await createVersion(project,workId,game||plan.title,{...plan,audioMix},signal,check);
             setStatus("已保存 "+done.jobId);onOpen(done);
         })}>选用导演提案</button></section>`}

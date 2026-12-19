@@ -91,9 +91,11 @@ def preview(
     overrides = [
         {**item, "clipId": public_ids.get(item["clipId"], item["clipId"])} for item in overrides
     ]
+    last = revised["segments"][-1]
+    frames = last["outputStartFrame"] + last["outputFrames"]
     result = {
         "subtitleOverrides": overrides,
-        "audioMix": resolve_audio(jobs, request, chain.audio_mix).to_json(),
+        "audioMix": resolve_audio(jobs, request, chain.audio_mix, frames).to_json(),
     }
     if not layout_only:
         timing = project_timing(jobs, chain, revised, request, follow_shots)

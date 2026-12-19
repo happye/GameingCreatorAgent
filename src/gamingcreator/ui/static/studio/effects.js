@@ -8,7 +8,7 @@ import {editTimeline, joins} from "./preview.js";
 import {annotationBody, newItem, overlayProblem} from "./overlays.js";
 
 const html = htm.bind(h);
-const names = {...joins, sticker:"表情包", push:"缓推", pull:"缓拉", box:"描框", slide:"滑入", pop:"弹出", type:"逐字显现"};
+const names = {...joins, sound:"音效", sticker:"表情包", push:"缓推", pull:"缓拉", box:"描框", slide:"滑入", pop:"弹出", type:"逐字显现"};
 const joinLength = fps => Math.round(fps * .3);
 const corners = ["左下角","右下角","左上角","右上角"];
 
@@ -31,6 +31,7 @@ export function shotOptions(state, locks, facts, voice, fps, width, height) {
         const options = [];
         const shot = {shot:i+1, start, end, line, picture, options};
         if (!picture || locked(i) || end-start < 5) return shot;
+        if (state.sound && line) options.push("sound");
         const occupied = state.overlays.some(s => s.startFrame < end && s.endFrame > start);
         if (!locks.layers && !occupied && state.overlays.length < 16) {
             if (state.sticker && line) options.push("sticker");
@@ -111,7 +112,7 @@ export async function proposeEffects(state, workId, locks, instruction, width, h
     }
     if (!shots.some(s => s.options.length)) return {effects:[],shots};
     const reason = body => api("/api/creation/reasoning", {}, {body,signal});
-    const payload = {instruction,fps,...(state.sticker?{sticker:state.sticker.description}:{}),shots:shots.map(s => ({...s,options:s.options.map(k => s.shot+"."+k)}))};
+    const payload = {instruction,fps,...(state.sound?{sound:state.sound.description}:{}),...(state.sticker?{sticker:state.sticker.description}:{}),shots:shots.map(s => ({...s,options:s.options.map(k => s.shot+"."+k)}))};
     const q = await reason({action:"prepare_effects",projectId:project,workId,payload});
     if (!q.budget.eligible) throw Error("动效提案超出自动预算，未发送。");
     const result = await reason({action:"execute_budget",preparedHash:q.preparedHash,snapshotFingerprint:q.snapshotFingerprint});
@@ -125,6 +126,9 @@ export async function proposeEffects(state, workId, locks, instruction, width, h
         else if (["push","pull"].includes(pick.kind)) {
             const offset = s.start - editTimeline(state.clips,fps)[pick.shot-1].outStartFrame;
             effect.camera = {kind:pick.kind,start:offset,end:offset+s.end-s.start,x:50,y:50,size:32};
+        } else if (pick.kind === "sound") {
+            const {trackId,trackReceiptSha256}=state.sound.track;
+            effect.sound={trackId,trackReceiptSha256,startFrame:s.start,gainDb:-12};
         } else if (pick.kind === "sticker") {
             const asset=state.sticker.asset;
             const item=newItem(asset,s.end,width,height,fps);

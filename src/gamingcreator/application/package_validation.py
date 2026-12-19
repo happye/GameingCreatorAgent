@@ -64,10 +64,12 @@ def validate_package(
 ) -> dict[str, Any]:
     """Check the measured package, not just the parent render's audio contract."""
     result = archived_validation_v1(profile, facts, metadata, parent)
+    if (parent.get("effect") or {}).get("licenseStatus") == "test_only":
+        result["publicationEligibility"] = "blocked"
     tracks = facts.get("audioCodecs")
     expects_mix = any(
         parent.get(key) is not None
-        for key in ("audioMix", "mixPolicy", "audioStartSeconds", "music", "narration")
+        for key in ("audioMix", "mixPolicy", "audioStartSeconds", "music", "effect", "narration")
     )
     if tracks == ["aac"]:
         audio = "pass"

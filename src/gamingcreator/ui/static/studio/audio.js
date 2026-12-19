@@ -84,6 +84,8 @@ export function narrationFits(startFrame, totalFrames, fps, asset) {
 
 // Narration that does not fit after its start point is refused by the server; say so before saving.
 export function narrationProblem(audio, totalUs, fps) {
+    if (audio.mix?.effect && totalUs && audio.mix.effect.startFrame >= Math.round(totalUs*fps/1e6))
+        return "音效起点已超出成片，请重新定位。";
     const {narration, asset} = audio;
     if (!narration || !asset || !totalUs || !fps) return "";
     const totalFrames = Math.round((totalUs * fps) / 1e6);
@@ -93,23 +95,27 @@ export function narrationProblem(audio, totalUs, fps) {
 }
 
 // Keep narration and music in step with the plan player; the source video follows its level.
-export function useAudioPreview(player, audio, fps, video, tracks, identity) {
+export function useAudioPreview(player, audio, fps, video, tracks, identity, active = true) {
     const graph = useRef(null);
     const [audioError, setAudioError] = useState("");
-    const voice = useRef(null), music = useRef(null);
+    const voice = useRef(null), music = useRef(null), effect = useRef(null);
+    const cue=audio.mix.effect;
+    const effectTrack=tracks.find(t=>t.trackId===cue?.trackId && t.trackReceiptSha256===cue.trackReceiptSha256);
+    const effectSrc=effectTrack?musicUrl(effectTrack):null;
     const track = tracks.find((t) => t.trackId === audio.mix.bgm?.trackId);
     const voiceSrc = audio.asset ? sameOrigin(audio.asset.audioUrl) : null;
     const musicSrc = track ? musicUrl(track) : null;
     useEffect(() => {
+        if (!active) return;
         const videos = video.current?.parentElement?.querySelectorAll("video[data-preview-slot]");
         try {
-            graph.current = new AudioPreviewGraph([...videos, music.current, voice.current], setAudioError);
+            graph.current = new AudioPreviewGraph([...videos, music.current, voice.current, effect.current], setAudioError);
         } catch (error) {
-            [...(videos || []), voice.current, music.current].forEach(el => { if (el) { el.pause(); el.muted = true; } });
+            [...(videos || []), voice.current, music.current, effect.current].forEach(el => { if (el) { el.pause(); el.muted = true; } });
             setAudioError(`即时音频试听不可用：${error.message}。请导出成片试听。`);
         }
         return () => { graph.current?.dispose(); graph.current = null; };
-    }, []);
+    }, [active]);
     useEffect(() => { graph.current?.reset(); }, [identity]);
     useEffect(() => {
         // Keyframed source volume: the preview follows the playhead, as the render does.
@@ -142,8 +148,9 @@ export function useAudioPreview(player, audio, fps, video, tracks, identity) {
         const out = player.outUs / 1e6;
         sync(voice.current, voiceSrc, out - (audio.narration?.startFrame || 0) / fps, audio.narration?.gainDb);
         sync(music.current, musicSrc, out, audio.mix.bgm?.gainDb, true);
-    }, [player.playing, player.buffering, player.outUs, voiceSrc, musicSrc, audio, fps]);
-    return html`${audioError && html`<p class="note warn" role="alert">${audioError}</p>`}<audio ref=${voice} preload="auto" hidden></audio><audio ref=${music} preload="auto" hidden></audio>`;
+        sync(effect.current, effectSrc, out - (cue?.startFrame || 0) / fps, cue?.gainDb);
+    }, [player.playing, player.buffering, player.outUs, voiceSrc, musicSrc, effectSrc, audio, fps]);
+    return html`${audioError && html`<p class="note warn" role="alert">${audioError}</p>`}<audio ref=${voice} preload="auto" hidden></audio><audio ref=${music} preload="auto" hidden></audio><audio ref=${effect} preload="auto" hidden></audio>`;
 }
 
 export function useMusicCatalog() {
@@ -697,7 +704,7 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
     const [note, setNote] = useState("");
     const [working, setWorking] = useState("");
     const [declared, setDeclared] = useState(false);
-    const musicFile = useRef(null);
+    const musicFile = useRef(null), effectFile=useRef(null);
     const [draftMode, setDraftMode] = useState("");
     const [sourceMode, setSourceMode] = useState("");
     const [sourceNote, setSourceNote] = useState("");
@@ -1220,7 +1227,7 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
         }
     };
 
-    const upload = async (file) => {
+    const upload = async (file, asEffect=false) => {
         if (!file) return;
         if (file.size > 30 * 1048576) { setNote("音乐文件不能超过 30 MB。"); return; }
         const token = ++synthEpoch.current;
@@ -1231,6 +1238,11 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
             const track = await client.api("/api/creation/music", {}, {body: {fileName: file.name, dataBase64: data, title: file.name.replace(/\.[^.]+$/, ""), licenseStatus: declared ? "user_declared" : "unknown"}});
             if (synthEpoch.current !== token || !mounted.current) return;
             await music.reload();
+            if (asEffect) {
+                selectEffect(track);
+                setNote("已加入一次性音效 · "+track.title);
+                return;
+            }
             editing.ops.mix({bgm: {trackId: track.trackId, trackReceiptSha256: track.trackReceiptSha256, gainDb: -12}});
             setNote(`已加入音乐“${track.title}”（${(track.durationUs / 1e6).toFixed(0)} 秒）。`);
         } catch (error) {
@@ -1241,6 +1253,11 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
     };
 
     const n = audio.narration, asset = audio.asset, bgm = audio.mix.bgm;
+    const effect=audio.mix.effect;
+    const selectEffect=track=>editing.ops.mix({effect:track?{
+        trackId:track.trackId,trackReceiptSha256:track.trackReceiptSha256,
+        startFrame:effect?.startFrame??0,gainDb:effect?.gainDb??-12,
+    }:undefined});
     const selectMusic = (track) => editing.ops.mix({bgm: track ? {
         trackId: track.trackId, trackReceiptSha256: track.trackReceiptSha256, gainDb: bgm?.gainDb ?? -12,
     } : null});
@@ -1448,6 +1465,18 @@ export function AudioPanel({sketchActive = false, workId = null, commandPreview 
                     onChange=${(e) => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
             </div>
             <p class="hint">配乐从成片开头播放。音乐较短时会循环。</p>
+            <label class="form-row">一次性音效<select class="select" value=${effect?.trackId||""}
+                onChange=${e=>selectEffect(music.tracks.find(t=>t.trackId===e.currentTarget.value))}>
+                <option value="">不加音效</option>
+                ${music.tracks.map(t=>html`<option value=${t.trackId}>${t.title}</option>`)}</select></label>
+            <input type="file" ref=${effectFile} hidden accept="audio/*" aria-label="选择本机音效"
+                onChange=${e=>{void upload(e.currentTarget.files?.[0],true);e.currentTarget.value="";}}/>
+            <button type="button" class="btn ghost" disabled=${!!working} onClick=${()=>effectFile.current.click()}>导入本机音效</button>
+            ${effect && html`<label class="form-row">音效起始帧<input type="number" min="0" step="1"
+                max=${Math.round(totalUs*fps/1e6)-1} value=${effect.startFrame}
+                onChange=${e=>editing.ops.mix({effect:{...effect,startFrame:Number(e.currentTarget.value)}})}/></label>
+                ${gainSelect(effect.gainDb,gainDb=>editing.ops.mix({effect:{...effect,gainDb}}),"音效音量")}
+                <p class="hint">音效播放一次，片尾截断。交接时参考混音保留音效，独立干轨不含音效。</p>`}
             <${MusicSketches} key=${projectLibraryScope} music=${music} readBase64=${readBase64}
                 disabled=${!sketchActive || libraryDisabled} />
             ${project && html`<${ProjectMusicLibrary} key=${project} project=${project} music=${music}

@@ -33,6 +33,16 @@ class BgmSelection:
         object.__setattr__(self, "gain_db", checked_gain_db(self.gain_db))
 
 
+@dataclass(frozen=True, slots=True)
+class SoundEffect(BgmSelection):
+    start_frame: int
+
+    def __post_init__(self) -> None:
+        BgmSelection.__post_init__(self)
+        if type(self.start_frame) is not int or self.start_frame < 0:
+            raise ValueError("音效起点须为非负整数帧。")
+
+
 ENVELOPE_POINTS = 64
 
 
@@ -94,6 +104,7 @@ class AudioMix:
     source_gain_db: float = 0.0
     ducking: str = "off"
     source_envelope: tuple[GainPoint, ...] = ()
+    effect: SoundEffect | None = None
 
     def __post_init__(self) -> None:
         if self.bgm is not None and not isinstance(self.bgm, BgmSelection):
@@ -109,7 +120,7 @@ class AudioMix:
     @classmethod
     def from_json(cls, value: object) -> "AudioMix":
         base = {"bgm", "sourceGainDb", "ducking"}
-        if not isinstance(value, dict) or set(value) not in (base, base | {"sourceEnvelope"}):
+        if not isinstance(value, dict) or set(value) - {"sourceEnvelope", "effect"} != base:
             raise ValueError("Invalid audio mix fields.")
         bgm = value["bgm"]
         selection = None
@@ -120,7 +131,22 @@ class AudioMix:
                 bgm["trackId"], bgm["trackReceiptSha256"], checked_gain_db(bgm["gainDb"])
             )
         envelope = _envelope(value["sourceEnvelope"]) if "sourceEnvelope" in value else ()
-        return cls(selection, checked_gain_db(value["sourceGainDb"]), value["ducking"], envelope)
+        effect = None
+        if "effect" in value:
+            item = value["effect"]
+            if not isinstance(item, dict) or set(item) != {
+                "trackId",
+                "trackReceiptSha256",
+                "startFrame",
+                "gainDb",
+            }:
+                raise ValueError("音效需要曲目、回执、音量和起点。")
+            effect = SoundEffect(
+                item["trackId"], item["trackReceiptSha256"], item["gainDb"], item["startFrame"]
+            )
+        return cls(
+            selection, checked_gain_db(value["sourceGainDb"]), value["ducking"], envelope, effect
+        )
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -131,6 +157,18 @@ class AudioMix:
                 "trackReceiptSha256": self.bgm.track_receipt_sha256,
                 "gainDb": self.bgm.gain_db,
             },
+            **(
+                {
+                    "effect": {
+                        "trackId": self.effect.track_id,
+                        "trackReceiptSha256": self.effect.track_receipt_sha256,
+                        "gainDb": self.effect.gain_db,
+                        "startFrame": self.effect.start_frame,
+                    }
+                }
+                if self.effect
+                else {}
+            ),
             "sourceGainDb": self.source_gain_db,
             "ducking": self.ducking,
             # Absent when empty, so versions saved before keyframes keep identical JSON.

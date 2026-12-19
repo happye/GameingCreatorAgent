@@ -388,12 +388,16 @@ class PlanPlayback {
     loop() { this.frame = requestAnimationFrame(() => { this.tick(); if (this.live) this.loop(); }); }
 }
 
-export function usePlanPlayer(videoRef, items, urlFor, secondRef, disabled = "") {
+export function usePlanPlayer(videoRef, items, urlFor, secondRef, disabled = "", active = true) {
     const [state, setState] = useState({outUs: 0, totalUs: 0, playing: false, buffering: false});
     const engine = useRef(null);
     const keepRef = useRef(null);
     const itemsRef = useRef(items);
     useLayoutEffect(() => {
+        if (!active) {
+            if (keepRef.current) keepRef.current.live = false;
+            return;
+        }
         const first = videoRef.current;
         if (!first) return;
         const second = secondRef?.current || first.cloneNode(false);
@@ -407,9 +411,10 @@ export function usePlanPlayer(videoRef, items, urlFor, secondRef, disabled = "")
         return () => {
             keepRef.current = {out: player.out, live: player.live};
             player.dispose();
+            engine.current = null;
             if (!secondRef) second.remove();
         };
-    }, [items, urlFor, disabled]);
+    }, [items, urlFor, disabled, active]);
     const seek = useCallback((target, play = false) => engine.current?.seek(target, play), []);
     const stop = useCallback(() => engine.current?.stop(), []);
     const toggle = useCallback(() => {

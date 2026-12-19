@@ -33,6 +33,7 @@ class Effects:
 
     def request(self) -> ReasoningRequest:
         sticker = self.payload.get("sticker")
+        sound = self.payload.get("sound")
         return ReasoningRequest(
             SYSTEM
             + (
@@ -40,9 +41,16 @@ class Effects:
                 "用在最符合说明的口播处，text 留空。没有贴切的时机则不选。"
                 if sticker
                 else ""
+            )
+            + (
+                "\nsound 是创作者对音效的说明。可以在最符合说明的一镜开始处播放一次，选 sound，text 留空。没有合适时机则不选。"
+                if sound
+                else ""
             ),
             json.dumps(self.payload, ensure_ascii=False, separators=(",", ":")),
-            "effects-prompt-v6" if sticker else "effects-prompt-v5",
+            "effects-prompt-v7"
+            if sound
+            else ("effects-prompt-v6" if sticker else "effects-prompt-v5"),
             "effects-v1",
         )
 
@@ -68,11 +76,12 @@ class Effects:
             if n in seen:
                 raise ValueError("镜头重复或不存在。")
             seen.add(n)
-            if kind == "sticker" and (
-                not self.payload.get("sticker") or any(e["kind"] == "sticker" for e in accepted)
+            if kind in ("sound", "sticker") and (
+                not self.payload.get(kind) or any(e["kind"] == kind for e in accepted)
             ):
-                raise ValueError("表情包需要创作者提供，本次只能使用一次。")
+                raise ValueError("音效或表情包需要创作者提供，本次各能使用一次。")
             if kind not in (
+                "sound",
                 "sticker",
                 "slide",
                 "pop",

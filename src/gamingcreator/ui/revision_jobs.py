@@ -211,10 +211,16 @@ def missing_ad_voice_evidence(chain: Chain) -> tuple[str, ...]:
     )
 
 
-def resolve_audio(jobs: Any, request: dict[str, Any], inherited: AudioMix) -> AudioMix:
+def resolve_audio(
+    jobs: Any, request: dict[str, Any], inherited: AudioMix, frames: int | None = None
+) -> AudioMix:
     mix = AudioMix.from_json(request["audioMix"]) if "audioMix" in request else inherited
     if mix.bgm is not None:
         MusicLibrary(jobs.repository).resolve(mix.bgm.track_id, mix.bgm.track_receipt_sha256)
+    if mix.effect:
+        if frames is not None and mix.effect.start_frame >= frames:
+            raise ValueError("音效起点已超出成片，请重新定位。")
+        MusicLibrary(jobs.repository).resolve(mix.effect.track_id, mix.effect.track_receipt_sha256)
     return mix
 
 
@@ -469,7 +475,7 @@ def load_chain(
                 protection, editable_clips(edl, root_sha), editable_clips(revised, root_sha)
             )
         overrides = resolve_overrides(request, overrides, revised, root_sha)
-        audio_mix = resolve_audio(jobs, request, audio_mix)
+        audio_mix = resolve_audio(jobs, request, audio_mix, plan.frames)
         overlays = resolve_selection(
             OverlayAssetLibrary(jobs.repository), request, overlays, plan.frames
         )
@@ -619,8 +625,8 @@ def save_revision(jobs: Any, directory: Path, request: dict[str, Any], chain: Ch
     resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
     if "subtitleOverrides" in request:
         metadata["subtitleOverrides"] = request["subtitleOverrides"]
-    resolve_audio(jobs, request, chain.audio_mix)
     frames = revised["segments"][-1]["outputStartFrame"] + revised["segments"][-1]["outputFrames"]
+    resolve_audio(jobs, request, chain.audio_mix, frames)
     narration_jobs.resolve(
         jobs,
         request,

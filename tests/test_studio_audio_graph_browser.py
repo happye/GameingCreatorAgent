@@ -308,6 +308,13 @@ def test_real_studio_dissolve_audio_clock_ducking_and_pause(studio_audio):
     page.get_by_role("tab", name="素材", exact=True).click()
     page.wait_for_function("() => exitedAudioGraph.context.state === 'closed'")
     assert page.evaluate("exitedAudioGraph.elements.every(el=>el.paused)")
+    page.get_by_role("tab", name="剪辑", exact=True).click()
+    page.wait_for_function(
+        "() => document.querySelector('[data-preview-slot]')?.studioAudioGraph?.node"
+    )
+    assert page.evaluate(
+        "() => document.querySelector('[data-preview-slot]').studioAudioGraph !== exitedAudioGraph"
+    )
 
 
 def test_beat_snap_preview_apply_marks_draft(studio_audio):

@@ -4,6 +4,7 @@ import array
 import asyncio
 import hashlib
 import math
+import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -12,11 +13,11 @@ import pytest
 
 from gamingcreator.application.providers import CancellationContext
 from gamingcreator.application.rendering import RenderClip, RenderPlan
-from gamingcreator.domain.creation_audio import AudioMix, BgmSelection
+from gamingcreator.domain.creation_audio import AudioMix, BgmSelection, SoundEffect
 from gamingcreator.domain.time import SourceRange
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.ffmpeg_render import FfmpegCreationRenderer
-from gamingcreator.infrastructure.music_library import MusicTrack
+from gamingcreator.infrastructure.music_library import MusicLibrary, MusicTrack
 
 ROOT = Path(__file__).resolve().parents[1]
 # Worktrees share the repository's pinned, read-only toolchain.
@@ -301,3 +302,45 @@ def test_source_envelope_keyframes_shape_the_rendered_level(tmp_path):
 
     assert change(0.1, 0.4) == pytest.approx(0, abs=0.5)
     assert change(0.8, 1.3) == pytest.approx(-12, abs=0.7)
+
+
+def test_effect_plays_once_at_output_frame_with_continuous_music(tmp_path):
+    asyncio.run(_render_timed_effect(tmp_path))
+
+
+async def _render_timed_effect(tmp_path):
+    source, music = inputs(tmp_path, sound=False)
+    tools = tmp_path / ".tools/ffmpeg/bin"
+    tools.mkdir(parents=True)
+    for name in ("ffmpeg.exe", "ffprobe.exe"):
+        shutil.copy(FFMPEG.parent / name, tools / name)
+    wav = tmp_path / "effect.wav"
+    tool("-f", "lavfi", "-i", "sine=frequency=1600:sample_rate=48000:duration=0.5", wav)
+    context = CancellationContext("effect", 60)
+    cue = await MusicLibrary(tmp_path).register(wav, "cue", "tone", "test_only", None, context)
+    effect = SoundEffect(cue.track_id, cue.receipt_sha256, -6, 12)
+    mix = AudioMix(BgmSelection(music.track_id, music.receipt_sha256, -12), effect=effect)
+    assert AudioMix.from_json(mix.to_json()) == mix
+    media = await FfmpegMediaProcessor(tmp_path).probe(source, context)
+    plan = RenderPlan((RenderClip(media, SourceRange(0, 4000000, media.duration_us), 40),), 10)
+    result = await FfmpegCreationRenderer(tmp_path).render(
+        plan, tmp_path / "out", (source,), context, 64, 48, audio_mix=mix, music=music
+    )
+    assert result["effect"] == cue.public()
+    assert result["audioMix"] == mix.to_json()
+    samples = pcm(result["video"])
+    for start in (0.5, 1.25, 1.8, 3.4):
+        assert amplitude(samples, 880, start, start + 0.3) > 0.01
+        value = amplitude(samples, 1600, start, start + 0.3)
+        assert value > 0.02 if start == 1.25 else value < 0.001
+    with pytest.raises(ValueError, match="音效起点"):
+        await FfmpegCreationRenderer(tmp_path).render(
+            plan,
+            tmp_path / "bad",
+            (source,),
+            context,
+            64,
+            48,
+            audio_mix=replace(mix, effect=replace(effect, start_frame=40)),
+            music=music,
+        )

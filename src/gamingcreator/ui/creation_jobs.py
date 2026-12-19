@@ -566,11 +566,11 @@ class CreationJobs:
                     if interactive or "revisionGuard" in request:
                         self._check_revision_guard(request, chain.project_id)
                     resolve_overrides(request, chain.subtitle_overrides, revised, chain.root_sha)
-                    resolve_audio(self, request, chain.audio_mix)
                     frames = (
                         revised["segments"][-1]["outputStartFrame"]
                         + revised["segments"][-1]["outputFrames"]
                     )
+                    resolve_audio(self, request, chain.audio_mix, frames)
                     from gamingcreator.infrastructure.overlay_assets import OverlayAssetLibrary
                     from gamingcreator.ui.overlay_jobs import resolve_selection
 
@@ -911,6 +911,14 @@ class CreationJobs:
             )
             if receipt.get("music") != (None if music is None else music.public()):
                 raise ValueError("Render music identity changed")
+            cue = audio_mix.effect
+            effect = (
+                MusicLibrary(self.repository).resolve(cue.track_id, cue.track_receipt_sha256)
+                if cue
+                else None
+            )
+            if receipt.get("effect") != (effect.public() if effect else None):
+                raise ValueError("Render effect identity changed")
             selection = self.safe(directory / "selection/receipt.json")
             if receipt.get("creationReceiptSha256") != hash_file(selection):
                 raise ValueError("Render belongs to another selection")

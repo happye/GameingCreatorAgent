@@ -26,7 +26,7 @@ from gamingcreator.infrastructure.ffmpeg_filters import filter_path, paired_duck
 from gamingcreator.infrastructure.ffmpeg_media import hash_source
 from gamingcreator.infrastructure.local_paths import is_link, resolve_existing
 from gamingcreator.infrastructure.media_process import run_media_process
-from gamingcreator.infrastructure.music_library import _FORMATS, MusicTrack
+from gamingcreator.infrastructure.music_library import _FORMATS, MusicLibrary, MusicTrack
 from gamingcreator.infrastructure.narration_mix import (
     narration_filter,
     narration_receipt,
@@ -438,6 +438,15 @@ class FfmpegCreationRenderer:
         mix = audio_mix if audio_mix is not None else AudioMix()
         # Re-parse even constructed dataclasses, so bool/non-finite gains fail closed.
         mix = AudioMix.from_json(mix.to_json())
+        effect = None
+        if mix.effect:
+            if mix.effect.start_frame >= plan.frames:
+                raise ValueError("音效起点已超出成片。")
+            effect = MusicLibrary(self.bin.parent.parent.parent).resolve(
+                mix.effect.track_id, mix.effect.track_receipt_sha256
+            )
+            await _verify_music(effect, context)
+            protected = (*protected, effect.path.parent)
         if mix.bgm is not None:
             if music is None or (
                 music.track_id != mix.bgm.track_id
@@ -670,6 +679,7 @@ class FfmpegCreationRenderer:
                 input_args = ["-i", str(source)]
             has_mix = (
                 mix.bgm is not None
+                or effect is not None
                 or mix.source_gain_db != 0
                 or bool(mix.source_envelope)
                 or narration is not None
@@ -679,13 +689,34 @@ class FfmpegCreationRenderer:
                 audio_filter += ";" + narration_filter(
                     narration, plan.frames, plan.fps, 2 if music is not None else 1
                 )
+            next_input = 1 + int(music is not None) + int(narration_artifact is not None)
+            mix_label = "mixed"
+            effect_input: list[str] = []
+            if effect and mix.effect:
+                effect_input = [
+                    "-protocol_whitelist",
+                    "file",
+                    "-f",
+                    _FORMATS[effect.path.suffix],
+                    "-i",
+                    str(effect.path),
+                ]
+                delay = round(Fraction(mix.effect.start_frame * 48000, plan.fps))
+                audio_filter += (
+                    f";[{next_input}:a:0]aresample=48000,aformat=channel_layouts=stereo,"
+                    f"asetpts=N/SR/TB,volume={mix.effect.gain_db}dB,adelay={delay}S:all=1[fx]"
+                    ";[mixed][fx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+                    "alimiter=limit=0.95:level=false:latency=true[withfx]"
+                )
+                mix_label = "withfx"
+                next_input += 1
             overlay_inputs: list[str] = []
             video_graph = ""
             if overlays.items:
                 overlay_inputs, video_graph = overlay_filters(
                     overlays,
                     overlay_assets,
-                    1 + int(music is not None) + int(narration_artifact is not None),
+                    next_input,
                     plan.frames,
                     plan.fps,
                     width,
@@ -695,7 +726,7 @@ class FfmpegCreationRenderer:
                 )
             # The latency-compensated limiters can leave gaps between final frame PTS.
             # Stamp this already-mixed PCM in sample order without resampling or padding it.
-            audio_graph = audio_filter + ";[mixed]asettb=1/48000,asetpts=N[encode-audio]"
+            audio_graph = audio_filter + f";[{mix_label}]asettb=1/48000,asetpts=N[encode-audio]"
             graph = ";".join(part for part in (audio_graph if has_mix else "", video_graph) if part)
             try:
                 pending = target / "render.partial.mp4"
@@ -737,6 +768,7 @@ class FfmpegCreationRenderer:
                             if narration_artifact is not None
                             else []
                         ),
+                        *effect_input,
                         *overlay_inputs,
                         *(["-filter_complex_threads", "1"] if overlays.items else []),
                         *(["-filter_complex", graph] if graph else []),
@@ -816,6 +848,8 @@ class FfmpegCreationRenderer:
                 }.values():
                     if await hash_source(asset.source_path, context) != asset.sha256:
                         raise ValueError("Source changed during rendering.")
+                if effect:
+                    await _verify_music(effect, context)
                 if music is not None:
                     await _verify_music(music, context)
                 if narration is not None and narration_artifact is not None:
@@ -866,6 +900,7 @@ class FfmpegCreationRenderer:
                     "audioStartSeconds": audio.get("start_time"),
                     "audioMix": mix.to_json(),
                     "music": None if music is None else music.public(),
+                    **({"effect": effect.public()} if effect else {}),
                     "mixPolicy": {
                         "version": "creation-audio-mix-v1",
                         "sampleRate": 48000,
@@ -884,7 +919,10 @@ class FfmpegCreationRenderer:
                         if music and mix.ducking == "source-v1"
                         else None,
                         "normalize": False,
-                        "limiter": "0.95-level-false-latency-compensated" if music else "none",
+                        "limiter": "0.95-level-false-latency-compensated"
+                        if music or effect
+                        else "none",
+                        **({"effectClock": "output-start-frame-once-trim"} if effect else {}),
                     },
                     "audioPolicy": "source-clock-resample-or-silence-48000-stereo",
                     "limitations": _presentation_limitations(

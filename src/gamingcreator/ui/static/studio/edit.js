@@ -562,7 +562,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         const run = (runs || []).find((item) => item.id === runId);
         return client.choosePreview(run?.videoUrl || client.mediaUrl(project, runId), null).url;
     }, [project, runs, playable]);
-    const player = usePlanPlayer(planVideo, items, urlFor, planVideoNext, previewProblem);
+    const player = usePlanPlayer(planVideo, items, urlFor, planVideoNext, previewProblem, active);
     useLayoutEffect(() => {
         if (active) return;
         player.stop(); resultVideo.current?.pause();
@@ -656,7 +656,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             if (alive.current) setBusy(value => value === "extend-source" ? "" : value);
         }
     };
-    const sound = useAudioPreview(player, previewAudio, fps, planVideo, music.tracks, `${project}:${editing.base?.jobId}:${editing.base?.planId}`);
+    const sound = useAudioPreview(player, previewAudio, fps, planVideo, music.tracks, `${project}:${editing.base?.jobId}:${editing.base?.planId}`, active);
     const thumb = useCallback((item) => (item?.evidenceIds?.[0] ? client.evidenceUrl(project, item.runId, item.evidenceIds[0]) : null), [project]);
 
 
@@ -946,7 +946,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             <section class="viewer" aria-label="预览窗">
                 <div class="stage" ref=${stage} style=${{position: "relative"}}>
                     <div class="program-frame" hidden=${previewingProposal || mode !== "plan" || !items.length} style=${{position: "absolute", overflow: "hidden", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${canvas.width}px`, height: `${canvas.height}px`}}>
-                    <video ref=${planVideo} hidden=${mode !== "plan" || !items.length} playsinline preload="metadata" onClick=${() => { if (!previewProblem) player.toggle(); }}></video><video ref=${planVideoNext} hidden=${mode !== "plan" || !items.length} playsinline preload="auto" onClick=${() => { if (!previewProblem) player.toggle(); }}></video>${sound}
+                    ${active && html`<video ref=${planVideo} hidden=${mode !== "plan" || !items.length} playsinline preload="metadata" onClick=${() => { if (!previewProblem) player.toggle(); }}></video><video ref=${planVideoNext} hidden=${mode !== "plan" || !items.length} playsinline preload="auto" onClick=${() => { if (!previewProblem) player.toggle(); }}></video>${sound}`}
                     ${editable ? html`<div class="overlay-scale" style=${{position: "absolute", pointerEvents: "none", left: 0, top: 0, width: `${canvasWidth}px`, height: `${canvasHeight}px`, transform: `scale(${canvas.scale})`}}>
                         <${SubtitlePreview} sidecarClips=${subtitles === "sidecar" ? shownClips : null} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
                             font=${subtitles === "burn" ? subtitleFont : undefined} color=${subtitles === "burn" ? subtitleColor : undefined}

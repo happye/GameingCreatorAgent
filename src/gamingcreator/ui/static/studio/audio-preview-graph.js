@@ -26,7 +26,7 @@ export class AudioPreviewGraph {
             await this.context.audioWorklet.addModule(new URL('./audio-ducking-processor.js', import.meta.url));
             if (this.closed) return;
             this.node = new AudioWorkletNode(this.context, 'studio-audio-ducking', {
-                numberOfInputs: 4, numberOfOutputs: 1, outputChannelCount: [2],
+                numberOfInputs: 5, numberOfOutputs: 1, outputChannelCount: [2],
             });
             this.node.onprocessorerror = () => this.fail(new Error('音频处理器停止'));
             this.sources.forEach((source, index) => source.connect(this.node, 0, index));
@@ -49,10 +49,10 @@ export class AudioPreviewGraph {
         const mix = audio.mix || {}, narration = audio.narration;
         const values = {
             sourceGainDb: mix.sourceGainDb || 0, musicGainDb: mix.bgm?.gainDb || 0,
-            narrationGainDb: narration?.gainDb || 0,
+            narrationGainDb: narration?.gainDb || 0, effectGainDb: mix.effect?.gainDb || 0,
             sourceDucking: mix.ducking === 'source-v1' ? 1 : 0,
             narrationDucking: narration?.ducking === 'narration-v1' ? 1 : 0,
-            bedLimiter: mix.bgm ? 1 : 0, finalLimiter: narration ? 1 : 0,
+            bedLimiter: mix.bgm ? 1 : 0, finalLimiter: narration || mix.effect ? 1 : 0,
         };
         Object.entries(values).forEach(([name, value]) => {
             this.node?.parameters.get(name).setValueAtTime(value, this.context.currentTime);

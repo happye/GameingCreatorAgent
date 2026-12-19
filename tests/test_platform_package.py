@@ -157,7 +157,8 @@ def test_platform_copy_allows_empty_description_and_tags_but_rejects_invalid_uni
         package_jobs.validate_profile(profile)
 
 
-def test_test_only_music_blocks():
+@pytest.mark.parametrize("key", ["music", "effect"])
+def test_test_only_music_blocks(key):
     from gamingcreator.application.package_validation import validate_package
 
     profile = package_jobs.profiles()["profiles"][0]
@@ -171,7 +172,8 @@ def test_test_only_music_blocks():
         durationMs=2000,
         sizeBytes=200,
     )
-    parent = dict(frames=4, fpsNumerator=2, fpsDenominator=1, music=dict(licenseStatus="test_only"))
+    parent = dict(frames=4, fpsNumerator=2, fpsDenominator=1)
+    parent[key] = {"licenseStatus": "test_only"}
     assert (
         validate_package(profile, facts, dict(title="x", description="y", tags=[]), parent)[
             "publicationEligibility"
