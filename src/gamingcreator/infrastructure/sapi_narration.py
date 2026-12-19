@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import wave
+from array import array
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
@@ -296,8 +297,36 @@ def read_narration_artifact(
     )
 
 
+def _trim_pauses(path: Path, offsets: list[int]) -> tuple[list[int], float]:
+    """Shorten only the silent tail of each SAPI call; retain the measured speech."""
+    with wave.open(str(path), "rb") as audio:
+        params = audio.getparams()
+        if params.nchannels != 1 or params.sampwidth != 2 or offsets[-1] != params.nframes * 2:
+            raise ValueError("无法核对本机语音的采样边界。")
+        samples = array("h", audio.readframes(params.nframes))
+    result = array("h")
+    boundaries = []
+    start = 0
+    for offset in offsets:
+        end = offset // 2
+        last = end
+        while last > start and abs(samples[last - 1]) <= 16:
+            last -= 1
+        result.extend(samples[start : min(end, last + params.framerate // 6)])
+        boundaries.append(len(result) * 2)
+        start = end
+    with wave.open(str(path), "wb") as output:
+        output.setparams(params)
+        output.writeframes(result.tobytes())
+    return boundaries, len(result) / params.framerate
+
+
 async def synthesize_local_narration(
-    request: NarrationRequest, output_directory: Path, context: CancellationContext
+    request: NarrationRequest,
+    output_directory: Path,
+    context: CancellationContext,
+    *,
+    max_seconds: int | None = None,
 ) -> NarrationArtifact:
     context.check_cancelled()
     voices = await list_local_voices(context)
@@ -313,20 +342,31 @@ async def synthesize_local_narration(
     wav_path = directory / "narration.wav"
     parts = _caption_parts(request.text)
     try:
-        request_path.write_text(
-            json.dumps(
-                {
-                    "text": request.text,
-                    "voiceId": voice.voice_id,
-                    "wavPath": str(wav_path),
-                    "captionParts": parts,
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        response = await _invoke("synthesize", request_path, context)
-        offsets = json.loads(response.decode("utf-8-sig")).get("chunkEndBytes")
+        payload = {
+            "text": request.text,
+            "voiceId": voice.voice_id,
+            "wavPath": str(wav_path),
+            "captionParts": parts,
+        }
+        # Pick the slowest SAPI rate that fits, measuring real output at every step.
+        for rate in range(11):
+            context.check_cancelled()
+            request_path.write_text(
+                json.dumps(dict(payload, rate=rate), ensure_ascii=False), encoding="utf-8"
+            )
+            response = await _invoke("synthesize", request_path, context)
+            offsets = json.loads(response.decode("utf-8-sig")).get("chunkEndBytes")
+            if max_seconds is None:
+                break
+            offsets, seconds = _trim_pauses(wav_path, offsets)
+            if seconds <= max_seconds:
+                break
+            if rate == 10:
+                raise AppError(
+                    "narration.over_limit",
+                    f"保留全文，最高语速仍需 {seconds:.1f} 秒，超过 {max_seconds} 秒。",
+                    ExitCode.INPUT,
+                )
         request_path.unlink()
         return _seal(directory, request, voice, "windows-sapi", context, parts, offsets)
     except BaseException:

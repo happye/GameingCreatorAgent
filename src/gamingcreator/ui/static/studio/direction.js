@@ -80,14 +80,14 @@ export async function directionCandidates(project,runs,signal) {
     return candidates;
 }
 
-export async function direct({project,workId,runs,mode,script,instruction,locked},signal,progress) {
+export async function direct({project,workId,runs,mode,script,instruction,locked,maxSeconds},signal,progress) {
     if (!workId || !runs.length) throw Error("请新建或选择作品，并勾选已分析的原片。");
     if (locked && !script.trim()) throw Error("请先输入要锁定的稿件。");
     if (new Set(runs.map(r=>r.sourceSha256)).size!==runs.length) throw Error("同一录像只选一个分析版本。");
     const candidates=await directionCandidates(project,runs,signal);
     const {id,problem}=await freeVoices(signal);
     if (problem) throw Error(problem);
-    const record=text=>measure(project,text,id,signal,()=>signal.throwIfAborted());
+    const record=text=>measure(project,text,id,signal,()=>signal.throwIfAborted(),maxSeconds);
     const measured=locked && script.trim() ? await record(script.trim()) : null;
     const payload={mode,script,instruction,lockedLines:measured?measured.rows.map(r=>r.text.trim()):[],
         events:candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,Math.round(event.startUs/1000),Math.round(event.endUs/1000),fact])};
@@ -117,6 +117,7 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
 
 export function DirectionPanel({project,workId,runs,blocked,onOpen,game}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
+    const [limit,setLimit]=useState(false);
     const [ids,setIds]=useState([]),[locked,setLocked]=useState(false),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
     const eligible=runs.filter(r=>!r.removed && r.sourceClock);
@@ -133,16 +134,17 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game}) {
           onChange=${e=>setIds(e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id))}/>${r.sourceName} · ${r.id.slice(0,6)}</label>`)}
         <label>参考稿或定稿<textarea class="input" rows="4" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
         <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
+        <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>评测限时 3 分钟 · Windows 本机配音缩短句尾静音，逐档提速，保留全文</label>
         <label>创作要求<textarea class="input" value=${instruction} onInput=${e=>setInstruction(e.target.value)}></textarea></label>
         </fieldset>
         <p class="hint">在新方案中试剪，保留已有版本。将稿件、要求和事件文字发给 DeepSeek，按作品预算计费。使用本机配音。</p>
         <button class="btn" disabled=${blocked||busy} onClick=${()=>run(async signal=>{
             setPlan(null);
-            const result=await direct({project,workId,runs:selected,mode,script,instruction,locked},signal,setStatus);
+            const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,maxSeconds:limit?180:undefined},signal,setStatus);
             setPlan(result); setStatus("");
         })}>生成导演提案</button>
         <p role="status">${status}</p>
-        ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction}</p>
+        ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
         ${plan.rows.map(r=>html`<details><summary>${r.role} · ${r.line}</summary><p>${r.why}</p>
           ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
           <p class="hint">${r.fact}</p><video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}</details>`)}

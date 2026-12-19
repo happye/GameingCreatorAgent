@@ -54,8 +54,8 @@ export function measuredRows(timing, asset, project) {
     return rows;
 }
 
-export async function measure(project, text, voiceId, signal, check) {
-    const payload = {projectId: project, text, voiceId};
+export async function measure(project, text, voiceId, signal, check, maxSeconds) {
+    const payload = {projectId: project, text, voiceId, ...(maxSeconds ? {maxSeconds} : {})};
     const scope = "script-first:" + await payloadHash(payload);
     check();
     const accepted = await client.submit("narration", payload, scope);

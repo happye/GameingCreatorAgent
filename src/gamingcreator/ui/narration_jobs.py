@@ -124,6 +124,13 @@ def paid_gate(jobs: Any, request: dict[str, Any]) -> str | None:
     Returns the id of an earlier completed job with the same project, voice and text, so the
     same narration is never paid for twice.
     """
+    if "maxSeconds" in request and (
+        type(request["maxSeconds"]) is not int
+        or request["maxSeconds"] <= 0
+        or "segment" in request
+        or request["voiceId"].startswith((*cosyvoice_tts.CLOUD_PREFIXES, "piper:"))
+    ):
+        raise ValueError("限时配音仅支持整稿 Windows 本机语音，时长须为正整数秒。")
     confirmed = request.get("costConfirmationYuan")
     if not request["voiceId"].startswith(cosyvoice_tts.CLOUD_PREFIXES):
         if request["voiceId"].startswith("piper:"):
@@ -324,7 +331,9 @@ async def generate(jobs: Any, directory: Path, request: dict[str, Any]) -> None:
         )
         return
     if not narration.voice_id.startswith(cosyvoice_tts.CLOUD_PREFIXES):
-        await synthesize_local_narration(narration, jobs.safe(directory / "result"), context)
+        await synthesize_local_narration(
+            narration, jobs.safe(directory / "result"), context, max_seconds=request.get("maxSeconds")
+        )
         return
     row = {
         "jobId": directory.name,

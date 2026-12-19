@@ -35,6 +35,19 @@ def fake_engine(monkeypatch):
     monkeypatch.setattr(sapi, "_invoke", invoke)
 
 
+def test_trim_sapi_pauses_keeps_interior_silence_and_retimes_boundaries(tmp_path):
+    path = tmp_path / "voice.wav"
+    phrase = b"\x00\x01" + b"\0\0" * 600 + b"\x00\x01"
+    with wave.open(str(path), "wb") as audio:
+        audio.setparams((1, 2, 600, 0, "NONE", "not compressed"))
+        audio.writeframes((phrase + b"\0\0" * 300) * 2)
+    offsets, seconds = sapi._trim_pauses(path, [1804, 3608])
+    assert offsets == [1404, 2808]
+    assert seconds == 1404 / 600
+    with wave.open(str(path), "rb") as audio:
+        assert audio.readframes(1404) == (phrase + b"\0\0" * 100) * 2
+
+
 def test_roundtrip_plain_text_and_tamper(tmp_path, fake_engine):
     text = '<speak>中文 & "hello"</speak>\n$(`test`)'
     artifact = asyncio.run(

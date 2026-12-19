@@ -340,7 +340,7 @@ class CreationJobs:
                     "overlays",
                 }
                 if kind == "revision"
-                else {"costConfirmationYuan", "segment"}
+                else {"costConfirmationYuan", "segment", "maxSeconds"}
                 if kind == "narration"
                 else {"coverTitle"}
                 if kind == "publication"
@@ -1203,6 +1203,7 @@ class CreationJobs:
                 "media.file_limit",
                 "media.scratch_limit",
                 "media.disk_space",
+                "narration.over_limit",
             ):
                 state["error"] = {"code": error.code, "message": error.message}
             if state["kind"] == "narration" and "segment" in request:

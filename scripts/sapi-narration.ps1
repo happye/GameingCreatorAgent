@@ -22,6 +22,7 @@ for ($i = 0; $i -lt $tokens.Count; $i++) {
 }
 if ($null -eq $selected) { throw 'Requested voice is no longer installed.' }
 $speaker.Voice = $selected
+$speaker.Rate = [int]$request.rate
 $stream = New-Object -ComObject SAPI.SpFileStream
 $chunkEndBytes = @()
 try {
