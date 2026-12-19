@@ -8,60 +8,80 @@ import {factsOf} from "./basket.js";
 const html = htm.bind(h);
 const reason = (body,signal) => client.api("/api/creation/reasoning", {}, {body,signal});
 
-// The model can cite a candidate, never issue a source seek or a render command.
+// Measure repeat exposure on the original source clock, including different event IDs.
+function reserve(used, clip) {
+    const intervals=used.get(clip.sourceSha256) || [];
+    const merged=[];
+    for (const [start,end] of [...intervals,[clip.startUs,clip.endUs]].sort((a,b)=>a[0]-b[0])) {
+        const last=merged.at(-1);
+        if (last && start<=last[1]) last[1]=Math.max(last[1],end);
+        else merged.push([start,end]);
+    }
+    used.set(clip.sourceSha256,merged);
+}
+
+function repeated(used,{sourceSha256,startUs,endUs}) {
+    return (used.get(sourceSha256)||[]).reduce((n,[a,b])=>n+Math.max(0,Math.min(b,endUs)-Math.max(a,startUs)),0);
+}
+
+export function markRepeats(rows) {
+    const seen=new Map();
+    for (const row of rows) {
+        if (!row.choice) continue;
+        row.repeatUs=repeated(seen,row.choice.clip);
+        reserve(seen,row.choice.clip);
+    }
+}
+
 export function placeShots(shots, candidates, rows) {
     const result=shots.map((shot,i)=>({...shot,...rows[i],gap:"缺少对应事件"}));
-    // Pack on each source clock. Reserve room for later beats before centring
-    // the earlier ones, especially when the reveal is at the end of a file.
-    const groups=new Map();
-    for (const shot of result) {
-        const item=candidates[shot.event-1];
-        if (!item) continue;
-        const {run,event}=item;
-        if (!groups.has(run.sourceSha256)) groups.set(run.sourceSha256,[]);
-        groups.get(run.sourceSha256).push({shot,item,center:(event.startUs+event.endUs)/2,duration:Math.ceil(shot.frames*1e6/30)});
-    }
-    for (const group of groups.values()) {
-        group.sort((a,b)=>a.center-b.center);
-        const run=group[0].item.run;
-        let end=Math.min(run.durationUs,run.sourceClock.videoEndUs);
-        const chosen=new Set();
-        for (const beat of [...group].reverse()) {
-            const {event}=beat.item;
-            const witness=Math.min(beat.duration,event.endUs-event.startUs,333333);
-            beat.min=Math.max(run.sourceClock.videoStartUs,event.startUs+witness-beat.duration);
-            beat.max=Math.min(end-beat.duration,event.endUs-witness);
-            if (beat.min>beat.max || chosen.has(event.eventId)) {
-                beat.shot.gap="证据重复或原片不足以容纳实测旁白";
-                continue;
-            }
-            chosen.add(event.eventId);
-            end=beat.max;
-            beat.ok=true;
-        }
-        let first=run.sourceClock.videoStartUs;
-        for (const {shot,item,center,duration,min,max,ok} of group) {
-            if (!ok) continue;
-            const startUs=Math.max(min,first,Math.min(max,Math.floor(center-duration/2)));
-            const clip={runId:run.id,sourceSha256:run.sourceSha256,startUs,endUs:startUs+duration};
-            first=clip.endUs;
-            delete shot.gap;
-            Object.assign(shot,{choice:{clip},eventId:item.event.eventId,name:run.sourceName,fact:item.fact,url:item.url});
-        }
-    }
-    // Closely spaced actions can use a distinct replay of the cited instant.
-    for (const shot of result.filter(s=>s.gap && candidates[s.event-1])) {
-        const item=candidates[shot.event-1];
-        const {run,event}=item;
+    const used=new Map();
+    // A unique match gets first pick. Flexible lines can then move to other verified events.
+    const beats=result.map(shot=>{
         const duration=Math.ceil(shot.frames*1e6/30);
-        const latest=Math.min(run.durationUs,run.sourceClock.videoEndUs)-duration;
-        const startUs=Math.max(run.sourceClock.videoStartUs,Math.min(latest,Math.floor((event.startUs+event.endUs-duration)/2)));
-        if (startUs>latest || result.some(s=>s.choice?.clip.runId===run.id && s.choice.clip.startUs===startUs && s.frames===shot.frames)) continue;
+        const options=[];
+        if (shot.event) shot.gap="原片不足以容纳实测旁白";
+        for (const id of [shot.event,...(shot.alternatives||[])]) {
+            const item=candidates[id-1];
+            if (!item) continue;
+            const {run,event}=item;
+            const witness=Math.min(duration,event.endUs-event.startUs,333333);
+            const min=Math.max(run.sourceClock.videoStartUs,event.startUs+witness-duration);
+            const max=Math.min(Math.min(run.durationUs,run.sourceClock.videoEndUs)-duration,event.endUs-witness);
+            if (min<=max) options.push({id,item,min,max,center:Math.floor((event.startUs+event.endUs-duration)/2)});
+        }
+        return {shot,options,duration};
+    });
+    beats.sort((a,b)=>a.options.length-b.options.length || b.duration-a.duration);
+    for (const {shot,options,duration} of beats) {
+        let best;
+        for (const {id,item,min,max,center} of options) {
+            const {run}=item;
+            // Overlap changes slope only at a used boundary or one duration before it.
+            const edges=(used.get(run.sourceSha256)||[]).flatMap(([a,b])=>[a-duration,a,b-duration,b]);
+            const starts=new Set([center,min,max,...edges].map(x=>Math.max(min,Math.min(max,x))));
+            for (const startUs of [...starts].sort((a,b)=>Math.abs(a-center)-Math.abs(b-center))) {
+                const clip={runId:run.id,sourceSha256:run.sourceSha256,startUs,endUs:startUs+duration};
+                const overlap=repeated(used,clip);
+                if (best && overlap>=best.overlap) continue;
+                if (result.some(s=>s.choice?.clip.sourceSha256===clip.sourceSha256 &&
+                    s.choice.clip.startUs===startUs && s.choice.clip.endUs===clip.endUs)) continue;
+                best={id,item,clip,overlap};
+                if (!overlap) break;
+            }
+            if (best?.overlap===0) break;
+        }
+        if (!best) continue;
+        const {id,item,clip}=best;
+        if (id!==shot.event) {
+            shot.primary=shot.event;
+            shot.why="改用第 "+id+" 号备选，避开已占用画面。依据："+item.fact;
+        }
         delete shot.gap;
-        Object.assign(shot,{role:"回放 · "+shot.role,why:"动作集中，回放对应区间。"+shot.why,
-            choice:{clip:{runId:run.id,sourceSha256:run.sourceSha256,startUs,endUs:startUs+duration}},
-            eventId:event.eventId,name:run.sourceName,fact:item.fact,url:item.url});
+        Object.assign(shot,{event:id,choice:{clip},eventId:item.event.eventId,name:item.run.sourceName,fact:item.fact,url:item.url});
+        reserve(used,clip);
     }
+    markRepeats(result);
     return result;
 }
 
@@ -145,7 +165,8 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game}) {
         })}>生成导演提案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
-        ${plan.rows.map(r=>html`<details><summary>${r.role} · ${r.line}</summary><p>${r.why}</p>
+        <p>同源重复 ${(plan.rows.reduce((n,r)=>n+(r.repeatUs||0),0)/1e6).toFixed(1)} 秒 · ${plan.rows.filter(r=>r.primary).length} 镜选用备选画面</p>
+        ${plan.rows.map(r=>html`<details><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
           ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
           <p class="hint">${r.fact}</p><video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}</details>`)}
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{

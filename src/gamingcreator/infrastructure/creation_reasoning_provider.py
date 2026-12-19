@@ -146,6 +146,7 @@ class DeepSeekCreationReasoningProvider:
     def _payload(self, request: ReasoningRequest) -> dict[str, object]:
         if (request.prompt_version, request.schema_version) not in {
             ("direction-prompt-v4", "direction-v1"),
+            ("direction-prompt-v5", "direction-v1"),
             ("effects-prompt-v5", "effects-v1"),
             (PROMPT_VERSION, SCHEMA_VERSION),
             ("creation-replacement-prompt-v1", "creation-replacement-v1"),
