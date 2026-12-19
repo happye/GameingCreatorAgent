@@ -467,3 +467,160 @@ def test_slide_label_preview_reopen_and_mp4_use_the_same_entry_frames(studio_aud
     assert edges[0] == -1 and expected[-1] - 16 <= edges[-1] < expected[-1]
     for edge, position in zip(edges[1:], expected[1:], strict=True):
         assert abs((edges[-1] - edge) - (expected[-1] - position)) <= 2, (edges, expected)
+
+
+def three_color_gif(tools):
+    # 4, 9, 2 centiseconds: a loop is 4.5 frames at 30 fps. Rounding its
+    # length before repeating would drift, and wall-clock GIF playback would not seek.
+    data = bytearray(
+        subprocess.run(
+            [
+                str(tools),
+                "-v",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgb24",
+                "-video_size",
+                "16x16",
+                "-framerate",
+                "10",
+                "-i",
+                "pipe:0",
+                "-f",
+                "gif",
+                "pipe:1",
+            ],
+            input=b"".join(
+                bytes(color) * 256 for color in [(0, 255, 0), (0, 0, 255), (255, 255, 0)]
+            ),
+            capture_output=True,
+            check=True,
+            timeout=20,
+        ).stdout
+    )
+    blocks = [i for i in range(len(data)) if data.startswith(b"\x21\xf9\x04", i)]
+    for index, delay in zip(blocks, (4, 9, 2), strict=True):
+        data[index + 4 : index + 6] = bytes([delay, 0])
+    return bytes(data)
+
+
+def cropped_movie_colors(tools, path):
+    result = subprocess.run(
+        [
+            str(tools),
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-vf",
+            "crop=2:2:10:10",
+            "-pix_fmt",
+            "rgb24",
+            "-threads",
+            "1",
+            "-frames:v",
+            "25",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ],
+        capture_output=True,
+        check=True,
+        timeout=20,
+    )
+    return [tuple(result.stdout[i : i + 3]) for i in range(0, len(result.stdout), 12)]
+
+
+def gif_pixel_color(pixel):
+    r, g, b = pixel[:3]
+    return "blue" if b > 150 else "yellow" if r > 150 and g > 150 else "green" if g > 150 else "off"
+
+
+def test_gif_overlay_pause_and_seek_match_export(studio_audio, service, tmp_path):
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    tools = service.repository / ".tools/ffmpeg/bin/ffmpeg.exe"
+    tab = page.get_by_role("tab", name="叠加", exact=True)
+    tab.click()
+    page.get_by_label("上传PNG或GIF叠加", exact=True).set_input_files(
+        {"name": "three-color.gif", "mimeType": "image/gif", "buffer": three_color_gif(tools)}
+    )
+    row = page.locator(".overlay-row")
+    expect(row).to_have_count(1)
+    row.get_by_label("开始秒", exact=True).fill("0.166667")  # output frame 5
+    row.get_by_label("结束秒", exact=True).fill("0.8")  # output frame 24, exclusive
+    page.get_by_role("button", name="保存版本", exact=True).click()
+    expect(page.get_by_role("status", name="版本保存状态")).to_have_text(
+        "修改镜头、声音或叠加后可保存新版本", timeout=15000
+    )
+    page.reload()
+    tab.click()
+    expect(row).to_have_count(1)
+    selector = ".overlay-scale canvas[data-overlay-id]"
+    seek = page.get_by_role("slider", name="方案预览进度")
+    sprite = page.locator(selector)
+    outcomes = {}
+    for frame, name in (
+        (4, "off"),
+        (5, "green"),
+        (8, "blue"),
+        (9, "yellow"),
+        (10, "green"),
+        (14, "green"),
+        (24, "off"),
+        (6, "blue"),
+    ):
+        seek.evaluate(
+            "(range, frame) => { range.value = frame; range.dispatchEvent(new Event('input', {bubbles:true})); }",
+            frame,
+        )
+        if name == "off":
+            expect(sprite).to_have_count(0)
+        else:
+            expect(sprite).to_be_visible()
+            page.wait_for_function(
+                """([selector, name]) => {
+                  const sprite = document.querySelector(selector);
+                  if (!sprite) return false;
+                  const [r,g,b,a] = sprite.getContext('2d').getImageData(4,4,1,1).data;
+                  return a === 255 && (b > 150 ? 'blue' : r > 150 && g > 150
+                      ? 'yellow' : g > 150 ? 'green' : 'off') === name;
+                }""",
+                arg=[selector, name],
+            )
+        page.wait_for_function("""() => [...document.querySelectorAll('.program-frame > video')]
+            .some(video => video.readyState >= 3 && Number(video.style.opacity) > 0)""")
+        # Once the source is visible, verify the overlay isn't hidden under it.
+        shown = gif_pixel_color(canvas_pixel(page, tools, tmp_path, f"gif-frame-{frame}"))
+        assert shown == name, (frame, shown, name)
+        outcomes[frame] = shown
+
+    # In the real player, pausing after advancing keeps one decoded sprite on
+    # screen instead of letting an animated <img> tick on wall time.
+    page.get_by_role("button", name="预览方案", exact=True).click()
+    page.wait_for_function("() => Number(document.querySelector('.preview-progress').value) > 7")
+    page.get_by_role("button", name="暂停", exact=True).click()
+    samples = sprite.evaluate("""async canvas => {
+        const ctx = canvas.getContext('2d');
+        const result = [];
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        for (let i = 0; i < 8; ++i) {
+            result.push(Array.from(ctx.getImageData(4,4,1,1).data));
+            await new Promise(resolve => setTimeout(resolve, 27));
+        }
+        return result;
+    }""")
+    assert samples[0][3] == 255 and samples.count(samples[0]) == len(samples)
+    page.get_by_role("button", name="导出成片", exact=True).click()
+    expect(page.get_by_role("button", name="成片", exact=True)).to_be_visible(timeout=60000)
+    origin = page.url.removesuffix("/studio")
+    jobs = page.request.get(f"{origin}/api/creation/jobs?projectId=artifacts/project").json()[
+        "jobs"
+    ]
+    rendered = next(job for job in jobs if job["kind"] == "render")
+    movie = service.directory(rendered["jobId"]) / "result/video.mp4"
+    pixels = cropped_movie_colors(tools, movie)
+    assert {frame: gif_pixel_color(pixels[frame]) for frame in outcomes} == outcomes

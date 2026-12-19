@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-19，北京时间）· main
 
-工程 52/60，部分 8，正式分项质量 0/60。J1–J3 不变。[三份原稿、选镜对照与接续](docs/exec-plans/director-acceptance.md#locked-review)。输出在 `.cache/scratch/auto1218/导演限时版/`。P059、P060 按扩围条件重开。先对齐 GIF 暂停和跳转，再接独立插入视频和外部特效素材。暖暖仅用已分析片段，重复仍高。已跑定向，未发布、未跑全量。
+工程 53/60，部分 7，正式分项质量 0/60。J1–J3 不变。[三份原稿、选镜对照与接续](docs/exec-plans/director-acceptance.md#locked-review)。输出在 `.cache/scratch/auto1218/导演限时版/`。P059 [GIF 暂停、跳转与成片](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已复验交付。下一项 P060 接独立插入视频和外部特效素材。暖暖仅用已分析片段，重复仍高。已跑定向，未发布、未跑全量。
 
 ## 下次接手
 

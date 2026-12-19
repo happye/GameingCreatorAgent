@@ -452,7 +452,8 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .viewer .stage > * { grid-area: 1 / 1; min-height: 0; }
 .viewer .program-frame { position: relative; align-self: center; justify-self: center; overflow: hidden; background: #000; }
 .viewer .program-frame > video { position: absolute; inset: 0; }
-.overlay-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+/* Plan playback uses z-index 2/3 for its source pictures, including transitions. */
+.overlay-scale { position: absolute; z-index: 4; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .platform-frame-copy { z-index: 1; align-self: start; justify-self: center; max-width: 90%; margin: 6% 0; padding: .3em .6em; background: #000d; color: #fff; font-weight: 700; pointer-events: none; text-align: center; }
 .platform-frame-copy.closing { align-self: end; margin-bottom: 3rem; }
 .transport {

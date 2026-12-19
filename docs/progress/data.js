@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 60,
   "delivery": {
-   "delivered": 52,
-   "partial": 8
+   "delivered": 53,
+   "partial": 7
   },
   "changes": {
    "retained": 32,
@@ -2048,17 +2048,18 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。按入点开始循环 GIF，到出点消失。暂停或拖动后预览需与导出显示同一动画帧。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
+   "remaining": null,
    "evidence": [
+    "2026-12-19 Chromium 工作台与原生 MP4 核对三色不等时 GIF 的入点、循环、出点、暂停、双向拖动及保存重开，二次独立复验检查实际合成画面。见 docs/exec-plans/studio-feature-connection.md#gif-preview-clock",
     "2026-12-19 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。",
-   "todo": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
+   "done": "中文字卡和标注可编辑、重开与导出。PNG 与循环 GIF 可登记使用，Chromium 工作台暂停和拖动后的实际画面与 MP4 对齐。",
+   "todo": "",
    "updated": "2026-12-19",
    "sprints": []
   },
@@ -2233,8 +2234,8 @@ window.PROGRESS_DATA = {
    {
     "id": "3.3",
     "name": "动态说明与画面标注",
-    "status": "partial",
-    "note": "P059。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。验收时，横竖版核对指向、文字、可见帧及重开编辑。已接 PNG 与循环 GIF，拖动或暂停后仍需与导出逐帧核对动图内容。"
+    "status": "done",
+    "note": "P059。支持三种文字入场、箭头、描框和指示线，可改文案、位置及起止。中文横竖版和重开已核对；循环 GIF 在支持逐帧解码的浏览器中暂停、拖动后与导出对齐。见[工作台对照](studio-feature-connection.md#gif-preview-clock)。"
    },
    {
     "id": "3.4",

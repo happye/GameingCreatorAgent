@@ -1832,8 +1832,9 @@
             "group": "D",
             "name": "动态说明与画面标注",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 Chromium 工作台与原生 MP4 核对三色不等时 GIF 的入点、循环、出点、暂停、双向拖动及保存重开，二次独立复验检查实际合成画面。见 docs/exec-plans/studio-feature-connection.md#gif-preview-clock",
                 "2026-12-19 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
             ],
@@ -1841,7 +1842,6 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。按入点开始循环 GIF，到出点消失。暂停或拖动后预览需与导出显示同一动画帧。",
-            "remaining": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
             "batches": [
                 "3.3"
             ]
