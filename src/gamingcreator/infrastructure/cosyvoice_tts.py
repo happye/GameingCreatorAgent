@@ -5,6 +5,8 @@ Callers own the fee gate: this module sends exactly one request per call and rep
 billed character count the provider returns (None when it returns none).
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -12,9 +14,11 @@ import unicodedata
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 # Only the original receipts omitted the model from voiceId.
 LEGACY_MODELS = {"cosyvoice": "cosyvoice-v3-flash", "qwen-tts": "qwen-audio-3.1-tts-plus"}
@@ -122,6 +126,8 @@ def synthesize(
     if selected.protocol == "qwen-tts":
         params["instruction"] = "请用普通话，像和朋友分享游戏体验一样自然地讲解，关键动作稍加重音。"
     body = {"model": selected.model, "input": params}
+    import httpx
+
     with httpx.Client(
         trust_env=False, follow_redirects=False, timeout=timeout, transport=transport
     ) as client:
