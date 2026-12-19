@@ -168,17 +168,22 @@ def _badge_ass(text: str, corner: str, width: int, height: int, duration: Fracti
     )
 
 
+def _subtitle_size(style: str, height: int) -> int:
+    return max(14, height // 13) if style == "large" else max(12, height // 18)
+
+
 def _subtitle_style_line(
     style: str, height: int, font: str | None = None, color: str | None = None
 ) -> str:
+    size = _subtitle_size(style, height)
     if style == "large":
         # Bigger bold text with a thicker outline, readable on a phone screen.
-        size, rest = max(14, height // 13), "&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1"
+        rest = "&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1"
     elif style == "boxed":
         # A dark grey box remains visible when subtitles land on black padding.
-        size, rest = max(12, height // 18), "&H60323232,&H60323232,0,0,0,0,100,100,0,0,3,6,0"
+        rest = "&H60323232,&H60323232,0,0,0,0,100,100,0,0,3,6,0"
     else:
-        size, rest = max(12, height // 18), "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0"
+        rest = "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0"
     family = SUBTITLE_FONTS[font] if font is not None else "Arial"
     bgr = f"{color[5:7]}{color[3:5]}{color[1:3]}".upper() if color is not None else "FFFFFF"
     fill = f"&H00{bgr}"
@@ -186,6 +191,27 @@ def _subtitle_style_line(
 
 
 BurnEvent = tuple[Fraction, Fraction, str, int]
+
+
+def _caption_pages(content: str, columns: int) -> list[str]:
+    """libass cannot infer Chinese word boundaries. Keep breaks out of the spoken text."""
+    lines = []
+    for line in content.split("\n"):
+        while len(line) > columns:
+            split = next(
+                (
+                    i
+                    for i in range(columns, columns // 2, -1)
+                    if line[i - 1] in "，。！？；：、,;!?. "
+                ),
+                columns,
+            )
+            if line[split] in "，。！？；：、,;!?.”」" and split > 1:
+                split -= 1
+            lines.append(line[:split])
+            line = line[split:]
+        lines.append(line)
+    return [r"\N".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
 
 
 def _burn_ass(
@@ -216,8 +242,19 @@ def _burn_ass(
 
     for start, end, content, lane in burn_events(cues) if layout is None else layout:
         margin = max(24, height // 8) * lane if lane else 4
-        text = content.replace("\n", r"\N")
-        header += f"Dialogue: 0,{clock(start)},{clock(end)},Default,,0,0,{margin},,{text}\n"
+        columns = max(1, (width - 16) * 9 // (10 * _subtitle_size(style, height)))
+        pages = _caption_pages(content, columns)
+        # Times inside a sentence are estimates. Preserve both measured boundaries.
+        total = sum(len(page.replace(r"\N", "")) for page in pages)
+        used = 0
+        previous = start
+        for text in pages:
+            used += len(text.replace(r"\N", ""))
+            stop = start + (end - start) * used / total
+            if clock(previous) == clock(stop):
+                raise ValueError("字幕太长，当前显示时间无法容纳，请缩短文字或延长镜头。")
+            header += f"Dialogue: 0,{clock(previous)},{clock(stop)},Default,,0,0,{margin},,{text}\n"
+            previous = stop
     return header
 
 

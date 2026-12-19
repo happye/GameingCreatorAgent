@@ -27,6 +27,21 @@ LEGACY_STYLE = (
 )
 
 
+@pytest.mark.parametrize("width,height", [(1280, 720), (720, 1280)])
+def test_burn_long_chinese_without_changing_spoken_text(width, height):
+    original = "下班以后，为什么还会想在游戏里继续干活呢？" * 5
+    cue = SubtitleCue(Fraction(2), Fraction(12), original)
+    ass = _burn_ass((cue,), width, height, "large", font="yahei")
+    rows = [line.split(",", 9) for line in ass.splitlines() if line.startswith("Dialogue:")]
+    assert len(rows) > 1
+    assert rows[0][1] == "0:00:02.00" and rows[-1][2] == "0:00:12.00"
+    assert all(a[2] == b[1] for a, b in zip(rows, rows[1:], strict=False))
+    assert "".join(row[-1].replace(r"\N", "") for row in rows) == cue.text == original
+    for row in rows:
+        lines = row[-1].split(r"\N")
+        assert len(lines) <= 2 and max(map(len, lines)) * (height // 13) < width
+
+
 def test_style_options_and_receipt():
     assert PresentationOptions.from_request({"subtitleMode": "burn"}) is None
     standard = PresentationOptions.from_request({"subtitleStyle": "standard"})
