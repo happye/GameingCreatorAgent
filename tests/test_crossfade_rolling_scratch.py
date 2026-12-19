@@ -76,7 +76,8 @@ async def fixture_plan(repository):
             ((30, Fraction(1)), (60, Fraction(1, 2)), (15, Fraction(2)), (30, Fraction(1))) * 2
         )
     )
-    plan = RenderPlan(clips, 30, (0, 6, 0, 6, 0, 6, 0, 6))
+    # One uninterrupted chain exercises rolling cleanup inside a transition group.
+    plan = RenderPlan(clips, 30, (0, 3, 3, 3, 6, 3, 3, 3))
     image = await OverlayAssetLibrary(repository).register_png(red_png())
     overlays = CreationOverlays.from_json(
         {
@@ -113,6 +114,8 @@ def run_local_parity(tmp_path, monkeypatch, modes):
         returncode = []
 
         for mode in modes:
+            if mode == "groups":
+                plan = RenderPlan(plan.clips, 30, (0, 6, 0, 6, 0, 6, 0, 6))
             target = tmp_path / mode
             samples = []
             commands = []
@@ -194,6 +197,12 @@ def run_local_parity(tmp_path, monkeypatch, modes):
     return asyncio.run(scenario())
 
 
+def test_hard_cuts_keep_independent_transition_groups(tmp_path, monkeypatch):
+    (groups,) = run_local_parity(tmp_path, monkeypatch, ("groups",))
+    joins = [name for name, _, _ in groups[0] if name.startswith("join-")]
+    assert joins == [f"join-{i:06d}.nut" for i in (1, 3, 5, 7)]
+
+
 def test_real_rolling_join_reclaims_scratch_without_altering_output(tmp_path, monkeypatch):
     retained, rolling = run_local_parity(tmp_path, monkeypatch, ("retain", "rolling"))
     assert retained[1:3] == rolling[1:3]  # exact MP4, ASS, SRT and decoded PCM SHA256
@@ -219,7 +228,10 @@ def test_real_rolling_join_reclaims_scratch_without_altering_output(tmp_path, mo
         2,
         2,
     ]
-    assert all(sum(p.startswith("part-") for p in paths) == 8 for _, paths, _ in rolled_inputs)
+    assert all(sum(p.startswith("part-") for p in paths) == 8 for _, paths, _ in retained_inputs)
+    # Captured just after FFmpeg returns, before releasing the current pair.
+    parts_left = [sum(p.startswith("part-") for p in paths) for _, paths, _ in rolled_inputs]
+    assert parts_left == [8, 6, 5, 4, 3, 2, 1]
 
 
 @pytest.mark.parametrize("aborted", [None, ValueError, asyncio.CancelledError])

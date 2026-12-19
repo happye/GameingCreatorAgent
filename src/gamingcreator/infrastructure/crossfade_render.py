@@ -29,6 +29,9 @@ async def compose_transitions(
     context: CancellationContext,
     width: int = 1280,
     height: int = 720,
+    *,
+    consume_parts: bool = False,
+    first_index: int = 0,
 ) -> tuple[Path, list[Path]]:
     current = parts[0]
     temporary: list[Path] = []
@@ -73,7 +76,7 @@ async def compose_transitions(
                     f"[audio]apad,atrim=end_sample={samples},asetpts=N/SR/TB[a]",
                 ]
             )
-            output = part.parent / f"join-{index:06d}.nut"
+            output = part.parent / f"join-{first_index + index:06d}.nut"
             output_limit = render_output_limit(output, frames, plan.fps, width, height)
             temporary.append(output)
             await run_media_process(
@@ -107,9 +110,12 @@ async def compose_transitions(
                 context,
                 output_limit=output_limit,
             )
-            # Only the immediately preceding join can be referenced by FFmpeg.
-            # Its handle is closed after the supervised process finishes. Never
-            # unlink the first input part here; the renderer owns those files.
+            # The renderer owns its one-use lossless parts. Other callers retain
+            # their inputs. Release only after FFmpeg closed a successful join.
+            if consume_parts:
+                if index == 1:
+                    try_reclaim_join(current)
+                try_reclaim_join(part)
             if index > 1 and try_reclaim_join(current):
                 temporary.remove(current)
             current = output

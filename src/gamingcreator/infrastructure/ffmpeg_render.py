@@ -629,21 +629,45 @@ class FfmpegCreationRenderer:
                 parts.append(part)
                 self._report("clips", len(parts), len(plan.clips))
             self._report("encoding", len(parts), len(plan.clips))
-            manifest = target / "parts.txt"
-            manifest.write_text(
-                "".join(
-                    f"file '{part.name}'\nduration {clip.output_frames / plan.fps:.12f}\n"
-                    for part, clip in zip(parts, plan.clips, strict=True)
-                ),
-                encoding="utf-8",
-            )
+            # Hard cuts use the normal concat manifest. Only contiguous overlapping
+            # clips need a lossless join, never an intermediate of the entire film.
             joined_parts: list[Path] = []
+            entries = []
+            start = 0
+            while start < len(parts):
+                stop = start + 1
+                while stop < len(parts) and plan.transition_frames and plan.transition_frames[stop]:
+                    stop += 1
+                source = parts[start]
+                frames = plan.clips[start].output_frames
+                if stop > start + 1:
+                    group = RenderPlan(
+                        plan.clips[start:stop],
+                        plan.fps,
+                        (0, *plan.transition_frames[start + 1 : stop]),
+                        ("cut", *plan.transition_types[start + 1 : stop])
+                        if plan.transition_types
+                        else (),
+                    )
+                    source, retained = await compose_transitions(
+                        ffmpeg,
+                        group,
+                        parts[start:stop],
+                        context,
+                        width,
+                        height,
+                        consume_parts=True,
+                        first_index=start,
+                    )
+                    joined_parts.extend(retained)
+                    frames = group.frames
+                entries.append(f"file '{source.name}'\nduration {frames / plan.fps:.12f}\n")
+                start = stop
+            manifest = target / "parts.txt"
+            manifest.write_text("".join(entries), encoding="utf-8")
             input_args = ["-f", "concat", "-safe", "1", "-i", str(manifest)]
-            if any(plan.transition_frames):
-                joined, joined_parts = await compose_transitions(
-                    ffmpeg, plan, parts, context, width, height
-                )
-                input_args = ["-i", str(joined)]
+            if len(entries) == 1 and joined_parts:
+                input_args = ["-i", str(source)]
             has_mix = (
                 mix.bgm is not None
                 or mix.source_gain_db != 0
@@ -889,7 +913,7 @@ class FfmpegCreationRenderer:
                     }
                 # Remove the retained temporary files after validation, before completion.
                 for part in [*parts, *joined_parts]:
-                    part.unlink()
+                    part.unlink(missing_ok=True)
                 manifest.unlink()
                 if ass_path.exists():
                     ass_path.unlink()
