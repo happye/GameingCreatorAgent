@@ -37,6 +37,7 @@ from gamingcreator.application.creation_reasoning import (
     ReasoningRequest,
     validate_reasoning_text,
 )
+from gamingcreator.application.effects import ASSET_PROMPT_VERSION
 from gamingcreator.application.narration_reasoning import (
     LEGACY_PROMPT_VERSION as NARRATION_LEGACY_PROMPT_VERSION,
 )
@@ -150,6 +151,7 @@ class DeepSeekCreationReasoningProvider:
             ("effects-prompt-v5", "effects-v1"),
             ("effects-prompt-v6", "effects-v1"),
             ("effects-prompt-v7", "effects-v1"),
+            (ASSET_PROMPT_VERSION, "effects-v1"),
             (PROMPT_VERSION, SCHEMA_VERSION),
             ("creation-replacement-prompt-v1", "creation-replacement-v1"),
             ("creation-replacement-prompt-v2", "creation-replacement-v2"),

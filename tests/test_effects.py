@@ -22,7 +22,7 @@ def test_options_belong_to_one_shot_and_never_authorize_other_locations() -> Non
             snapshot.validate({"effects": choices})
 
 
-@pytest.mark.parametrize("kind", ["sticker", "sound"])
+@pytest.mark.parametrize("kind", ["sticker", "sound", "insert", "fx"])
 def test_supplied_asset_needs_description_and_can_only_be_chosen_once(kind):
     shots = [{"options": [f"{i}.{kind}"]} for i in (1, 2)]
     picks = [{"option": f"{i}.{kind}", "why": "角色吃惊"} for i in (1, 2)]

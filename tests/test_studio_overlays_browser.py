@@ -624,3 +624,49 @@ def test_gif_overlay_pause_and_seek_match_export(studio_audio, service, tmp_path
     movie = service.directory(rendered["jobId"]) / "result/video.mp4"
     pixels = cropped_movie_colors(tools, movie)
     assert {frame: gif_pixel_color(pixels[frame]) for frame in outcomes} == outcomes
+
+
+def test_director_decline_removes_fx_preview_without_replacing_source(studio_audio):
+    """Exercise the same row component as the proposal before any saved change."""
+    import base64
+
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    data = base64.b64encode(green_png()).decode()
+    page.evaluate(
+        """async dataBase64 => {
+        const {h,render}=await import('/assets/vendor/preact.module.js');
+        const {DirectionShotPreview}=await import('/assets/studio/direction.js');
+        const body={kind:"image",fileName:"fx.png",dataBase64};
+        const result=await fetch("/api/creation/overlay-assets",{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+        });
+        if (!result.ok) throw Error("Fixture sprite failed to register");
+        const asset=await result.json();
+        const row = {startFrame:30,url:"/api/media?project=artifacts%2Fproject&run=run",
+            choice:{clip:{startUs:0,endUs:1000000}}};
+        const effect = {asset,layer:{kind:"image",overlayId:"a".repeat(32),assetId:asset.assetId,
+            assetReceiptSha256:asset.assetReceiptSha256,startFrame:30,endFrame:60,x:0,y:0,
+            width:10000,fadeInFrames:0,fadeOutFrames:0}};
+        const mount=document.createElement("div");
+        mount.id="direction-preview-test";
+        mount.style.width="180px";
+        document.body.append(mount);
+        const update = effect => render(h(DirectionShotPreview,{row,effect,width:180,height:180}),mount);
+        update(effect);
+        const original=mount.querySelector("video");
+        window.declinePreviewFx=() => {update(null);return original===mount.querySelector("video");};
+    }""",
+        data,
+    )
+    pane = page.locator("#direction-preview-test")
+    page.wait_for_function(
+        """() => {
+            const sprite=document.querySelector("#direction-preview-test img[data-overlay-id]");
+            return sprite?.complete && sprite.naturalWidth === 2;
+        }"""
+    )
+    assert page.evaluate("() => window.declinePreviewFx()")
+    expect(pane.locator("img[data-overlay-id]")).to_have_count(0)
+    expect(pane.locator("video")).to_have_attribute("aria-label", "本镜原片")

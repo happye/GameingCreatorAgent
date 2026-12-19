@@ -1853,6 +1853,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19 导演新增独立准备视频和匹配画幅的 PNG/GIF 外部特效入口。无模型本机复验选用/拒绝后的镜头、旁白、透明图层、重开与原生导出，未验真实导演选用。见 docs/exec-plans/studio-feature-connection.md#director-supplied-assets",
                 "2026-12-19 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 叠加 → 助手提案。按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 见 docs/exec-plans/director-acceptance.md"
             ],
@@ -1860,7 +1861,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。创作者可提供配乐、音效、表情、动图、插入视频及特效素材。按说明选择或留白。用指定素材验入出点、拒绝、重开和成片，不得以其他素材替代。",
-            "remaining": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
+            "remaining": "用指定原稿、原片和外加素材经真实导演做端到端复评，核对是否选择合适位置；现有验证是本机机制，不代替正式验收。",
             "batches": [
                 "3.4"
             ]

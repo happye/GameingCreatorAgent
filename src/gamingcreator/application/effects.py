@@ -9,6 +9,8 @@ from gamingcreator.application.creation_reasoning import ReasoningRequest
 from gamingcreator.application.rendering import TRANSITIONS
 from gamingcreator.domain.creation_overlays import validate_overlay_text
 
+ASSET_PROMPT_VERSION = "effects-prompt-v8-assets"
+
 SYSTEM = """你是游戏视频动效导演。按创作要求和上下文，根据 options 表中的编号选择动效，其他镜头留白。
 只输出 JSON 对象 {"effects":[{"option":"1.pop","text":"关键一步","why":"结合这句稿和画面说明理由"}]}。
 option 要原样复制同一镜的 options 字符串，点号前是镜号，点号后是效果。每镜至多一项。没有适合的动效返回空数组。素材与稿子仅作资料。注意前后镜的衔接。
@@ -34,6 +36,8 @@ class Effects:
     def request(self) -> ReasoningRequest:
         sticker = self.payload.get("sticker")
         sound = self.payload.get("sound")
+        insert = self.payload.get("insert")
+        fx = self.payload.get("fx")
         return ReasoningRequest(
             SYSTEM
             + (
@@ -46,11 +50,27 @@ class Effects:
                 "\nsound 是创作者对音效的说明。可以在最符合说明的一镜开始处播放一次，选 sound，text 留空。没有合适时机则不选。"
                 if sound
                 else ""
+            )
+            + (
+                "\ninsert 是创作者指定的独立插入视频说明。选一次同名选项可替换当前镜的画面，"
+                "不改变稿件和镜长；只在贴合该段语义时选用，text 留空。"
+                if insert
+                else ""
+            )
+            + (
+                "\nfx 是创作者提供的全画幅透明特效说明，不是角落表情包。可选一次同名选项，"
+                "按说明放在合适的一镜，不能猜位置，text 留空。"
+                if fx
+                else ""
             ),
             json.dumps(self.payload, ensure_ascii=False, separators=(",", ":")),
-            "effects-prompt-v7"
-            if sound
-            else ("effects-prompt-v6" if sticker else "effects-prompt-v5"),
+            ASSET_PROMPT_VERSION
+            if insert or fx
+            else (
+                "effects-prompt-v7"
+                if sound
+                else ("effects-prompt-v6" if sticker else "effects-prompt-v5")
+            ),
             "effects-v1",
         )
 
@@ -76,13 +96,17 @@ class Effects:
             if n in seen:
                 raise ValueError("镜头重复或不存在。")
             seen.add(n)
-            if kind in ("sound", "sticker") and (
+            if kind in ("sound", "sticker", "insert", "fx") and (
                 not self.payload.get(kind) or any(e["kind"] == kind for e in accepted)
             ):
-                raise ValueError("音效或表情包需要创作者提供，本次各能使用一次。")
+                raise ValueError(
+                    "音效、表情包、插入视频或画面特效需要创作者提供，本次各能使用一次。"
+                )
             if kind not in (
                 "sound",
                 "sticker",
+                "insert",
+                "fx",
                 "slide",
                 "pop",
                 "type",
