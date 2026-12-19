@@ -214,6 +214,24 @@ def _caption_pages(content: str, columns: int) -> list[str]:
     return [r"\N".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
 
 
+def caption_pages(
+    start: Fraction, end: Fraction, content: str, width: int, height: int, style: str
+) -> Iterator[tuple[Fraction, Fraction, str]]:
+    columns = max(1, (width - 16) * 9 // (10 * _subtitle_size(style, height)))
+    pages = _caption_pages(content, columns)
+    # Times inside a sentence are estimates. Preserve both measured boundaries.
+    total = sum(len(page.replace(r"\N", "")) for page in pages)
+    used = 0
+    previous = start
+    for text in pages:
+        used += len(text.replace(r"\N", ""))
+        stop = start + (end - start) * used / total
+        if int(previous * 100) == int(stop * 100):
+            raise ValueError("字幕太长，当前显示时间无法容纳，请缩短文字或延长镜头。")
+        yield previous, stop, text
+        previous = stop
+
+
 def _burn_ass(
     cues: tuple[SubtitleCue, ...],
     width: int,
@@ -242,19 +260,8 @@ def _burn_ass(
 
     for start, end, content, lane in burn_events(cues) if layout is None else layout:
         margin = max(24, height // 8) * lane if lane else 4
-        columns = max(1, (width - 16) * 9 // (10 * _subtitle_size(style, height)))
-        pages = _caption_pages(content, columns)
-        # Times inside a sentence are estimates. Preserve both measured boundaries.
-        total = sum(len(page.replace(r"\N", "")) for page in pages)
-        used = 0
-        previous = start
-        for text in pages:
-            used += len(text.replace(r"\N", ""))
-            stop = start + (end - start) * used / total
-            if clock(previous) == clock(stop):
-                raise ValueError("字幕太长，当前显示时间无法容纳，请缩短文字或延长镜头。")
+        for previous, stop, text in caption_pages(start, end, content, width, height, style):
             header += f"Dialogue: 0,{clock(previous)},{clock(stop)},Default,,0,0,{margin},,{text}\n"
-            previous = stop
     return header
 
 

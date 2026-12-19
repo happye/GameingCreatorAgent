@@ -69,6 +69,22 @@ def test_http_draft_preview_is_read_only_and_checks_identity(revisions):
         assert result["cues"][0]["text"] == "｛hello｝＼N"
         assert result["cues"][0]["startUs"] == 0
         assert post({**payload, "subtitleMode": "none"})["cues"] == []
+        long_text = "这是一段长字幕，测试按画幅自动分页。" * 3
+        wrapped = post(
+            {
+                **payload,
+                "layout": {"style": "large", "width": 360, "height": 640},
+                "subtitleOverrides": [{"clipId": editor["clips"][0]["clipId"], "text": long_text}],
+            }
+        )
+        original = wrapped["cues"][0]
+        assert original["text"] == long_text
+        pages = [c for c in wrapped["displayCues"] if c.get("clipId") == original["clipId"]]
+        assert len(pages) > 1
+        assert "".join(c["text"].replace("\n", "") for c in pages) == long_text
+        assert pages[0]["startUs"] == original["startUs"]
+        assert pages[-1]["endUs"] == original["endUs"]
+        assert all(a["endUs"] == b["startUs"] for a, b in zip(pages, pages[1:], strict=False))
         for bad in (
             {"projectId": "wrong"},
             {"expectedParentReceiptSha256": "0" * 64},

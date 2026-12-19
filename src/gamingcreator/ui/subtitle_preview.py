@@ -17,7 +17,7 @@ from gamingcreator.infrastructure.asr_words import (
     parse_word_highlight_bindings,
     present_bound_word_highlights,
 )
-from gamingcreator.infrastructure.ffmpeg_render import escape_ass_text
+from gamingcreator.infrastructure.ffmpeg_render import caption_pages, escape_ass_text
 from gamingcreator.ui import narration_jobs
 from gamingcreator.ui.revision_jobs import (
     Chain,
@@ -48,6 +48,7 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
         "asrWords",
         "asrWordBindings",
         "allowSourceOnlyOnOverflow",
+        "layout",
     }
     if not isinstance(request, dict) or not required <= request.keys() or request.keys() - allowed:
         raise ValueError("Expected draft subtitle preview fields")
@@ -146,8 +147,19 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
         if mode == "burn"
         else ((cue.start, cue.end, cue, 0) for cue in saved)
     )
-    result = [
-        {
+    layout = request.get("layout") if mode == "burn" else None
+    if layout is not None and not (
+        isinstance(layout, dict)
+        and layout.get("style") in ("standard", "large", "boxed")
+        and all(type(layout.get(k)) is int and 16 <= layout[k] <= 8192 for k in ("width", "height"))
+    ):
+        raise ValueError("字幕画幅或样式无效")
+    result = []
+    display = []
+    for start, end, cue, lane in events:
+        if mode == "burn" and not occupies_burn_frame(start, end, plan.fps, plan.frames):
+            continue
+        row = {
             "startUs": int(start * scale) * (1000000 // scale),
             "endUs": int(end * scale) * (1000000 // scale),
             "text": escape_ass_text(cue.text) if mode == "burn" else cue.text,
@@ -155,11 +167,22 @@ def preview(jobs: Any, request: dict[str, Any]) -> dict[str, Any]:
             **({"lane": lane} if lane > 1 else {}),
             **({"source": "narration"} if cue.clip_index is None else clip_id(cue.clip_index)),
         }
-        for start, end, cue, lane in events
-        if mode != "burn" or occupies_burn_frame(start, end, plan.fps, plan.frames)
-    ]
+        result.append(row)
+        if layout:
+            for left, right, text in caption_pages(
+                start, end, row["text"], layout["width"], layout["height"], layout["style"]
+            ):
+                display.append(
+                    {
+                        **row,
+                        "startUs": int(left * 100) * 10000,
+                        "endUs": int(right * 100) * 10000,
+                        "text": text.replace(r"\N", "\n"),
+                    }
+                )
     return {
         "cues": result,
+        **({"displayCues": display} if layout and display != result else {}),
         **({"narrationOmitted": "too-long"} if omitted else {}),
         "mode": mode,
         "subtitleSource": presentation.source,

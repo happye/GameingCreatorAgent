@@ -568,7 +568,8 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
         player.stop(); resultVideo.current?.pause();
         stage.current?.querySelectorAll(".proposal-previews video").forEach(video => video.pause());
     }, [active, player.stop]);
-    const captionPreview = useSubtitlePreview(project, editing, shownClips, subtitles, wordHighlight, command?.projection);
+    const captionPreview = useSubtitlePreview(project, editing, shownClips, subtitles, wordHighlight, command?.projection,
+        {width:canvasWidth, height:canvasHeight, style:subtitleStyle});
     const previewNarration = command?.projection?.narration;
     const previewAudio = useMemo(() => previewNarration ? {...editing.audio, narration: previewNarration} : editing.audio,
         [editing.audio, previewNarration]);
@@ -948,7 +949,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                     <div class="program-frame" hidden=${previewingProposal || mode !== "plan" || !items.length} style=${{position: "absolute", overflow: "hidden", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${canvas.width}px`, height: `${canvas.height}px`}}>
                     ${active && html`<video ref=${planVideo} hidden=${mode !== "plan" || !items.length} playsinline preload="metadata" onClick=${() => { if (!previewProblem) player.toggle(); }}></video><video ref=${planVideoNext} hidden=${mode !== "plan" || !items.length} playsinline preload="auto" onClick=${() => { if (!previewProblem) player.toggle(); }}></video>${sound}`}
                     ${editable ? html`<div class="overlay-scale" style=${{position: "absolute", pointerEvents: "none", left: 0, top: 0, width: `${canvasWidth}px`, height: `${canvasHeight}px`, transform: `scale(${canvas.scale})`}}>
-                        <${SubtitlePreview} sidecarClips=${subtitles === "sidecar" ? shownClips : null} cues=${captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
+                        <${SubtitlePreview} sidecarClips=${subtitles === "sidecar" ? shownClips : null} cues=${captionPreview.displayCues ?? captionPreview.cues} outUs=${player.outUs} styleName=${subtitles === "burn" ? subtitleStyle : "standard"}
                             font=${subtitles === "burn" ? subtitleFont : undefined} color=${subtitles === "burn" ? subtitleColor : undefined}
                             wordHighlights=${captionPreview.wordHighlights} subtitleSource=${captionPreview.subtitleSource} />
                         <${OverlayPreview} items=${commandOverlays ?? command?.projection?.overlays?.items ?? editing.overlays} assets=${command?.assets ?? editing.overlayAssets} outUs=${player.outUs} fps=${fps} width=${canvasWidth} height=${canvasHeight} />
