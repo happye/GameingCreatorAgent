@@ -903,7 +903,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
             <div class="panel-body">
                 ${workControls}
-                <${DirectionPanel} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
+                <${DirectionPanel} width=${canvasWidth} height=${canvasHeight} tracks=${music.tracks} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     savedEditor=${active && workId && matchesAdoptedEditor && editing.status === "ready" ? editing.editor : null}

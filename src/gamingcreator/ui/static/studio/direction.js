@@ -2,7 +2,8 @@ import {h} from "../vendor/preact.module.js";
 import {useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
-import {measure, freeVoices, createVersion} from "./script-first.js";
+import {prepareSketch,scoreForSpeech} from "./music_sketches.js";
+import {measure, freeVoices, createVersion, assemblyMusic} from "./script-first.js";
 import {factsOf} from "./basket.js";
 
 const html = htm.bind(h);
@@ -135,12 +136,75 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
     return {title,direction,audioMix:{sourceGainDb:-30,ducking:"off",bgm:null},preparedHash:q.preparedHash,asset:voice.asset,rows:placeShots(shots,candidates,rows)};
 }
 
-export function DirectionPanel({project,workId,runs,blocked,onOpen,game}) {
+// Build the parent ranges from the original cut each time a proposed join is toggled.
+export function chooseEffects(plan, effects) {
+    const rows=plan.rows.map((row,i)=>{
+        const lead=effects.find(e=>e.shot===i+1)?.transitionIn?.frames || 0;
+        const clip=row.choice.clip;
+        return {...row,choice:{clip:{...clip,startUs:clip.startUs-lead*1e6/30}}};
+    });
+    markRepeats(rows);
+    return {...plan,rows,effects};
+}
+
+async function matchScore(rows, tracks, signal) {
+    const durationUs=Math.round((rows.at(-1).startFrame+rows.at(-1).frames)*1e6/30);
+    const cutUs=rows.slice(1).flatMap((r,i)=>{
+        const a=rows[i].choice.clip,b=r.choice.clip;
+        return a.runId===b.runId && a.endUs===b.startUs?[]:[Math.round(r.startFrame*1e6/30)];
+    });
+    const choices=tracks.filter(t=>t.licenseStatus==="user_declared")
+        .sort((a,b)=>Math.abs(a.durationUs-durationUs)-Math.abs(b.durationUs-durationUs)).slice(0,6);
+    if (!choices.length) throw Error("请先在声音面板加入已确认有权使用的配乐。");
+    const body={durationUs,cutUs,pace:"cuts",tracks:choices.map(({trackId,trackReceiptSha256})=>({trackId,trackReceiptSha256}))};
+    const {suggestions}=await client.api("/api/creation/ad-music-matches",{},{body,signal});
+    const match=suggestions.find(s=>Number.isFinite(s.bpm) && s.checkedCuts>0);
+    if (!match) throw Error("没有可核对切点的节拍结果，请指定曲目。");
+    const track=choices.find(t=>t.trackId===match.trackId && t.trackReceiptSha256===match.trackReceiptSha256);
+    if (!track) throw Error("配乐回执和当前曲库不一致，请重新选曲。");
+    return track;
+}
+
+export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks}, signal) {
+    if (plan.rows.some(row=>row.gap)) throw Error("请先补齐画面再编排后期。");
+    const output={...plan};
+    if (motion) {
+        const {proposeEffects}=await import("./effects.js");
+        const clips=plan.rows.map(({choice:{clip}})=>{
+            const run=runs.find(r=>r.id===clip.runId && r.sourceSha256===clip.sourceSha256);
+            if (!run) throw Error("素材已变化，请重新生成导演提案。");
+            return {...clip,availableLeadUs:clip.startUs-run.sourceClock.videoStartUs,
+                speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}};
+        });
+        const state={project,clips,editor:{fps:30},overlays:[],subtitleOverrides:[],
+            audio:{asset:plan.asset,narration:{startFrame:0},mix:plan.audioMix}};
+        const proposal=await proposeEffects(state,workId,{},instruction,width,height,signal);
+        output.effects=proposal.effects;
+        output.effectsHash=proposal.preparedHash;
+        output.blockedEffects=proposal.blockedEffects;
+    }
+    if (track==="match") track=await matchScore(plan.rows,tracks,signal);
+    if (track==="sketch") {
+        const song=scoreForSpeech(plan.asset);
+        output.song=song;
+        output.sketch=await prepareSketch(song,()=>!signal.aborted);
+        signal.throwIfAborted();
+        output.musicTitle=song.title;
+    } else if (track) {
+        output.musicTitle=track.title;
+        output.audioMix={...plan.audioMix,bgm:{trackId:track.trackId,trackReceiptSha256:track.trackReceiptSha256,gainDb:-12}};
+    }
+    return output.effects ? chooseEffects(output,output.effects) : output;
+}
+
+export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
+    const [proposal,setProposal]=useState(null);
+    const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
     const [limit,setLimit]=useState(false);
     const [ids,setIds]=useState([]),[locked,setLocked]=useState(false),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
-    const eligible=runs.filter(r=>!r.removed && r.sourceClock);
+    const eligible=runs.filter(r=>!r.removed && r.sourceClock && r.status!=="pending");
     const run=async fn=>{
         const signal=new AbortController().signal;
         setBusy(true);setStatus("");
@@ -155,23 +219,48 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game}) {
         <label>参考稿或定稿<textarea class="input" rows="4" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
         <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
         <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>评测限时 3 分钟 · Windows 本机配音缩短句尾静音，逐档提速，保留全文</label>
+        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>setMotion(e.target.checked)}/>让导演按稿件和画面编排转场、运镜和说明（另计一次文字请求）</label>
+        <label>配乐<select class="select" value=${music} onChange=${e=>setMusic(e.target.value)}>
+          <option value="">不加配乐</option><option value="sketch">按语速匹配本机试音曲（未确认使用权）</option>
+          ${tracks.some(t=>t.licenseStatus==="user_declared") && html`<option value="match">按切点匹配已授权曲库</option>`}
+          ${tracks.filter(t=>t.licenseStatus==="user_declared").map(t=>html`<option value=${t.trackId}>${t.title}</option>`)}
+        </select></label>
         <label>创作要求<textarea class="input" value=${instruction} onInput=${e=>setInstruction(e.target.value)}></textarea></label>
         </fieldset>
         <p class="hint">在新方案中试剪，保留已有版本。将稿件、要求和事件文字发给 DeepSeek，按作品预算计费。使用本机配音。</p>
         <button class="btn" disabled=${blocked||busy} onClick=${()=>run(async signal=>{
             setPlan(null);
             const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,maxSeconds:limit?180:undefined},signal,setStatus);
-            setPlan(result); setStatus("");
+            if (result.rows.some(r=>r.gap)) {
+                setPlan(result);setStatus("仍有待补画面，未编排后期。");return;
+            }
+            setStatus("正在编排后期…");
+            const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
+            if (music && !track) throw Error("曲库已变化，请重选配乐。");
+            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks},signal);
+            setProposal({rows:result.rows,effects:finished.effects});
+            setPlan(finished);
+            setStatus("");
         })}>生成导演提案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
+        <p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`导演选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>
+        ${plan.effects && proposal.effects.map(e=>html`<label class="check">
+          <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}
+            onChange=${ev=>{
+                const effects=proposal.effects.filter(item=>item===e?ev.target.checked:plan.effects.includes(item));
+                setPlan(chooseEffects({...plan,rows:proposal.rows},effects));
+            }}/>第 ${e.shot} 镜 · ${e.name} ${e.text} · ${e.why}</label>`)}
+        ${plan.blockedEffects?.map(reason=>html`<p role="alert">${reason}</p>`)}
         <p>同源重复 ${(plan.rows.reduce((n,r)=>n+(r.repeatUs||0),0)/1e6).toFixed(1)} 秒 · ${plan.rows.filter(r=>r.primary).length} 镜选用备选画面</p>
         ${plan.rows.map(r=>html`<details><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
           ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
           <p class="hint">${r.fact}</p><video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}</details>`)}
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{
             setStatus("正在保存导演版本…");
-            const done=await createVersion(project,workId,game||plan.title,plan,signal,()=>signal.throwIfAborted());
+            const check=()=>signal.throwIfAborted();
+            const audioMix=plan.song?await assemblyMusic(plan,signal,check):plan.audioMix;
+            const done=await createVersion(project,workId,game||plan.title,{...plan,audioMix},signal,check);
             setStatus("已保存 "+done.jobId);onOpen(done);
         })}>选用导演提案</button></section>`}
     </details>`;

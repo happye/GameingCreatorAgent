@@ -224,8 +224,19 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-export async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin}, signal, check) {
+export async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin, effects = []}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
+    // The manual parent contains the extra lead-in frames. The revision spends
+    // exactly these frames on each join, so every spoken line keeps its clock.
+    const picks = rows.map((_, i) => effects.find(e => e.shot === i + 1));
+    const lead = i => picks[i]?.transitionIn?.frames || 0;
+    let extra = 0;
+    const parentStarts = rows.map((row, i) => {
+        const start = row.startFrame + extra;
+        extra += lead(i);
+        return start;
+    });
+    const layers = effects.filter(e => e.layer).map(e => e.layer);
     const payload = {projectId: project, ...(workId ? {workId} : {}), game, clips, ...(scriptOrigin ? {scriptOrigin} : {})};
     const scope = "script-first:" + await payloadHash([asset.assetJobId, payload]);
     check();
@@ -243,7 +254,7 @@ export async function createVersion(project, workId, game, {rows, asset, fromVer
     const editor = await client.api(`/api/creation/jobs/${job.jobId}/edit`, {planId: "manual"}, {signal});
     if (editor.parentJobId !== job.jobId || editor.planId !== "manual" || editor.fps !== fps
         || editor.clips.length !== rows.length || editor.clips.some((clip, i) =>
-            clip.outputFrames !== rows[i].frames || clip.outputStartFrame !== rows[i].startFrame
+            clip.outputFrames !== rows[i].frames + lead(i) || clip.outputStartFrame !== parentStarts[i]
             || Object.keys(clips[i]).some(key => clips[i][key] !== clip[key]))) {
         throw Error("方案的镜头或时间与已确认内容不一致，未附加录音。");
     }
@@ -252,8 +263,10 @@ export async function createVersion(project, workId, game, {rows, asset, fromVer
         startFrame: 0, gainDb: 0, ducking: "narration-v1"};
     const revision = {revisionGuard: "new", ...(audioMix ? {audioMix} : {}),
         parentJobId: job.jobId, planId: "manual", expectedParentReceiptSha256: editor.expectedParentReceiptSha256,
-        clips: editor.clips.map(({clipId, startUs, endUs}) => ({clipId, startUs, endUs,
-            speed: {numerator: 1, denominator: 1}, transitionIn: {type: "cut", frames: 0}})), narration,
+        ...(layers.length ? {overlays:{schemaVersion:"creation-overlays-v1",items:layers}} : {}),
+        clips: editor.clips.map(({clipId, startUs, endUs}, i) => ({clipId, startUs, endUs,
+            ...(picks[i]?.camera ? {camera:picks[i].camera} : {}),
+            speed: {numerator: 1, denominator: 1}, transitionIn: picks[i]?.transitionIn || {type: "cut", frames: 0}})), narration,
     };
     const revisionScope = "script-first:" + await payloadHash(revision);
     check("镜头方案已登记，未附加录音。");
@@ -270,7 +283,8 @@ export async function createVersion(project, workId, game, {rows, asset, fromVer
         || (audioMix && (audioMix.sourceGainDb !== child.audioMix?.sourceGainDb || audioMix.ducking !== child.audioMix?.ducking
             || (audioMix.bgm == null ? child.audioMix?.bgm != null : Object.keys(audioMix.bgm).some(key => child.audioMix?.bgm?.[key] !== audioMix.bgm[key]))))
         || child.clips.length !== rows.length || child.clips.some((clip, i) =>
-            clip.outputFrames !== rows[i].frames || clip.outputStartFrame !== rows[i].startFrame
+            clip.outputFrames !== rows[i].frames + lead(i) || clip.outputStartFrame + lead(i) !== rows[i].startFrame
+            || clip.transitionIn?.type !== revision.clips[i].transitionIn.type
             || Object.keys(clips[i]).some(key => clips[i][key] !== clip[key]))) {
         throw Error("首版与定稿录音或选段不一致，未自动打开。");
     }
@@ -539,7 +553,7 @@ async function checkedAssembly(context, options, signal) {
     return {rows, hash, clues, adjustment:black?.adjustment};
 }
 
-async function assemblyMusic(preview, signal, check) {
+export async function assemblyMusic(preview, signal, check) {
     const {song, sketch} = preview;
     const {tracks} = await client.api("/api/creation/music", {}, {signal});
     const existing = registeredSketch(tracks, sketch);

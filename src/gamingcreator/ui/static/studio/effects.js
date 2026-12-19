@@ -47,7 +47,9 @@ export function shotOptions(state, locks, facts, voice, fps, width, height) {
         }
         if (!c.camera && !occupied && /画面中[央心]|正中央/.test(picture) && end-start >= fps) options.push("push","pull");
         const prev = timeline[i-1];
-        if (mayShorten && prev && !locked(i-1) && !c.transitionFrames
+        // A new director plan can include extra source frames before the incoming cut.
+        const lead = c.availableLeadUs >= joinLength(fps)*1e6/fps;
+        if ((mayShorten || lead) && prev && !locked(i-1) && !c.transitionFrames
             && Math.min(end-start,prev.outFrames-prev.transitionFrames) > 2*joinLength(fps)
             && !(prev.runId === c.runId && Math.abs(c.startUs-prev.endUs) < 100000))
             options.push(...Object.keys(joins));
