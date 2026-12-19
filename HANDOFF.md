@@ -9,7 +9,7 @@
 - 产品按 [V3.1 执行总表](docs/exec-plans/studio-roadmap-v3.1.md) 的 B 至 G 组继续。当前结论见 [STATUS](STATUS.md)，按功能编号查[联通清单](docs/exec-plans/studio-feature-connection.md#b-review)与[离线看板](docs/progress/index.html)。默认脚本启动开发版。
 - 审片优先看[关键句取景、节奏与字卡](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。P054 [按句找片与本机复看](docs/exec-plans/studio-feature-connection.md#script-visual-review)待补、自动匹配两种入口均已接通。下载 JSON 留存全部采样帧时标、摘要和引用标记。本机 2B 有误判。百炼 Qwen4-Max 已接解析与候选复核，DeepSeek 理解需求及写稿。《心动小镇》90 秒为人工排镜参照。整片粗剪不代表语义选镜，首版须核对区间和旁白时钟。
 - P014 [未打包向量基准](scripts/spikes/README.md#e4-retrieval)已有改善，已打包热缓存与真实长库端到端另测。保持原精度，float32 曾改变近同分顺序。P015 [验收单](src/gamingcreator/ui/static/video-retrieval-acceptance.html) 可恢复半填记录，独立人工参考仍 0/8，开发样本不计入。
-- P016–018 旧观察、引用版本和原件回查已有本地证据，未验真实模型带引文稿。P033 已核混音包、音轨时钟及[匹配成片字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)；商业剪辑器往返、P039 干净机、P053 跨版本多步恢复待验。已保存三镜交叉剪断点只在同版重验；[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 模拟规划器能按真实证据分支，不代表真实模型会自主选工具。P054 Linux Piper 仅内部试听。未获新增发送许可的补窗和《蓝色星原：旅谣》不自动续发。
+- P016–018 旧观察、引用版本和原件回查已有本地证据，未验真实模型带引文稿。P033 已核混音包、音轨时钟及[匹配成片字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)；商业剪辑器往返、P053 跨版本多步恢复待验。P039 已补[三个依赖的许可正文](docs/exec-plans/studio-feature-connection.md#pinned-python-license-texts)，干净机、签名和分发审阅待验。已保存三镜交叉剪断点只在同版重验；[E2](scripts/spikes/README.md#e2-read-only-saved-crosscut) 模拟规划器能按真实证据分支，不代表真实模型会自主选工具。P054 Linux Piper 仅内部试听。未获新增发送许可的补窗和《蓝色星原：旅谣》不自动续发。
 
 ## 验证断点
 

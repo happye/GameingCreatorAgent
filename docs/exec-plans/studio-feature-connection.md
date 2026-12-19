@@ -1059,6 +1059,14 @@ Edge 在 test02 隔离副本给“你很能打”加感叹号，用“能打！�
 - 桌面宿主改用 `PortableRuntime.Relocate`。旧 `home` 只验证文本，不再探测它是否可用；按清单中的 Windows CPython 版本匹配唯一目录，检查启动器、解释器、隔离设置与路径，拒绝链接、缺件、版本不一致和参与选择的重复字段。配置变化时同目录替换；位置未变不重写。不是全包签名验证或通用清单审计。
 - `scripts/test-desktop-runtime.ps1` 仅在临时夹具中编译同一份助手，模拟旧目录仍存在、错误候选在前、再次启动和十项异常；不启动解释器或下载依赖。Linux PowerShell 7.6.9 已跑通，另有独立链接、旧路径和错误配置测试。Windows 上该脚本使用系统 .NET Framework csc.exe；随后 Windows Server 2025 CI 通过此脚本和完整宿主编译，调用 -Smoke 启动 Studio 并收到 READY。未验干净机安装、可视 WebView2 操作或签名。
 
+<a id="pinned-python-license-texts"></a>
+
+### 2026-12-19：P039 三个固定依赖的许可正文随便携包装入
+
+- 沿用便携构建的许可收集脚本。安装的发行包原本有 LICENSE、COPYING 或 NOTICE 就用原件；缺少时，仅 CTranslate2 4.8.2、FlatBuffers 25.12.19、Tokenizers 0.23.2 从仓库内复制对应的[官方固定版本正文](../references/python-license-texts/README.md)。装了不同版本或找不到对应正文则仍记缺口。打包不联网。
+- 用现有 CLI 核对三个目标版本的正文逐字节复制、原包文件优先、错版和缺文件均不冒填。CTranslate2 Windows wheel 随附的 NVIDIA cuDNN 与 Intel OpenMP DLL 仍独立列在 gaps.json；未验证该包可分发。
+- 仅验证许可资料收集，未进行干净 Windows 11 安装、签名或分发批准，P039 仍为部分交付。
+
 <a id="dialogue-groups"></a>
 
 ### 2026-12-15：P047 实况按真实跨镜转写保留整组

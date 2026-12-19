@@ -1376,6 +1376,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "License/gap visibility after build/install/smoke is present; clean-machine test, code signing, and resolving gaps.json redistribution questions remain.",
    "evidence": [
+    "2026-12-19: 离线打包从仓库补入三个锁定 Python 依赖的官方许可正文，原包有正文时优先用原件；CTranslate2 随包原生 DLL 独立待审。未做干净 Windows 或签名。见 docs/exec-plans/studio-feature-connection.md#pinned-python-license-texts",
     "2026-12-15: Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。docs/exec-plans/studio-feature-connection.md#desktop-host-smoke",
     "2026-12-15: 便携预检补齐工具链清单、包内解释器、虚拟环境和 Studio 入口；文本比对迁移风险，不访问旧路径，不代表真实启动。docs/exec-plans/studio-feature-connection.md#portable-evidence",
     "2026-12-15: 便携版独立只读检查构建和安装回执、自检记录、启动器与工具、模型文件大小和 SHA、许可缺口；离线输出中文或 JSON。签名、许可审阅、干净 Windows J3 未验。docs/exec-plans/studio-feature-connection.md#portable-evidence",
@@ -1390,9 +1391,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T27: build-app/install-app (+Smoke) print reminder to read licenses/THIRD-PARTY-NOTICES.md and licenses/gaps.json; no download to fill gaps",
     "2026-11-22: unpacked portable installer works without a source argument and preserves data on upgrade/uninstall. An installed copy with bundled preparation profiles prepared real Comic Stars footage on the development host without a model call or reservation."
    ],
-   "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据。只读检查随包解释器和 Studio 入口，提示旧路径风险。Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。",
-   "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载，签名、第三方许可待确认 补干净机安装与分发材料。",
-   "updated": "2026-12-18",
+   "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据。只读检查随包解释器和 Studio 入口，提示旧路径风险。Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。三个固定版本的 Python 发行包缺正文时离线附上官方许可；未替代随包 DLL 的分发审阅。",
+   "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载；签名与其他分发条款仍待确认。",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-desktop-host"
    ]

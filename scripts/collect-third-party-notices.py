@@ -27,6 +27,13 @@ DEVELOPER_DIST_PREFIXES = (
 )
 
 LICENSE_NAME_RE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE)([.-].*)?$", re.IGNORECASE)
+PYTHON_LICENSE_TEXTS = Path("docs/references/python-license-texts")
+CTRANSLATE2_RELEASE = ("ctranslate2", "4.8.2")
+UPSTREAM_PYTHON_LICENSES = {
+    CTRANSLATE2_RELEASE: "MIT",
+    ("flatbuffers", "25.12.19"): "Apache-2.0",
+    ("tokenizers", "0.23.2"): "Apache-2.0",
+}
 
 
 @dataclass(frozen=True)
@@ -376,6 +383,22 @@ def collect(repository: Path, output: Path) -> tuple[list[NoticeRow], list[dict[
         name, version, license_type = _read_metadata(dist_info)
         folder = sources / "python" / _safe_name(f"{name}-{version or dist_info.name}")
         license_paths = _license_files(dist_info)
+        release = (name.lower(), version)
+        if not license_paths and (upstream_type := UPSTREAM_PYTHON_LICENSES.get(release)):
+            upstream = repository / PYTHON_LICENSE_TEXTS / release[0] / version / "LICENSE"
+            if upstream.is_file():
+                license_paths.append(upstream)
+                license_type = upstream_type
+        if release == CTRANSLATE2_RELEASE:
+            gaps.append(
+                {
+                    "component": "CTranslate2 4.8.2 bundled native DLLs",
+                    "reason": (
+                        "The upstream project LICENSE is not a redistribution review of the "
+                        "Windows wheel's cudnn64_9.dll and libiomp5md.dll."
+                    ),
+                }
+            )
         if license_paths:
             copied_names = []
             for path in license_paths:

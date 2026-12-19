@@ -18,10 +18,10 @@ First-party code (`gamingcreator`) and developer-only packages (pytest/mypy/ruff
 | certifi | 2026.7.22 | MPL-2.0 | .venv/Lib/site-packages/certifi-2026.7.22.dist-info/licenses/LICENSE | sources/python/certifi-2026.7.22/licenses/LICENSE | ok |
 | click | 8.5.0 | BSD-3-Clause | .venv/Lib/site-packages/click-8.5.0.dist-info/licenses/LICENSE.txt | sources/python/click-8.5.0/licenses/LICENSE.txt | ok |
 | colorama | 0.4.6 | OSI Approved :: BSD License | .venv/Lib/site-packages/colorama-0.4.6.dist-info/licenses/LICENSE.txt | sources/python/colorama-0.4.6/licenses/LICENSE.txt | ok |
-| ctranslate2 | 4.8.2 | MIT | .venv/Lib/site-packages/ctranslate2-4.8.2.dist-info/METADATA | sources/python/ctranslate2-4.8.2/METADATA | missing_license_file |
+| ctranslate2 | 4.8.2 | MIT | docs/references/python-license-texts/ctranslate2/4.8.2/LICENSE | sources/python/ctranslate2-4.8.2/licenses/LICENSE | ok |
 | faster-whisper | 1.2.1 | MIT | .venv/Lib/site-packages/faster_whisper-1.2.1.dist-info/LICENSE | sources/python/faster-whisper-1.2.1/LICENSE | ok |
 | filelock | 4.0.9 | MIT | .venv/Lib/site-packages/filelock-4.0.9.dist-info/licenses/LICENSE | sources/python/filelock-4.0.9/licenses/LICENSE | ok |
-| flatbuffers | 25.12.19 | Apache 2.0 | .venv/Lib/site-packages/flatbuffers-25.12.19.dist-info/METADATA | sources/python/flatbuffers-25.12.19/METADATA | missing_license_file |
+| flatbuffers | 25.12.19 | Apache-2.0 | docs/references/python-license-texts/flatbuffers/25.12.19/LICENSE | sources/python/flatbuffers-25.12.19/licenses/LICENSE | ok |
 | fsspec | 2026.9.0 | BSD-3-Clause | .venv/Lib/site-packages/fsspec-2026.9.0.dist-info/licenses/LICENSE | sources/python/fsspec-2026.9.0/licenses/LICENSE | ok |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | .venv/Lib/site-packages/greenlet-3.5.6.dist-info/licenses/LICENSE | sources/python/greenlet-3.5.6/licenses/LICENSE | ok |
 | h11 | 0.16.0 | MIT | .venv/Lib/site-packages/h11-0.16.0.dist-info/licenses/LICENSE.txt | sources/python/h11-0.16.0/licenses/LICENSE.txt | ok |
@@ -40,7 +40,7 @@ First-party code (`gamingcreator`) and developer-only packages (pytest/mypy/ruff
 | pyee | 13.0.1 | MIT | .venv/Lib/site-packages/pyee-13.0.1.dist-info/licenses/LICENSE | sources/python/pyee-13.0.1/licenses/LICENSE | ok |
 | Pygments | 2.21.0 | BSD-2-Clause | .venv/Lib/site-packages/pygments-2.21.0.dist-info/licenses/LICENSE | sources/python/Pygments-2.21.0/licenses/LICENSE | ok |
 | PyYAML | 6.0.3 | MIT | .venv/Lib/site-packages/pyyaml-6.0.3.dist-info/licenses/LICENSE | sources/python/PyYAML-6.0.3/licenses/LICENSE | ok |
-| tokenizers | 0.23.2 | OSI Approved :: Apache Software License | .venv/Lib/site-packages/tokenizers-0.23.2.dist-info/METADATA | sources/python/tokenizers-0.23.2/METADATA | missing_license_file |
+| tokenizers | 0.23.2 | Apache-2.0 | docs/references/python-license-texts/tokenizers/0.23.2/LICENSE | sources/python/tokenizers-0.23.2/licenses/LICENSE | ok |
 | tomlkit | 0.15.1 | MIT | .venv/Lib/site-packages/tomlkit-0.15.1.dist-info/licenses/LICENSE | sources/python/tomlkit-0.15.1/licenses/LICENSE | ok |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | .venv/Lib/site-packages/tqdm-4.70.1.dist-info/licenses/LICENCE | sources/python/tqdm-4.70.1/licenses/LICENCE | ok |
 | typing_extensions | 4.16.0 | PSF-2.0 | .venv/Lib/site-packages/typing_extensions-4.16.0.dist-info/licenses/LICENSE | sources/python/typing_extensions-4.16.0/licenses/LICENSE | ok |
@@ -52,7 +52,5 @@ First-party code (`gamingcreator`) and developer-only packages (pytest/mypy/ruff
 - **MSVC native (.tools/native)**: DLL pin present but no Microsoft license text file alongside it.
 - **multilingual-e5-small model weights**: No LICENSE/model card file under .cache/models/multilingual-e5-small; embedding-model.json notes MIT (base model) and exported artifact needs release review.
 - **faster-whisper-tiny model weights**: No LICENSE/model card under .cache/models/faster-whisper; only weight files + receipt. Need user confirmation of redistribution terms before shipping.
-- **ctranslate2 4.8.2**: No LICENSE/COPYING/NOTICE under ctranslate2-4.8.2.dist-info; METADATA license field is MIT.
-- **flatbuffers 25.12.19**: No LICENSE/COPYING/NOTICE under flatbuffers-25.12.19.dist-info; METADATA license field is Apache 2.0.
+- **CTranslate2 4.8.2 bundled native DLLs**: The upstream project LICENSE is not a redistribution review of the Windows wheel's cudnn64_9.dll and libiomp5md.dll.
 - **onnxruntime 1.30.0**: No LICENSE/COPYING/NOTICE under onnxruntime-1.30.0.dist-info; METADATA license field is MIT License.
-- **tokenizers 0.23.2**: No LICENSE/COPYING/NOTICE under tokenizers-0.23.2.dist-info; METADATA license field is OSI Approved :: Apache Software License.
