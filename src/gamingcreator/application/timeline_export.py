@@ -29,6 +29,7 @@ from gamingcreator.domain.creation_audio import (
     checked_gain_db,
     envelope_db,
 )
+from gamingcreator.domain.creation_presentation import PresentationOptions
 from gamingcreator.domain.creation_subtitles import SubtitleCue
 
 
@@ -212,7 +213,15 @@ def _fcpxml_caption_anchors(
     frame: Fraction,
     captions: Sequence[ExportCaption],
     first_lane: int = 1,
+    subtitle_presentation: PresentationOptions | None = None,
 ) -> None:
+    style_attrs = ""
+    if subtitle_presentation is not None:
+        if (color := subtitle_presentation.subtitle_color) is not None:
+            rgb = " ".join(f"{channel / 255:.6f}" for channel in bytes.fromhex(color[1:]))
+            style_attrs = f' fontColor="{rgb} 1"'
+        if subtitle_presentation.subtitle_style == "large":
+            style_attrs += ' bold="1"'
     positions = [item["offset"] for item in placed]
     for index, cues in enumerate(_caption_lanes(captions), 1):
         lane = first_lane + index - 1
@@ -226,7 +235,8 @@ def _fcpxml_caption_anchors(
                 f'duration="{_seconds(duration)}" role="{role}?captionFormat=ITT.und">\n'
                 f'                <text placement="bottom"><text-style ref="{style_id}">'
                 f"{escape(_xml_text(caption.text))}</text-style></text>\n"
-                f'                <text-style-def id="{style_id}"><text-style/></text-style-def>\n'
+                f'                <text-style-def id="{style_id}">'
+                f"<text-style{style_attrs}/></text-style-def>\n"
                 "              </caption>"
             )
 
@@ -468,6 +478,7 @@ def to_fcpxml(
     gains: ExportGains = _UNITY,
     source_envelope: tuple[GainPoint, ...] = (),
     known_silent_sources: frozenset[tuple[str, str]] = frozenset(),
+    subtitle_presentation: PresentationOptions | None = None,
 ) -> str:
     placed = layout(edl)
     source_curve = fcpxml_source_curve(edl, source_envelope, gains.source_db)
@@ -495,7 +506,12 @@ def to_fcpxml(
     assets.extend(dry_assets)
     _fcpxml_layers(layers, placed, frame, assets, anchors)
     _fcpxml_caption_anchors(
-        anchors, placed, frame, _normalize_captions(captions, total_frames), len(layers) + 1
+        anchors,
+        placed,
+        frame,
+        _normalize_captions(captions, total_frames),
+        len(layers) + 1,
+        subtitle_presentation,
     )
     spine = []
     for item in placed:

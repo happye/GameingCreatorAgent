@@ -1172,8 +1172,9 @@ window.PROGRESS_DATA = {
    "impl": "partial",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+   "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling other than matched-render iTT foreground color and bold; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
    "evidence": [
+    "2026-12-19: 核对匹配实烧成片和 ASS 后，将实际自选字色与大字粗体写入混音交接 ZIP 的普通及混音 FCPXML iTT 字幕样式，原 SRT、时标及其他格式不改。真工作台实导验证，未验剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#matched-itt-style",
     "2026-12-15: Premiere XML 原速直切跳过无声原片音轨，后段保留绝对帧，独立旁白与配乐仍交接。 docs/exec-plans/studio-feature-connection.md#silent-premiere",
     "2026-12-15: OTIO 无声原片按原速直切的镜长写空位，整部无原声不建 A1。保留字幕、配音与配乐。 docs/exec-plans/studio-feature-connection.md#silent-otio",
     "2026-12-15: FCPXML 跳过已知无声原片的声道及音量效果；全无原声不再宣称已写原声自动化。 docs/exec-plans/studio-feature-connection.md#silent-fcp",
@@ -1196,9 +1197,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。",
-   "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。 补动态音量和字幕样式交接，标明各格式可编辑项与随包文件。",
-   "updated": "2026-12-18",
+   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。匹配实烧成片的自选字色与大字粗体写入混音交接包的两份 FCPXML 可编辑字幕，SRT、字幕时标及其他格式不变。",
+   "todo": "其他动态音量、压低和字色与粗体之外的字幕样式仍待做；第三方实导、重链与往返待验。",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"

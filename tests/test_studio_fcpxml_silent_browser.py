@@ -362,3 +362,80 @@ def test_workbench_retained_audio_starts_on_its_own_cut_after_retimed_silent_mid
     assert voice.findtext("clipitem/name") == "Narration (dry)"
     assert music.findall("clipitem")[-1].findtext("end") == "137"
     assert engine.synthesized == 1
+
+
+@pytest.mark.parametrize(
+    "look, color, bold",
+    [
+        ("standard", "#23a5e1", False),
+        ("large", "#23a5e1", True),
+        ("boxed", None, False),
+    ],
+)
+def test_workbench_matched_render_handoff_carries_itt_style(tmp_path, look, color, bold):
+    runs, _ = seed(tmp_path)
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        plan = done(base, "manual-plans", projectId=PROJECT, clips=runs[:1], game="project")[
+            "jobId"
+        ]
+        editor = http_json(base, f"/api/creation/jobs/{plan}/edit?planId=manual")
+        (source,) = editor["clips"]
+        revision = done(
+            base,
+            "revisions",
+            parentJobId=plan,
+            planId="manual",
+            clips=[
+                {
+                    **{key: source[key] for key in ("clipId", "startUs", "endUs")},
+                    "speed": {"numerator": 1, "denominator": 1},
+                    "transitionIn": {"type": "cut", "frames": 0},
+                }
+            ],
+            expectedParentReceiptSha256=editor["expectedParentReceiptSha256"],
+            revisionGuard="new",
+            subtitleOverrides=[{"clipId": source["clipId"], "text": "Test subtitle"}],
+        )["jobId"]
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(accept_downloads=True)
+            page.goto(f"{base}/studio?project=artifacts%2Fproject&job={revision}")
+            page.get_by_role("tab", name="剪辑", exact=True).click()
+            page.get_by_role("tab", name="导出", exact=True).click()
+            with page.expect_download() as event:
+                page.get_by_role("button", name="下载 FCPXML", exact=True).click()
+            direct = ET.parse(event.value.path()).find(".//caption")
+            assert direct.find("./text-style-def/text-style").attrib == {}
+            assert direct.findtext("./text/text-style") == "Test subtitle"
+
+            page.locator(".subtitle-choice").select_option("burn")
+            page.get_by_label("字幕样式").select_option(look)
+            if color is not None:
+                page.get_by_label("字幕颜色").fill(color)
+            page.locator(".export-movie").click()
+            pw.expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=45000)
+            with page.expect_download(timeout=30000) as event:
+                page.get_by_role("button", name="下载成片混音交接包", exact=True).click()
+            with ZipFile(event.value.path()) as bundle:
+                assert bundle.testzip() is None
+                manifest = json.loads(bundle.read("manifest.json"))
+                ass = bundle.read("captions.ass")
+                assert manifest["styledSubtitles"]["sha256"] == hashlib.sha256(ass).hexdigest()
+                ass_style = next(line for line in ass.splitlines() if line.startswith(b"Style: "))
+                fields = ass_style.split(b",")
+                assert fields[3] == (b"&H00E1A523" if color is not None else b"&H00FFFFFF")
+                assert fields[7] == (b"1" if bold else b"0")
+                expected = {"fontColor": "0.137255 0.647059 0.882353 1"} if color else {}
+                if bold:
+                    expected["bold"] = "1"
+                assert "Test subtitle" in bundle.read("subtitles.srt").decode()
+                for filename in ("timeline.fcpxml", "timeline-mix.fcpxml"):
+                    caption = ET.fromstring(bundle.read(filename)).find(".//caption")
+                    style = caption.find("./text-style-def/text-style")
+                    assert style.attrib == expected
+                    style.attrib.clear()
+                    # Ignore indentation of the following sibling; the iTT cue is unchanged.
+                    caption.tail = direct.tail = None
+                    assert ET.tostring(caption) == ET.tostring(direct)
+        finally:
+            browser.close()
