@@ -90,7 +90,7 @@ export function OverlayPreview({items = [], assets = [], outUs, fps, width, heig
     </div>`;
 }
 
-function fileBody(file) {
+export function fileBody(file) {
     if (!file || !/\.png$/i.test(file.name) || file.size > 8 * 1024 * 1024 || !file.size) throw new Error("请选择不超过 8 MiB 的 PNG 图片。");
     return new Promise((resolve, reject) => {
         const reader = new FileReader();

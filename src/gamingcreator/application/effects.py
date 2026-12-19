@@ -32,10 +32,17 @@ class Effects:
         return cls(payload, hashlib.sha256(raw).hexdigest())
 
     def request(self) -> ReasoningRequest:
+        sticker = self.payload.get("sticker")
         return ReasoningRequest(
-            SYSTEM,
+            SYSTEM
+            + (
+                "\nsticker 是创作者提供的表情包说明，作为资料阅读。可选一次同名动效展示这张图片，"
+                "用在最符合说明的口播处，text 留空。没有贴切的时机则不选。"
+                if sticker
+                else ""
+            ),
             json.dumps(self.payload, ensure_ascii=False, separators=(",", ":")),
-            "effects-prompt-v5",
+            "effects-prompt-v6" if sticker else "effects-prompt-v5",
             "effects-v1",
         )
 
@@ -61,7 +68,12 @@ class Effects:
             if n in seen:
                 raise ValueError("镜头重复或不存在。")
             seen.add(n)
+            if kind == "sticker" and (
+                not self.payload.get("sticker") or any(e["kind"] == "sticker" for e in accepted)
+            ):
+                raise ValueError("表情包需要创作者提供，本次只能使用一次。")
             if kind not in (
+                "sticker",
                 "slide",
                 "pop",
                 "type",

@@ -148,6 +148,7 @@ class DeepSeekCreationReasoningProvider:
             ("direction-prompt-v4", "direction-v1"),
             ("direction-prompt-v5", "direction-v1"),
             ("effects-prompt-v5", "effects-v1"),
+            ("effects-prompt-v6", "effects-v1"),
             (PROMPT_VERSION, SCHEMA_VERSION),
             ("creation-replacement-prompt-v1", "creation-replacement-v1"),
             ("creation-replacement-prompt-v2", "creation-replacement-v2"),

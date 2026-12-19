@@ -4,6 +4,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {prepareSketch,scoreForSpeech} from "./music_sketches.js";
 import {measure, freeVoices, createVersion, assemblyMusic} from "./script-first.js";
+import {fileBody} from "./overlays.js";
 import {factsOf} from "./basket.js";
 
 const html = htm.bind(h);
@@ -165,7 +166,7 @@ async function matchScore(rows, tracks, signal) {
     return track;
 }
 
-export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks}, signal) {
+export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks,sticker}, signal) {
     if (plan.rows.some(row=>row.gap)) throw Error("请先补齐画面再编排后期。");
     const output={...plan};
     if (motion) {
@@ -176,7 +177,7 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
             return {...clip,availableLeadUs:clip.startUs-run.sourceClock.videoStartUs,
                 speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}};
         });
-        const state={project,clips,editor:{fps:30},overlays:[],subtitleOverrides:[],
+        const state={project,clips,sticker,editor:{fps:30},overlays:[],subtitleOverrides:[],
             audio:{asset:plan.asset,narration:{startFrame:0},mix:plan.audioMix}};
         const proposal=await proposeEffects(state,workId,{},instruction,width,height,signal);
         output.effects=proposal.effects;
@@ -199,6 +200,7 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
 
 export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
+    const [image,setImage]=useState(null),[description,setDescription]=useState("");
     const [proposal,setProposal]=useState(null);
     const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
     const [limit,setLimit]=useState(false);
@@ -219,7 +221,11 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
         <label>参考稿或定稿<textarea class="input" rows="4" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
         <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
         <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>评测限时 3 分钟 · Windows 本机配音缩短句尾静音，逐档提速，保留全文</label>
-        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>setMotion(e.target.checked)}/>让导演按稿件和画面编排转场、运镜和说明（另计一次文字请求）</label>
+        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>{setMotion(e.target.checked);setImage(null);}}/>让导演按稿件和画面编排转场、运镜和说明（另计一次文字请求）</label>
+        ${motion && html`<label>可选表情包（PNG，最多 8 MiB，仅在本机使用）<input type="file" accept="image/png,.png"
+            onChange=${e=>setImage(e.target.files[0]||null)}/></label>
+            ${image && html`<label>表情含义和使用场景（只发送这段说明）<input class="input" value=${description}
+                onInput=${e=>setDescription(e.target.value)} /></label>`}`}
         <label>配乐<select class="select" value=${music} onChange=${e=>setMusic(e.target.value)}>
           <option value="">不加配乐</option><option value="sketch">按语速匹配本机试音曲（未确认使用权）</option>
           ${tracks.some(t=>t.licenseStatus==="user_declared") && html`<option value="match">按切点匹配已授权曲库</option>`}
@@ -230,6 +236,12 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
         <p class="hint">在新方案中试剪，保留已有版本。将稿件、要求和事件文字发给 DeepSeek，按作品预算计费。使用本机配音。</p>
         <button class="btn" disabled=${blocked||busy} onClick=${()=>run(async signal=>{
             setPlan(null);
+            let sticker;
+            if (motion && image) {
+                if (!description.trim()) throw Error("请填写表情含义和使用场景。");
+                const asset=await client.api("/api/creation/overlay-assets",{},{body:await fileBody(image),signal});
+                sticker={asset,description:description.trim()};
+            }
             const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,maxSeconds:limit?180:undefined},signal,setStatus);
             if (result.rows.some(r=>r.gap)) {
                 setPlan(result);setStatus("仍有待补画面，未编排后期。");return;
@@ -237,10 +249,10 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
             setStatus("正在编排后期…");
             const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
             if (music && !track) throw Error("曲库已变化，请重选配乐。");
-            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks},signal);
+            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks,sticker},signal);
             setProposal({rows:result.rows,effects:finished.effects});
             setPlan(finished);
-            setStatus("");
+            setStatus(sticker && !finished.effects?.some(e=>e.kind==="sticker")?"本次提案没有选用表情包。":"");
         })}>生成导演提案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>

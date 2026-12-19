@@ -20,3 +20,14 @@ def test_options_belong_to_one_shot_and_never_authorize_other_locations() -> Non
     ):
         with pytest.raises(ValueError):
             snapshot.validate({"effects": choices})
+
+
+def test_supplied_sticker_needs_description_and_can_only_be_chosen_once():
+    shots = [{"options": [f"{i}.sticker"]} for i in (1, 2)]
+    picks = [{"option": f"{i}.sticker", "why": "角色吃惊"} for i in (1, 2)]
+    snapshot = Effects.create({"shots": shots, "sticker": "吃惊时使用"})
+    assert snapshot.validate({"effects": picks[:1]})["effects"][0]["kind"] == "sticker"
+    with pytest.raises(ValueError, match="表情包"):
+        snapshot.validate({"effects": picks})
+    with pytest.raises(ValueError, match="表情包"):
+        Effects.create({"shots": shots}).validate({"effects": picks[:1]})
