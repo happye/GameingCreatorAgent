@@ -925,7 +925,11 @@ function App() {
         ${workspace !== "home" && html`<${PanelResizers} layout=${layout} workspace=${workspace} />`}
         ${notice}
         ${paletteOpen && html`<${CommandPalette} project=${project} onClose=${() => setPaletteOpen(false)} onGo=${goTo} />`}
-        ${workspace === "assets" && html`<div class="dock"><span>用「分析素材」开启按内容搜索，或点「手动选段」直接剪辑。</span></div>`}
+        ${workspace === "assets" && html`<div class="dock"><span>${!project ? "新建剪辑项目，或打开已有项目。"
+            : currentRun?.completedEligible ? "点「自动剪整片」按稿剪辑。想自己挑一段，点「手动选段」。"
+            : currentRun?.preparedPreview ? "在素材箱点「分析素材」查看费用。手动选段可以直接剪。"
+            : activeRuns.length ? "在素材箱选一段录像，查看导入进度或分析记录。"
+            : "点「添加素材」选取录像，一次可以添加多段。"}</span></div>`}
         ${projectDialog?.kind === "open"
             ? html`<${OpenStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject}
                 onHistory=${path => setProjectDialog({kind: "history", path})} />`
@@ -1324,9 +1328,11 @@ function Timeline({clock, sourceUrl, onManualSelection, onPlanSource, project, v
                 title="标记入点和出点，把素材放入剪辑时间轴" onClick=${onManualSelection}>手动选段</button>`}
             <button class=${localOnly ? "btn shot-detect" : "btn ghost shot-detect"} type="button"
                 title=${localOnly ? "免费扫描镜头切换，把录像分成可点播的片段" : "标出原片的镜头切换位置"} disabled=${!sourceView || shots.status === "scanning"} onClick=${shots.detect}>${localOnly ? "本机分片" : "检测镜头切换"}</button>
-            <button class="icon-btn" title="缩小时间轴" aria-label="缩小时间轴" onClick=${() => setZoom(Math.max(1, zoom / 2))} disabled=${zoom <= 1}>－</button>
-            <button class="icon-btn" title="显示整段录像" onClick=${() => setZoom(1)}>适配</button>
-            <button class="icon-btn" title="放大时间轴" aria-label="放大时间轴" onClick=${() => setZoom(Math.min(32, zoom * 2))}>＋</button>
+            <div class="timeline-zoom" role="group" aria-label="时间轴缩放">
+                <button class="icon-btn" title="缩小时间轴" aria-label="缩小时间轴" onClick=${() => setZoom(Math.max(1, zoom / 2))} disabled=${zoom <= 1}>－</button>
+                <button class="icon-btn" title="显示整段录像" onClick=${() => setZoom(1)}>适配</button>
+                <button class="icon-btn" title="放大时间轴" aria-label="放大时间轴" onClick=${() => setZoom(Math.min(32, zoom * 2))}>＋</button>
+            </div>
         </div>
         <${ShotStatus} localOnly=${localOnly} status=${shots.status} report=${shots.report} error=${shots.error} seekReady=${seekReady} />
         <div class="track-area" ref=${area} onScroll=${e => setScrollLeft(e.currentTarget.scrollLeft)}>

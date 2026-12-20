@@ -681,6 +681,7 @@ kbd { font: 600 10px/1 var(--font-num); padding: 3px 5px; border-radius: 4px; ba
 .asset-timeline { grid-template-rows: auto auto minmax(0,1fr); }
 .asset-timeline > .panel-head { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 5px; white-space: nowrap; }
 .asset-timeline .panel-head > :is(.btn,.icon-btn,.track-label) { flex-shrink: 0; }
+.asset-timeline .timeline-zoom { display: flex; flex: none; margin-left: auto; }
 .panel-body :is(.field,.form-row,.actions-row) { min-width: 0; overflow-wrap: anywhere; }
 .panel-body .btn { max-width: 100%; white-space: normal; }
 @media (max-width: 820px) {
