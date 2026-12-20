@@ -4,6 +4,7 @@ from collections.abc import Callable
 from decimal import Decimal
 from math import isfinite
 from pathlib import Path
+from typing import Any, cast
 from uuid import uuid4
 
 from gamingcreator.application.inputs import AnalysisConfig
@@ -164,7 +165,7 @@ async def execute_prepare_media_batch(
                 plan, state, media, store, checkpoint, timeout_seconds=timeout_seconds
             )
             if project.parent == repository.resolve() / "artifacts":
-                for row in result["items"]:
+                for row in cast(list[dict[str, Any]], result["items"]):
                     if row["status"] == "prepared" and await reuse_prepared(store, row["runId"]):
                         saved = await store.load_run(row["runId"])
                         row.update(

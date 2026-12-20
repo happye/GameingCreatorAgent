@@ -1604,6 +1604,8 @@ class SqliteTimelineStore:
 
                 for check in source.checkpoints:
                     if check.stage_id != "media" and not check.stage_id.startswith("project-copy-"):
+                        if not check.output_hash:
+                            raise _error("storage.run_incomplete")
                         stage(check.stage_id, check.input_hash, check.output_hash)
                 stage("project-copy-" + source.run.run_id, source.run.config_hash, receipt)
                 events = {e.event_id: e for e in source.events}

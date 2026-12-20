@@ -11,6 +11,7 @@ from gamingcreator.application.analysis_reuse import stored_identity
 from gamingcreator.application.inputs import AnalysisConfig
 from gamingcreator.application.storage import StoredTimeline
 from gamingcreator.domain.errors import AppError, ExitCode
+from gamingcreator.domain.models import EvidenceReference
 from gamingcreator.infrastructure.local_paths import is_link
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore, _hash
 from gamingcreator.infrastructure.studio_materials import removed_imports, removed_sources
@@ -105,15 +106,15 @@ async def reuse_prepared(store: SqliteTimelineStore, run_id: str) -> bool:
     digest = run.asset.sha256
     if run.asset.source_path.parent != store.project / "recordings" / digest:
         return False
-    source = await find_completed(store.project, digest, run.configuration.analysis)
-    if source is None:
+    match = await find_completed(store.project, digest, run.configuration.analysis)
+    if match is None:
         raise AppError(
             "storage.reuse", "原项目的分析记录已变化，请重新添加这段录像。", ExitCode.STORAGE
         )
-    source, stages = source
+    source, stages = match
     target = await store.load_timeline(run_id, require_completed=False)
 
-    def key(e):
+    def key(e: EvidenceReference) -> tuple[str, object, str, str]:
         return e.kind, e.source_time, e.sha256, e.transform_version
 
     local = {key(e): e.evidence_id for e in target.evidence}
