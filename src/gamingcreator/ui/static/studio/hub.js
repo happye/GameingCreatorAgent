@@ -1,5 +1,4 @@
-// Studio hub: one place that lists every capability with a working entry, what waits for the user,
-// and a Ctrl+K palette that routes a sentence to the cheapest existing path (rule → search → AI).
+// The overview shows the next creative task. Ctrl+K keeps direct navigation.
 // Nothing here calls a model or writes project data; it only navigates to existing panels.
 import {h} from "../vendor/preact.module.js";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "../vendor/hooks.module.js";
@@ -8,14 +7,13 @@ import {api} from "./api.js";
 
 const html = htm.bind(h);
 
-export const STAGES = ["素材准备", "理解与检索", "创作规划", "剪辑制作", "声音与字幕", "发布分发", "质量与验收", "账户与团队"];
 
 // status: delivered (feature_list delivery_status) | ready (working module, not a product feature) | partial | cli (only the command line today; Codex plan UI-C*).
 // go: {ws, focus, dialog, href, panel, text}. needs: what must be open first.
 export const CAPABILITIES = [
     {id: "P001", stage: "素材准备", name: "导入本地录像", summary: "Windows 原生选片，多选导入 MP4/MKV/WebM，原片留在本机。", status: "delivered", go: {dialog: "import"}},
     {id: "P007", stage: "素材准备", name: "导入记录与续跑", summary: "查看批量准备进度，停止后按原任务继续。", status: "delivered", go: {dialog: "history"}},
-    {id: "P011", stage: "素材准备", name: "编辑代理", summary: "为长录像批量生成轻量代理，预览更流畅。", status: "delivered", go: {ws: "assets", focus: ".proxy-batch-tools"}, also: {href: "/proxy-space", label: "代理空间"}},
+    {id: "P011", stage: "素材准备", name: "生成流畅预览", related:["编辑代理"], summary: "为长录像批量生成轻量代理，预览更流畅。", status: "delivered", go: {ws: "assets", focus: ".proxy-batch-tools"}, also: {href: "/proxy-space", label: "管理预览文件"}},
     {id: "P010", stage: "素材准备", name: "镜头切换与黑场", summary: "本机检测原片的切换点和黑场，标在时间轴上。", status: "delivered", go: {ws: "assets", focus: ".shot-detect"}, needs: "先在素材箱选中一段录像"},
     {id: "M-RM", stage: "素材准备", name: "移除与恢复素材", summary: "从项目列表移除录像，原文件和分析保留，可随时恢复。", status: "ready", go: {ws: "assets", focus: ".recordings-list"}},
     {id: "C-INV", stage: "素材准备", name: "素材盘点与共用画面", summary: "盘点项目录像，并回看多段录像可能共用的画面。", status: "ready", go: {ws: "assets", panel: "bin", focus: ".source-inventory summary"}},
@@ -30,6 +28,7 @@ export const CAPABILITIES = [
     {id: "P024", stage: "理解与检索", name: "素材缺口", summary: "查看当前方案缺少的主题，带着主题去素材页找片。", status: "delivered", go: {ws: "edit", focus: ".gap-find, .plan-gap"}, needs: "当前没有可定位的方案缺口。先预览方案，查看缺少的主题。"},
     {id: "P018", stage: "理解与检索", name: "游戏知识库", summary: "导入 Wiki、补丁说明、截图或 PDF，按版本核对策划和旁白引用。", status: "delivered", go: {ws: "assets", focus: ".asset-knowledge [aria-label=知识库游戏名]"}, needs: "在素材页确认游戏名称即可管理资料"},
     {id: "C-STAT", stage: "理解与检索", name: "静态画面观察", summary: "导入本机观察包、核对选段证据，勾选特征在当前分析的一个或全部集合里找相似帧。可给单帧报价、授权发送或在本机恢复。", status: "delivered", go: {ws: "assets", panel: "insp", focus: ".saved-observations summary"}, also: {cli: "gamingcreator prepare-static-observation-generation"}, plan: "UI-C2"},
+    {id: "P056", stage: "剪辑", name: "自动剪整片", related: ["策划", "导演", "整篇选镜"], summary: "按稿件和素材安排镜头", go: {ws:"edit", focus:"#direction-panel"}},
     {id: "P054", stage: "创作规划", name: "按稿找画面", summary: "导入定稿，按实测本机旁白时长逐句选片，缺画面可单独补找。", status: "delivered", go: {ws: "edit", focus: "#script-first"}},
     {id: "P019", stage: "创作规划", name: "一句话需求", summary: "一句话转成类型、时长、平台和受众，可再细调。", status: "partial", go: {ws: "edit", focus: "[aria-label='一句话需求']"}},
     {id: "P043", stage: "创作规划", name: "七种创作模式", summary: "玩法展示、活动投稿、攻略、解说、实况精剪、高光、广告。", status: "partial", go: {ws: "edit", focus: "[aria-label='类型']"}},
@@ -61,10 +60,8 @@ export const CAPABILITIES = [
     {id: "C-READY", stage: "质量与验收", name: "验收就绪与覆盖报告", summary: "关联分析后读取验收就绪汇总；覆盖缺口在素材页。", status: "partial", go: {href: "/acceptance"}, also: {cli: "gamingcreator acceptance-readiness"}},
     {id: "P050", stage: "账户与团队", name: "套餐与用量", summary: "本机用量、套餐功能和水印。", status: "partial", go: {panel: "usage"}},
     {id: "P051", stage: "账户与团队", name: "团队与品牌模板", summary: "成员、角色、品牌文案和配乐库。", status: "partial", go: {ws: "deliver", panel: "insp", focus: "[aria-label='团队与品牌']"}},
-    {id: "P039", stage: "账户与团队", name: "Windows 便携版", summary: "构建便携包，干净机器安装后启动工作台。", status: "cli", cli: "scripts/build-app.ps1", plan: "J3"},
 ];
 
-const STATUS_LABEL = {delivered: ["已交付", "ok"], ready: ["可用", "ok"], partial: ["部分实现", "warn"], cli: ["仅命令行", "bad"]};
 
 // This only orders destinations. The timeline preview validates against the actual open plan.
 const SEARCH = /^(帮我|请|想要|我想)?(找|搜|查|哪里|哪段)|出现在哪|在哪一段/;
@@ -82,30 +79,15 @@ function matches(cap, query) {
     return !q || [cap.name, cap.summary, cap.stage, cap.id, ...(cap.related || [])].some(v => v.toLowerCase().includes(q));
 }
 
-function CapabilityCard({cap, onGo}) {
-    const [label, tone] = STATUS_LABEL[cap.status];
-    return html`<article class="cap" data-capability=${cap.id}>
-        <div class="cap-head"><strong>${cap.name}</strong><span class=${`badge ${tone}`}>${label}</span></div>
-        <p>${cap.summary}${cap.needs ? html`<br /><small>前提：${cap.needs}</small>` : null}</p>
-        <div class="cap-actions">
-            ${cap.go && html`<button class="btn ghost" type="button" onClick=${() => onGo(cap.go, cap)}>打开</button>`}
-            ${cap.also?.href && html`<a class="link" href=${cap.also.href}>${cap.also.label}</a>`}
-            ${(cap.cli || cap.also?.cli) && html`<code class="cap-cli" title="命令行入口">${cap.cli || cap.also.cli}</code>`}
-            ${cap.plan && html`<span class="cap-id">接入计划 ${cap.plan}</span>`}
-            <span class="cap-id" style=${{marginLeft: "auto"}}>${cap.id}</span>
-        </div>
-    </article>`;
-}
-
 // What waits for the user, derived only from data the shell already loaded.
 export function attentionItems({project, runs, works, jobStatus}) {
     if (!project) return [{tone: "info", title: "还没有打开项目", detail: "新建项目并导入本机录像，或打开已有项目。", go: {dialog: "new"}, action: "新建项目"}];
     const items = [];
     for (const run of runs.filter(r => r.status === "failed")) {
-        items.push({tone: "bad", title: `分析未完成：${run.sourceName || run.id.slice(0, 8)}`, detail: "已保存的窗口和账本保留；可查看接续报价，确认后才会再发送。", go: {dialog: "analysis", run}, action: "查看接续"});
+        items.push({tone: "bad", title: `分析未完成：${run.sourceName || run.id.slice(0, 8)}`, detail: "先看哪些部分没分析完，再决定是否继续。", go: {dialog: "analysis", run}, action: "查看接续"});
     }
     const unanalyzed = runs.filter(r => r.preparedPreview && !r.completedEligible && r.status !== "failed");
-    if (unanalyzed.length) items.push({tone: "info", title: `${unanalyzed.length} 段录像还没分析`, detail: "可以直接手动选段剪辑；需要按内容搜索时，批量确认费用后分析。", go: {dialog: "batch"}, action: "批量分析"});
+    if (unanalyzed.length) items.push({tone: "info", title: `${unanalyzed.length} 段录像还没分析`, detail: "自动选镜要先分析画面。也可以直接去素材页手动剪。", go: {dialog: "batch"}, action: "批量分析"});
     for (const job of works.filter(j => ["failed", "interrupted", "cancelled"].includes(j.status)).slice(0, 6)) {
         const source = job.resumeFrom;
         const original = {publication: "发布信息", render: "成片", revision: "剪辑版本", plan: "方案"}[source?.kind];
@@ -134,9 +116,9 @@ function CreationFunnel({project}) {
     const funnel = data?.funnel || {};
     const count = value => Number.isFinite(value) ? value : "—";
     const steps = [["方案生成", data?.plansGenerated], ["选用", funnel.chosen], ["导出", funnel.rendered], ["已保存发布信息", funnel.published], ["发布包", funnel.packaged]];
-    return html`<section class="hub-section" aria-label="创作漏斗">
-        <h2>创作漏斗 <small>来自本机已保存的创作记录</small></h2>
-        ${error ? html`<p class="hint">创作漏斗暂时读取不了：${error}</p>` : !data ? html`<p class="hint">正在读取…</p>` : html`
+    return html`<section class="hub-section" aria-label="创作记录">
+        <h2>创作记录 <small>本项目</small></h2>
+        ${error ? html`<p class="hint">创作记录暂时读取不了：${error}</p>` : !data ? html`<p class="hint">正在读取…</p>` : html`
             <div class="hub-stats" style=${{gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))"}}>
                 ${steps.map(([label, value]) => html`<div class="stat" key=${label}><b>${count(value)}</b><span>${label}</span></div>`)}
             </div>
@@ -145,50 +127,41 @@ function CreationFunnel({project}) {
 }
 
 export function HubWorkspace({project, projectName, runs, works, jobStatus, onGo}) {
-    const [query, setQuery] = useState("");
-    const [stage, setStage] = useState("");
     const items = attentionItems({project, runs, works, jobStatus});
     const analyzed = runs.filter(r => r.completedEligible).length;
-    const shown = CAPABILITIES.filter(cap => matches(cap, query) && (!stage || cap.stage === stage));
-    const cliOnly = CAPABILITIES.filter(cap => cap.status === "cli").length;
+    const prepared = runs.find(r => r.preparedPreview && !r.completedEligible && r.status !== "failed");
+    const next = !project ? ["新建项目", "一个项目可以放多段录像，剪出不同的作品。", {dialog:"new"}]
+        : analyzed ? ["自动剪整片", "选择录像，贴入稿件或写下要求。先看整条片的方案，想换哪一段再改。", {ws:"edit",focus:"#direction-panel"}]
+        : prepared ? ["分析素材", "先确认要发给模型的画面和费用。分析后就能按内容选镜。", {dialog:"analysis",run:prepared}]
+        : runs.length ? ["查看素材", "打开录像，查看分析进度或自己截取片段。", {ws:"assets",focus:".recordings-list"}]
+        : ["添加素材", "先选一段本机录像。导入后可以自己剪，也能让工作台选镜。", {dialog:"import"}];
     return html`<main class="hub" aria-label="总览">
         <div class="hub-inner">
             <header class="hub-hero">
-                <div><h1>${projectName || "Gaming Creator 工作台"}</h1>
-                    <p>从本机录像到可发布成片：先处理下面需要你的事项，或在「全部功能」里查看各项入口和使用条件。按 <kbd>Ctrl</kbd> <kbd>K</kbd> 可随时搜索功能或输入一句话指令。</p></div>
-                <input class="input hub-search" type="search" placeholder="搜索功能，例如：字幕、发布包、缺口" aria-label="搜索功能"
-                    value=${query} onInput=${e => setQuery(e.currentTarget.value)} />
+                <div><h1>${projectName || project?.split("/").pop() || "开始创作"}</h1>
+                    <p>${next[1]}</p></div>
+                <div class="actions-row">
+                    <button class="btn" onClick=${()=>onGo(next[2])}>${next[0]}</button>
+                    ${!project ? html`<button class="btn ghost" onClick=${()=>onGo({dialog:"open"})}>打开已有项目</button>`
+                        : runs.length > 0 && html`<button class="btn ghost" onClick=${()=>onGo({dialog:"import"})}>添加素材</button>`}
+                </div>
             </header>
-            <section class="hub-stats" aria-label="项目概况">
-                <div class="stat"><b>${runs.length}</b><span>录像 · ${analyzed} 段已分析</span></div>
-                <div class="stat"><b>${works.filter(j => j.status === "completed").length}</b><span>已完成的作品任务</span></div>
-                <div class=${`stat${items.length ? " attention" : ""}`}><b>${items.length}</b><span>需要你处理</span></div>
-                <div class="stat"><b>${CAPABILITIES.length}</b><span>项功能 · 其中 ${cliOnly} 项仅命令行</span></div>
+            ${project && html`<section class="hub-stats" aria-label="项目概况">
+                <button class="stat" onClick=${()=>onGo({ws:"assets",focus:".recordings-list"})}><b>${runs.length}</b><span>素材记录</span></button>
+                <button class="stat" onClick=${()=>onGo({ws:"assets",focus:"[aria-label='搜索片段']"})}><b>${analyzed}</b><span>已分析 · 找片段</span></button>
+                <button class="stat" onClick=${()=>onGo({ws:"edit"})}><b>剪辑</b><span>继续编辑作品</span></button>
+                <button class="stat" onClick=${()=>onGo({ws:"deliver"})}><b>发布</b><span>做封面、下载平台包</span></button>
             </section>
-            <section class="hub-section" aria-label="需要你处理">
-                <h2>需要你处理 <small>只列出等你决定或可以继续的事</small></h2>
-                ${items.length ? html`<div class="inbox">${items.map((item, i) => html`<div key=${i} class=${`inbox-item ${item.tone}`}>
+            ${items.length > 0 && html`<section class="hub-section" aria-label="需要你处理">
+                <h2>需要你处理</h2>
+                <div class="inbox">${items.map((item, i) => html`<div key=${i} class=${`inbox-item ${item.tone}`}>
                     <span class=${`dot ${item.tone === "bad" ? "bad" : item.tone === "info" ? "" : "warn"}`}></span>
                     <div><strong>${item.title}</strong><p>${item.detail}</p></div>
                     ${item.go && html`<button class="btn ghost" type="button" onClick=${() => onGo(item.go)}>${item.action}</button>`}
-                </div>`)}</div>` : html`<p class="inbox-empty">没有需要你处理的事项。</p>`}
-            </section>
-            ${project ? html`<${CreationFunnel} key=${project} project=${project} />` : null}
-            <section class="hub-section" aria-label="全部功能">
-                <h2>全部功能 <small>${shown.length} 项</small></h2>
-                <div class="tabs" role="tablist" aria-label="按阶段筛选" style=${{marginBottom: "12px", width: "max-content", maxWidth: "100%", overflowX: "auto"}}>
-                    <button role="tab" aria-selected=${!stage} onClick=${() => setStage("")}>全部</button>
-                    ${STAGES.map(name => html`<button role="tab" aria-selected=${stage === name} onClick=${() => setStage(name)}>${name}</button>`)}
-                </div>
-                ${STAGES.filter(name => !stage || name === stage).map(name => {
-                    const caps = shown.filter(cap => cap.stage === name);
-                    return caps.length ? html`<div key=${name} style=${{marginBottom: "20px"}}>
-                        <div class="section-label" style=${{paddingInline: 0}}>${name}</div>
-                        <div class="cap-grid">${caps.map(cap => html`<${CapabilityCard} key=${cap.id} cap=${cap} onGo=${onGo} />`)}</div>
-                    </div>` : null;
-                })}
-                ${!shown.length && html`<p class="inbox-empty">没有匹配「${query}」的功能。可以按 Ctrl K 把这句话交给创作助手。</p>`}
-            </section>
+                </div>`)}</div>
+            </section>`}
+            <${CreationFunnel} key=${project} project=${project} />
+            `}
         </div>
     </main>`;
 }
@@ -215,9 +188,9 @@ export function CommandPalette({project, onClose, onGo}) {
     const entries = useMemo(() => {
         const text = query.trim(), q = text.toLowerCase();
         const exact = cap => [cap.id, cap.name, ...(cap.related || [])].some(v => v.toLowerCase() === q);
-        const caps = CAPABILITIES.filter(cap => matches(cap, query))
+        const caps = CAPABILITIES.filter(cap => cap.go && cap.go.href !== "/acceptance" && matches(cap, query))
             .sort((a, b) => Number(exact(b)) - Number(exact(a))).slice(0, 12)
-            .map(cap => ({key: cap.id, title: cap.name, hint: `${cap.stage} · ${STATUS_LABEL[cap.status][0]}`, go: cap.go, cap}));
+            .map(cap => ({key: cap.id, title: cap.name, hint: cap.needs || cap.stage, go: cap.go, cap}));
         const dialogue = text.match(/^找对白[：: ]*(.*)$/);
         if (dialogue) return [{key: "dialogue", title: "在素材中查找对白", hint: "只查询已存转录",
             go: {ws: "assets", search: "dialogue", text: dialogue[1], focus: "[aria-label='搜索片段']"}}, ...caps];
@@ -234,7 +207,6 @@ export function CommandPalette({project, onClose, onGo}) {
     }, [query]);
     const choose = entry => {
         if (!entry) return;
-        if (entry.cap?.cli) { setInfo(entry.cap); return; }
         if (!project && entry.go?.text) { setInfo({needsProject: true}); return; }
         onClose(); onGo(entry.go, entry.cap);
     };
@@ -252,12 +224,10 @@ export function CommandPalette({project, onClose, onGo}) {
             ${info?.needsProject ? html`<div class="palette-route" role="status">请先打开项目，当前文字尚未发送。
                 <button class="btn ghost" onClick=${() => { onClose(); onGo({dialog: "open"}); }}>打开已有项目</button>
                 <button class="btn ghost" onClick=${() => { onClose(); onGo({dialog: "new"}); }}>新建项目</button></div>`
-                : info ? html`<div class="palette-route" role="status"><strong>${info.name} · 仅命令行</strong>
-                <code class="cap-cli">${info.cli}</code>未执行命令。</div>`
                 : route && html`<div class="palette-route">${entries[index]?.cap ? "打开功能或查看使用条件" : route.kind === "choose" ? route.label : "只填入文字，不自动执行"}</div>`}
             <ul role="listbox">${entries.map((entry, i) => html`<li key=${entry.key}>
                 <button type="button" role="option" aria-selected=${i === index} onMouseMove=${event => { if (event.movementX || event.movementY) setIndex(i); }} onClick=${() => choose(entry)}>
-                    <span>${entry.title}<small>${entry.hint}</small></span>${entry.cap?.status === "cli" ? html`<span class="badge bad">仅命令行</span>` : null}
+                    <span>${entry.title}<small>${entry.hint}</small></span>
                 </button></li>`)}</ul>
             <div class="palette-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></div>
         </div>

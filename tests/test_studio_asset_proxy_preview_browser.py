@@ -143,21 +143,21 @@ def test_studio_builds_proxies_and_retries_only_failed_recording(tmp_path, monke
                 "data-preview-source", "original"
             )
             panel = page.locator(".proxy-batch-tools")
-            panel.get_by_text("生成编辑代理", exact=True).click()
+            panel.get_by_text("生成流畅预览", exact=True).click()
             source = panel.get_by_role("checkbox", name=first.asset.source_path.name)
             target = panel.get_by_role("checkbox", name=other.asset.source_path.name)
             source.check()
             target.check()
             with page.expect_response("**/api/make-proxy-batch") as initial:
-                panel.get_by_role("button", name="生成选中录像的代理").click()
+                panel.get_by_role("button", name="生成预览文件").click()
                 page.get_by_role("tab", name="剪辑", exact=True).click()
-                expect(panel).to_have_count(0)
+                expect(panel).to_be_hidden()
                 release_first_batch.set()
             assert initial.value.ok
             initial.value.finished()
             assert set(initial.value.request.post_data_json["runs"]) == {"run-1", "run-2"}
             page.get_by_role("tab", name="素材", exact=True).click()
-            panel.get_by_text("生成编辑代理", exact=True).click()
+            expect(panel).to_have_attribute("open", "")
             expect(panel.locator('[data-proxy-status="built"]')).to_contain_text("source.mp4")
             expect(panel.locator('[data-proxy-status="failed"]')).to_contain_text(
                 "代理任务测试故障"
@@ -166,7 +166,7 @@ def test_studio_builds_proxies_and_retries_only_failed_recording(tmp_path, monke
                 "data-preview-source", "proxy", timeout=20000
             )
             assert video_query(page)["proxy"] == "1"
-            expect(panel.get_by_text("代理可用", exact=True)).to_have_count(1)
+            expect(panel.get_by_text("预览已就绪", exact=True)).to_have_count(1)
             with page.expect_response("**/api/make-proxy-batch") as retry:
                 panel.get_by_role("button", name="重试失败录像").click()
             assert retry.value.ok

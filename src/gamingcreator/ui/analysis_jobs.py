@@ -692,7 +692,7 @@ class AnalysisJobs:
                     "quoteSha256": quote,
                     "message": ""
                     if quote
-                    else f"已核对 {matched}/{plan.total} 个同源窗口，本机复用需要全部窗口。",
+                    else f"找到 {matched}/{plan.total} 段可用记录，还不能直接沿用整段分析。",
                 }
                 if matched and plan.missing:
                     report, offer = await missing_preview(store, project, plan)

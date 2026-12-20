@@ -885,7 +885,7 @@ function App() {
             <div class=${work + " assets-work"}>
                 <${Bin} key=${project} project=${project} runs=${activeRuns} removedRuns=${removedRuns} onMaterialChange=${changeMaterial}
                     hiddenImports=${hiddenImports} onImportChange=${changeImport} onInventoryPreview=${showTranscript}
-                    runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls}
+                    runsLoaded=${runsLoaded} importProgress=${activeImport} runId=${runId} setRunId=${selectRun} works=${visibleJobs} onOpen=${openWork} onImport=${addMedia} onBatch=${() => setProjectDialog({kind: "batch", path: project})} onHistory=${() => setProjectDialog({kind: "history", path: project})} hidden=${!layout.bin} filterControls=${filterControls} onGuide=${goTo}
                     top=${html`${gapSearch && html`<button class="btn ghost" type="button" onClick=${() => returnToGap()}>返回原方案</button>`}
                         <${ClipSearch} project=${project} runs=${activeRuns} runId=${runId} basket=${basket} seed=${gapSearch} onPickGap=${gapSearch?.target.ready ? returnToGap : null} onShow=${(run, event, range) => showEvent(run.id, event.eventId, range)} onShowTranscript=${showTranscript} />
                         ${project && html`<${Crosscut} key=${project} project=${project} game=${game}
@@ -895,10 +895,9 @@ function App() {
                             onBrief=${() => goTo({ws:"edit", focus:".library-choice"})} />
                         <${FrameText} project=${project} view=${textView} frameText=${frameText} onActivate=${activateFrameText}
                             seekReady=${sourceSeekReady} onSeek=${seekSourceMarker} timecode=${timecode} basket=${basket} basketItem=${frameTextBasketItem} />
-                        <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>代理空间</a>
+                        <a class="link" href=${currentRun?.sourceSha256 ? `/proxy-space?${new URLSearchParams({source: currentRun.sourceSha256})}` : "/proxy-space"}>管理预览文件</a>
                         <${ProxyBatchTools} project=${project} runs=${activeRuns} currentRun=${currentRun}
                             onReady=${onProxiesReady} />
-                        <p class="workspace-links"><a class="link" href="/acceptance">验收流程</a><a class="link" href="/">更多素材工具</a></p>
                         ${project && html`<${ProjectCoverageGaps} key=${project} project=${project} runs=${activeRuns}
                             onInspect=${run => setProjectDialog({kind: "analysis", path: project, run})} />`}
                         <${BasketList} key=${project} basket=${basket} project=${project} game=${game}
@@ -960,7 +959,7 @@ function TopBar({workspace, setWorkspace, projects, project, setProject, layout,
             <button class="btn ghost" type="button" onClick=${onOpenProject}>打开已有项目</button>
         </div>
         <div class="tabs" role="tablist" aria-label="工作区">
-            ${WORKSPACES.map(([id, label]) => html`<button role="tab" aria-selected=${workspace === id} onClick=${() => setWorkspace(id)}>${label}${id === "home" && attentionCount ? html`<span class="badge warn count" aria-label=${`${attentionCount} 项待处理`}>${attentionCount}</span>` : null}</button>`)}
+            ${WORKSPACES.map(([id, label]) => html`<button role="tab" aria-selected=${workspace === id} onClick=${() => setWorkspace(id)}>${label}</button>`)}
         </div>
         <select class="select" aria-label="项目" title=${(projects.find((p) => p.path === project)?.name) || project}
             value=${project} onChange=${(e) => { if (!setProject(e.currentTarget.value)) e.currentTarget.value = project; }}>
@@ -976,12 +975,12 @@ function TopBar({workspace, setWorkspace, projects, project, setProject, layout,
             <button class="icon-btn" aria-expanded=${usageOpen} onClick=${() => setUsageOpen(!usageOpen)}>套餐与用量</button>
             <button class="icon-btn" aria-pressed=${layout.bin} title="显示或隐藏素材箱" onClick=${() => setLayout({...layout, bin: !layout.bin})}>素材箱</button>
             <button class="icon-btn" aria-pressed=${layout.insp} title="显示或隐藏检查器" onClick=${() => setLayout({...layout, insp: !layout.insp})}>检查器</button>
-            <details class="workspace-menu"><summary title="打开验收、代理空间或旧版页面">更多</summary>
+            <details class="workspace-menu"><summary title="管理预览文件和其他工具">更多</summary>
                 <nav aria-label="更多工具">
                     <span class="menu-label">质量与素材</span>
                     <a class="link" href="/video-retrieval-acceptance.html" target="_blank" rel="noopener">视频检索验收单</a>
                     <a class="link" href="/acceptance">验收流程</a>
-                    <a class="link" href="/proxy-space">代理空间</a>
+                    <a class="link" href="/proxy-space">管理预览文件</a>
                     <span class="menu-label">旧版页面（功能已并入工作台）</span>
                     <a class="link" href="/">旧版素材工作台</a>
                     <a class="link" href="/creation">旧版创作页</a>
@@ -1062,7 +1061,7 @@ function videoFacts({width, height, durationSeconds, sizeBytes}) {
     return [`${shape} ${width}×${height}`, clock, sizeBytes ? `${(sizeBytes / 1048576).toFixed(1)} MB` : null].filter(Boolean).join(" · ");
 }
 
-function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, onInventoryPreview, hidden, top, filterControls}) {
+function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange, onMaterialChange, runsLoaded = false, importProgress, runId, setRunId, works, onOpen, onImport, onBatch, onHistory, onInventoryPreview, hidden, top, filterControls}) {
     const [confirming, setConfirming] = useState(null);
     const [busy, setBusy] = useState(false);
     const [materialMessage, setMaterialMessage] = useState(null);
@@ -1078,6 +1077,7 @@ function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMater
         } finally { setBusy(false); }
     };
     const groups = Object.keys(KIND).map((kind) => [kind, works.filter((job) => job.kind === kind)]).filter(([, list]) => list.length);
+    const selectedRun = runs.find(run => run.id === runId);
     const active = groupRecordings(runs), removed = groupRecordings(removedRuns);
     const inventoryRuns = active.map(group => group.runs.find(run => run.completedEligible) || group.runs[0]);
     const registeredIds = new Set([...runs, ...removedRuns].map(run => run.id));
@@ -1094,6 +1094,16 @@ function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMater
                 <button class="btn" type="button" title="用 Windows 文件管理器多选本机视频" onClick=${onImport}>添加素材</button>
                 <button class="btn ghost" type="button" title="勾选多段录像，确认后按顺序分析" onClick=${onBatch}>批量分析</button>
                 <button class="btn ghost" type="button" title="查看导入任务和历史" onClick=${onHistory}>导入记录</button>
+            </div>`}
+            ${project && selectedRun && !importProgress?.live && html`<div class="next-step" aria-label="下一步" role="region">
+                ${selectedRun.completedEligible ? html`<strong>画面已分析</strong>
+                    <p>可以搜片段，也可以把整篇稿子交给工作台剪。</p>
+                    <button class="btn" onClick=${()=>onGuide({ws:"edit",focus:"#direction-panel"})}>自动剪整片</button>`
+                : selectedRun.preparedPreview ? html`<strong>已导入，可以预览</strong>
+                    <p>想自动选镜，先分析画面。自己剪，点「手动选段」。</p>
+                    <button class="btn" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>查看分析费用</button>
+                    <button class="btn ghost" onClick=${()=>onGuide({ws:"assets",panel:"insp",focus:"#manual-selection"})}>去手动选段</button>`
+                : html`<p>打开「导入记录」查看这段录像的进度。</p>`}
             </div>`}
             ${project && html`<${SourceInventory} key=${JSON.stringify(inventoryRuns.map(run => [run.id, run.sourceSha256]))}
                 project=${project} runs=${inventoryRuns} onSelect=${setRunId} onPreview=${onInventoryPreview} />`}
@@ -1124,8 +1134,8 @@ function Bin({project, runs, removedRuns, hiddenImports, onImportChange, onMater
             </details>`}
             ${!runs.length && !hiddenCount && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
                 <strong>第一次使用：三步出片</strong>
-                <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}需要语义选段时，可在导入记录核对分析任务。</li>
-                <li>回到这里，在左上角“搜索片段”挑画面放进片段篮。</li><li>到“剪辑”填需求、生成方案，再导出成片和发布包。</li></ol>
+                <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}</li>
+                <li>点「分析素材」，确认要发送的画面和费用。</li><li>点「自动剪整片」，贴入稿件，选好方案后导出。</li></ol>
             </div>` : html`<p class="note">这里会列出项目里的录像。</p>`)}
             <div class="media-bin-tools">${top}</div>
             <div class="section-label">我的作品</div>

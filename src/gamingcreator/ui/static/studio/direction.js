@@ -202,7 +202,7 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
     return output.effects ? chooseEffects(output,output.effects) : output;
 }
 
-export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
+export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
     const [cueId,setCueId]=useState(""),[cueText,setCueText]=useState("");
     const [image,setImage]=useState(null),[description,setDescription]=useState("");
@@ -211,22 +211,28 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
     const [limit,setLimit]=useState(false);
     const [ids,setIds]=useState([]),[locked,setLocked]=useState(false),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
-    const eligible=runs.filter(r=>!r.removed && r.sourceClock && r.status!=="pending");
+    const eligible=runs.filter(r=>!r.removed && r.sourceClock && (r.completedEligible || r.status==="failed"));
     const run=async fn=>{
         const signal=new AbortController().signal;
         setBusy(true);setStatus("");
         try {await fn(signal);} catch(e){setStatus(e.message);} finally{setBusy(false);}
     };
     const selected=eligible.filter(r=>ids.includes(r.id));
-    return html`<details id="direction-panel"><summary>策划 · 剪辑方向</summary>
+    const next = blocked ? "请先完成当前操作，保存或撤销修改。" : !workId ? "先点上方「新建作品」，或选择已有作品。"
+        : !eligible.length ? "请到「素材」添加录像并分析画面。"
+        : !selected.length ? "勾选要用的录像。自动选镜需要先分析画面。"
+        : locked && !script.trim() ? "把定稿粘贴到稿件框里。"
+        : new Set(selected.map(r=>r.sourceSha256)).size !== selected.length ? "同一段录像只选一个版本。" : "";
+    return html`<details id="direction-panel" open=${directionOpen?.current} onToggle=${e=>{if(directionOpen) directionOpen.current=e.currentTarget.open;}}><summary>自动剪整片</summary>
+        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "有几段没找到画面。请补充相关录像后重新生成。" : "下方可以直接用整套方案，进时间线后再改。" : "有定稿就勾选「锁定稿件和顺序」。只想给个方向，写在「创作要求」里。")}</p>
         <fieldset disabled=${blocked||busy} onInput=${()=>{setPlan(null);setStatus("");}}>
         <label>创作类型<select class="select" value=${mode} onChange=${e=>setMode(e.target.value)}>${["自动","攻略","故事","高光"].map(m=>html`<option>${m}</option>`)}</select></label>
         ${eligible.map(r=>html`<label class="check"><input type="checkbox" data-source=${r.id} checked=${ids.includes(r.id)}
-          onChange=${e=>setIds(e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id))}/>${r.sourceName} · ${r.id.slice(0,6)}</label>`)}
+          onChange=${e=>setIds(e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id))}/>${r.sourceName}${eligible.some(other=>other!==r && other.sourceSha256===r.sourceSha256) ? " · 版本 "+r.id.slice(0,6) : ""}</label>`)}
         <label>参考稿或定稿<textarea class="input" rows="4" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
         <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
-        <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>评测限时 3 分钟 · Windows 本机配音缩短句尾静音，逐档提速，保留全文</label>
-        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>{setMotion(e.target.checked);setImage(null);}}/>让导演按稿件和画面编排转场、运镜和说明（另计一次文字请求）</label>
+        <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>配音控制在 3 分钟内（会缩短停顿、加快语速，保留全文）</label>
+        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>{setMotion(e.target.checked);setImage(null);}}/>自动加转场、运镜和字卡（多一次文字调用）</label>
         ${motion && html`<label>可选表情包（PNG 或 GIF，最多 8 MiB，仅在本机使用）<input type="file" accept="image/png,.png,image/gif,.gif"
             onChange=${e=>setImage(e.target.files[0]||null)}/></label>
             ${image && html`<label>表情含义和使用场景（只发送这段说明）<input class="input" value=${description}
@@ -243,8 +249,8 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
         </select></label>
         <label>创作要求<textarea class="input" value=${instruction} onInput=${e=>setInstruction(e.target.value)}></textarea></label>
         </fieldset>
-        <p class="hint">在新方案中试剪，保留已有版本。将稿件、要求和事件文字发给 DeepSeek，按作品预算计费。使用本机配音。</p>
-        <button class="btn" disabled=${blocked||busy} onClick=${()=>run(async signal=>{
+        <p class="hint">DeepSeek 会收到稿件、要求和画面描述，按作品预算计费。配音在本机完成。</p>
+        <button class="btn" disabled=${!!next||busy} onClick=${()=>run(async signal=>{
             setPlan(null);
             let sticker,sound;
             if (motion && cueId) {
@@ -259,7 +265,7 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
             }
             const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,maxSeconds:limit?180:undefined},signal,setStatus);
             if (result.rows.some(r=>r.gap)) {
-                setPlan(result);setStatus("仍有待补画面，未编排后期。");return;
+                setPlan(result);setStatus("展开下面的镜头查看缺少的画面。");return;
             }
             setStatus("正在编排后期…");
             const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
@@ -269,27 +275,28 @@ export function DirectionPanel({project,workId,runs,blocked,onOpen,game,width,he
             setPlan(finished);
             setStatus([sticker && !finished.effects?.some(e=>e.kind==="sticker")?"本次未选用表情包。":"",
                 sound && !finished.audioMix.effect?"本次未选用音效。":""].join(""));
-        })}>生成导演提案</button>
+        })}>生成剪辑方案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
         <p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`导演选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>
-        ${plan.effects && proposal.effects.map(e=>html`<label class="check">
+        ${plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
           <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}
             onChange=${ev=>{
                 const effects=proposal.effects.filter(item=>item===e?ev.target.checked:plan.effects.includes(item));
                 setPlan(chooseEffects({...plan,rows:proposal.rows},effects));
-            }}/>第 ${e.shot} 镜 · ${e.name} ${e.text} · ${e.why}</label>`)}
+            }}/>第 ${e.shot} 镜 · ${e.name} ${e.text} · ${e.why}</label>`)}</details>`}
         ${plan.blockedEffects?.map(reason=>html`<p role="alert">${reason}</p>`)}
-        <p>同源重复 ${(plan.rows.reduce((n,r)=>n+(r.repeatUs||0),0)/1e6).toFixed(1)} 秒 · ${plan.rows.filter(r=>r.primary).length} 镜选用备选画面</p>
-        ${plan.rows.map(r=>html`<details><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
+        <p>重复画面共 ${(plan.rows.reduce((n,r)=>n+(r.repeatUs||0),0)/1e6).toFixed(1)} 秒 · ${plan.rows.filter(r=>r.primary).length} 镜选用备选画面</p>
+        <details open=${plan.rows.some(r=>r.gap)}><summary>查看 ${plan.rows.length} 个镜头</summary>
+        ${plan.rows.map(r=>html`<details open=${!!r.gap}><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
           ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
-          <p class="hint">${r.fact}</p><video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}</details>`)}
+          <p class="hint">${r.fact}</p><video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}</details>`)}</details>
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{
             setStatus("正在保存导演版本…");
             const check=()=>signal.throwIfAborted();
             const audioMix=plan.song?{...plan.audioMix,...await assemblyMusic(plan,signal,check)}:plan.audioMix;
             const done=await createVersion(project,workId,game||plan.title,{...plan,audioMix},signal,check);
             setStatus("已保存 "+done.jobId);onOpen(done);
-        })}>选用导演提案</button></section>`}
+        })}>用这套方案剪片</button></section>`}
     </details>`;
 }

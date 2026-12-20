@@ -132,11 +132,11 @@ def test_studio_project_gap_report_resolves_relative_project_and_opens_analysis(
         try:
             page = browser.new_page()
             page.goto(base + "/studio")
-            page.get_by_text("项目分析缺口", exact=True).click()
+            page.get_by_text("哪些画面还没分析完", exact=True).click()
             playwright.expect(
-                page.get_by_text("完成 1 窗 · 被拒 1 窗 · 未处理 0 窗")
+                page.get_by_text("完成 1 段 · 被拒 1 段 · 未处理 0 段")
             ).to_be_visible()
-            page.get_by_role("button", name="查看分析与补窗选项").click()
+            page.get_by_role("button", name="查看详情和补分析费用").click()
             playwright.expect(page.get_by_role("dialog", name="分析素材")).to_be_visible()
         finally:
             browser.close()

@@ -307,11 +307,12 @@ function ManualShot({run, rows, index, use, busy}) {
     const [clock] = SourceClock.clockCandidates(run);
     const url = run.videoUrl;
     const startUs = position.trim() ? Math.round(Number(position) * 1e6) : NaN;
-    const endUs = startUs + Math.ceil(rows[index].frames * 1e6 / fps);
+    const durationUs = Math.ceil(rows[index].frames * 1e6 / fps);
+    const endUs = startUs + durationUs;
     const valid = SourceClock.intervalReplayable(clock, startUs, endUs);
     const overlaps = rows.some(({choice}, i) => i !== index && choice?.clip.sourceSha256 === run.sourceSha256
         && startUs < choice.clip.endUs && endUs > choice.clip.startUs);
-    const problem = !valid ? "原片范围不足，请提前入点或换一段录像。"
+    const problem = !valid ? "这段画面超出了原片范围，请重新选择开头或结尾。"
         : overlaps ? "与其他段的原片区间重叠，请换个入点。" : "";
     useLayoutEffect(() => {
         let current = true;
@@ -322,12 +323,12 @@ function ManualShot({run, rows, index, use, busy}) {
         }).catch(() => { if (current) setMessage("读取预览失败，可按原片秒数填写。"); });
         return () => { current = false; };
     }, []);
-    const capture = () => {
+    const capture = fromEnd => {
         const el = video.current;
         el.pause();
         const us = !el.seeking && el.readyState >= 2 && SourceClock.captureSourceUs(observed, el.currentTime);
         if (!Number.isSafeInteger(us)) { setMessage("请等画面加载后再设置入点。"); return; }
-        setMessage(""); setPosition(String(us / 1e6));
+        setMessage(""); setPosition(String((fromEnd ? us - durationUs : us) / 1e6));
     };
     const apply = () => {
         if (problem || busy) return;
@@ -337,11 +338,16 @@ function ManualShot({run, rows, index, use, busy}) {
     };
     return html`<video ref=${video} src=${url} controls playsinline preload="metadata"
             aria-label=${`第 ${index + 1} 段手动取景`} style=${{width:"100%",maxHeight:"220px"}} />
+        <p class="hint">这段需要 ${seconds(durationUs)} 秒。选定开头或结尾，另一端会跟着移动，保持配音同步。</p>
         <div class="actions-row">
-            <button class="btn ghost" disabled=${busy || !observed} onClick=${capture}>用当前画面作入点</button>
+            <button class="btn ghost" disabled=${busy || !observed} onClick=${()=>capture(false)}>用当前画面作入点</button>
+            <button class="btn ghost" disabled=${busy || !observed} onClick=${()=>capture(true)}>用当前画面作出点</button>
             <label>入点秒 <input class="input" type="number" min="0" step="0.001" value=${position}
                 disabled=${busy} aria-label=${`第 ${index + 1} 段入点秒`}
                 onInput=${e => setPosition(e.currentTarget.value)} /></label>
+            <label>出点秒 <input class="input" type="number" min="0" step="0.000001" disabled=${busy}
+                aria-label=${`第 ${index + 1} 段出点秒`} value=${Number.isFinite(endUs) ? endUs/1e6 : ""}
+                onInput=${e => setPosition(e.currentTarget.value ? String((Math.round(Number(e.currentTarget.value)*1e6)-durationUs)/1e6) : "")} /></label>
         </div>
         ${message && html`<p class="note">${message}</p>`}
         <p class=${problem ? "note" : "hint"}>${problem || `${rows[index].tail ? "按收尾时长" : "按本句旁白"}取到 ${seconds(endUs)} 秒。`}</p>
@@ -729,13 +735,16 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
     const analysed = runs.filter(run => run.completedEligible).length;
     const [picking, pick] = useState(null);
     const gaps = result?.rows.filter(row => !row.choice).length;
+    const [expanded, setExpanded] = useState(false);
+    const compact = result?.rows.length > 4 && !expanded;
+    const missing = result?.rows.findIndex(row => !row.choice);
     const audio = result && client.sameOrigin(result.asset.audioUrl,
         `/api/creation/jobs/${result.asset.assetJobId}/narration-files/narration.wav`);
     return html`<button id="script-first" class="btn ghost" onClick=${() => {
         setOpen(true); if (!voices.length && !source && !state.pending?.fromVersion) state.loadVoices();
     }}>按稿找画面</button>
     ${open && html`<${ProjectDialog} title="按稿找画面" closeDisabled=${!!busy} onClose=${() => { pick(null); setOpen(false); }}>
-        <p class="hint">按本机旁白的逐句时长分镜，每句一镜。${runs.length} 段原片可手动选画面，${analysed} 段可按描述自动查找。请回看核对。</p>
+        <p class="hint">这里按每句旁白找画面。想一次剪完整篇，请关闭这里，点「自动剪整片」。</p>
         <p class=${state.warning ? "note" : "hint"}>${state.warning || "正文和已选画面位置暂存于本浏览器，清空正文或生成成功后清除。"}</p>
         ${!result && state.pending && html`<button class="btn ghost" disabled=${!!busy || !runs.length}
             onClick=${state.restore}>恢复并核对已选画面</button>`}
@@ -770,7 +779,10 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
             <${ScriptTail} result=${result} fps=${fps} disabled=${!!busy || blocked || picking !== null} onSet=${state.tail} />
             ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
                 disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}
-            <ol class="script-shots">${result.rows.map((row, index) => html`<${ScriptShot} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
+            <p class="next-step">${gaps ? `还有 ${gaps} 段缺画面。只需补上缺的部分。` : "画面已配齐，可以直接生成带旁白首版。"}</p>
+            ${result.rows.length > 4 && html`<button type="button" class="btn ghost" disabled=${!!busy || picking !== null}
+                aria-expanded=${expanded} onClick=${()=>setExpanded(!expanded)}>${expanded ? "收起镜头列表" : `查看全部 ${result.rows.length} 个镜头`}</button>`}
+            <ol class="script-shots">${result.rows.map((row, index) => compact && index !== (picking ?? missing) ? null : html`<${ScriptShot} key=${index} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
                 picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>

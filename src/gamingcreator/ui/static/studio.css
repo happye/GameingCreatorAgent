@@ -596,7 +596,16 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .hub-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-4); align-items: end; }
 .hub-hero h1 { margin: 0 0 6px; font-size: var(--t-2xl); letter-spacing: .01em; }
 .hub-hero p { margin: 0; color: var(--ink-2); max-width: 46em; }
-.hub-search { width: 360px; max-width: 100%; }
+.next-step { padding: 10px 12px; margin: 8px 0; border-left: 3px solid var(--accent); background: var(--bg-2); color: var(--ink-1); line-height: 1.55; overflow-wrap: anywhere; }
+.next-step p { margin: 4px 0 8px; }
+.next-step .btn { margin: 2px; }
+#direction-panel { margin: 10px 0; }
+#direction-panel > summary { font-weight: 650; cursor: pointer; color: var(--accent); padding: 8px 0; }
+#direction-panel fieldset { min-width: 0; padding: 0; border: 0; }
+#direction-panel fieldset > label { display: block; margin: 8px 0; overflow-wrap: anywhere; }
+#direction-panel textarea { width: 100%; }
+.hub-stats button { color: var(--ink-1); cursor: pointer; text-align: left; }
+.hub-stats button:hover { border-color: var(--accent); }
 .hub-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
 .stat { background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-3) var(--s-4); }
 .stat b { display: block; font: 700 var(--t-2xl)/1.2 var(--font-num); }
@@ -604,21 +613,7 @@ dialog h2, .project-dialog h2 { font-size: var(--t-xl); margin: 0 0 var(--s-3); 
 .stat.attention b { color: var(--warn); }
 .hub-section h2 { font-size: var(--t-lg); margin-bottom: var(--s-3); display: flex; align-items: center; gap: var(--s-2); }
 .hub-section h2 small { font-weight: 400; }
-.cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); }
-.cap {
-  display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-2); min-height: 132px;
-  background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-3) var(--s-4);
-  transition: border-color .15s var(--ease), transform .15s var(--ease), background .15s var(--ease);
-}
-.cap:hover { border-color: var(--line-2); background: var(--bg-2); }
-.cap-head { display: flex; align-items: center; gap: var(--s-2); }
-.cap-head strong { font-size: var(--t-md); }
-.cap-head .badge { margin-left: auto; }
-.cap-id { font: var(--t-xs) var(--font-num); color: var(--ink-4); }
-.cap p { margin: 0; color: var(--ink-2); font-size: var(--t-sm); }
-.cap-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.cap-actions .btn { min-height: 26px; padding: 2px 10px; font-size: var(--t-sm); }
-.cap-cli { font: var(--t-xs) var(--font-num); color: var(--ink-3); background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r-1); padding: 2px 6px; overflow-wrap: anywhere; }
+
 .inbox { display: grid; gap: var(--s-2); }
 .inbox-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; background: var(--bg-1); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r-2); padding: var(--s-3); }
 .inbox-item.bad { border-left-color: var(--bad); }

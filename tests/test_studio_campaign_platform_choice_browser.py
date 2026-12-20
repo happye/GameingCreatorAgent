@@ -142,7 +142,7 @@ def test_historical_platform_conflict_never_silently_switches_a_local_package(
                 assert (
                     json.loads(archive.read("platform.json"))["profile"]["Platform"] == "bilibili"
                 )
-            page.get_by_text("投稿账号（原型）", exact=True).click()
+            page.get_by_text("投稿账号", exact=True).click()
             pw.expect(page.get_by_text("B站 · 未登录 · 暂未开放连接", exact=False)).to_be_visible()
 
             # The saved publication stays the same; a deliberate nonmatching

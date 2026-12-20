@@ -16,8 +16,8 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
     page.get_by_title("显示或隐藏素材箱").click()
     page.get_by_title("显示或隐藏检查器").click()
     page.get_by_role("tab", name="总览", exact=True).click()
-    expect(page.locator(".cap")).to_have_count(49)
-    funnel = page.get_by_role("region", name="创作漏斗")
+    expect(page.locator(".hub .cap")).to_have_count(0)
+    funnel = page.get_by_role("region", name="创作记录")
     expect(funnel).to_contain_text("已保存发布信息")
     expect(funnel).not_to_contain_text("已发布")
     palette(page, "P054").press("Enter")
@@ -25,8 +25,11 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
     palette(page, "P053").press("Enter")
     expect(page.locator("#crosscut-open")).to_be_focused()
     page.get_by_role("tab", name="总览", exact=True).click()
-    expect(page.get_by_role("region", name="项目概况")).to_contain_text("1 项仅命令行")
-    page.locator('[data-capability="P017"] button').click()
+    expect(page.locator(".hub")).not_to_contain_text("命令行")
+    expect(page.locator(".hub").get_by_role("button", name="添加素材")).to_be_visible()
+    palette(page, "自动剪整片").press("Enter")
+    expect(page.locator("#direction-panel summary").first).to_be_focused()
+    palette(page, "P017").press("Enter")
     mode = page.get_by_label("搜索方式", exact=True)
     expect(mode).to_have_value("detail")
     expect(mode).to_be_focused()
@@ -67,8 +70,8 @@ def test_hub_reveals_search_brief_and_inspector(studio):  # noqa: F811
         batch = page.get_by_role("dialog", name="批量分析")
         expect(batch).to_be_visible()
         batch.get_by_role("button", name="关闭", exact=True).click()
-    palette(page, "P039").press("Enter")
-    expect(page.locator(".palette-route")).to_contain_text("scripts/build-app.ps1")
+    palette(page, "P039")
+    expect(page.locator(".palette")).not_to_contain_text("Windows 便携版")
     page.keyboard.press("Escape")
     assert not studio.ctx.transport.calls
 
@@ -79,17 +82,8 @@ def test_hub_and_palette_reveal_material_tools(studio):  # noqa: F811
     page.get_by_title("显示或隐藏检查器").click()
     for cap, selector in (("C-INV", ".source-inventory"), ("C-STAT", ".saved-observations")):
         page.get_by_role("tab", name="总览", exact=True).click()
-        card = page.locator(f'[data-capability="{cap}"]')
-        if cap == "C-STAT":
-            expect(card.locator(".cap-cli")).to_contain_text(
-                "prepare-static-observation-generation"
-            )
-        card.get_by_role("button", name="打开").click()
-        summary = page.locator(f"{selector} > summary")
-        expect(summary).to_be_focused()
-        page.get_by_role("tab", name="总览", exact=True).click()
         palette(page, cap).press("Enter")
-        expect(summary).to_be_focused()
+        expect(page.locator(f"{selector} > summary")).to_be_focused()
     assert not studio.ctx.transport.calls
 
 

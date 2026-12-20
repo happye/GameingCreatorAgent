@@ -242,7 +242,7 @@ function RevisionReview({comparison, project, backup, blocked, onSave, onClose})
     </dialog>`;
 }
 
-export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion, active = true, workId = null, workControls = null, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
+export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion, active = true, workId = null, workControls = null, directionOpen, runs, availableRuns = runs, open, onWorksChanged, layout, basket, basketAt, onBasketSeen, planningSource, onPlanningSourceSeen, onFindMaterial = () => {}, gapPick = null, onDismissGap = () => {}, onAdvanceGap = () => {}, onAddMedia, onPublish = () => {}, onEditPublication, onDirtyChange = () => {}, onEditorLocation, renderSecondsPerSecond = null}) {
     const scope = workId ? `${project}:work:${workId}` : project;
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; work.current?.abort(); }, []);
@@ -904,7 +904,9 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
             <div class="panel-head">需求<span class="spacer"></span><span class="track-label">${saved}</span></div>
             <div class="panel-body">
                 ${workControls}
-                <${DirectionPanel} width=${canvasWidth} height=${canvasHeight} tracks=${music.tracks} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
+                ${!plan && html`<p class="hint">整篇交给工作台剪，选「自动剪整片」。要逐句换镜，选「按稿找画面」。</p>`}
+                ${plan?.ready && !busy && html`<p class="next-step">${result ? "成片已生成。点「下载 MP4」保存视频，或去发布页做封面和平台包。" : "先播放检查一遍。需要字幕就到右侧「导出」里选好，再点「导出成片」。"}</p>`}
+                <${DirectionPanel} directionOpen=${directionOpen} width=${canvasWidth} height=${canvasHeight} tracks=${music.tracks} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     savedEditor=${active && workId && matchesAdoptedEditor && editing.status === "ready" ? editing.editor : null}
@@ -1289,5 +1291,5 @@ function PlanInspector({plan, groups, count, totalUs, shot}) {
             <ul class="facts">${shot.items.map((i) => html`<li>${i.role ? `【${i.role}】` : ""}原片 ${(i.startUs / 1e6).toFixed(1)} 秒：${i.scriptDraft || "无描述"}</li>`)}</ul></div>`
         : html`<p class="note">点下方时间轴上的镜头，查看它取自原片哪里、描述是什么。</p>`}
         <p class="note">${plan.scriptOrigin ? "此方案来自整片粗剪流程，原片区间与初始旁白逐句时长已核对，画面含义请自行回看。"
-            : plan.id === "manual" ? "此方案使用已登记的原片区间，未记录选段方式。导出前可在时间轴上预览和调整。" : "方案由已存描述和可用取帧辅助排序。创作质量和投放效果待验证，导出前请预览。"}</p>`;
+            : plan.id === "manual" ? "此方案使用已登记的原片区间，未记录选段方式。导出前可在时间轴上预览和调整。" : "镜头已按画面描述排序，点播放查看效果。"}</p>`;
 }

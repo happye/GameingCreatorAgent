@@ -120,6 +120,7 @@ export function WorksWorkspace({project, open, leave, isOpenConsumed = () => fal
         } catch (error) { if (active()) setNameMessage(error.message); }
         finally { if (active()) setNaming(false); }
     };
+    const directionOpen = useRef(false);
     const controls = html`<div class="field"><label class="form-row">当前作品
         <select class="select" aria-label="当前作品" disabled=${busy} value=${current?.workId || ""} onChange=${e => { if (!choose(e.currentTarget.value)) e.currentTarget.value = current?.workId || ""; }}>
             <option value="">原有草稿</option>${items.map(work => html`<option value=${work.workId}>${work.workName || `作品 ${new Date(work.createdAt).toLocaleString("zh-CN", {hour12: false})}`}</option>`)}
@@ -133,6 +134,6 @@ export function WorksWorkspace({project, open, leave, isOpenConsumed = () => fal
     const mine = generation.current;
     const guarded = Object.fromEntries(Object.entries(props).map(([key, value]) => [key,
         typeof value === "function" ? (...args) => { if (mine === generation.current && externalOpen.current === open) return value(...args); } : value]));
-    return ready ? html`<${EditWorkspace} key=${`${project}:${current?.workId || "legacy"}`} ...${guarded} onPublish=${jobId => guarded.onPublish?.(jobId, current?.workId || null)} onEditPublication=${onEditPublication} project=${project} workId=${current?.workId || null} open=${target} workControls=${controls} />`
+    return ready ? html`<${EditWorkspace} key=${`${project}:${current?.workId || "legacy"}`} ...${guarded} onPublish=${jobId => guarded.onPublish?.(jobId, current?.workId || null)} onEditPublication=${onEditPublication} project=${project} workId=${current?.workId || null} open=${target} workControls=${controls} directionOpen=${directionOpen} />`
         : html`<div class="panel-body">${controls}<p role="status">${message || "正在恢复作品…"}</p></div>`;
 }

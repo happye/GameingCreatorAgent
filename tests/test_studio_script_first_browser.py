@@ -315,7 +315,7 @@ def test_script_first_manually_fills_unanalyzed_footage_at_measured_lengths(scri
     start = page.get_by_label("第 2 段入点秒", exact=True)
     source.select_option(runs[0]["id"])
     start.fill("12.250")
-    expect(shots.nth(1)).to_contain_text("原片范围不足")
+    expect(shots.nth(1)).to_contain_text("超出了原片范围")
     expect(adopt).to_be_disabled()
     start.fill("1.500")
     expect(shots.nth(1)).to_contain_text("原片区间重叠")
@@ -323,7 +323,11 @@ def test_script_first_manually_fills_unanalyzed_footage_at_measured_lengths(scri
     expect(generate).to_be_disabled()
 
     source.select_option(runs[1]["id"])
+    end = page.get_by_label("第 2 段出点秒", exact=True)
+    end.fill("5.750")
+    expect(start).to_have_value("4.25")
     start.fill("4.250")
+    expect(end).to_have_value("5.75")
     expect(shots.nth(1).get_by_text("按本句旁白取到 5.750 秒。", exact=True)).to_be_visible()
     adopt.click()
     expect(shots.nth(1)).not_to_contain_text("待补画面")
@@ -749,6 +753,8 @@ def test_changed_script_after_submission_keeps_new_draft_and_stops_next_effect(s
             )
         else:
             details["narration"] = payload["narration"]
+            for clip, saved in zip(details["clips"], payload["clips"], strict=True):
+                clip["transitionIn"] = saved["transitionIn"]
         if is_plan == (stage == "plan"):
             page.evaluate("""() => {
                 const key = Object.keys(localStorage).find(k => k.startsWith("studio-script-first-v1:"));

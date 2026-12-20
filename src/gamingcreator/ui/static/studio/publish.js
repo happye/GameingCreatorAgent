@@ -486,7 +486,7 @@ function LocalPackageFiles({project, pkg}) {
 
 function PlatformAccounts({platforms}) {
     return html`<details class="field">
-        <summary>投稿账号（原型）</summary>
+        <summary>投稿账号</summary>
         <p class="hint">平台包可以直接下载。正式投稿需要连接对应的账号。</p>
         <ul>${platforms.map(id => html`<li key=${id}>${PLATFORMS[id] || id} · 未登录 · 暂未开放连接</li>`)}</ul>
     </details>`;
@@ -954,7 +954,7 @@ export function PublishWorkspace({project, workId, works, open, leave, onWorksCh
                 </div>
             </section>
             <section class="timeline publish-pkg" aria-label="平台包">
-                <div class="panel-head">平台包<span class="track-label">${saved ? "按平台预设转码、截封面、打包；不会自动发布" : "先保存右侧的发布信息"}</span></div>
+                <div class="panel-head">平台包<span class="track-label">${saved ? "勾选平台，生成压缩包。视频不会自动发布。" : "选好封面，填标题，再点「保存发布信息」"}</span></div>
                 <div class="track-area">
                     <div class="actions-row">
                         ${profiles.map((p) => html`<label><input type="checkbox" checked=${selectionReady && selected.includes(p.Platform)} disabled=${!selectionReady || !!busy} onChange=${(e) => {

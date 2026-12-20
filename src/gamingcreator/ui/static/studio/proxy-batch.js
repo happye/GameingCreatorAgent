@@ -10,7 +10,7 @@ const MAX_PROJECTS = 12;
 const inflight = new Map();
 const terminal = new Map();
 const empty = {rows: [], error: "", refresh: []};
-const labels = new Map([["built", "已生成"], ["reused", "沿用已有代理"], ["failed", "失败"]]);
+const labels = new Map([["built", "已生成"], ["reused", "已有预览"], ["failed", "失败"]]);
 
 function verify(report, project, runs) {
     if (report?.schemaVersion !== "make-proxy-batch-v1" || report.project !== project
@@ -106,10 +106,10 @@ function ProxyBatchPanel({project, runs, currentRun, onReady}) {
     }
 
     return html`<details class="proxy-batch-tools">
-        <summary>生成编辑代理</summary>
-        <p class="hint">代理用于流畅预览，导出使用原片。关闭面板后，本机生成会继续。</p>
+        <summary>生成流畅预览</summary>
+        <p class="hint">播放卡顿时，勾选录像生成小一号的预览文件。关掉面板也会继续生成，导出仍用原片。</p>
         ${options.length ? html`
-            <div role="group" aria-label="选择代理录像" style=${{maxHeight: "12rem", overflow: "auto"}}>
+            <div role="group" aria-label="选择要生成预览的录像" style=${{maxHeight: "12rem", overflow: "auto"}}>
                 ${options.map(run => html`<div class="form-row" key=${run.sourceSha256}><label>
                     <input type="checkbox" checked=${selectedHashes.has(run.sourceSha256)}
                         disabled=${!!request || (!selectedHashes.has(run.sourceSha256) && submitted.length >= MAX_RUNS)}
@@ -119,16 +119,16 @@ function ProxyBatchPanel({project, runs, currentRun, onReady}) {
                             else next.delete(run.sourceSha256);
                             setSelected(next);
                         }} /> ${run.sourceName}</label>
-                    ${run.proxyUrl && html`<span class="meta">代理可用</span>`}
+                    ${run.proxyUrl && html`<span class="meta">预览已就绪</span>`}
                 </div>`)}
             </div>
             <div class="actions-row">
                 <button class="btn ghost" type="button" disabled=${!!request || !submitted.length}
-                    onClick=${() => submit(submitted)}>生成选中录像的代理</button>
+                    onClick=${() => submit(submitted)}>生成预览文件</button>
                 ${failed.size > 0 && html`<button class="btn ghost" type="button" disabled=${!!request}
                     onClick=${() => submit(options.filter(run => failed.has(run.sourceSha256)).slice(0, MAX_RUNS))}>重试失败录像</button>`}
             </div>` : html`<p class="note">当前项目还没有可预览的录像。</p>`}
-        ${request && html`<p class="hint" role="status">正在本机准备编辑代理，完成后显示各录像结果。</p>`}
+        ${request && html`<p class="hint" role="status">正在生成预览文件，完成后可逐条查看。</p>`}
         ${result.error && html`<p class="note" role="alert">${result.error}</p>`}
         ${visible.length > 0 && html`<ul aria-live="polite">${visible.map(row => html`
             <li key=${row.sourceSha256} data-proxy-status=${row.status}>${row.sourceName} · ${labels.get(row.status)}

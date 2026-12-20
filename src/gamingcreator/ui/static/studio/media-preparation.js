@@ -485,7 +485,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
     };
     return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${busy}>
         <p class="project-path">${scope}</p>
-        <p class="hint">导入会在本机读取视频、提取预览画面和音轨。准备好的录像会出现在「原始录像」，这一步不调用分析模型。</p>
+        <p class="hint">先选视频，再点「添加到此项目」。这一步只在电脑上准备预览和音轨。</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
             ${!history && html`<div class="actions-row">
                 <button class="btn" type="button" disabled=${locked} onClick=${chooseVideos}
@@ -517,11 +517,12 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                     ? "之前选择的模型不再可用，请重新选择。"
                     : "未读到画面解析模型，请更新并重启工作台。"}</p>`}
             `}
+            ${!history && ready && !active && html`<p class="next-step" role="status">导入好了。点「打开素材页」，选中录像后点「分析素材」自动找画面，或点「手动选段」自己剪。</p>`}
             <div class="actions-row">
                 ${!history && entries.length > 0 && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}
                     onClick=${() => void write(signal => client.cancelPreparation(scope, job.jobId, signal), job.jobId, job.batchId)}>停止本地准备</button>`}
-                ${ready && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => void open()}>打开素材页</button>`}
+                ${ready && html`<button class="btn" type="button" disabled=${busy} onClick=${() => void open()}>打开素材页</button>`}
                 ${!history && failed && html`<button class="btn ghost" type="button" disabled=${locked || checking || !catalog}
                     onClick=${() => submit(job.batchId)}>重试未完成录像</button>`}
             </div>

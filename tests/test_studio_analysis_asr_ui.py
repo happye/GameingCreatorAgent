@@ -71,7 +71,7 @@ def test_analysis_and_asr_ui_decisions_match_the_http_contracts():
     assert payload["noDraft"] is None
     assert "手动选段不用分析" in payload["search"]
     assert "不能按描述加入片段篮" in payload["basket"]
-    assert "确认本次调用" in (STUDIO / "analysis.js").read_text(encoding="utf-8")
+    assert "确认分析" in (STUDIO / "analysis.js").read_text(encoding="utf-8")
     assert "开始本机识别" in (STUDIO / "word_highlights.js").read_text(encoding="utf-8")
     assert "/api/asr-words" in (STUDIO / "api.js").read_text(encoding="utf-8")
 

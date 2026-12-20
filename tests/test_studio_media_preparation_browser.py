@@ -121,15 +121,13 @@ def check_selected_analysis(page, project, run):
         "button", name="分析素材", exact=True
     ).click()
     dialog = page.get_by_role("dialog", name="分析素材")
-    start = dialog.get_by_role("button", name="确认本次调用", exact=False)
+    start = dialog.get_by_role("button", name="确认分析", exact=False)
     playwright.expect(start).to_be_disabled()
     assert not sent
     dialog.get_by_role("checkbox", name="同意本次内容分析费用").check()
     start.click()
     assert sent == [{"project": project, "runId": run, "confirmedMaxCny": "5", "consent": True}]
-    playwright.expect(dialog.get_by_text("账本已知金额", exact=False)).to_contain_text(
-        "¥0.01916784"
-    )
+    playwright.expect(dialog.get_by_text("已知费用", exact=False)).to_contain_text("¥0.01916784")
     playwright.expect(dialog.get_by_text("另有 1 次费用未确认。", exact=False)).to_be_visible()
     dialog.get_by_role("button", name="回到这段素材").click()
     playwright.expect(dialog).to_have_count(0)
@@ -461,7 +459,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(
                 dialog.get_by_role("checkbox", name=f"实机视频 {index}", exact=True).check()
             playwright.expect(dialog.get_by_label("已选视频").locator("li")).to_have_count(3)
             playwright.expect(
-                dialog.get_by_text("这一步不调用分析模型", exact=False)
+                dialog.get_by_text("这一步只在电脑上准备预览和音轨", exact=False)
             ).to_be_visible()
             model = dialog.get_by_label("画面解析模型")
             playwright.expect(model).to_have_value("qwen4-max")

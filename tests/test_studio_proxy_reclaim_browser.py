@@ -29,7 +29,7 @@ def test_studio_proxy_reclaim_requires_confirmation_and_returns_to_original(tmp_
             playwright.expect(preview).to_have_attribute(
                 "data-preview-source", "proxy", timeout=20000
             )
-            page.get_by_role("link", name="代理空间", exact=True).click()
+            page.get_by_role("link", name="管理预览文件", exact=True).click()
             row = page.locator("#inventory-table tr[data-selected]")
             reclaim = row.get_by_role("button", name=f"回收代理 {asset.sha256}")
             dialog = page.get_by_role("dialog", name="回收这一条编辑代理")
