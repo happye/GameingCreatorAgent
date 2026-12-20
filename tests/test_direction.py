@@ -4,6 +4,27 @@ from test_inspection_http import workspace
 from gamingcreator.application.direction import Direction
 
 
+def test_writing_guidance_applies_only_to_unlocked_scripts_and_checks_source_numbers():
+    payload = dict(
+        mode="自动",
+        script="跳过平台",
+        instruction="",
+        lockedLines=[],
+        events=[[1, 1, 0, 2500, "跳到另一侧"]],
+    )
+    draft = Direction.create(payload).request()
+    assert "开头三秒" in draft.system and "不替作者编造" in draft.system
+    locked = Direction.create(
+        dict(payload, lockedLines=["跳过平台"], knowledge=[{"text": "平台攻略"}])
+    )
+    assert "开头三秒" not in locked.request().system
+    shot = dict(event=1, role="演示", why="演示落点", knowledgeIndex=1)
+    plan = dict(title="跳跃", direction="看落点", shots={"1": shot})
+    assert locked.validate(plan)["shots"][0]["line"] == "跳过平台"
+    with pytest.raises(ValueError, match="未知参考资料"):
+        locked.validate(dict(plan, shots={"1": dict(shot, knowledgeIndex=2)}))
+
+
 def test_director_keeps_locks_and_does_not_guess_missing_sources() -> None:
     snapshot = Direction.create(
         dict(
