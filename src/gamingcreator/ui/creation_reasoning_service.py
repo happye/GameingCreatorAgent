@@ -72,7 +72,7 @@ from gamingcreator.application.creation_replacement_proposals import SCOPED_REPL
 from gamingcreator.application.creation_replacements import candidate_manifest_sha
 from gamingcreator.application.direction import Direction
 from gamingcreator.application.effects import Effects
-from gamingcreator.application.knowledge import planning_knowledge
+from gamingcreator.application.knowledge import director_knowledge, planning_knowledge
 from gamingcreator.application.narration_reasoning import (
     NarrationSnapshot,
     narration_request,
@@ -457,7 +457,22 @@ class CreationReasoningService:
     ) -> dict[str, Any]:
         self.jobs.project(project)
         CreationWorkStore(self.jobs.safe(self.jobs.root / "works")).read(work, project)
-        return self._prepare(
+        knowledge = []
+        if not effects and isinstance(payload, dict):
+            payload = dict(payload)
+            game = payload.pop("game", "")
+            if "knowledge" in payload or not isinstance(game, str):
+                raise ValueError("请选择本机游戏资料库。")
+            if game.strip():
+                query = str(payload.get("instruction", "")) + " " + str(payload.get("script", ""))
+                if not payload.get("script"):
+                    query += " ".join(str(t) for t in payload.get("lockedLines", []))
+                knowledge = director_knowledge(
+                    KnowledgeStore(self.jobs.repository).entries(), game.strip(), query
+                )
+                if knowledge:
+                    payload["knowledge"] = knowledge
+        result = self._prepare(
             Effects.create(payload) if effects else Direction.create(payload),
             project,
             "work:" + work,
@@ -465,6 +480,9 @@ class CreationReasoningService:
             "",
             "effects" if effects else "direction",
         )
+        if knowledge:
+            result["knowledge"] = knowledge
+        return result
 
     def prepare_brief(
         self, sentence: object, games: object, project_id: object = None, work_id: object = None

@@ -452,3 +452,15 @@ def test_planning_knowledge_maps_casefold_index_to_original():
     frag = planning_knowledge([value], "代号Atom", ("needle",), "")[0]["text"]
     assert frag and "needle" in frag and frag in body
     assert len(frag) <= 400
+
+
+def test_director_retrieves_matching_passages_inside_long_current_documents():
+    from gamingcreator.application.knowledge import director_knowledge
+
+    older = entry("角色", "武器强化旧方法")
+    newer = entry("装备", "故事背景。" * 150 + "武器强化需要使用碎片。", older["entryId"])
+    other = entry("资料", "武器强化", game="另一款游戏")
+    hits = director_knowledge([older, newer, other], "代号Atom", "这一期讲怎么给武器强化。")
+    assert [hit["entryId"] for hit in hits] == [newer["entryId"]]
+    assert "碎片" in hits[0]["text"] and len(hits[0]["text"]) <= 400
+    assert director_knowledge([older], "代号Atom", "农场种菜") == []

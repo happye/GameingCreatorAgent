@@ -84,9 +84,10 @@ def studio_knowledge(service, engine, monkeypatch):  # noqa: F811
             pw.expect(panel).to_be_visible()
             assert panel.evaluate("el => el.open") is False
             knowledge_gets_before = list(gets)
-            panel.locator("summary").click()
+            panel.locator("> summary").click()
             pw.expect(panel).to_contain_text(GAME)
             assert gets == knowledge_gets_before
+            panel.get_by_text("手写资料或粘贴网址", exact=True).click()
             yield SimpleNamespace(
                 page=page,
                 expect=pw.expect,
@@ -222,7 +223,7 @@ def test_add_search_detail_history_replace_copy_file(studio_knowledge):
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
 
     posts_before = list(studio_knowledge.posts)
     page.get_by_label("知识标题").fill(" ")
@@ -324,7 +325,7 @@ def test_search_late_results_ignored(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
 
     page.evaluate(
         """() => {
@@ -384,7 +385,7 @@ def test_r01_begin_edit_blocked_while_saving(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
 
     # Seed two entries via real API.
     for title, text in (("条目A", "正文A内容"), ("条目B", "正文B内容")):
@@ -456,7 +457,7 @@ def test_r02_same_file_saved_twice(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     page.get_by_role("group", name="知识输入模式").get_by_text("本地文件", exact=True).click()
     content = b"same-file-body-v1"
     page.get_by_label("知识本地文件").set_input_files(
@@ -487,7 +488,7 @@ def test_r03_late_history_does_not_override_detail(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     for title, text in (("历史A", "AAAA"), ("历史B", "BBBB")):
         page.get_by_label("知识标题").fill(title)
         page.get_by_label("知识正文").fill(text)
@@ -544,7 +545,7 @@ def test_r05_real_reject_keeps_form(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     page.get_by_label("知识标题").fill("拒绝样例")
     page.get_by_label("知识正文").fill("x" * 20001)  # over backend text limit
     page.get_by_label("知识来源说明").fill("官网")
@@ -620,7 +621,8 @@ def test_r05_real_reject_keeps_form(studio_knowledge):
     page.wait_for_load_state("networkidle")
     page.get_by_role("tab", name="声音", exact=True).click()
     panel = page.locator(".knowledge-panel")
-    panel.locator("summary").click()
+    panel.locator("> summary").click()
+    panel.get_by_text("手写资料或粘贴网址", exact=True).click()
     page.get_by_label("知识标题").fill("手动重试成功")
     page.get_by_label("知识正文").fill("手动提交正文")
     page.get_by_label("知识来源说明").fill("官网")
@@ -633,7 +635,7 @@ def test_r06_file_prechecks(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     page.get_by_role("group", name="知识输入模式").get_by_text("本地文件", exact=True).click()
     posts_before = len([u for u in studio_knowledge.posts if u.endswith("/api/knowledge")])
 
@@ -677,7 +679,7 @@ def test_r07_search_aba_and_late_fail(studio_knowledge):
     page, expect = studio_knowledge.page, studio_knowledge.expect
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     page.evaluate(
         """() => {
         const original = window.fetch;
@@ -715,8 +717,9 @@ def test_r31_r38_directory_import_five_files(studio_knowledge, tmp_path):
     EVIDENCE_R2.mkdir(parents=True, exist_ok=True)
     panel = page.locator(".knowledge-panel")
     if not panel.evaluate("el => el.open"):
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
 
+    panel.get_by_text("从文件夹批量导入", exact=True).click()
     folder = tmp_path / "import-dir"
     folder.mkdir()
     (folder / "01-a.txt").write_text("alpha unique body", encoding="utf-8")

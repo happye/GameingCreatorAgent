@@ -193,3 +193,52 @@ def planning_knowledge(
             }
         )
     return selected
+
+
+def director_knowledge(
+    entries: list[dict[str, Any]], game: str, query: str
+) -> list[dict[str, Any]]:
+    """Rank short passages by distinct terms shared with the script, one passage per source."""
+    import math
+    from collections import Counter
+
+    def terms(text: str) -> set[str]:
+        result = set()
+        for word in re.findall(r"[一-鿿]+|[a-z0-9]+", text.casefold()):
+            if word.isascii():
+                result.add(word)
+            else:
+                for size in (2, 3):
+                    result.update(word[i : i + size] for i in range(len(word) - size + 1))
+        return result
+
+    wanted = terms(query) - terms(game)
+    if not wanted:
+        return []
+    passages = []
+    counts: Counter[str] = Counter()
+    for entry in current([e for e in entries if e["game"].casefold() == game.casefold()]):
+        for start in range(0, len(entry["text"]), 300):
+            excerpt = entry["text"][start : start + 400]
+            matches = terms(excerpt) & wanted
+            if matches:
+                passages.append((entry, excerpt, matches))
+                counts.update(matches)
+    ranked = []
+    for entry, excerpt, matches in passages:
+        score = sum(math.log1p(len(passages) / counts[w]) * min(3, len(w)) for w in sorted(matches))
+        ranked.append((score, entry, excerpt))
+    found = {}
+    for _, entry, excerpt in sorted(ranked, key=lambda item: -item[0]):
+        found.setdefault(
+            entry["entryId"],
+            {
+                "entryId": entry["entryId"],
+                "title": entry["title"],
+                "text": excerpt,
+                "source": entry["source"]["label"],
+            },
+        )
+        if len(found) == 3:
+            break
+    return list(found.values())

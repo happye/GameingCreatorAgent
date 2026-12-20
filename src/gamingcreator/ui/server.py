@@ -147,6 +147,7 @@ ASSETS = {
     "/assets/studio/works.js": ("studio/works.js", "text/javascript; charset=utf-8"),
     "/assets/studio/hub.js": ("studio/hub.js", "text/javascript; charset=utf-8"),
     "/assets/studio/effects.js": ("studio/effects.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/shot-review.js": ("studio/shot-review.js", "text/javascript; charset=utf-8"),
     "/assets/studio/direction.js": ("studio/direction.js", "text/javascript; charset=utf-8"),
     "/assets/studio/reasoning.js": ("studio/reasoning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/waveform.js": ("studio/waveform.js", "text/javascript; charset=utf-8"),
@@ -607,16 +608,21 @@ class InspectionHandler(BaseHTTPRequestHandler):
             raw = base64.b64decode(data, validate=True)
         except (binascii.Error, ValueError) as error:
             raise ValueError("文件内容无效。") from error
-        source = asyncio.run(
-            read_rule_source(
-                name,
-                raw,
-                self.repository / ".cache/workspace/rules",
-                CancellationContext("knowledge-file", 120),
+        if name.lower().endswith(".docx"):
+            from gamingcreator.infrastructure.narration_draft_import import _docx_text
+
+            source = {"text": _docx_text(raw), "sourceKind": "document"}
+        else:
+            source = asyncio.run(
+                read_rule_source(
+                    name,
+                    raw,
+                    self.repository / ".cache/workspace/rules",
+                    CancellationContext("knowledge-file", 120),
+                )
             )
-        )
         text = str(source["text"]).replace("\r\n", "\n").replace("\r", "\n")
-        if len(text) > LIMITS["text"]:
+        if len(text) > LIMITS["text"] and not value.get("documentImport"):
             raise ValueError(
                 f"文件读出 {len(text)} 字，超过单条 {LIMITS['text']} 字上限，请拆成几条导入。"
             )
@@ -627,6 +633,44 @@ class InspectionHandler(BaseHTTPRequestHandler):
             label += f"（只读了前 {source['pagesRead']}/{source['pages']} 页）"
         rest = {k: v for k, v in value.items() if k not in ("fileName", "dataBase64")}
         return {**rest, "text": text, "sourceLabel": label}
+
+    def _import_document(self, value: dict[str, object]) -> dict[str, object]:
+        from gamingcreator.application.knowledge import current
+
+        name = Path(str(value["fileName"])).name
+        parsed = self._knowledge_file({**value, "sourceLabel": name[:130]})
+        store = self.knowledge_web.store
+        text = str(parsed["text"]).strip()
+        if not text:
+            raise ValueError("文件里没读到文字。")
+        existing = {
+            (e["source"]["label"], e["text"])
+            for e in current(store.entries())
+            if e["game"] == value["game"]
+        }
+        added = skipped = 0
+        while text:
+            end = min(len(text), 20000)
+            if end < len(text):
+                end = text.rfind("\n", 10000, end) if "\n" in text[10000:end] else end
+            chunk, text = text[:end].strip(), text[end:].strip()
+            if (parsed["sourceLabel"], chunk) in existing:
+                skipped += 1
+                continue
+            title = chunk.splitlines()[0].lstrip("# *").strip()
+            if not title or len(title) > 60:
+                title = Path(name).stem[:80]
+            store.add(
+                {
+                    "game": value["game"],
+                    "title": title,
+                    "text": chunk,
+                    "sourceKind": "user",
+                    "sourceLabel": parsed["sourceLabel"],
+                }
+            )
+            added += 1
+        return {"added": added, "skipped": skipped, "source": parsed["sourceLabel"]}
 
     def _register_music(self, value: object) -> dict[str, object]:
         """Register an uploaded music file; the license is the user's declaration, never verified."""
@@ -1087,7 +1131,20 @@ class InspectionHandler(BaseHTTPRequestHandler):
             if path in {"/api/knowledge", "/api/knowledge-web-preview"}:
                 try:
                     if path == "/api/knowledge-web-preview":
-                        result = self.knowledge_web.preview(value)
+                        if (
+                            isinstance(value, dict)
+                            and set(value) == {"game", "topic"}
+                            and all(isinstance(v, str) for v in value.values())
+                        ):
+                            result = self.knowledge_web.search(value["game"], value["topic"])
+                        else:
+                            result = self.knowledge_web.preview(value)
+                    elif (
+                        isinstance(value, dict)
+                        and set(value) == {"game", "fileName", "dataBase64", "documentImport"}
+                        and value["documentImport"] is True
+                    ):
+                        result = self._import_document(value)
                     elif isinstance(value, dict) and "webPreviewId" in value:
                         result = self.knowledge_web.save(value)
                     else:

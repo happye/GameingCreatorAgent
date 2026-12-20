@@ -906,7 +906,7 @@ export function EditWorkspace({project, trialGame, libraryGame, onScriptVersion,
                 ${workControls}
                 ${!plan && html`<p class="hint">整篇交给工作台剪，选「自动剪整片」。要逐句换镜，选「按稿找画面」。</p>`}
                 ${plan?.ready && !busy && html`<p class="next-step">${result ? "成片已生成。点「下载 MP4」保存视频，或去发布页做封面和平台包。" : "先播放检查一遍。需要字幕就到右侧「导出」里选好，再点「导出成片」。"}</p>`}
-                <${DirectionPanel} directionOpen=${directionOpen} width=${canvasWidth} height=${canvasHeight} tracks=${music.tracks} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
+                <${DirectionPanel} directionOpen=${directionOpen} width=${canvasWidth} height=${canvasHeight} tracks=${music.tracks} key=${scope} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim() || libraryGame}
                     blocked=${!!busy || dirty || commandPreview || audioBusy || overlayBusy} onOpen=${onScriptVersion} />
                 <${ScriptFirst} project=${project} workId=${workId} runs=${availableRuns} game=${draft.game.trim()}
                     savedEditor=${active && workId && matchesAdoptedEditor && editing.status === "ready" ? editing.editor : null}

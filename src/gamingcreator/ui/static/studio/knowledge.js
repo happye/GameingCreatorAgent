@@ -210,8 +210,12 @@ export function BriefKnowledge({game, query, active}) {
     </details>`;
 }
 
-export function KnowledgePanel({project, game, standalone = false, onLibrary, onBrief}) {
+export function KnowledgePanel({project, game, standalone = false, onLibrary}) {
     const panelRoot = useRef(null);
+    const [webResults,setWebResults]=useState(null);
+    const [topic,setTopic]=useState("");
+    const [notice,setNotice]=useState("");
+    const [detailsOpen,setDetailsOpen]=useState(false);
     const [library, setLibrary] = useState("");
     const [draftGame, setDraftGame] = useState(game || "");
     const gameScope = standalone ? library : game;
@@ -315,6 +319,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         setImportItems(null);
         setImportError("");
         setImporting(false);
+        setNotice(""); setWebResults(null); setTopic(""); setDetailsOpen(false);
     }, [project, gameName]);
 
     const invalidateSearch = () => {
@@ -439,6 +444,43 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         setFormError("");
     };
 
+    useEffect(()=>{
+        if (standalone && gameName) void runSearch("");
+    },[project,gameName]);
+
+    const collect = async (operation) => {
+        if (saving || !gameName) return;
+        const epoch=panelEpoch.current;
+        setSaving(true); setNotice("正在读取资料…");
+        try {
+            const result=await operation();
+            if (epoch!==panelEpoch.current) return;
+            if (result.results) {
+                setWebResults(result.results);
+                setNotice(result.results.length?"点开看原文，合适就存进资料库。":"没找到相关条目。");
+            } else {
+                setNotice(result.message||"已保存「"+result.title+"」。");
+                setQuery(""); await runSearch("");
+            }
+        } catch (error) {
+            if (epoch===panelEpoch.current) setNotice(error.message);
+        } finally {
+            if (epoch===panelEpoch.current) setSaving(false);
+        }
+    };
+    const importFiles = async files => {
+        const messages=[];
+        for (const file of files) {
+            if (file.size>FILE_MAX) { messages.push(file.name+" 超过 10 MB"); continue; }
+            try {
+                const result=await api("/api/knowledge",{},{body:{game:gameName,documentImport:true,
+                    fileName:file.name,dataBase64:await toBase64(file)}});
+                messages.push(result.source+" · 新增 "+result.added+" 条"+(result.skipped?"，已有 "+result.skipped+" 条":""));
+            } catch (error) { messages.push(file.name+" · "+error.message); }
+        }
+        return {message:messages.join("。")};
+    };
+
     const save = async (event) => {
         event.preventDefault();
         if (saving) return;
@@ -538,6 +580,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         if (saving) return;
         setEditingCurrent(true);
         setReplaces(entry.entryId);
+        setDetailsOpen(true);
         setTitle(entry.title || "");
         setText(entry.text || "");
         setSourceKind(entry.source?.kind || "official");
@@ -689,18 +732,38 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
     return html`<details ref=${panelRoot} class=${standalone ? "group asset-knowledge" : "group knowledge-panel"}>
         <summary>游戏知识（本机）</summary>
         ${standalone && html`<form onSubmit=${chooseGame}>
-            <p class="hint">确认游戏名后可带到剪辑需求。游戏资料在本机跨项目共享，已有方案不变。</p>
+            <p class="hint">按游戏存资料。其他项目选同一款游戏，也能用这里的内容。</p>
             <label class="form-row">游戏名<input class="input" aria-label="知识库游戏名" value=${draftGame} maxlength="100"
                 onInput=${event => setDraftGame(event.currentTarget.value)} /></label>
             <button class="btn ghost" disabled=${!draftGame.trim() || draftGame.trim() === library || saving || importing || web.busy}>
                 ${library ? "切换知识库" : "打开知识库"}</button>
         </form>`}
-        ${standalone && library && onBrief && html`<button type="button" class="btn ghost" onClick=${onBrief}>
-            去剪辑核对「${library}」的资料</button>`}
         ${standalone && !library ? null : html`<div>
-        <p class="note">当前游戏：${gameName || "（未设置，请先生成/选中带游戏名的方案）"}。知识只存本机；保存后可复制带出处的正文。策划和旁白按同名游戏与主题查找资料。展开本身不请求知识。</p>
+        <section class="library-tools">
+            <strong>${gameName||"先填写游戏名"}</strong>
+            <p>导入攻略、世界观或开发故事。剪片时，会按稿子查找相关段落。</p>
+            <label class="form-row">导入文档
+                <input type="file" multiple disabled=${saving || !gameName} accept=".md,.txt,.docx,.pdf,.html,.htm,.png,.jpg,.jpeg,.bmp" aria-label="导入文档"
+                  onChange=${e=>{ const files=Array.from(e.currentTarget.files);e.currentTarget.value="";if(files.length)void collect(()=>importFiles(files)); }} />
+            </label>
+            <p class="hint">支持 Word、PDF、文本、网页和截图。每份最多 10 MB。</p>
+            <details><summary>联网找资料</summary>
+                <label class="form-row">想了解什么<input class="input" placeholder="可留空，也可以写开发商或游戏背景" value=${topic}
+                    maxlength="100" onInput=${e=>{setTopic(e.currentTarget.value);setWebResults(null);}} disabled=${saving} /></label>
+                <button class="btn" disabled=${!gameName||saving} onClick=${()=>collect(()=>api("/api/knowledge-web-preview",{},{body:{game:gameName,topic}}))}>搜索中文维基百科</button>
+                ${webResults?.map(item=>html`<details><summary>${item.title}</summary><p>${item.text}</p>
+                  <a href=${item.url} target="_blank" rel="noopener noreferrer">查看来源</a>
+                  <button class="btn" disabled=${saving} onClick=${()=>collect(async ()=>{
+                    const saved=await api("/api/knowledge",{},{body:{game:gameName,sourceKind:"wiki",title:item.title,text:item.text,webPreviewId:item.previewId}});
+                    setWebResults(webResults.filter(x=>x!==item)); return saved;
+                  })}>保存这篇</button>
+                </details>`)}
+            </details>
+            <p role="status">${notice}</p>
+            <details><summary>资料存在哪儿</summary><p>项目根目录下的 .cache/workspace/knowledge。保存的是提取出的文字和出处。自动剪片会把匹配的摘录发给 DeepSeek。</p></details>
+        </section>
         <form class="knowledge-search" onSubmit=${onSearchSubmit}>
-            <label class="form-row">关键词<input class="input" value=${query} aria-label="知识关键词"
+            <label class="form-row">查找已存资料<input class="input" value=${query} aria-label="知识关键词"
                 onInput=${(e) => { invalidateSearch(); setQuery(e.currentTarget.value); }} /></label>
             <button type="button" class="btn ghost" disabled=${searching} onClick=${() => { if (!searching) void runSearch(query); }}>${searching ? "正在查找…" : "查找"}</button>
         </form>
@@ -746,6 +809,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
             </li>`)}
         </ul>`}
 
+        <details open=${!!(compareBefore||compareAfter)}><summary>对比历史版本</summary>
         <div class="field" aria-label="知识对比选择" style=${{overflowWrap: "anywhere"}}>
             <p class="hint">旧版：${compareBefore ? `${compareBefore.title} · ${compareBefore.entryId}` : "未选择"}</p>
             <p class="hint">新版：${compareAfter ? `${compareAfter.title} · ${compareAfter.entryId}` : "未选择"}</p>
@@ -754,6 +818,8 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
         </div>
         ${comparison && html`<${KnowledgeComparison} value=${comparison} onOpen=${openDetail} />`}
 
+        </details>
+        <details open=${detailsOpen} onToggle=${e=>setDetailsOpen(e.currentTarget.open)}><summary>手写资料或粘贴网址</summary>
         <form class="knowledge-form" onSubmit=${save}>
             <div class="k">${editingCurrent ? "修改并保存新版本" : "新增知识"}</div>
             <div class="actions-row" role="group" aria-label="知识输入模式">
@@ -804,9 +870,11 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
             <p class="note" role="status" aria-label="知识保存状态">${saveNote}</p>
         </form>
 
+        </details>
+        <details><summary>从文件夹批量导入</summary>
         <form class="knowledge-import" onSubmit=${runImport} aria-label="知识目录导入">
             <div class="k">目录批量导入</div>
-            <p class="note">使用现有本机导入接口；只读目录直接子文件，不做递归。展开/填写本身不请求。</p>
+            <p class="note">只读取这个文件夹里的文件，跳过子文件夹。</p>
             <label class="form-row">本机目录路径<input class="input" value=${importDir} disabled=${importing} aria-label="知识导入目录"
                 onInput=${(e) => setImportDir(e.currentTarget.value)} /></label>
             <label class="form-row">来源类型<select class="select" value=${importKind} disabled=${importing} aria-label="知识导入来源类型"
@@ -847,7 +915,7 @@ export function KnowledgePanel({project, game, standalone = false, onLibrary, on
                     })()}>打开全文</button>` : null}
                 </li>`)}
             </ul>`}
-        </form>
+        </form></details>
         </div>`}
     </details>`;
 }

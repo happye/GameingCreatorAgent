@@ -36,6 +36,62 @@ class KnowledgeWeb:
         self._network_slots = threading.BoundedSemaphore(2)
         self._previews: dict[str, _Preview] = {}
 
+    def search(self, game: str, topic: str) -> dict[str, object]:
+        """Only send the user-selected public topic, never local documents or the draft."""
+        from datetime import UTC, datetime
+        from urllib.parse import quote
+
+        import httpx
+
+        if not game.strip() or max(len(game), len(topic)) > 100:
+            raise ValueError("请填写游戏名，话题限 100 字。")
+        params = {
+            "action": "query",
+            "format": "json",
+            "formatversion": 2,
+            "generator": "search",
+            "gsrsearch": (game + " " + topic).strip(),
+            "gsrlimit": 4,
+            "prop": "extracts",
+            "explaintext": 1,
+            "exchars": 2400,
+            "exlimit": 4,
+            "variant": "zh-cn",
+        }
+        try:
+            with self._network_slots:
+                response = httpx.get(
+                    "https://zh.wikipedia.org/w/api.php",
+                    params=params,
+                    headers={
+                        "User-Agent": "GamingCreatorAgent/1.0 (https://github.com/happye/GameingCreatorAgent)"
+                    },
+                    timeout=12,
+                )
+                response.raise_for_status()
+                data = response.json()
+                if "error" in data:
+                    raise ValueError
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ValueError("暂时连不上中文维基百科。请检查网络，或直接导入资料。") from exc
+        results = []
+        for item in sorted(data.get("query", {}).get("pages", []), key=lambda p: p["index"]):
+            if not item.get("extract", "").strip():
+                continue
+            results.append(
+                self._remember(
+                    game,
+                    {
+                        "title": item["title"],
+                        "text": item["extract"],
+                        "url": "https://zh.wikipedia.org/wiki/" + quote(item["title"]),
+                        "retrievedAt": datetime.now(UTC).isoformat(),
+                        "responseSha256": hashlib.sha256(response.content).hexdigest(),
+                    },
+                )
+            )
+        return {"results": results}
+
     def preview(self, value: object) -> dict[str, object]:
         if (
             not isinstance(value, dict)
@@ -50,6 +106,9 @@ class KnowledgeWeb:
             result = read_public_page(value["url"].strip())
         finally:
             self._network_slots.release()
+        return self._remember(value["game"], result)
+
+    def _remember(self, game: str, result: dict[str, str]) -> dict[str, object]:
         text = _normalize(result["text"])
         if not text:
             raise ValueError("网页未返回可摘录的正文，可改用本地截图或文件。")
@@ -60,9 +119,7 @@ class KnowledgeWeb:
         with self._guard:
             if len(self._previews) >= 16:
                 self._previews.pop(next(iter(self._previews)))
-            self._previews[key] = _Preview(
-                value["game"].strip(), displayed, time.monotonic() + 600, web
-            )
+            self._previews[key] = _Preview(game.strip(), displayed, time.monotonic() + 600, web)
         return {
             "previewId": key,
             "title": _normalize(result["title"])[: LIMITS["title"]],
