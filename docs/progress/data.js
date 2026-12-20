@@ -37,7 +37,7 @@ window.PROGRESS_DATA = {
    "open": 7
   },
   "tdTotal": 35,
-  "humanPending": 15,
+  "humanPending": 14,
   "journeyAgentPass": 3,
   "journeyHumanUsable": 1,
   "journeyTotal": 3
@@ -3318,7 +3318,14 @@ window.PROGRESS_DATA = {
   "每月预授权 ¥50，只用于你指定的素材；超出每次单独询问；硬发送门禁保留；未知费用不写成 0。",
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
- "now": [],
+ "now": [
+  "《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。总览能进「自动剪整片」；锁稿四镜短片说到鸭子时仍在钓鱼。先验动作时序，暂不评自动写稿。[操作与实测](docs/exec-plans/director-acceptance.md)\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 未打包样本中位 534→349 ms，排序不变；真实工作台另验。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
+  "C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。暖暖复用仍高。",
+  "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，匹配成片的[字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)已写入交接包 FCPXML；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
+  "E：P035 短版预览、P037 旧包重建、P038 抖音离线核对已测，未实发。F：P039 已补 3 份许可，待验干净 Win11；P040–042 已核快捷键、口语裁切及反馈。G：P043–049 的展示、活动画幅、攻略重排、对白、单帧高光和广告两版，工程证据见[联通清单](docs/exec-plans/studio-feature-connection.md#showcase-cross-game)，未验真实投放。",
+  "A/H：P008 [缺窗核价、未知不重发](docs/exec-plans/studio-feature-connection.md#window-reuse-delivery)、P052 [接续确证未发的缺窗](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)已定向验证，未发模型请求。P009 英文识字、P026 英文语音已核。P050 保留坏账、P051 冲突保留输入。真实补窗及《蓝色星原：旅谣》未获新增发送许可；优先[同稿核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
+ ],
  "sprints": [
   {
    "file": "grok-heavy-development-20261115",
@@ -4544,12 +4551,6 @@ window.PROGRESS_DATA = {
    "how": "在离线风险关闭后冻结跨录像任务、盲评、模型调用范围与费用，真实表达优先使用已有明确反馈",
    "when": "仅影响真实 A/B/C 对照",
    "state": "尚未进入真实试验"
-  },
-  {
-   "item": "平台包原生选址",
-   "how": "用日常 Edge 配置选定路径，保存并打开 ZIP",
-   "when": "仅影响原生保存交互验收",
-   "state": "已验证拒绝选址后的直接下载及本机导出"
   },
   {
    "item": "代表性素材与原录制分组",

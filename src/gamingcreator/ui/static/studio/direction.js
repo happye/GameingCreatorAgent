@@ -44,26 +44,30 @@ export function placeShots(shots, candidates, rows) {
     const beats=result.map(shot=>{
         const duration=Math.ceil(shot.frames*1e6/30);
         const options=[];
-        if (shot.event) shot.gap="原片不足以容纳实测旁白";
+        if (shot.event) shot.gap="没有可保留画面证据并容纳实测旁白的选段";
         for (const id of [shot.event,...(shot.alternatives||[])]) {
             const item=candidates[id-1];
             if (!item) continue;
             const {run,event}=item;
-            const witness=Math.min(duration,event.endUs-event.startUs,333333);
-            const min=Math.max(run.sourceClock.videoStartUs,event.startUs+witness-duration);
-            const max=Math.min(Math.min(run.durationUs,run.sourceClock.videoEndUs)-duration,event.endUs-witness);
-            if (min<=max) options.push({id,item,min,max,center:Math.floor((event.startUs+event.endUs-duration)/2)});
+            const overlapMin=Math.min(duration,event.endUs-event.startUs,333333);
+            const min=Math.max(run.sourceClock.videoStartUs,event.startUs+overlapMin-duration);
+            const max=Math.min(Math.min(run.durationUs,run.sourceClock.videoEndUs)-duration,event.endUs-overlapMin);
+            // Keep a cited image timestamp in the half-open cut, not just overlap with the event.
+            const ranges=item.imageUs.map(us=>[Math.max(min,us-duration+1),Math.min(max,us)])
+                .filter(([a,b])=>a<=b);
+            if (ranges.length) options.push({id,item,ranges,center:Math.floor((event.startUs+event.endUs-duration)/2)});
         }
         return {shot,options,duration};
     });
     beats.sort((a,b)=>a.options.length-b.options.length || b.duration-a.duration);
     for (const {shot,options,duration} of beats) {
         let best;
-        for (const {id,item,min,max,center} of options) {
+        for (const {id,item,ranges,center} of options) {
             const {run}=item;
             // Overlap changes slope only at a used boundary or one duration before it.
             const edges=(used.get(run.sourceSha256)||[]).flatMap(([a,b])=>[a-duration,a,b-duration,b]);
-            const starts=new Set([center,min,max,...edges].map(x=>Math.max(min,Math.min(max,x))));
+            const starts=new Set(ranges.flatMap(([min,max])=>
+                [center,min,max,...edges].map(x=>Math.max(min,Math.min(max,x)))));
             for (const startUs of [...starts].sort((a,b)=>Math.abs(a-center)-Math.abs(b-center))) {
                 const clip={runId:run.id,sourceSha256:run.sourceSha256,startUs,endUs:startUs+duration};
                 const overlap=repeated(used,clip);
@@ -79,7 +83,8 @@ export function placeShots(shots, candidates, rows) {
         const {id,item,clip}=best;
         if (id!==shot.event) {
             shot.primary=shot.event;
-            shot.why="改用第 "+id+" 号备选，避开已占用画面。依据："+item.fact;
+            const reason=options.some(option=>option.id===shot.event)?"避开已占用画面":"首选无法保留画面证据";
+            shot.why="改用第 "+id+" 号备选，"+reason+"。依据："+item.fact;
         }
         delete shot.gap;
         Object.assign(shot,{event:id,choice:{clip},eventId:item.event.eventId,name:item.run.sourceName,fact:item.fact,
@@ -95,10 +100,14 @@ export async function directionCandidates(project,runs,signal) {
     for (const run of runs) {
         const view=await client.inspect(project,run.id,signal,!run.completedEligible);
         if (!client.matchesInspection(view,project,run)) throw Error("素材版本已变化，请重新读取。");
+        const imageTimes=new Map(view.evidence.filter(e=>e.kind==="image").map(e=>[e.id,e.startUs]));
         for (const event of view.timeline) {
             const fact=factsOf(event).join(" ").slice(0,200);
-            if (fact && event.evidenceIds?.length && event.endUs>event.startUs && event.modality!=="audio")
-                candidates.push({run,event,fact,url:view.media.videoUrl});
+            if (fact && event.evidenceIds?.length && event.endUs>event.startUs && event.modality!=="audio") {
+                const imageUs=event.evidenceIds.map(id=>imageTimes.get(id))
+                    .filter(us=>us>=event.startUs && us<event.endUs);
+                candidates.push({run,event,fact,imageUs,url:view.media.videoUrl});
+            }
         }
     }
     if (!candidates.length) throw Error("待补画面。未找到有证据的事件。");

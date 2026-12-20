@@ -40,7 +40,7 @@ def test_shots_reserve_scarce_source_before_flexible_lines(tmp_path):
             const {placeShots} = await import('/assets/studio/direction.js');
             const run = {id:'a',sourceSha256:'file',durationUs:10000000,
                 sourceClock:{videoStartUs:0,videoEndUs:10000000}};
-            const candidates = [1,1,7].map((second,i)=>({run,
+            const candidates = [1,1,7].map((second,i)=>({run,imageUs:[(second+0.5)*1e6],
                 event:{eventId:String(i),startUs:second*1e6,endUs:(second+1)*1e6}}));
             const shots = [{event:1,alternatives:[3]}, {event:2}, {event:null}, {event:1}];
             return placeShots(shots,candidates,[90,90,90,60].map(frames=>({frames})));
@@ -50,6 +50,36 @@ def test_shots_reserve_scarce_source_before_flexible_lines(tmp_path):
     assert rows[0]["repeatUs"] == rows[1]["repeatUs"] == 0
     assert rows[2]["gap"] and "choice" not in rows[2]
     assert rows[3]["repeatUs"] > 0
+
+
+@pytest.mark.browser
+def test_director_source_ranges_keep_a_cited_image(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        rows = page.evaluate("""async () => {
+            const {placeShots} = await import('/assets/studio/direction.js');
+            const run = {id:'a',sourceSha256:'file',durationUs:12000000,
+                sourceClock:{videoStartUs:0,videoEndUs:12000000}};
+            const candidates = [
+                [4000000,10000001,[4000000,10000000]],
+                [0,6000000,[4000000]],
+                [0,6000000,[]],
+                [10000000,11000001,[11000000]],
+            ].map(([startUs,endUs,imageUs],i)=>({run,imageUs,
+                event:{eventId:String(i),startUs,endUs}}));
+            return [{event:1},{event:2},{event:3,alternatives:[4]},{event:3}].map(shot =>
+                placeShots([shot],candidates,[{frames:60}])[0]);
+        }""")
+        browser.close()
+    first, edge = [row["choice"]["clip"] for row in rows[:2]]
+    assert (first["startUs"], first["endUs"]) == (4_000_000, 6_000_000)
+    # An image at endUs is outside a half-open source range.
+    assert (edge["startUs"], edge["endUs"]) == (2_000_001, 4_000_001)
+    assert (rows[2]["event"], rows[2]["primary"]) == (4, 3)
+    assert rows[3]["gap"] and "choice" not in rows[3]
 
 
 @pytest.mark.browser
