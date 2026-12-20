@@ -74,19 +74,89 @@ export function overlayFrame(outUs, fps) {
     return Math.floor(clock + Math.max(1, clock) * Number.EPSILON * 4);
 }
 
+// GIF input times are centiseconds. FFmpeg fps rounds each timestamp to the
+// nearest output frame, including later loops; don't round the loop length.
+function gifFrameAt(starts, duration, frame, fps) {
+    const time = Math.floor(((2 * frame + 1) * 100 - 1) / (2 * fps)) % duration;
+    let lo = 0, hi = starts.length;
+    while (lo + 1 < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (starts[mid] <= time) lo = mid;
+        else hi = mid;
+    }
+    return lo;
+}
+
+async function gifTiming(decoder, signal) {
+    await decoder.tracks.ready;
+    const starts = [];
+    let duration = 0;
+    for (let index = 0; index < decoder.tracks.selectedTrack.frameCount; index++) {
+        signal.throwIfAborted();
+        const {image} = await decoder.decode({frameIndex: index});
+        starts.push(duration);
+        const delay = Math.round((image.duration ?? 0) / 10000);
+        image.close();
+        // Same as the render GIF demuxer: delays below 2 cs use 10 cs.
+        duration += delay < 2 ? 10 : delay;
+    }
+    return {starts, duration, decoder};
+}
+
+function GifPreview({url, frame, fps, width, height, style, id}) {
+    const canvas = useRef(null);
+    const [gif, setGif] = useState(null);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        const controller = new AbortController(), {signal} = controller;
+        let decoder;
+        async function open() {
+            const response = await fetch(url, {signal});
+            if (!response.ok) throw Error("GIF unavailable");
+            const data = await response.arrayBuffer();
+            signal.throwIfAborted();
+            decoder = new ImageDecoder({type: "image/gif", data});
+            const timing = await gifTiming(decoder, signal);
+            if (!signal.aborted) setGif(timing);
+        }
+        void open().catch(() => { if (!signal.aborted) setFailed(true); });
+        return () => { controller.abort(); decoder?.close(); };
+    }, [url]);
+    const index = gif ? gifFrameAt(gif.starts, gif.duration, frame, fps) : null;
+    useLayoutEffect(() => {
+        if (index === null || failed) return;
+        let current = true;
+        const context = canvas.current.getContext("2d");
+        void gif.decoder.decode({frameIndex: index}).then(({image}) => {
+            if (current) {
+                context.clearRect(0, 0, width, height);
+                context.drawImage(image, 0, 0, width, height);
+            }
+            image.close();
+        }).catch(() => { if (current) setFailed(true); });
+        return () => { current = false; };
+    }, [gif, index, width, height, failed]);
+    return failed ? html`<span class="badge" style=${style}>动图预览不可用</span>`
+        : html`<canvas ref=${canvas} data-overlay-id=${id} width=${width} height=${height} style=${style} />`;
+}
+
 export function OverlayPreview({items = [], assets = [], outUs, fps, width, height}) {
     const frame = overlayFrame(outUs, fps);
     return html`<div aria-hidden="true" style=${{position: "absolute", left: 0, top: 0, width: `${width}px`, height: `${height}px`, pointerEvents: "none"}}>
         ${items.map((item) => {
             const asset = assetFor(item, assets), geometry = overlayGeometry(item, asset, width, height);
             const url = asset && spriteUrl(asset), opacity = overlayOpacity(item, frame);
-            if (asset?.animated && (frame<item.startFrame || frame>=item.endFrame)) return null;
+            if (!geometry || !url || (asset.animated && (frame < item.startFrame || frame >= item.endFrame))) return null;
             const t = Math.max(0, Math.min(1, (frame - item.startFrame + 1) / Math.min(item.endFrame - item.startFrame, Math.max(4, Math.floor(fps / 2)))));
             const count = Array.from(item.text || "").length;
             const transform = item.motion === "pop" ? "scale(" + (1 - .35 * (1 - t) ** 3) + ")" : undefined;
             const clipPath = item.motion === "type" ? "inset(0 " + (100 * (1 - Math.ceil(count * t) / count)) + "% 0 0)" : undefined;
-            return geometry && url ? html`<img key=${item.overlayId} data-overlay-id=${item.overlayId} src=${url} alt="" draggable=${false}
-                style=${{position: "absolute", left: `${overlayLeft(item, asset, geometry, frame, fps)}px`, top: `${geometry.y}px`, width: `${geometry.width}px`, height: `${geometry.height}px`, opacity, transform, clipPath, pointerEvents: "none"}} />` : null;
+            const style = {position: "absolute", left: `${overlayLeft(item, asset, geometry, frame, fps)}px`,
+                top: `${geometry.y}px`, width: `${geometry.width}px`, height: `${geometry.height}px`,
+                opacity, transform, clipPath, pointerEvents: "none"};
+            return asset.animated && globalThis.ImageDecoder ? html`<${GifPreview} key=${item.overlayId + url} url=${url} frame=${frame - item.startFrame}
+                fps=${fps} width=${geometry.width} height=${geometry.height} style=${style} id=${item.overlayId} />`
+                : html`<img key=${item.overlayId} data-overlay-id=${item.overlayId} src=${url} alt="" draggable=${false} style=${style} />`;
         })}
     </div>`;
 }
@@ -509,7 +579,7 @@ export function OverlayPanel({editing, referenceRender, scriptPlan, runs = [], o
             <div class="actions-row">${[["arrow","箭头"],["box","描框"],["callout","指示线"]].map(([annotation,name]) =>
                 html`<button type="button" disabled=${items.length >= 16 || !totalFrames} onClick=${() => register(() => annotationBody(annotation,text), null, {annotation, ...(annotation === "callout" ? {label:text} : {})})}>添加${name}</button>`)}</div>
             <p class="hint">指示线用上方文字作为说明，最多 16 字。标注默认跟随所选镜头的独立区间，未选镜头时覆盖全片。</p>
-            <label>上传 PNG 或 GIF（≤8 MiB，动图从入点循环，精确帧请看导出）<input type="file" accept="image/png,.png,image/gif,.gif" aria-label="上传PNG或GIF叠加" disabled=${items.length >= 16 || !totalFrames}
+            <label>上传 PNG 或 GIF（≤8 MiB，动图从入点循环；${globalThis.ImageDecoder ? "预览跟随成片时间" : "此浏览器不支持暂停和拖动时的动图逐帧预览"}）<input type="file" accept="image/png,.png,image/gif,.gif" aria-label="上传PNG或GIF叠加" disabled=${items.length >= 16 || !totalFrames}
                 onChange=${(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) register(() => fileBody(file)); }} /></label>
             ${items.map((item, index) => html`<${OverlayRow} key=${item.overlayId} item=${item} preset=${assetFor(item, assets)?.preset} index=${index} count=${items.length} fps=${fps} register=${register}
                 update=${(patch) => apply(items.map((row) => row.overlayId === item.overlayId ? {...row, ...patch} : row))}

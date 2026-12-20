@@ -8,6 +8,7 @@ from test_deepseek_vision import Recorder
 
 from gamingcreator.application.budget import BudgetLedger
 from gamingcreator.application.creation_reasoning import ReasoningRequest
+from gamingcreator.application.effects import Effects
 from gamingcreator.application.pricing import DEEPSEEK_FLASH_20261004
 from gamingcreator.application.providers import CancellationContext, ProviderStatus
 from gamingcreator.domain.errors import AppError
@@ -320,3 +321,17 @@ def test_plan_and_edit_versions_must_be_explicit_pairs(prompt, schema):
         call(provider, request=ReasoningRequest("system", "user", prompt, schema))
     assert not transport.calls and not approvals
     assert ledger.requests == 0
+
+
+def test_new_director_assets_prepare_text_request_without_sending():
+    provider, _, _, transport, _ = setup()
+    request = Effects.create(
+        {"shots": [{"options": ["1.insert", "1.fx"]}], "insert": "技能短片", "fx": "护盾亮起"}
+    ).request()
+    outgoing = provider._payload(request)
+    assert json.loads(outgoing["messages"][1]["content"]) == {
+        "shots": [{"options": ["1.insert", "1.fx"]}],
+        "insert": "技能短片",
+        "fx": "护盾亮起",
+    }
+    assert not transport.calls

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -66,3 +70,75 @@ def test_install_fixture_requires_licenses_part() -> None:
     build = (ROOT / "scripts/build-app.ps1").read_text(encoding="utf-8")
     assert "'licenses'" in build
     assert "collect-third-party-notices.py" in build
+
+
+def test_offline_collector_packs_only_exact_upstream_releases_without_local_notices(tmp_path):
+    pins = {
+        (
+            "ctranslate2",
+            "4.8.2",
+        ): "54aa79d9fe3c09e67a16dcd95b9e88676405a6ec174efda31036983cf7672ecb",
+        (
+            "flatbuffers",
+            "25.12.19",
+        ): "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        (
+            "tokenizers",
+            "0.23.2",
+        ): "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    }
+    repository = tmp_path / "fixture"
+    output = tmp_path / "app" / "licenses"
+    repo_texts = Path("docs/references/python-license-texts")
+    shutil.copytree(ROOT / repo_texts, repository / repo_texts)
+    site = repository / ".venv/Lib/site-packages"
+    for name, version in pins:
+        dist = site / f"{name}-{version}.dist-info"
+        dist.mkdir(parents=True)
+        shutil.copy2(ROOT / "licenses/sources/python" / f"{name}-{version}" / "METADATA", dist)
+
+    def collect():
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(SCRIPT),
+                "--repository",
+                str(repository),
+                "--output",
+                str(output),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        rows = json.loads((output / "notices.json").read_bytes())
+        gaps = json.loads((output / "gaps.json").read_bytes())
+        return {(r["name"].lower(), r["version"]): r for r in rows}, gaps
+
+    rows, gaps = collect()
+    for (name, version), digest in pins.items():
+        row = rows[(name, version)]
+        assert row["status"] == "ok"
+        assert row["source_file"] == (repo_texts / name / version / "LICENSE").as_posix()
+        assert row["copied_to"] == f"sources/python/{name}-{version}/licenses/LICENSE"
+        assert hashlib.sha256((output / row["copied_to"]).read_bytes()).hexdigest() == digest
+        assert not any(g["component"] == f"{name} {version}" for g in gaps)
+    (native,) = [g for g in gaps if g["component"] == "CTranslate2 4.8.2 bundled native DLLs"]
+    assert "cudnn64_9.dll" in native["reason"] and "libiomp5md.dll" in native["reason"]
+
+    notice = site / "tokenizers-0.23.2.dist-info/licenses/NOTICE"
+    notice.parent.mkdir()
+    notice.write_bytes(b"actual wheel notice takes precedence")
+    (repository / repo_texts / "flatbuffers/25.12.19/LICENSE").unlink()
+    wrong = site / "ctranslate2-4.8.3.dist-info"
+    wrong.mkdir()
+    (wrong / "METADATA").write_text("Name: ctranslate2\nVersion: 4.8.3\n", encoding="utf-8")
+
+    rows, gaps = collect()
+    tokenizers = rows["tokenizers", "0.23.2"]
+    assert tokenizers["status"] == "ok"
+    assert (output / tokenizers["copied_to"]).read_bytes() == notice.read_bytes()
+    assert not (output / "sources/python/tokenizers-0.23.2/licenses/LICENSE").exists()
+    for name, version in (("ctranslate2", "4.8.3"), ("flatbuffers", "25.12.19")):
+        assert rows[name, version]["status"] == "missing_license_file"
+        assert any(g["component"] == f"{name} {version}" for g in gaps)

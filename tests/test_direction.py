@@ -87,3 +87,97 @@ def test_director_transition_uses_source_lead_and_preserves_recorded_clock(tmp_p
     assert result[1] == [False, False, False]
     assert result[2] == [[0, 0, 60], [2700000, 60, 120], [6000000, 120, 180]]
     assert result[3] == [[0, 0, 60], [3000000, 60, 120], [6000000, 120, 180]]
+
+
+@pytest.mark.browser
+def test_director_insert_needs_prepared_duration_and_keeps_narration_clock(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async () => {
+            const {chooseEffects} = await import('/assets/studio/direction.js');
+            const {shotOptions} = await import('/assets/studio/effects.js');
+            const clips = [60,90,60].map((frames,i) => ({
+                clipId:String(i),runId:'game',sourceSha256:'game-source',startUs:i*4e6,
+                endUs:i*4e6+frames*1e6/30,speed:{numerator:1,denominator:1},
+                transitionIn:{type:'cut',frames:0},scriptDraft:'演示技能和结果',
+            }));
+            const facts = [{run:{id:'game',sourceSha256:'game-source'},fact:'确实有技能',
+                event:{startUs:0,endUs:12e6}}];
+            const run = {id:'insert',sourceSha256:'cutaway-source',durationUs:2500000,
+                sourceClock:{videoStartUs:500000,videoEndUs:2500000}};
+            const state = {clips,insert:{run,description:'解释技能'},
+                audio:{narration:{},mix:{}},overlays:[],subtitleOverrides:[]};
+            const options = locks => shotOptions(state,locks,facts,[],30,1280,720)
+                .map(shot => shot.options.includes('insert'));
+            const asset = {receiptSha256:'unchanged-wav'};
+            const plan = {asset,rows:clips.map((clip,i)=>({choice:{clip},startFrame:[0,60,150][i]}))};
+            const insert = {shot:3,why:'介绍技能',insert:{choice:{clip:{runId:'insert',
+                sourceSha256:'cutaway-source',startUs:500000,endUs:2500000}},name:'独立短片'}};
+            const used = chooseEffects(plan,[insert]), rejected = chooseEffects(plan,[]);
+            return [options({}),options({first:true,'clip:2':true}),
+                used.rows.map(row=>[row.choice.clip.runId,row.startFrame]),
+                rejected.rows.map(row=>row.choice.clip.runId),
+                used.asset.receiptSha256,used.rows[2].name];
+        }""")
+        browser.close()
+    assert result == [
+        [True, False, True],
+        [False, False, False],
+        [["game", 0], ["game", 60], ["insert", 150]],
+        ["game", "game", "game"],
+        "unchanged-wav",
+        "独立短片",
+    ]
+
+
+@pytest.mark.browser
+def test_director_external_fx_binds_its_own_plate_and_respects_layer_locks(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async () => {
+            const {bindSuppliedVisual, shotOptions}=await import('/assets/studio/effects.js');
+            const {chooseEffects}=await import('/assets/studio/direction.js');
+            const fx = {name:"silhouette.gif",description:"显示外部光效",
+                asset:{kind:"image",assetId:"f".repeat(32),assetReceiptSha256:"a".repeat(64),
+                    width:128,height:72,animated:true}};
+            const clip = {clipId:"original",runId:"game",sourceSha256:"original-sha",
+                startUs:500000,endUs:2500000,scriptDraft:"护盾生效",
+                speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}};
+            const state = {fx,clips:[clip,clip],audio:{narration:{},mix:{}},
+                overlays:[],subtitleOverrides:[]};
+            const facts = [{run:{id:"game",sourceSha256:"original-sha"},fact:"护盾生效",
+                event:{startUs:500000,endUs:2500000}}];
+            const options = locks=>shotOptions(state,locks,facts,[],30,1280,720);
+            const shot = options({})[1];
+            const effect = {...bindSuppliedVisual("fx",fx,shot,30,1280,720),kind:"fx",shot:2};
+            const plan = {asset:{receiptSha256:"original-wav"},rows:state.clips.map((clip,i)=>({
+                choice:{clip},startFrame:i*60,frames:60,
+            }))};
+            const chosen = chooseEffects(plan,[effect]), rejected = chooseEffects(plan,[]);
+            return [shot.options.includes("fx"),shot.options.includes("sticker"),
+                options({layers:true})[1].options.includes("fx"),effect.name,effect.layer.assetId,
+                effect.layer.assetReceiptSha256,[effect.layer.x,effect.layer.y,effect.layer.width],
+                [effect.layer.startFrame,effect.layer.endFrame],chosen.effects.length,
+                rejected.effects.length,chosen.rows[1].choice.clip.runId,chosen.asset.receiptSha256];
+        }""")
+        browser.close()
+    assert result == [
+        True,
+        False,
+        False,
+        "外部画面特效 · silhouette.gif",
+        "f" * 32,
+        "a" * 64,
+        [0, 0, 10000],
+        [60, 120],
+        1,
+        0,
+        "game",
+        "original-wav",
+    ]

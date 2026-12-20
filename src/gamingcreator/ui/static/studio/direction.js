@@ -1,10 +1,11 @@
+import "../source-clock.js";
 import {h} from "../vendor/preact.module.js";
-import {useState} from "../vendor/hooks.module.js";
+import {useEffect,useLayoutEffect,useRef,useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {prepareSketch,scoreForSpeech} from "./music_sketches.js";
 import {measure, freeVoices, createVersion, assemblyMusic} from "./script-first.js";
-import {fileBody} from "./overlays.js";
+import {fileBody,OverlayPreview} from "./overlays.js";
 import {factsOf} from "./basket.js";
 
 const html = htm.bind(h);
@@ -80,7 +81,8 @@ export function placeShots(shots, candidates, rows) {
             shot.why="改用第 "+id+" 号备选，避开已占用画面。依据："+item.fact;
         }
         delete shot.gap;
-        Object.assign(shot,{event:id,choice:{clip},eventId:item.event.eventId,name:item.run.sourceName,fact:item.fact,url:item.url});
+        Object.assign(shot,{event:id,choice:{clip},eventId:item.event.eventId,name:item.run.sourceName,fact:item.fact,
+            url:item.url,sourceClock:item.run.sourceClock});
         reserve(used,clip);
     }
     markRepeats(result);
@@ -140,7 +142,9 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
 // Build the parent ranges from the original cut each time a proposed join is toggled.
 export function chooseEffects(plan, effects) {
     const rows=plan.rows.map((row,i)=>{
-        const lead=effects.find(e=>e.shot===i+1)?.transitionIn?.frames || 0;
+        const effect=effects.find(e=>e.shot===i+1);
+        if (effect?.insert) return {...row,...effect.insert,why:effect.why};
+        const lead=effect?.transitionIn?.frames || 0;
         const clip=row.choice.clip;
         return {...row,choice:{clip:{...clip,startUs:clip.startUs-lead*1e6/30}}};
     });
@@ -170,7 +174,7 @@ async function matchScore(rows, tracks, signal) {
     return track;
 }
 
-export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks,sticker,sound}, signal) {
+export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks,sticker,sound,insert,fx}, signal) {
     if (plan.rows.some(row=>row.gap)) throw Error("请先补齐画面再编排后期。");
     const output={...plan};
     if (motion) {
@@ -181,11 +185,12 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
             return {...clip,availableLeadUs:clip.startUs-run.sourceClock.videoStartUs,
                 speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}};
         });
-        const state={project,clips,sticker,sound,editor:{fps:30},overlays:[],subtitleOverrides:[],
+        const state={project,clips,sticker,sound,insert,fx,editor:{fps:30},overlays:[],subtitleOverrides:[],
             audio:{asset:plan.asset,narration:{startFrame:0},mix:plan.audioMix}};
         const proposal=await proposeEffects(state,workId,{},instruction,width,height,signal);
         output.effects=proposal.effects;
         output.effectsHash=proposal.preparedHash;
+        output.insertEligible=proposal.shots.some(s=>s.options.includes("insert"));
         output.blockedEffects=proposal.blockedEffects;
     }
     if (track==="match") track=await matchScore(plan.rows,tracks.filter(t=>t.trackId!==sound?.track.trackId),signal);
@@ -202,9 +207,84 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
     return output.effects ? chooseEffects(output,output.effects) : output;
 }
 
+export function DirectionShotPreview({row,effect,width,height,plain=false}) {
+    const stage = useRef(null), video = useRef(null);
+    const [size,setSize] = useState(0), [offset,setOffset] = useState(0), [settled,setSettled] = useState(null);
+    const {startUs,endUs} = row.choice.clip;
+    const clock = row.sourceClock, positiveOrigin = clock.originUs > 0;
+    const start = SourceClock.sourceUsToPlayerSeconds(clock,startUs), end = SourceClock.sourceUsToPlayerSeconds(clock,endUs);
+    const fragment = row.url+"#t="+start+","+end;
+    const source = positiveOrigin ? row.url : fragment;
+    const ready = !positiveOrigin || settled?.fragment === fragment && settled.ok;
+    const visible = size > 0;
+    const update = () => {
+        const player = video.current;
+        const currentUs = SourceClock.playerToSourceUs(clock,player.currentTime);
+        if (currentUs === null) return;
+        if (positiveOrigin && currentUs >= endUs && !player.paused) {
+            player.pause();
+            player.currentTime = end;
+        }
+        setOffset(Math.max(0,currentUs-startUs));
+    };
+    const replay = () => {
+        const player = video.current;
+        if (positiveOrigin && (player.currentTime < start || player.currentTime >= end))
+            player.currentTime = start;
+    };
+    useLayoutEffect(() => {
+        const observer = new ResizeObserver(([entry]) => setSize(Math.round(entry.contentRect.width)));
+        observer.observe(stage.current);
+        return () => observer.disconnect();
+    }, []);
+    useEffect(() => {
+        if (!positiveOrigin || !visible) return;
+        const player = video.current, url = new URL(source,location.href).href;
+        let stopped = false;
+        const isCurrent = () => !stopped && video.current === player && player.currentSrc === url;
+        setSettled(null);
+        const prepare = async () => {
+            await SourceClock.prepare(player,url);
+            if (!isCurrent()) return;
+            // Chromium can initially clamp the in-point to the duration in the MP4 header.
+            // The first seek exposes the real axis; don't show it until the exact in-point settles.
+            const first = await SourceClock.settle(player,start);
+            if (!isCurrent()) return;
+            const toleranceSeconds = clock.axisToleranceUs / 1e6;
+            const actual = first !== null && Math.abs(first-start) <= toleranceSeconds
+                ? first : await SourceClock.settleExact(player,start,{toleranceSeconds,isCurrent});
+            if (!isCurrent()) return;
+            setSettled({fragment,ok:actual !== null});
+        };
+        void prepare().catch(() => { if (!stopped) setSettled({fragment,ok:false}); });
+        return () => { stopped = true; };
+    }, [fragment,visible]);
+    useEffect(() => {
+        const player=video.current;
+        let next;
+        const watch=() => {
+            update();
+            next=player.requestVideoFrameCallback(watch);
+        };
+        if (player.requestVideoFrameCallback) next=player.requestVideoFrameCallback(watch);
+        return () => { if (next !== undefined) player.cancelVideoFrameCallback(next); };
+    }, [fragment]);
+    return html`<div ref=${stage} style=${plain?null:{position:"relative",aspectRatio:width+"/"+height}}>
+        <video ref=${video} controls=${ready} preload="none" src=${source} onPlay=${replay}
+            onTimeUpdate=${update} onSeeked=${update} aria-label=${effect?"本镜原片与所选特效":"本镜原片"}
+            style=${{width:"100%",...(!plain?{height:"100%",objectFit:"contain"}:{}),visibility:ready?"visible":"hidden"}}></video>
+        ${positiveOrigin && !ready && html`<p role="status">${settled?.fragment === fragment
+            ? "浏览器无法精确定位本镜原片。" : "正在定位本镜原片…"}</p>`}
+        ${effect && size > 0 && ready && html`<${OverlayPreview} items=${[effect.layer]} assets=${[effect.asset]}
+            outUs=${row.startFrame*1e6/30+offset} fps=${30} width=${size} height=${Math.round(size*height/width)} />`}
+    </div>`;
+}
+
 export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
     const [cueId,setCueId]=useState(""),[cueText,setCueText]=useState("");
+    const [insertId,setInsertId]=useState(""),[insertText,setInsertText]=useState("");
+    const [fxFile,setFxFile]=useState(null),[fxText,setFxText]=useState("");
     const [image,setImage]=useState(null),[description,setDescription]=useState("");
     const [proposal,setProposal]=useState(null);
     const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
@@ -218,6 +298,8 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         try {await fn(signal);} catch(e){setStatus(e.message);} finally{setBusy(false);}
     };
     const selected=eligible.filter(r=>ids.includes(r.id));
+    const inserts=runs.filter(r=>!r.removed && r.sourceClock && (r.preparedPreview || r.completedEligible));
+    const sharesSource=run=>selected.some(r=>r.sourceSha256===run.sourceSha256);
     const next = blocked ? "请先完成当前操作，保存或撤销修改。" : !workId ? "先点上方「新建作品」，或选择已有作品。"
         : !eligible.length ? "请到「素材」添加录像并分析画面。"
         : !selected.length ? "勾选要用的录像。自动选镜需要先分析画面。"
@@ -242,6 +324,16 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             ${tracks.map(t=>html`<option value=${t.trackId}>${t.title}</option>`)}</select></label>
             ${cueId && html`<label>音效和使用时机（只发送说明）<input class="input" value=${cueText}
                 onInput=${e=>setCueText(e.target.value)} /></label>`}`}
+        ${motion && html`<label>可选独立插入视频<select class="select" aria-label="可选独立插入视频" value=${insertId} onChange=${e=>setInsertId(e.target.value)}>
+            <option value="">不指定插入视频</option>
+            ${inserts.map(r=>html`<option value=${r.id} disabled=${sharesSource(r)}>${r.sourceName} · ${r.id.slice(0,6)}</option>`)}</select></label>
+            ${insertId && html`<label>插入视频的使用时机（只发送说明）<input class="input" aria-label="插入视频的使用时机（只发送说明）" value=${insertText}
+                onInput=${e=>setInsertText(e.target.value)} /></label><p class="hint">用指定视频替换一镜画面，沿用原稿和镜长。不会把它混入普通找片候选。</p>`}`}
+        ${motion && html`<label>可选外部画面特效<input type="file" aria-label="可选外部画面特效" accept="image/png,.png,image/gif,.gif"
+            onChange=${e=>setFxFile(e.target.files[0]||null)}/></label>
+            ${fxFile && html`<label>特效的使用时机（只发送说明）<input class="input" aria-label="特效的使用时机（只发送说明）"
+                value=${fxText} onInput=${e=>setFxText(e.target.value)} /></label>
+                <p class="hint">选用透明 PNG 或 GIF，画幅须与成片一致。特效覆盖整镜，区别于角落里的表情包。</p>`}`}
         <label>配乐<select class="select" value=${music} onChange=${e=>setMusic(e.target.value)}>
           <option value="">不加配乐</option><option value="sketch">按语速匹配本机试音曲（未确认使用权）</option>
           ${tracks.some(t=>t.licenseStatus==="user_declared") && html`<option value="match">按切点匹配已授权曲库</option>`}
@@ -251,8 +343,20 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         </fieldset>
         <p class="hint">DeepSeek 会收到稿件、要求和画面描述，按作品预算计费。配音在本机完成。</p>
         <button class="btn" disabled=${!!next||busy} onClick=${()=>run(async signal=>{
-            setPlan(null);
-            let sticker,sound;
+            setPlan(null);setProposal(null);
+            let sticker,sound,insert,fx;
+            if (motion && fxFile) {
+                if (!fxText.trim()) throw Error("请填写画面特效的使用时机。");
+                const asset=await client.api("/api/creation/overlay-assets",{},{body:await fileBody(fxFile),signal});
+                if (asset.width*height!==asset.height*width) throw Error("外部特效画幅必须与成片一致。");
+                fx={asset,name:fxFile.name,description:fxText.trim()};
+            }
+            if (motion && insertId) {
+                const run=inserts.find(r=>r.id===insertId);
+                if (!run || sharesSource(run)) throw Error("插入视频须为没有勾作普通片源的已准备录像。");
+                if (!insertText.trim()) throw Error("请填写插入视频的使用时机。");
+                insert={run,description:insertText.trim()};
+            }
             if (motion && cueId) {
                 const track=tracks.find(t=>t.trackId===cueId);
                 if (!track || !cueText.trim()) throw Error("请选好音效并填写使用时机。");
@@ -270,11 +374,14 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             setStatus("正在编排后期…");
             const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
             if (music && !track) throw Error("曲库已变化，请重选配乐。");
-            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks,sticker,sound},signal);
+            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks,sticker,sound,insert,fx},signal);
             setProposal({rows:result.rows,effects:finished.effects});
             setPlan(finished);
             setStatus([sticker && !finished.effects?.some(e=>e.kind==="sticker")?"本次未选用表情包。":"",
-                sound && !finished.audioMix.effect?"本次未选用音效。":""].join(""));
+                sound && !finished.audioMix.effect?"本次未选用音效。":"",
+                fx && !finished.effects?.some(e=>e.kind==="fx")?"本次未选用指定的外部画面特效。":"",
+                insert && !finished.effects?.some(e=>e.kind==="insert")
+                    ? (finished.insertEligible?"导演未选用指定的插入视频，保留原镜。":"本方案没有可用的插镜位置，保留原镜。"):""].join(""));
         })}>生成剪辑方案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
@@ -288,9 +395,13 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         ${plan.blockedEffects?.map(reason=>html`<p role="alert">${reason}</p>`)}
         <p>重复画面共 ${(plan.rows.reduce((n,r)=>n+(r.repeatUs||0),0)/1e6).toFixed(1)} 秒 · ${plan.rows.filter(r=>r.primary).length} 镜选用备选画面</p>
         <details open=${plan.rows.some(r=>r.gap)}><summary>查看 ${plan.rows.length} 个镜头</summary>
-        ${plan.rows.map(r=>html`<details open=${!!r.gap}><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
-          ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
-          <p class="hint">${r.fact}</p><video controls preload="none" style="width:100%" src=${r.url+"#t="+r.choice.clip.startUs/1e6+","+r.choice.clip.endUs/1e6}></video>`}</details>`)}</details>
+        ${plan.rows.map((r,i)=>{
+            const fx=proposal?.effects?.find(e=>e.shot===i+1 && e.kind==="fx");
+            return html`<details open=${!!r.gap}><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
+                ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
+                <p class="hint">${r.fact}</p>
+                <${DirectionShotPreview} row=${r} effect=${plan.effects?.includes(fx)?fx:null} width=${width} height=${height} plain=${!fx} />`}</details>`;
+        })}</details>
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{
             setStatus("正在保存导演版本…");
             const check=()=>signal.throwIfAborted();

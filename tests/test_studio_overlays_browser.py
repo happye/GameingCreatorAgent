@@ -467,3 +467,351 @@ def test_slide_label_preview_reopen_and_mp4_use_the_same_entry_frames(studio_aud
     assert edges[0] == -1 and expected[-1] - 16 <= edges[-1] < expected[-1]
     for edge, position in zip(edges[1:], expected[1:], strict=True):
         assert abs((edges[-1] - edge) - (expected[-1] - position)) <= 2, (edges, expected)
+
+
+def three_color_gif(tools):
+    # 4, 9, 2 centiseconds: a loop is 4.5 frames at 30 fps. Rounding its
+    # length before repeating would drift, and wall-clock GIF playback would not seek.
+    data = bytearray(
+        subprocess.run(
+            [
+                str(tools),
+                "-v",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgb24",
+                "-video_size",
+                "16x16",
+                "-framerate",
+                "10",
+                "-i",
+                "pipe:0",
+                "-f",
+                "gif",
+                "pipe:1",
+            ],
+            input=b"".join(
+                bytes(color) * 256 for color in [(0, 255, 0), (0, 0, 255), (255, 255, 0)]
+            ),
+            capture_output=True,
+            check=True,
+            timeout=20,
+        ).stdout
+    )
+    blocks = [i for i in range(len(data)) if data.startswith(b"\x21\xf9\x04", i)]
+    for index, delay in zip(blocks, (4, 9, 2), strict=True):
+        data[index + 4 : index + 6] = bytes([delay, 0])
+    return bytes(data)
+
+
+def cropped_movie_colors(tools, path):
+    result = subprocess.run(
+        [
+            str(tools),
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-vf",
+            "crop=2:2:10:10",
+            "-pix_fmt",
+            "rgb24",
+            "-threads",
+            "1",
+            "-frames:v",
+            "25",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ],
+        capture_output=True,
+        check=True,
+        timeout=20,
+    )
+    return [tuple(result.stdout[i : i + 3]) for i in range(0, len(result.stdout), 12)]
+
+
+def gif_pixel_color(pixel):
+    r, g, b = pixel[:3]
+    return "blue" if b > 150 else "yellow" if r > 150 and g > 150 else "green" if g > 150 else "off"
+
+
+def test_gif_overlay_pause_and_seek_match_export(studio_audio, service, tmp_path):
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    tools = service.repository / ".tools/ffmpeg/bin/ffmpeg.exe"
+    tab = page.get_by_role("tab", name="叠加", exact=True)
+    tab.click()
+    page.get_by_label("上传PNG或GIF叠加", exact=True).set_input_files(
+        {"name": "three-color.gif", "mimeType": "image/gif", "buffer": three_color_gif(tools)}
+    )
+    row = page.locator(".overlay-row")
+    expect(row).to_have_count(1)
+    row.get_by_label("开始秒", exact=True).fill("0.166667")  # output frame 5
+    row.get_by_label("结束秒", exact=True).fill("0.8")  # output frame 24, exclusive
+    page.get_by_role("button", name="保存版本", exact=True).click()
+    expect(page.get_by_role("status", name="版本保存状态")).to_have_text(
+        "修改镜头、声音或叠加后可保存新版本", timeout=15000
+    )
+    page.reload()
+    tab.click()
+    expect(row).to_have_count(1)
+    selector = ".overlay-scale canvas[data-overlay-id]"
+    seek = page.get_by_role("slider", name="方案预览进度")
+    sprite = page.locator(selector)
+    outcomes = {}
+    for frame, name in (
+        (4, "off"),
+        (5, "green"),
+        (8, "blue"),
+        (9, "yellow"),
+        (10, "green"),
+        (14, "green"),
+        (24, "off"),
+        (6, "blue"),
+    ):
+        seek.evaluate(
+            "(range, frame) => { range.value = frame; range.dispatchEvent(new Event('input', {bubbles:true})); }",
+            frame,
+        )
+        if name == "off":
+            expect(sprite).to_have_count(0)
+        else:
+            expect(sprite).to_be_visible()
+            page.wait_for_function(
+                """([selector, name]) => {
+                  const sprite = document.querySelector(selector);
+                  if (!sprite) return false;
+                  const [r,g,b,a] = sprite.getContext('2d').getImageData(4,4,1,1).data;
+                  return a === 255 && (b > 150 ? 'blue' : r > 150 && g > 150
+                      ? 'yellow' : g > 150 ? 'green' : 'off') === name;
+                }""",
+                arg=[selector, name],
+            )
+        page.wait_for_function("""() => [...document.querySelectorAll('.program-frame > video')]
+            .some(video => video.readyState >= 3 && Number(video.style.opacity) > 0)""")
+        # Once the source is visible, verify the overlay isn't hidden under it.
+        shown = gif_pixel_color(canvas_pixel(page, tools, tmp_path, f"gif-frame-{frame}"))
+        assert shown == name, (frame, shown, name)
+        outcomes[frame] = shown
+
+    # In the real player, pausing after advancing keeps one decoded sprite on
+    # screen instead of letting an animated <img> tick on wall time.
+    page.get_by_role("button", name="预览方案", exact=True).click()
+    page.wait_for_function("() => Number(document.querySelector('.preview-progress').value) > 7")
+    page.get_by_role("button", name="暂停", exact=True).click()
+    samples = sprite.evaluate("""async canvas => {
+        const ctx = canvas.getContext('2d');
+        const result = [];
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        for (let i = 0; i < 8; ++i) {
+            result.push(Array.from(ctx.getImageData(4,4,1,1).data));
+            await new Promise(resolve => setTimeout(resolve, 27));
+        }
+        return result;
+    }""")
+    assert samples[0][3] == 255 and samples.count(samples[0]) == len(samples)
+    page.get_by_role("button", name="导出成片", exact=True).click()
+    expect(page.get_by_role("button", name="成片", exact=True)).to_be_visible(timeout=60000)
+    origin = page.url.removesuffix("/studio")
+    jobs = page.request.get(f"{origin}/api/creation/jobs?projectId=artifacts/project").json()[
+        "jobs"
+    ]
+    rendered = next(job for job in jobs if job["kind"] == "render")
+    movie = service.directory(rendered["jobId"]) / "result/video.mp4"
+    pixels = cropped_movie_colors(tools, movie)
+    assert {frame: gif_pixel_color(pixels[frame]) for frame in outcomes} == outcomes
+
+
+def test_director_decline_removes_fx_preview_without_replacing_source(studio_audio):
+    """Exercise the same row component as the proposal before any saved change."""
+    import base64
+
+    from playwright.sync_api import expect
+
+    page = studio_audio
+    data = base64.b64encode(green_png()).decode()
+    page.evaluate(
+        """async dataBase64 => {
+        const {h,render}=await import('/assets/vendor/preact.module.js');
+        const {DirectionShotPreview}=await import('/assets/studio/direction.js');
+        const body={kind:"image",fileName:"fx.png",dataBase64};
+        const result=await fetch("/api/creation/overlay-assets",{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+        });
+        if (!result.ok) throw Error("Fixture sprite failed to register");
+        const asset=await result.json();
+        const {runs:[run]}=await (await fetch("/api/runs?project=artifacts%2Fproject")).json();
+        const row = {startFrame:30,url:run.videoUrl,sourceClock:run.sourceClock,
+            choice:{clip:{startUs:0,endUs:1000000}}};
+        const effect = {asset,layer:{kind:"image",overlayId:"a".repeat(32),assetId:asset.assetId,
+            assetReceiptSha256:asset.assetReceiptSha256,startFrame:30,endFrame:60,x:0,y:0,
+            width:10000,fadeInFrames:0,fadeOutFrames:0}};
+        const mount=document.createElement("div");
+        mount.id="direction-preview-test";
+        mount.style.width="180px";
+        document.body.append(mount);
+        const update = effect => render(h(DirectionShotPreview,{row,effect,width:180,height:180}),mount);
+        update(effect);
+        const original=mount.querySelector("video");
+        window.declinePreviewFx=() => {update(null);return original===mount.querySelector("video");};
+    }""",
+        data,
+    )
+    pane = page.locator("#direction-preview-test")
+    page.wait_for_function(
+        """() => {
+            const sprite=document.querySelector("#direction-preview-test img[data-overlay-id]");
+            return sprite?.complete && sprite.naturalWidth === 2;
+        }"""
+    )
+    assert page.evaluate("() => window.declinePreviewFx()")
+    expect(pane.locator("img[data-overlay-id]")).to_have_count(0)
+    expect(pane.locator("video")).to_have_attribute("aria-label", "本镜原片")
+
+
+def test_director_preview_first_play_uses_prepared_nonzero_source_clock(tmp_path):
+    """Real local preparation and Chromium pixels, with no director/model request."""
+    import os
+    from pathlib import Path
+    from shutil import copyfile
+
+    import pytest
+    from test_inspection_http import workspace
+
+    pw = pytest.importorskip("playwright.sync_api")
+    root = Path(__file__).resolve().parents[1]
+    tools = tmp_path / ".tools/ffmpeg/bin"
+    tools.mkdir(parents=True)
+    for name in ("ffmpeg.exe", "ffprobe.exe"):
+        os.link(root / ".tools/ffmpeg/bin" / name, tools / name)
+    copyfile(root / "config.example.json", tmp_path / "config.example.json")
+    project = "artifacts/clock"
+    (tmp_path / project).mkdir(parents=True)
+    video = tmp_path / "late.mp4"
+    subprocess.run(
+        [
+            str(tools / "ffmpeg.exe"),
+            "-v",
+            "error",
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=96x54:r=30:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:s=96x54:r=30:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=4",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-map",
+            "2:a",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-output_ts_offset",
+            "2.5",
+            str(video),
+        ],
+        check=True,
+        timeout=20,
+        capture_output=True,
+    )
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        job = page.request.post(
+            base + "/api/prepare-media-batch",
+            data={
+                "project": project,
+                "paths": [str(video)],
+                "profile": "frames",
+                "maxCostCny": "0.10",
+                "timeoutSeconds": 30,
+            },
+        )
+        assert job.status == 202, job.text()
+        status = f"/api/media-preparation?project={project}&job={job.json()['jobId']}"
+        completed = page.evaluate(
+            """async url => {
+                const deadline=performance.now()+30000;
+                do {
+                    const job=await (await fetch(url)).json();
+                    if (!job.live) return job;
+                    await new Promise(resolve=>setTimeout(resolve,100));
+                } while (performance.now()<deadline);
+                throw Error('Local preparation did not finish');
+            }""",
+            status,
+        )
+        assert completed["status"] == "finished", completed
+        assert (
+            completed["result"]["modelInvocations"] == completed["result"]["newReservations"] == 0
+        )
+        (run,) = page.request.get(f"{base}/api/runs?project={project}").json()["runs"]
+        assert run["preparedPreview"] and run["sourceClock"]["originUs"] > 2_000_000
+        page.evaluate(
+            """async run => {
+            const {h,render}=await import('/assets/vendor/preact.module.js');
+            const {placeShots,DirectionShotPreview}=await import('/assets/studio/direction.js');
+            const candidate={
+                run,event:{eventId:'blue',startUs:3000000,endUs:3500000},
+                fact:'蓝色测试画面',url:run.videoUrl,
+            };
+            const [row]=placeShots([{event:1}],[candidate],[{startFrame:0,frames:15}]);
+            if (row.choice.clip.startUs!==3000000 || row.choice.clip.endUs!==3500000)
+                throw Error('Unexpected normalized test range');
+            const mount=document.createElement('div');
+            mount.style.width='360px';
+            mount.id='director-clock-regression';
+            document.body.prepend(mount);
+            render(h(DirectionShotPreview,{row,effect:null,width:360,height:202,plain:true}),mount);
+        }""",
+            run,
+        )
+        player = page.locator("#director-clock-regression video")
+        player.wait_for()
+        page.wait_for_function(
+            "() => document.querySelector('#director-clock-regression video').controls",
+            timeout=8000,
+        )
+        # Do not manually seek the player. This is the first frame presented on ordinary play.
+        shown = player.evaluate("""async video => {
+            const frame = new Promise((resolve,reject) => {
+                const deadline=setTimeout(()=>reject(Error('No video frame')),3000);
+                video.requestVideoFrameCallback((_,data)=>{
+                    clearTimeout(deadline);
+                    const canvas=document.createElement('canvas');
+                    canvas.width=canvas.height=1;
+                    const context=canvas.getContext('2d');
+                    context.drawImage(video,0,0,1,1);
+                    resolve({time:data.mediaTime,rgb:[...context.getImageData(0,0,1,1).data]});
+                });
+            });
+            video.muted=true;
+            await video.play();
+            return frame;
+        }""")
+        end = 3.5 + run["sourceClock"]["originUs"] / 1e6
+        assert end - 0.55 < shown["time"] < end - 0.43, shown
+        red, green, blue, _ = shown["rgb"]
+        assert blue > 230 and max(red, green) < 30, shown
+        page.wait_for_function(
+            "() => document.querySelector('#director-clock-regression video').paused", timeout=2500
+        )
+        assert abs(player.evaluate("video => video.currentTime") - end) < 0.05
+        browser.close()

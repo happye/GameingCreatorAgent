@@ -592,6 +592,30 @@ def test_fcpxml_uncertain_clock_keeps_only_original_static_gain(change: dict) ->
     )
 
 
+@pytest.mark.parametrize(
+    ("edit", "music"),
+    [
+        ({"endUs": 7_500_001}, None),
+        ({"transitionIn": {"type": "crossfade", "frames": 2}}, None),
+        ({}, ExportMusic("music.wav", "Tune", Fraction(2), 48000, 2)),
+    ],
+    ids=["inexact-source-end", "overlapping-clips", "independent-music"],
+)
+def test_fcpxml_retimed_volume_leaves_unmatched_clocks_unedited(edit, music) -> None:
+    edl = _cuts(30)
+    edl["segments"][1].update(speed={"numerator": 2, "denominator": 1}, endUs=7_500_000)
+    edl["segments"][1].update(edit)
+    kwargs = dict(
+        include_audio_track=True,
+        retimed_source_audio_only=True,
+        gains=ExportGains(-3),
+        music=music,
+    )
+    assert to_fcpxml(edl, "x", source_envelope=(GainPoint(30, -2),), **kwargs) == to_fcpxml(
+        edl, "x", **kwargs
+    )
+
+
 def test_fcpxml_source_curve_excludes_wav_video_only_and_unsupported_points() -> None:
     edl = _cuts(30)
     gain = ExportGains(-2)

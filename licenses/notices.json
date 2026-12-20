@@ -99,9 +99,9 @@
     "name": "ctranslate2",
     "version": "4.8.2",
     "license_type": "MIT",
-    "source_file": ".venv/Lib/site-packages/ctranslate2-4.8.2.dist-info/METADATA",
-    "copied_to": "sources/python/ctranslate2-4.8.2/METADATA",
-    "status": "missing_license_file"
+    "source_file": "docs/references/python-license-texts/ctranslate2/4.8.2/LICENSE",
+    "copied_to": "sources/python/ctranslate2-4.8.2/licenses/LICENSE",
+    "status": "ok"
   },
   {
     "name": "faster-whisper",
@@ -122,10 +122,10 @@
   {
     "name": "flatbuffers",
     "version": "25.12.19",
-    "license_type": "Apache 2.0",
-    "source_file": ".venv/Lib/site-packages/flatbuffers-25.12.19.dist-info/METADATA",
-    "copied_to": "sources/python/flatbuffers-25.12.19/METADATA",
-    "status": "missing_license_file"
+    "license_type": "Apache-2.0",
+    "source_file": "docs/references/python-license-texts/flatbuffers/25.12.19/LICENSE",
+    "copied_to": "sources/python/flatbuffers-25.12.19/licenses/LICENSE",
+    "status": "ok"
   },
   {
     "name": "fsspec",
@@ -274,10 +274,10 @@
   {
     "name": "tokenizers",
     "version": "0.23.2",
-    "license_type": "OSI Approved :: Apache Software License",
-    "source_file": ".venv/Lib/site-packages/tokenizers-0.23.2.dist-info/METADATA",
-    "copied_to": "sources/python/tokenizers-0.23.2/METADATA",
-    "status": "missing_license_file"
+    "license_type": "Apache-2.0",
+    "source_file": "docs/references/python-license-texts/tokenizers/0.23.2/LICENSE",
+    "copied_to": "sources/python/tokenizers-0.23.2/licenses/LICENSE",
+    "status": "ok"
   },
   {
     "name": "tomlkit",

@@ -14,8 +14,8 @@ window.PROGRESS_DATA = {
  "summary": {
   "planned": 60,
   "delivery": {
-   "delivered": 52,
-   "partial": 8
+   "delivered": 53,
+   "partial": 7
   },
   "changes": {
    "retained": 32,
@@ -1172,8 +1172,10 @@ window.PROGRESS_DATA = {
    "impl": "partial",
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+   "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling other than matched-render iTT foreground color and bold; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
    "evidence": [
+    "2026-12-19: 仅原声的整帧变速直切按成片帧写入分轨 FCPXML 音量点，保留原片裁切、速度与参考混音。工作台实导及 1.9 DTD 校验通过，未验商业剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#retimed-source-volume-handoff",
+    "2026-12-19: 核对匹配实烧成片和 ASS 后，将实际自选字色与大字粗体写入混音交接 ZIP 的普通及混音 FCPXML iTT 字幕样式，原 SRT、时标及其他格式不改。真工作台实导验证，未验剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#matched-itt-style",
     "2026-12-15: Premiere XML 原速直切跳过无声原片音轨，后段保留绝对帧，独立旁白与配乐仍交接。 docs/exec-plans/studio-feature-connection.md#silent-premiere",
     "2026-12-15: OTIO 无声原片按原速直切的镜长写空位，整部无原声不建 A1。保留字幕、配音与配乐。 docs/exec-plans/studio-feature-connection.md#silent-otio",
     "2026-12-15: FCPXML 跳过已知无声原片的声道及音量效果；全无原声不再宣称已写原声自动化。 docs/exec-plans/studio-feature-connection.md#silent-fcp",
@@ -1196,9 +1198,9 @@ window.PROGRESS_DATA = {
     "2026-11-21: Studio downloaded a layer handoff ZIP twice for saved Atom revision ba4d582aaca7457786567cd0d3c3c501. Three 720x1280 ProRes 4444 clips were linked independently in all three timelines, with verified stacking, frame intervals, alpha and fades. Native OTIO readback and the FCPXML 1.9 DTD passed.",
     "2026-11-21: Studio exported a mixed reference ZIP from the matching Comic Stars render 3f7250d116b04c1f9cbdd5be5af884da. Its 960000 stereo 24-bit sample frames matched the decoded render; three alternate timelines use only that WAV. A stale render receipt was rejected and a separate Atom bundle combined reference audio with three transparent layers."
    ],
-   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。FCPXML 依原片轨道写原声音量点。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。",
-   "todo": "其他动态音量和字幕样式待做；第三方实导、重链与往返待验。 补动态音量和字幕样式交接，标明各格式可编辑项与随包文件。",
-   "updated": "2026-12-18",
+   "done": "分轨静态音量和原声变速；可核对的原速直切 FCPXML 另写原声关键帧；匹配成片交接原烧录 ASS、混音 WAV、实际音量点及两阶段压低设置。仅有原声、剪口对齐整帧的变速直切，FCPXML 也按成片帧写音量点；定向实导与 DTD 已验。直切、变速和叠化中，OTIO 为已核无原声的镜头留空位，Premiere XML 不引用不存在的原声；后续原声位置不变。混音编码保留声音样本并修正时钟，工作台已下载变速叠化参考混音包。匹配实烧成片的自选字色与大字粗体写入混音交接包的两份 FCPXML 可编辑字幕，SRT、字幕时标及其他格式不变。",
+   "todo": "其他动态音量、压低和字色与粗体之外的字幕样式仍待做；第三方实导、重链与往返待验。",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-timeline-export",
     "sprint-premiere-narration-track"
@@ -1375,6 +1377,7 @@ window.PROGRESS_DATA = {
    "release": "not_released",
    "remaining": "License/gap visibility after build/install/smoke is present; clean-machine test, code signing, and resolving gaps.json redistribution questions remain.",
    "evidence": [
+    "2026-12-19: 离线打包从仓库补入三个锁定 Python 依赖的官方许可正文，原包有正文时优先用原件；CTranslate2 随包原生 DLL 独立待审。未做干净 Windows 或签名。见 docs/exec-plans/studio-feature-connection.md#pinned-python-license-texts",
     "2026-12-15: Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。docs/exec-plans/studio-feature-connection.md#desktop-host-smoke",
     "2026-12-15: 便携预检补齐工具链清单、包内解释器、虚拟环境和 Studio 入口；文本比对迁移风险，不访问旧路径，不代表真实启动。docs/exec-plans/studio-feature-connection.md#portable-evidence",
     "2026-12-15: 便携版独立只读检查构建和安装回执、自检记录、启动器与工具、模型文件大小和 SHA、许可缺口；离线输出中文或 JSON。签名、许可审阅、干净 Windows J3 未验。docs/exec-plans/studio-feature-connection.md#portable-evidence",
@@ -1389,9 +1392,9 @@ window.PROGRESS_DATA = {
     "2026-11-01 T27: build-app/install-app (+Smoke) print reminder to read licenses/THIRD-PARTY-NOTICES.md and licenses/gaps.json; no download to fill gaps",
     "2026-11-22: unpacked portable installer works without a source argument and preserves data on upgrade/uninstall. An installed copy with bundled preparation profiles prepared real Comic Stars footage on the development host without a model call or reservation."
    ],
-   "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据。只读检查随包解释器和 Studio 入口，提示旧路径风险。Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。",
-   "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载，签名、第三方许可待确认 补干净机安装与分发材料。",
-   "updated": "2026-12-18",
+   "done": "便携版开发机已实测安装、启动、导入。要求启动自检时，构建失败不出可安装标记，升级自检失败恢复程序和票据并保留数据。只读检查随包解释器和 Studio 入口，提示旧路径风险。Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。三个固定版本的 Python 发行包缺正文时离线附上官方许可；未替代随包 DLL 的分发审阅。",
+   "todo": "独立干净 Windows 上验证导入、剪辑、导出、升级回滚和卸载；签名与其他分发条款仍待确认。",
+   "updated": "2026-12-19",
    "sprints": [
     "sprint-desktop-host"
    ]
@@ -2048,17 +2051,18 @@ window.PROGRESS_DATA = {
    ],
    "criteria": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。按入点开始循环 GIF，到出点消失。暂停或拖动后预览需与导出显示同一动画帧。",
    "first": false,
-   "delivery": "partial",
+   "delivery": "delivered",
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
+   "remaining": null,
    "evidence": [
+    "2026-12-19 Chromium 工作台与原生 MP4 核对三色不等时 GIF 的入点、循环、出点、暂停、双向拖动及保存重开，二次独立复验检查实际合成画面。见 docs/exec-plans/studio-feature-connection.md#gif-preview-clock",
     "2026-12-19 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。",
-   "todo": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
+   "done": "中文字卡和标注可编辑、重开与导出。PNG 与循环 GIF 可登记使用，Chromium 工作台暂停和拖动后的实际画面与 MP4 对齐。",
+   "todo": "",
    "updated": "2026-12-19",
    "sprints": []
   },
@@ -2076,13 +2080,14 @@ window.PROGRESS_DATA = {
    "impl": null,
    "quality": "not_separately_assessed",
    "release": "not_released",
-   "remaining": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
+   "remaining": "用指定原稿、原片和外加素材经真实导演做端到端复评，核对是否选择合适位置；现有验证是本机机制，不代替正式验收。",
    "evidence": [
+    "2026-12-19 导演新增独立准备视频和匹配画幅的 PNG/GIF 外部特效入口。无模型本机复验选用/拒绝后的镜头、旁白、透明图层、重开与原生导出，未验真实导演选用。见 docs/exec-plans/studio-feature-connection.md#director-supplied-assets",
     "2026-12-19 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。 见 docs/exec-plans/director-acceptance.md#locked-review",
     "2026-12-19 剪辑 → 叠加 → 助手提案。按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 见 docs/exec-plans/director-acceptance.md"
    ],
-   "done": "按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。",
-   "todo": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
+   "done": "按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 导演入口新增独立插入视频和全画幅透明特效，与既有表情、配乐、音效分开；本机核对选用、拒绝、重开和导出。",
+   "todo": "待指定原稿、原片和真实导演联调，核对模型取舍与成片。",
    "updated": "2026-12-19",
    "sprints": []
   }
@@ -2233,14 +2238,14 @@ window.PROGRESS_DATA = {
    {
     "id": "3.3",
     "name": "动态说明与画面标注",
-    "status": "partial",
-    "note": "P059。在现有标题、章卡和名条上加滑入、弹出、逐字显现。支持定时箭头、描框和带说明的指示线，能改文案、位置、起止并删除。验收时，横竖版核对指向、文字、可见帧及重开编辑。已接 PNG 与循环 GIF，拖动或暂停后仍需与导出逐帧核对动图内容。"
+    "status": "done",
+    "note": "P059。支持三种文字入场、箭头、描框和指示线，可改文案、位置及起止。中文横竖版和重开已核对；循环 GIF 在支持逐帧解码的浏览器中暂停、拖动后与导出对齐。见[工作台对照](studio-feature-connection.md#gif-preview-clock)。"
    },
    {
     "id": "3.4",
     "name": "Agent 按内容编排动效",
     "status": "partial",
-    "note": "P060。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。验收时，对照无动效版，锁镜和拒绝项不得改变。可传入表情、动图、音效并另选配乐。待接独立插入视频和外部特效素材，按创作者指定内容核对原件、时机、撤销及重开。"
+    "note": "P060。读取稿句、镜头边界、已核验画面与保护项，从 P057–059 已接通效果中选用或留白。逐处列明依据、时间、位置和参数，可预览、逐项接受或拒绝。验收时，对照无动效版，锁镜和拒绝项不得改变。可传入表情、动图、音效并另选配乐。已接独立已准备视频及匹配画幅的 PNG/GIF 外部特效，暂限等长整镜和单处选用。原件、撤销、重开、帧边界已验本机机制；[真实导演取舍和原稿复评仍待验](studio-feature-connection.md#director-supplied-assets)。"
    },
    {
     "id": "4",

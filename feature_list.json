@@ -1194,6 +1194,8 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19: 仅原声的整帧变速直切按成片帧写入分轨 FCPXML 音量点，保留原片裁切、速度与参考混音。工作台实导及 1.9 DTD 校验通过，未验商业剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#retimed-source-volume-handoff",
+                "2026-12-19: 核对匹配实烧成片和 ASS 后，将实际自选字色与大字粗体写入混音交接 ZIP 的普通及混音 FCPXML iTT 字幕样式，原 SRT、时标及其他格式不改。真工作台实导验证，未验剪辑软件导入。见 docs/exec-plans/studio-feature-connection.md#matched-itt-style",
                 "2026-12-15: Premiere XML 原速直切跳过无声原片音轨，后段保留绝对帧，独立旁白与配乐仍交接。 docs/exec-plans/studio-feature-connection.md#silent-premiere",
                 "2026-12-15: OTIO 无声原片按原速直切的镜长写空位，整部无原声不建 A1。保留字幕、配音与配乐。 docs/exec-plans/studio-feature-connection.md#silent-otio",
                 "2026-12-15: FCPXML 跳过已知无声原片的声道及音量效果；全无原声不再宣称已写原声自动化。 docs/exec-plans/studio-feature-connection.md#silent-fcp",
@@ -1219,7 +1221,7 @@
             "quality_status": "not_separately_assessed",
             "release_status": "not_released",
             "implementation_status": "partial",
-            "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
+            "remaining": "Native automation beyond verified straight-cut FCPXML source gain, ducking and caption styling other than matched-render iTT foreground color and bold; Final Cut/DaVinci/Premiere import, media relinking and round-trip verification.",
             "batches": [
                 "5"
             ],
@@ -1332,6 +1334,7 @@
             "first_product": true,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19: 离线打包从仓库补入三个锁定 Python 依赖的官方许可正文，原包有正文时优先用原件；CTranslate2 随包原生 DLL 独立待审。未做干净 Windows 或签名。见 docs/exec-plans/studio-feature-connection.md#pinned-python-license-texts",
                 "2026-12-15: Windows Server 2025 CI 已验包内固定解释器迁移、宿主编译与有时限的 Studio HTTP 自检，非干净机桌面验收。docs/exec-plans/studio-feature-connection.md#desktop-host-smoke",
                 "2026-12-15: 便携预检补齐工具链清单、包内解释器、虚拟环境和 Studio 入口；文本比对迁移风险，不访问旧路径，不代表真实启动。docs/exec-plans/studio-feature-connection.md#portable-evidence",
                 "2026-12-15: 便携版独立只读检查构建和安装回执、自检记录、启动器与工具、模型文件大小和 SHA、许可缺口；离线输出中文或 JSON。签名、许可审阅、干净 Windows J3 未验。docs/exec-plans/studio-feature-connection.md#portable-evidence",
@@ -1832,8 +1835,9 @@
             "group": "D",
             "name": "动态说明与画面标注",
             "first_product": false,
-            "delivery_status": "partial",
+            "delivery_status": "delivered",
             "implementation_evidence": [
+                "2026-12-19 Chromium 工作台与原生 MP4 核对三色不等时 GIF 的入点、循环、出点、暂停、双向拖动及保存重开，二次独立复验检查实际合成画面。见 docs/exec-plans/studio-feature-connection.md#gif-preview-clock",
                 "2026-12-19 可登记 PNG 表情和 GIF，按说明选用，导出按区间循环动图。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 叠加 → 定时文字 / PNG 叠加。标题和名条可滑入、弹出、逐字显现，可增删箭头、描框和指示线。中文横竖版已验。 见 docs/exec-plans/director-acceptance.md"
             ],
@@ -1841,7 +1845,6 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "用中文攻略在横竖版各导出一段。三种文字动画和三种标注逐项可见，指向指定位置，避开样片字幕及关键数值，首末可见帧与预览相差不超过一帧。重开仍可编辑，删除后无残影，SRT 无动画指令。按入点开始循环 GIF，到出点消失。暂停或拖动后预览需与导出显示同一动画帧。",
-            "remaining": "GIF 导出循环已验。浏览器暂停和拖动仍需按输出时间定位动图帧。",
             "batches": [
                 "3.3"
             ]
@@ -1853,6 +1856,7 @@
             "first_product": false,
             "delivery_status": "partial",
             "implementation_evidence": [
+                "2026-12-19 导演新增独立准备视频和匹配画幅的 PNG/GIF 外部特效入口。无模型本机复验选用/拒绝后的镜头、旁白、透明图层、重开与原生导出，未验真实导演选用。见 docs/exec-plans/studio-feature-connection.md#director-supplied-assets",
                 "2026-12-19 导演试剪可同时编排配乐、转场、说明卡、PNG 或 GIF 和一次性音效，逐项可拒绝。 见 docs/exec-plans/director-acceptance.md#locked-review",
                 "2026-12-19 剪辑 → 叠加 → 助手提案。按稿句、证据、边界和保护项逐镜选动效，逐项预览、接受或拒绝。已验禁用、连续操作、章节切换、计数定位和锁镜重开。 见 docs/exec-plans/director-acceptance.md"
             ],
@@ -1860,7 +1864,7 @@
             "release_status": "not_released",
             "scope_change": "added",
             "acceptance": "同一实片测试步骤说明、章节切换、连续操作和明确禁用。分别核对指示目标、切点、连续动作可读性及零新增效果。无定位证据不得猜位置。拒绝一项、锁定一镜后只应用其余选项，重开和导出与所选一致，全程无需手填时间码。创作者可提供配乐、音效、表情、动图、插入视频及特效素材。按说明选择或留白。用指定素材验入出点、拒绝、重开和成片，不得以其他素材替代。",
-            "remaining": "外加视频可作为已分析片源选镜。独立插入视频与外部特效素材尚未接入导演编排。",
+            "remaining": "用指定原稿、原片和外加素材经真实导演做端到端复评，核对是否选择合适位置；现有验证是本机机制，不代替正式验收。",
             "batches": [
                 "3.4"
             ]

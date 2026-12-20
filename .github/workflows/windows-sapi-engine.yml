@@ -7,6 +7,7 @@ on:
       - 'scripts/check_windows_sapi.py'
       - 'scripts/sapi-narration.ps1'
       - 'src/gamingcreator/infrastructure/sapi_narration.py'
+      - 'src/gamingcreator/infrastructure/cosyvoice_tts.py'
       - 'src/gamingcreator/infrastructure/windows_job.py'
       - 'src/gamingcreator/infrastructure/media_process.py'
       - 'src/gamingcreator/application/narration.py'

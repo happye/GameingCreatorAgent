@@ -332,7 +332,10 @@ async def generate(jobs: Any, directory: Path, request: dict[str, Any]) -> None:
         return
     if not narration.voice_id.startswith(cosyvoice_tts.CLOUD_PREFIXES):
         await synthesize_local_narration(
-            narration, jobs.safe(directory / "result"), context, max_seconds=request.get("maxSeconds")
+            narration,
+            jobs.safe(directory / "result"),
+            context,
+            max_seconds=request.get("maxSeconds"),
         )
         return
     row = {

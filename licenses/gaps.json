@@ -20,19 +20,11 @@
     "reason": "No LICENSE/model card under .cache/models/faster-whisper; only weight files + receipt. Need user confirmation of redistribution terms before shipping."
   },
   {
-    "component": "ctranslate2 4.8.2",
-    "reason": "No LICENSE/COPYING/NOTICE under ctranslate2-4.8.2.dist-info; METADATA license field is MIT."
-  },
-  {
-    "component": "flatbuffers 25.12.19",
-    "reason": "No LICENSE/COPYING/NOTICE under flatbuffers-25.12.19.dist-info; METADATA license field is Apache 2.0."
+    "component": "CTranslate2 4.8.2 bundled native DLLs",
+    "reason": "The upstream project LICENSE is not a redistribution review of the Windows wheel's cudnn64_9.dll and libiomp5md.dll."
   },
   {
     "component": "onnxruntime 1.30.0",
     "reason": "No LICENSE/COPYING/NOTICE under onnxruntime-1.30.0.dist-info; METADATA license field is MIT License."
-  },
-  {
-    "component": "tokenizers 0.23.2",
-    "reason": "No LICENSE/COPYING/NOTICE under tokenizers-0.23.2.dist-info; METADATA license field is OSI Approved :: Apache Software License."
   }
 ]

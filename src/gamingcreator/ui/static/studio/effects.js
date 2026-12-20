@@ -8,11 +8,19 @@ import {editTimeline, joins} from "./preview.js";
 import {annotationBody, newItem, overlayProblem} from "./overlays.js";
 
 const html = htm.bind(h);
-const names = {...joins, sound:"音效", sticker:"表情包", push:"缓推", pull:"缓拉", box:"描框", slide:"滑入", pop:"弹出", type:"逐字显现"};
+const names = {...joins, sound:"音效", sticker:"表情包", insert:"插入视频", fx:"外部画面特效", push:"缓推", pull:"缓拉", box:"描框", slide:"滑入", pop:"弹出", type:"逐字显现"};
 const joinLength = fps => Math.round(fps * .3);
 const corners = ["左下角","右下角","左上角","右上角"];
 
 const clipLocked = (clips,locks,i) => (i === 0 && locks.first) || !!locks["clip:" + clips[i].clipId];
+
+// A nominated video supplies an entire existing shot. Its own source range
+// starts at the prepared picture clock, not at a model-supplied timecode.
+function insertClip(run, frames, fps) {
+    const startUs = run.sourceClock.videoStartUs, endUs = startUs + Math.ceil(frames * 1e6 / fps);
+    if (endUs > Math.min(run.sourceClock.videoEndUs, run.durationUs)) return null;
+    return {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
+}
 
 // All time and position calculations stay on the host, including when a join is rejected.
 export function shotOptions(state, locks, facts, voice, fps, width, height) {
@@ -32,9 +40,12 @@ export function shotOptions(state, locks, facts, voice, fps, width, height) {
         const shot = {shot:i+1, start, end, line, picture, options};
         if (!picture || locked(i) || end-start < 5) return shot;
         if (state.sound && line) options.push("sound");
+        if (state.insert && line && !c.transitionFrames && !timeline[i+1]?.transitionFrames
+            && insertClip(state.insert.run,end-start,fps)) options.push("insert");
         const occupied = state.overlays.some(s => s.startFrame < end && s.endFrame > start);
         if (!locks.layers && !occupied && state.overlays.length < 16) {
             if (state.sticker && line) options.push("sticker");
+            if (state.fx && line) options.push("fx");
             if (line || picture) options.push("slide","pop","type");
             // Only point at a fixed HUD region named in both the script and the visual evidence.
             const region = corners.find(key => line.includes(key) && evidence.some(e =>
@@ -84,11 +95,32 @@ export function locateBox(region, frames, width, height) {
     return hits.sort((a,b) => b.words.length-a.words.length)[0];
 }
 
+export function bindSuppliedVisual(kind, supplied, shot, fps, width, height) {
+    if (kind === "insert") {
+        const {run,description} = supplied;
+        const clip = insertClip(run,shot.end-shot.start,fps);
+        return {insert:{choice:{clip},name:run.sourceName,url:run.videoUrl,sourceClock:run.sourceClock,
+            fact:"创作者指定的插入视频："+description}};
+    }
+    const {asset,name} = supplied;
+    const item = newItem(asset,shot.end,width,height,fps);
+    return {name:names.fx+" · "+name,asset,
+        layer:{...item,x:0,y:0,width:10000,startFrame:shot.start}};
+}
+
 export async function proposeEffects(state, workId, locks, instruction, width, height, signal) {
     if (/禁用|不要动效|无动效|保持原画|连续操作不加/.test(instruction)) return {effects:[],shots:[]};
     if (!workId) throw Error("请先选择作品。");
     const {project, audio, editor:{fps}} = state;
-    const used = (await runs(project,signal)).runs.filter(run => state.clips.some(c => c.runId === run.id));
+    const available = (await runs(project,signal)).runs;
+    const used = available.filter(run => state.clips.some(c => c.runId === run.id));
+    if (state.insert) {
+        const supplied = state.insert.run;
+        const run = available.find(r => r.id === supplied.id && r.sourceSha256 === supplied.sourceSha256
+            && r.sourceClock && r.videoUrl && !r.removed && (r.preparedPreview || r.completedEligible));
+        if (!run) throw Error("指定的插入视频已变化，请在素材页核对。");
+        state = {...state,insert:{...state.insert,run}};
+    }
     const facts = await directionCandidates(project,used,signal);
     let voice = [];
     if (audio.narration) {
@@ -112,7 +144,10 @@ export async function proposeEffects(state, workId, locks, instruction, width, h
     }
     if (!shots.some(s => s.options.length)) return {effects:[],shots};
     const reason = body => api("/api/creation/reasoning", {}, {body,signal});
-    const payload = {instruction,fps,...(state.sound?{sound:state.sound.description}:{}),...(state.sticker?{sticker:state.sticker.description}:{}),shots:shots.map(s => ({...s,options:s.options.map(k => s.shot+"."+k)}))};
+    const payload = {instruction,fps,...(state.sound?{sound:state.sound.description}:{}),
+        ...(state.sticker?{sticker:state.sticker.description}:{}),...(state.insert?{insert:state.insert.description}:{}),
+        ...(state.fx?{fx:state.fx.description}:{}),
+        shots:shots.map(s => ({...s,options:s.options.map(k => s.shot+"."+k)}))};
     const q = await reason({action:"prepare_effects",projectId:project,workId,payload});
     if (!q.budget.eligible) throw Error("动效提案超出自动预算，未发送。");
     const result = await reason({action:"execute_budget",preparedHash:q.preparedHash,snapshotFingerprint:q.snapshotFingerprint});
@@ -129,6 +164,8 @@ export async function proposeEffects(state, workId, locks, instruction, width, h
         } else if (pick.kind === "sound") {
             const {trackId,trackReceiptSha256}=state.sound.track;
             effect.sound={trackId,trackReceiptSha256,startFrame:s.start,gainDb:-12};
+        } else if (pick.kind === "insert" || pick.kind === "fx") {
+            Object.assign(effect,bindSuppliedVisual(pick.kind,state[pick.kind],s,fps,width,height));
         } else if (pick.kind === "sticker") {
             const asset=state.sticker.asset;
             const item=newItem(asset,s.end,width,height,fps);

@@ -8,6 +8,7 @@ import wave
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from io import BytesIO
+from math import log10
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -37,7 +38,7 @@ pytestmark = [pytest.mark.browser, pytest.mark.ffmpeg]
 PROJECT = "artifacts/project"
 
 
-def seed(root):
+def seed(root, *, both_audible=False):
     tools = root / ".tools/ffmpeg/bin"
     tools.mkdir(parents=True)
     for executable in (FFMPEG, FFPROBE):
@@ -53,8 +54,15 @@ def seed(root):
     for color in ("red", "green"):
         target = footage / (color + ".mp4")
         tone = (
-            ["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "2"]
-            if color == "red"
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={440 if color == 'red' else 660}:duration=2",
+                "-ac",
+                "2",
+            ]
+            if color == "red" or both_audible
             else []
         )
         run_ffmpeg(
@@ -362,3 +370,210 @@ def test_workbench_retained_audio_starts_on_its_own_cut_after_retimed_silent_mid
     assert voice.findtext("clipitem/name") == "Narration (dry)"
     assert music.findall("clipitem")[-1].findtext("end") == "137"
     assert engine.synthesized == 1
+
+
+def test_workbench_retimed_original_volume_stays_on_output_clock(tmp_path):
+    runs, _ = seed(tmp_path, both_audible=True)
+    points = [
+        {"frame": 0, "gainDb": -4},
+        {"frame": 15, "gainDb": -14},
+        {"frame": 37, "gainDb": -22},
+        {"frame": 44, "gainDb": -26},
+    ]
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            for label, envelope in (("control", {}), ("curve", {"sourceEnvelope": points})):
+                plan = done(base, "manual-plans", projectId=PROJECT, clips=runs, game="project")[
+                    "jobId"
+                ]
+                editor = http_json(base, f"/api/creation/jobs/{plan}/edit?planId=manual")
+                clips = [
+                    {
+                        "clipId": clip["clipId"],
+                        "startUs": 500_000,
+                        "endUs": end,
+                        "speed": {"numerator": speed[0], "denominator": speed[1]},
+                        "transitionIn": {"type": "cut", "frames": 0},
+                    }
+                    for clip, end, speed in zip(
+                        editor["clips"], (1_000_000, 1_500_000), ((1, 2), (2, 1)), strict=True
+                    )
+                ]
+                revision = done(
+                    base,
+                    "revisions",
+                    parentJobId=plan,
+                    planId="manual",
+                    clips=clips,
+                    expectedParentReceiptSha256=editor["expectedParentReceiptSha256"],
+                    revisionGuard="new",
+                    audioMix={"bgm": None, "sourceGainDb": -3, "ducking": "off", **envelope},
+                )["jobId"]
+                page = browser.new_page(accept_downloads=True)
+                direct, otio, premiere, bundle = read_ui(page, base, revision)
+                pw.expect(
+                    page.get_by_text(
+                        "仅有原声、剪口对齐整帧的变速直切，FCPXML 也可写入。", exact=False
+                    )
+                ).to_be_visible()
+                for ext, data in (("fcpxml", direct), ("otio", otio), ("xml", premiere)):
+                    (tmp_path / f"{label}.{ext}").write_bytes(data)
+                shutil.copyfile(bundle, tmp_path / f"{label}.zip")
+        finally:
+            browser.close()
+
+    with (
+        ZipFile(tmp_path / "curve.zip") as archive,
+        ZipFile(tmp_path / "control.zip") as control,
+    ):
+        assert archive.testzip() is None
+        reference = archive.read("mix-reference.wav")
+        fixed = control.read("mix-reference.wav")
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["referenceMix"]["sha256"] == hashlib.sha256(reference).hexdigest()
+        print(
+            "Reference WAV SHA256 (curve / static)",
+            hashlib.sha256(reference).hexdigest(),
+            hashlib.sha256(fixed).hexdigest(),
+        )
+        with (
+            wave.open(BytesIO(reference), "rb") as rendered,
+            wave.open(BytesIO(fixed), "rb") as flat,
+        ):
+            assert rendered.getparams()[:4] == flat.getparams()[:4] == (2, 3, 48_000, 72_000)
+            for frame, expected in ((6, -8.0), (24, -17.27273), (34, -20.90909), (42, -24.85714)):
+                energies = []
+                for wav in (rendered, flat):
+                    wav.setpos(frame * 1600 - 480)
+                    data = wav.readframes(960)
+                    energies.append(
+                        sum(
+                            int.from_bytes(data[i : i + 3], "little", signed=True) ** 2
+                            for i in range(0, len(data), 3)
+                        )
+                    )
+                gain_db = 10 * log10(energies[0] / energies[1])
+                assert gain_db == pytest.approx(expected, abs=0.75)
+                print(f"Reference frame {frame}: {gain_db:.4f} dB relative to static mix")
+
+        payload = json.loads(archive.read("mix-automation.json"))
+        assert payload["nativeAutomationExported"] is True
+        assert payload["nativeSourceEnvelope"] == {
+            "file": "timeline.fcpxml",
+            "target": "dry-source",
+            "includesStaticGain": True,
+            "importVerified": False,
+        }
+        assert archive.read("timeline-mix.fcpxml") == control.read("timeline-mix.fcpxml")
+        for name in ("timeline-premiere.xml", "timeline.otio"):
+            assert archive.read(name) == control.read(name)
+        direct = (tmp_path / "curve.fcpxml").read_bytes()
+        for doc in (direct, archive.read("timeline.fcpxml")):
+            root = ET.fromstring(doc)
+            control_root = ET.fromstring((tmp_path / "control.fcpxml").read_bytes())
+            original = control_root.findall(".//spine/asset-clip")
+            spans = root.findall(".//spine/clip")
+            assert len(spans) == len(original) == 2
+            for index, (span, prior) in enumerate(zip(spans, original, strict=True)):
+                assert span.attrib == {
+                    "name": prior.attrib["name"],
+                    "offset": f"{index}s",
+                    "start": "0s",
+                    "duration": ("1s", "1/2s")[index],
+                }
+                volume, child = list(span)
+                assert volume.tag == "adjust-volume" and child.tag == "asset-clip"
+                assert child.attrib == {**prior.attrib, "offset": "0s"}
+                assert child.find("adjust-volume") is None
+                assert ET.tostring(child.find("timeMap")) == ET.tostring(prior.find("timeMap"))
+                (curve,) = volume.findall("./param[@name='amount']/keyframeAnimation")
+                assert [
+                    (Fraction(k.attrib["time"].removesuffix("s")) * 30, k.attrib["value"][-2:])
+                    for k in curve
+                ] == (
+                    [(0, "dB"), (15, "dB"), (30, "dB")]
+                    if index == 0
+                    else [(0, "dB"), (7, "dB"), (14, "dB"), (15, "dB")]
+                )
+                assert [
+                    float(k.attrib["value"].removesuffix("dB")) for k in curve
+                ] == pytest.approx(((-7, -17, -22.45454545), (-22.45454545, -25, -29, -29))[index])
+                assert all(k.attrib["interp"] == k.attrib["curve"] == "linear" for k in curve)
+
+
+@pytest.mark.parametrize(
+    "look, color, bold",
+    [
+        ("standard", "#23a5e1", False),
+        ("large", "#23a5e1", True),
+        ("boxed", None, False),
+    ],
+)
+def test_workbench_matched_render_handoff_carries_itt_style(tmp_path, look, color, bold):
+    runs, _ = seed(tmp_path)
+    with workspace(tmp_path) as base, pw.sync_playwright() as runtime:
+        plan = done(base, "manual-plans", projectId=PROJECT, clips=runs[:1], game="project")[
+            "jobId"
+        ]
+        editor = http_json(base, f"/api/creation/jobs/{plan}/edit?planId=manual")
+        (source,) = editor["clips"]
+        revision = done(
+            base,
+            "revisions",
+            parentJobId=plan,
+            planId="manual",
+            clips=[
+                {
+                    **{key: source[key] for key in ("clipId", "startUs", "endUs")},
+                    "speed": {"numerator": 1, "denominator": 1},
+                    "transitionIn": {"type": "cut", "frames": 0},
+                }
+            ],
+            expectedParentReceiptSha256=editor["expectedParentReceiptSha256"],
+            revisionGuard="new",
+            subtitleOverrides=[{"clipId": source["clipId"], "text": "Test subtitle"}],
+        )["jobId"]
+        browser = runtime.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(accept_downloads=True)
+            page.goto(f"{base}/studio?project=artifacts%2Fproject&job={revision}")
+            page.get_by_role("tab", name="剪辑", exact=True).click()
+            page.get_by_role("tab", name="导出", exact=True).click()
+            with page.expect_download() as event:
+                page.get_by_role("button", name="下载 FCPXML", exact=True).click()
+            direct = ET.parse(event.value.path()).find(".//caption")
+            assert direct.find("./text-style-def/text-style").attrib == {}
+            assert direct.findtext("./text/text-style") == "Test subtitle"
+
+            page.locator(".subtitle-choice").select_option("burn")
+            page.get_by_label("字幕样式").select_option(look)
+            if color is not None:
+                page.get_by_label("字幕颜色").fill(color)
+            page.locator(".export-movie").click()
+            pw.expect(page.get_by_role("link", name="下载 MP4")).to_be_visible(timeout=45000)
+            with page.expect_download(timeout=30000) as event:
+                page.get_by_role("button", name="下载成片混音交接包", exact=True).click()
+            with ZipFile(event.value.path()) as bundle:
+                assert bundle.testzip() is None
+                manifest = json.loads(bundle.read("manifest.json"))
+                ass = bundle.read("captions.ass")
+                assert manifest["styledSubtitles"]["sha256"] == hashlib.sha256(ass).hexdigest()
+                ass_style = next(line for line in ass.splitlines() if line.startswith(b"Style: "))
+                fields = ass_style.split(b",")
+                assert fields[3] == (b"&H00E1A523" if color is not None else b"&H00FFFFFF")
+                assert fields[7] == (b"1" if bold else b"0")
+                expected = {"fontColor": "0.137255 0.647059 0.882353 1"} if color else {}
+                if bold:
+                    expected["bold"] = "1"
+                assert "Test subtitle" in bundle.read("subtitles.srt").decode()
+                for filename in ("timeline.fcpxml", "timeline-mix.fcpxml"):
+                    caption = ET.fromstring(bundle.read(filename)).find(".//caption")
+                    style = caption.find("./text-style-def/text-style")
+                    assert style.attrib == expected
+                    style.attrib.clear()
+                    # Ignore indentation of the following sibling; the iTT cue is unchanged.
+                    caption.tail = direct.tail = None
+                    assert ET.tostring(caption) == ET.tostring(direct)
+        finally:
+            browser.close()

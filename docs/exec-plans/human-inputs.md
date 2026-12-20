@@ -37,7 +37,7 @@
 3. **multilingual-e5-small 模型**：无 LICENSE 文件；`embedding-model.json` 写 “MIT (base model); exported artifact licensing requires release review”。
 4. **MSVC 原生 DLL（`.tools/native`）**：有 pin/receipt，无 Microsoft 许可正文。
 5. **WebView2 SDK**：已附带 NuGet 内 `LICENSE.txt`，但 `webview2-sdk.json` 仍要求分发安装包前再审再分条款。
-6. **Python 包缺 LICENSE 文件（仅有 METADATA 声明）**：`ctranslate2`（MIT）、`flatbuffers`（Apache 2.0）、`onnxruntime`（MIT License）、`tokenizers`（Apache Classifier）。需你确认可否按 METADATA 声明随包装分发，或补齐官方 LICENSE 文件后再收。
+6. **Python 依赖和随包 DLL**：CTranslate2 4.8.2、FlatBuffers 25.12.19、Tokenizers 0.23.2 已[随包附官方正文](../references/python-license-texts/README.md)。CTranslate2 的 `cudnn64_9.dll`、`libiomp5md.dll` 仍须单独审阅分发条款；检入的旧 ONNX Runtime 记录随目标机的实际打包回执核对。其他尚缺正文的版本不要仅按 METADATA 声明分发。
 
 当前必做人工仍为 0；以上属**未来/分发前**确认项。
 
