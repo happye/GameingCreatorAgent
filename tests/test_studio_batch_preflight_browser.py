@@ -86,11 +86,13 @@ def test_batch_preflight_full_mixed_zero_and_failed_then_rechecked(tmp_path):
                 pw.expect(start).to_have_count(0)
             review.click()
             pw.expect(start).to_be_disabled()
-            pw.expect(excluded).to_contain_text("全部 3 窗可在本机复用")
-            pw.expect(excluded).to_contain_text("可复用 1 窗，缺 2 窗，共 10 帧次")
+            pw.expect(excluded).to_contain_text("全部 3 段都已分析")
+            pw.expect(excluded).to_contain_text(
+                "已有 1 段分析结果，还差 2 段。需要发送 10 张采样图"
+            )
             pw.expect(excluded).to_contain_text("¥4.032768")
-            excluded.get_by_text("查看缺窗明细").click()
-            pw.expect(excluded).to_contain_text("第 2 窗 · 5 帧 · 1.2 至 2.4 秒")
+            excluded.get_by_text("查看缺少哪些片段").click()
+            pw.expect(excluded).to_contain_text("第 2 段 · 5 张图 · 1.2 至 2.4 秒")
             dialog.get_by_role("checkbox", name="同意分析以上素材，确认合计最高 ¥5.00").check()
             pw.expect(start).to_be_enabled()
             excluded.get_by_role("button", name="打开本机复用").click()
@@ -100,7 +102,7 @@ def test_batch_preflight_full_mixed_zero_and_failed_then_rechecked(tmp_path):
             pw.expect(start).to_have_count(0)
             review.click()
             pw.expect(start).to_be_disabled()
-            excluded.get_by_role("button", name="单独核对缺窗").click()
+            excluded.get_by_role("button", name="查看待补片段").click()
             pw.expect(dialog.get_by_label("单条录像的分析接续")).to_contain_text("¥4.032768")
             assert reads.count(MIXED) == reads.count(FRESH) + 1
             assert not bad and not writes and db.read_bytes() == before
@@ -120,8 +122,8 @@ def test_missing_windows_consent_is_scoped_and_stale_quote_is_refused(tmp_path):
             start = dialog.get_by_role("button", name="开始批量分析")
             agree = dialog.get_by_role("checkbox", name="同意分析以上素材，确认合计最高 ¥4.032768")
             pw.expect(start).to_be_disabled()
-            pw.expect(dialog).to_contain_text("只补缺窗 · 2 窗")
-            pw.expect(dialog).to_contain_text("可复用 1 窗，缺 2 窗，共 10 帧次")
+            pw.expect(dialog).to_contain_text("只补 2 段")
+            pw.expect(dialog).to_contain_text("已有 1 段分析结果，还差 2 段。需要发送 10 张采样图")
             agree.check()
             pw.expect(start).to_be_enabled()
             with ThreadPoolExecutor(max_workers=1) as workers:
@@ -188,7 +190,7 @@ def test_unknown_missing_window_reply_cannot_resend_after_refresh(tmp_path, monk
             restored.get_by_role("button", name="查看接续选项").click()
             task = restored.get_by_label("单条录像的分析接续")
             pw.expect(task).to_contain_text("1 次费用未确认")
-            pw.expect(task.get_by_role("button", name="只分析缺少的 2 窗")).to_have_count(0)
+            pw.expect(task.get_by_role("button", name="只分析缺少的 2 段")).to_have_count(0)
             pw.expect(task.get_by_role("button", name="开始分析")).to_have_count(0)
 
             old_item = original["items"][0]

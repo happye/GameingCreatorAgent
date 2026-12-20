@@ -4,7 +4,7 @@ import json
 from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from gamingcreator.application.analysis_reliability import (
     digest,
@@ -12,7 +12,7 @@ from gamingcreator.application.analysis_reliability import (
     load_coverage_document,
 )
 from gamingcreator.application.coverage_gap_report import resolve_run_coverage_path
-from gamingcreator.application.pricing import VISION_PROVIDERS, supported_vision
+from gamingcreator.application.pricing import VISION_PROVIDERS, supported_vision, vision_price
 from gamingcreator.application.providers import CostStatus
 from gamingcreator.application.storage import (
     InvocationStatus,
@@ -305,6 +305,34 @@ def task_payload(
     }
     if coverage_gap:
         payload["coverageGapSummary"] = build_coverage_gap_task_summary(project, run.run_id)
+    if any(stage.startswith("project-copy-") for stage in completed):
+        payload["copiedAnalysis"] = True
+    price = vision_price(config.provider, config.model, config.price_version)
+    if price is not None:
+        calls = [
+            i.metadata.usage
+            for i in snapshot.invocations
+            if i.metadata.provider in VISION_PROVIDERS
+        ]
+        pricing = {
+            "model": config.model,
+            "version": price.version,
+            "inputRate": str(price.peak_uncached_input_per_million),
+            "outputRate": str(price.peak_output_per_million),
+            "cachedRate": str(price.peak_cached_input_per_million),
+            "offInputRate": str(price.offpeak_uncached_input_per_million),
+            "offOutputRate": str(price.offpeak_output_per_million),
+            "offCachedRate": str(price.offpeak_cached_input_per_million),
+        }
+        if calls and all(u.input_tokens is not None and u.output_tokens is not None for u in calls):
+            pricing["inputTokens"] = str(sum(u.input_tokens or 0 for u in calls))
+            pricing["outputTokens"] = str(sum(u.output_tokens or 0 for u in calls))
+        if not calls and coverage and windows and phase == "media_prepared":
+            pricing["onePassCeiling"] = str(
+                windows
+                * price.reservation_cny(price.context_limit_tokens, config.max_output_tokens)
+            )
+        payload["pricing"] = pricing
     if include_next_command:
         payload["nextCommand"] = (
             [
@@ -349,6 +377,36 @@ async def all_tasks_payload(store: TimelineStore, *, page_size: int = 200) -> di
     }
 
 
+async def estimate_from_history(store: TimelineStore, target: RunTaskSnapshot) -> dict[str, str]:
+    """Only count same-project runs with fully priced calls under the same settings."""
+    from gamingcreator.application.analysis_reuse import stored_identity
+
+    identity = stored_identity(target.run.configuration)
+    history = await store.load_task_page(limit=40)
+    paid = Decimal(0)
+    count = frames = 0
+    for item in history.tasks:
+        if (
+            item.run.status != RunStatus.COMPLETED
+            or stored_identity(item.run.configuration) != identity
+        ):
+            continue
+        cost = cast(dict[str, Any], task_payload(item)["cost"])
+        if cost["unknownAttempts"] or not cost["remoteFrames"]:
+            continue
+        count += 1
+        frames += cost["remoteFrames"]
+        paid += Decimal(cost["knownCny"])
+    if not frames or not paid:
+        return {}
+    planned = cast(dict[str, int], task_payload(target)["progress"])["plannedUploadFrames"]
+    return {
+        "referenceRuns": str(count),
+        "referenceFrames": str(frames),
+        "referenceEstimate": str((paid * planned / frames).quantize(Decimal("0.00001"))),
+    }
+
+
 async def tasks_payload(
     store: TimelineStore,
     *,
@@ -378,6 +436,9 @@ async def tasks_payload(
         )
         if batch_project is not None and run_id is not None and item.run.run_id == run_id:
             task["batchQuoteSha256"] = batch_quote_sha256(batch_project, item, task)
+            pricing = task.get("pricing")
+            if isinstance(pricing, dict) and pricing.get("onePassCeiling"):
+                pricing.update(await estimate_from_history(store, item))
         rows.append(task)
     return {
         "schemaVersion": TASKS_VERSION,

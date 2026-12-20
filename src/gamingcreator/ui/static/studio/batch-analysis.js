@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {analysisQuoteTotal} from "./analysis_flow.js";
-import {AnalysisCost, AnalysisHandoff, MissingWindows, checkedReuse, selectedQuote} from "./analysis.js";
+import {PriceDetails, AnalysisCost, AnalysisHandoff, MissingWindows, checkedReuse, selectedQuote} from "./analysis.js";
 
 const html = htm.bind(h);
 const MAX = 20;
@@ -64,9 +64,11 @@ function BatchProgress({batch, names, onResult, onStop, onInspect, onHistory}) {
         <ol class="analysis-batch-list">${batch.items.map(row => html`<li key=${row.runId}>
             <strong title=${row.runId}>${names.get(row.runId) || row.runId}</strong>
             <span class="badge">${LABELS[row.status] || row.status}</span>
-            ${row.mode === "missing" && html`<p class="hint">只补缺窗 · 本批批准上限 ¥${row.confirmedMaxCny}</p>`}
-            ${row.phaseLabel && html`<p class="hint">当前任务 · ${row.phaseLabel}${Number.isSafeInteger(row.progress?.plannedWindows) ? ` · 已完成 ${row.progress.completedVisionWindows} / ${row.progress.plannedWindows} 个窗口` : ""}</p>`}
+            ${row.mode === "missing" && html`<p class="hint">只分析缺少的片段 · 本次上限 ¥${row.confirmedMaxCny}</p>`}
+            ${row.phaseLabel && html`<p class="hint">当前任务 · ${row.phaseLabel}${Number.isSafeInteger(row.progress?.plannedWindows) ? ` · 已分析 ${row.progress.completedVisionWindows} / ${row.progress.plannedWindows} 段` : ""}</p>`}
+            ${Number.isSafeInteger(row.eventCount) && html`<p>${row.eventCount} 个画面事件 · ${row.transcriptCount} 段语音</p>`}
             <${AnalysisCost} cost=${row.cost} />
+            ${row.cost?.remoteRequests>0 && html`<${PriceDetails} pricing=${row.pricing} />`}
             ${row.error?.message && html`<p class="hint">${row.error.message}</p>`}
             ${row.unavailable && html`<p class="hint">原录像或配置已变化，无法打开原任务。</p>`}
             ${row.recoveredResult && html`<p class="hint">原任务已有可核对的本机结果，无需重发。</p>`}
@@ -92,14 +94,14 @@ async function reuseRoute(project, row, task, signal) {
         const windows = task.progress.plannedWindows;
         const reuse = checkedReuse(answer, project, row, windows, task);
         if (reuse.windows !== windows) throw Error("计划窗口数与当前任务不符。");
-        if (reuse.eligible) return {message: `全部 ${windows} 窗可在本机复用，新增视觉费用 ¥0。请单独确认。`, action:"打开本机复用"};
+        if (reuse.eligible) return {message: `全部 ${windows} 段都已分析，可以直接用，不用再付费。`, action:"打开本机复用"};
         if (reuse.missingQuote) return {
             cap: reuse.missingQuote.maxCostCny,
             missingQuoteSha256: reuse.missingQuote.quoteSha256,
             windows: reuse.missing.windows.length, frames: reuse.missing.frameUses, missing: reuse.missing
         };
         if (reuse.missing) return {message:`部分命中（${reuse.missing.matchedWindows}/${windows} 窗），未获可提交报价，不计入本批费用。`,
-            missing:reuse.missing, action:"单独核对缺窗"};
+            missing:reuse.missing, action:"查看待补片段"};
         // Earlier servers may omit both the count and mixed-hit detail. Don't guess from prose.
         if (reuse.matchedWindows !== 0) throw Error("未返回明确的命中数，请刷新工作台。");
         return null;
@@ -108,7 +110,7 @@ async function reuseRoute(project, row, task, signal) {
     }
 }
 
-export function BatchAnalysis({project, runs, onClose, onResult}) {
+export function BatchAnalysis({project, runs, all, onClose, onResult}) {
     const [selected, select] = useState([]);
     const [continuing, setContinuing] = useState(null);
     const [quote, setQuote] = useState(null);
@@ -125,7 +127,13 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
     useEffect(() => { dialog.current?.showModal(); }, []);
     useEffect(() => {
         const controller = new AbortController();
-        readBatch(project, controller.signal).then(setBatch).catch(reason => {
+        readBatch(project, controller.signal).then(async current=>{
+            if (controller.signal.aborted) return;
+            if (!all || current?.externalActive || ACTIVE.includes(current?.status)) { setBatch(current); return; }
+            const ids=candidates.slice(0,MAX).map(row=>row.id);
+            select(ids);
+            if (ids.length) await review(ids);
+        }).catch(reason => {
             if (!controller.signal.aborted) setError(reason.message);
         }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
         return () => controller.abort();
@@ -174,6 +182,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
                     const result = selectedQuote(document, project, row);
                     if (!result.cap) throw Error("这段录像已经完成分析。");
                     const task = document.tasks[0];
+                    row.pricing = task.pricing;
                     const route = await reuseRoute(project, row, task, signal);
                     if (route) return {...row, ...route};
                     const quoteSha256 = task.batchQuoteSha256;
@@ -245,7 +254,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
         </header>
         ${error && html`<p role="alert">${error}</p>`}
         ${pollError && html`<p role="alert">暂时无法刷新批量分析进度，正在重试。${pollError}</p>`}
-        ${continuing && html`<p class="hint">从原批次按顺序接续未发送项。重新核价和确认前不会发送。
+        ${continuing && html`<p class="hint">以下录像上次还没发送。确认费用后继续分析。
             <button class="btn ghost" type="button" disabled=${busy} onClick=${() => refresh(continuing.id)}>返回原批次记录</button></p>`}
         ${batch?.resumesBatchId && html`<button class="btn ghost" type="button" disabled=${busy}
             onClick=${() => refresh(batch.resumesBatchId)}>查看原批次</button>`}
@@ -255,7 +264,7 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
             <${AnalysisHandoff} key=${inspected.id} project=${project} direct=${true} onDone=${onResult}
                 row=${{runId: inspected.id, sourceSha256: inspected.sourceSha256, sourceName: inspected.sourceName}} />
         </section>` : html`${excluded.length > 0 && html`<section aria-label="未纳入本批的录像">
-            <p>以下录像未纳入本次确认，其他可分析的录像可继续。</p>
+            <p>这些录像先跳过。其余录像可以继续分析。</p>
             <ul class="analysis-batch-list">${excluded.map(row => html`<li key=${row.runId}>
                 <strong title=${row.runId}>${names.get(row.runId) || row.runId}</strong><p class="hint">${row.message}</p>
                 ${row.missing && html`<${MissingWindows} report=${row.missing} />`}
@@ -271,9 +280,11 @@ export function BatchAnalysis({project, runs, onClose, onResult}) {
                     disabled=${busy} onClick=${continueBatch}>重新核价接续未发送录像</button>`}
                 ${!batch.externalActive && html`<button class="btn ghost" type="button" disabled=${busy} onClick=${() => { setBatch(null); select([]); setError(""); }}>选择下一批</button>`}
             </div>`}`
-            : quote ? html`<p>按下列顺序逐条分析。标明「只补缺窗」的录像仅上传缺窗采样，合计最高 ¥${total}，按实际使用记账。单条失败不重发，其他已确认的录像继续。</p>
+            : quote ? html`<p>将分析 ${quote.length} 段，合计最高 ¥${total}。只发送采样图。失败的录像会单独列出。</p>
+                ${all && candidates.length>MAX && html`<p>一次最多分析 ${MAX} 段。剩下的录像可以下一批再选。</p>`}
                 <ol class="analysis-batch-list">${quote.map(row => html`<li key=${row.runId}><strong title=${row.runId}>${row.label}</strong>
-                    <span class="hint">${row.missing ? "只补缺窗 · " : ""}${row.windows} 窗 · ${row.frames} 帧次 · 本条上限 ¥${row.cap} · 素材 ${row.sourceSha256.slice(0, 10)}${row.language ? " · 语音 " + row.language : ""}</span>
+                    <p class="hint">${row.missing ? "只补 " : "分成 "}${row.windows} 段 · 发送 ${row.frames} 张采样图 · 最高 ¥${row.cap}</p>
+                    ${!row.missing && html`<${PriceDetails} pricing=${row.pricing} />`}
                     ${row.missing && html`<${MissingWindows} report=${row.missing} />`}</li>`)}</ol>
                 <label class="check"><input type="checkbox" checked=${consent} disabled=${busy || stale} onChange=${event => setConsent(event.currentTarget.checked)} />同意分析以上素材，确认合计最高 ¥${total}</label>
                 <div class="actions-row"><button class="btn" type="button" disabled=${busy || stale || !consent} onClick=${start}>开始批量分析</button>

@@ -443,3 +443,25 @@ def test_coverage_gap_task_summary_without_coverage_file(tmp_path):
     assert summary["rejectedCount"] == 0
     assert summary["coverageGapsCleared"] is False
     assert summary["optionChosen"] is None
+
+
+def test_preflight_uses_saved_model_rates_and_omits_unknown_price(tmp_path):
+    from gamingcreator.application.pricing import QWEN4_MAX
+
+    before = snapshot_fixture(tmp_path)
+    deepseek = task_payload(before)["pricing"]
+    assert deepseek["inputRate"] == "2" and deepseek["offInputRate"] == "1"
+    assert Decimal(deepseek["onePassCeiling"]) > 0 and "inputTokens" not in deepseek
+    config = replace(
+        CONFIG.analysis, provider="bailian", model="qwen4-max", price_version=QWEN4_MAX.version
+    )
+    snapshot = replace(
+        before, run=replace(before.run, configuration=replace(CONFIG, analysis=config))
+    )
+    qwen = task_payload(snapshot)["pricing"]
+    assert qwen["inputRate"] == "10" and qwen["outputRate"] == "30"
+    assert qwen["onePassCeiling"] != deepseek["onePassCeiling"]
+    unknown = replace(CONFIG, analysis=replace(config, price_version="unknown"))
+    assert "pricing" not in task_payload(
+        replace(before, run=replace(before.run, configuration=unknown))
+    )

@@ -154,15 +154,15 @@ export function MissingWindows({report}) {
     const missing = report.windows.length;
     const unknown = report.unknownAttempts;
     return html`<div>
-        <p class="hint">可复用 ${report.matchedWindows} 窗，缺 ${missing} 窗，共 ${report.frameUses} 帧次（重叠画面重复计）。</p>
-        <details><summary>查看缺窗明细</summary>
-            <p class="hint">下列时间是原录像的采样点，不是剪辑范围。</p>
-            <ul>${report.windows.slice(0, count).map(item => html`<li key=${item.number}>第 ${item.number} 窗 · ${item.frames} 帧 · ${item.firstSampleUs / 1e6}${item.frames === 1 ? "" : " 至 " + item.lastSampleUs / 1e6} 秒</li>`)}</ul>
-            ${count < missing && html`<button type="button" class="btn ghost" onClick=${() => show(count + 20)}>展开更多缺窗</button>`}
+        <p class="hint">已有 ${report.matchedWindows} 段分析结果，还差 ${missing} 段。需要发送 ${report.frameUses} 张采样图，含重复画面。</p>
+        <details><summary>查看缺少哪些片段</summary>
+            <p class="hint">时间对应原片中第一张和最后一张采样图。</p>
+            <ul>${report.windows.slice(0, count).map(item => html`<li key=${item.number}>第 ${item.number} 段 · ${item.frames} 张图 · ${item.firstSampleUs / 1e6}${item.frames === 1 ? "" : " 至 " + item.lastSampleUs / 1e6} 秒</li>`)}</ul>
+            ${count < missing && html`<button type="button" class="btn ghost" onClick=${() => show(count + 20)}>查看更多片段</button>`}
         </details>
         ${unknown === null ? html`<p role="alert">同源同配置的历史视觉费用无法核对，不提供金额参考。请先核对原任务。</p>`
             : unknown > 0 ? html`<p role="alert">同源同配置有 ${unknown} 次视觉调用费用未确认，不提供金额参考。请先核对原任务。</p>`
-            : report.onePassReservationCny ? html`<p class="hint">仅缺窗，每窗一次的保守预留参考：¥${report.onePassReservationCny}。按本机固定价表 ${report.priceVersion}，不含重试，不是账单或整段费用上限。</p>`
+            : report.onePassReservationCny ? html`<p class="hint">每个缺少的片段分析一次，最多预留 ¥${report.onePassReservationCny}，不含重试。价表 ${report.priceVersion}。</p>`
             : html`<p class="hint">本机价表或配置不匹配，不提供金额参考。</p>`}
     </div>`;
 }
@@ -177,7 +177,7 @@ export function checkedReuse(quote, project, row, windows, task) {
         || (quote.message !== undefined && typeof quote.message !== "string")
         || (quote.eligible ? typeof quote.quoteSha256 !== "string" || !/^[a-f0-9]{64}$/.test(quote.quoteSha256)
             || quote.windows === 0 || quote.windows !== windows : quote.quoteSha256 !== null)) {
-        throw new Error("可复用的分析窗口与当前素材不符，请刷新后重试。");
+        throw new Error("这份记录属于另一段素材。请刷新分析状态。");
     }
     return quote;
 }
@@ -237,7 +237,7 @@ function checkedGapRepair(document, project, row) {
                 || !Number.isSafeInteger(target.endUs) || target.startUs < 0 || target.endUs <= target.startUs
                 || !Number.isSafeInteger(target.frames) || target.frames <= 0)
             || new Set(targets.map(target => target.stageId)).size !== targets.length) {
-            throw new Error("无法核对补分析的窗口或费用上限。");
+            throw new Error("没查到需要补的片段或费用上限。");
         }
     }
     return document;
@@ -296,7 +296,7 @@ function GapRepair({project, row, onDone}) {
     const [deferred, setDeferred] = useState(false);
     const {repair} = state;
     if (deferred) return html`<div aria-label="缺口补分析">
-        <p role="status">本次不补分析，未发送画面。已完成的窗口和原账本保留，整段仍有缺口。</p>
+        <p role="status">本次不补分析，未发送画面。已分析的片段和费用记录都已保留。</p>
         <button type="button" class="btn ghost" onClick=${() => { setDeferred(false); state.refresh(); }}>重新核对补分析费用</button>
     </div>`;
     return html`<div aria-label="缺口补分析">
@@ -305,9 +305,9 @@ function GapRepair({project, row, onDone}) {
         ${repair && html`<p role="status">${REPAIR_STATUS[repair.status]}</p>`}
         ${repair?.error?.message && html`<p class="hint">${repair.error.message}</p>`}
         ${repair?.status === "ready" && html`<div>
-            <p class="hint">只发送下列缺口。已核验的窗口在本机带入新版本，原分析与账本保留。</p>
+            <p class="hint">只发送下列片段。其余片段直接用上次的分析结果。</p>
             <ul>${repair.targets.map(target => html`<li key=${target.stageId}>${(target.startUs / 1e6).toFixed(2)}–${(target.endUs / 1e6).toFixed(2)} 秒，${target.frames} 张画面</li>`)}</ul>
-            <p class="hint">费用上限按最坏情况预留。本机套餐用量按新版本的整条原片时长计入。</p>
+            <p class="hint">套餐用量按整条原片时长计算。</p>
             <label class="check"><input type="checkbox" checked=${!!state.consent} onChange=${e => state.consentTo(e.currentTarget.checked)} />同意发送上述画面，确认本次补分析费用上限 ¥${repair.maxCostCny}。</label>
             <button type="button" class="btn" disabled=${!state.consent} onClick=${state.confirm}>确认补分析（最高 ¥${repair.maxCostCny}）</button>
             <button type="button" class="btn ghost" onClick=${() => { state.consentTo(false); setDeferred(true); }}>暂不补分析，保留现有结果</button>
@@ -324,8 +324,8 @@ function CoverageGap({project, row, task, onDone}) {
     const {completedVisionWindows, plannedWindows} = task?.progress || {};
     const summary = task?.coverageGapSummary;
     return html`<section aria-label="分析覆盖缺口">
-        <p role="status">${Number.isSafeInteger(plannedWindows) ? `已完成 ${completedVisionWindows} / ${plannedWindows} 个窗口。` : ""}剩余缺口来自已发送但被拒绝的窗口，常规接续只处理尚未发送的窗口。</p>
-        <p class="hint">回到素材页可对当前录像用关键词搜索已核验窗口，命中可入篮直接剪辑。</p>
+        <p role="status">${Number.isSafeInteger(plannedWindows) ? `已完成 ${completedVisionWindows} / ${plannedWindows} 段。` : ""}有些片段已发送，但模型没返回可用结果。可以单独补分析。</p>
+        <p class="hint">已分析的片段可以在素材页搜索和剪辑。</p>
         ${(summary?.rejectedWindows || []).filter(window => Number.isSafeInteger(window.startUs) && Number.isSafeInteger(window.endUs) && window.endUs > window.startUs).map(window => html`<div key=${window.stageId}>
             <button type="button" class="btn ghost" onClick=${() => setPreview(window)}>预览缺口 ${(window.startUs / 1e6).toFixed(2)}–${(window.endUs / 1e6).toFixed(2)} 秒</button>
         </div>`)}
@@ -335,12 +335,26 @@ function CoverageGap({project, row, task, onDone}) {
     </section>`;
 }
 
+export function PriceDetails({pricing:p}) {
+    if (!p) return null;
+    const varies=p.inputRate!==p.offInputRate || p.outputRate!==p.offOutputRate || p.cachedRate!==p.offCachedRate;
+    return html`<div>${p.referenceEstimate && html`<p>预计 ¥${p.referenceEstimate}。参考本项目同一模型、同一设置的 ${p.referenceRuns} 条录像，按每张采样图的平均费用计算。</p>`}
+        <details><summary>${p.model} · 费用怎么算</summary>
+        ${p.inputTokens && html`<p>输入 ${p.inputTokens}，输出 ${p.outputTokens} 个 token。</p>`}
+        <p>每百万 token${varies?"（高峰）":""}，输入 ¥${p.inputRate}，输出 ¥${p.outputRate}。${p.cachedRate!==p.inputRate?"缓存命中 ¥"+p.cachedRate+"。":""}</p>
+        ${varies && html`<p>低峰每百万 token，输入 ¥${p.offInputRate}，缓存命中 ¥${p.offCachedRate}，输出 ¥${p.offOutputRate}。</p>`}
+        ${p.onePassCeiling && html`<p>每段请求都用满额度，分析一遍最多 ¥${p.onePassCeiling}。达到本次费用上限会停下。</p>`}
+        <p>按 ${p.version} 价表计算。免费额度和折扣以平台账单为准。</p>
+    </details></div>`;
+}
+
 export function AnalysisCost({cost}) {
     if (!Number.isSafeInteger(cost?.remoteRequests) || typeof cost.knownCny !== "string") return null;
     const unknown = Number.isSafeInteger(cost.unknownAttempts) ? cost.unknownAttempts : null;
-    const frames = Number.isSafeInteger(cost.remoteFrames) ? `共 ${cost.remoteFrames} 张抽帧` : "抽帧数量未确认";
+    const frames = Number.isSafeInteger(cost.remoteFrames) ? `共 ${cost.remoteFrames} 张采样图` : "抽帧数量未确认";
+    if (!cost.remoteRequests && !unknown && Number(cost.knownCny)===0) return null;
     return html`<p class="hint">已发送 ${cost.remoteRequests} 次，${frames}。
-        ${cost.billingConfirmed ? "已确认费用" : "已知费用（含估算）"} ¥${cost.knownCny}。
+        ${unknown && Number(cost.knownCny)===0 ? "" : (cost.billingConfirmed ? "已确认费用" : "按用量估算")+" ¥"+cost.knownCny+"。"}
         ${unknown === null ? "" : unknown ? `另有 ${unknown} 次费用未确认。` : ""}</p>`;
 }
 
@@ -398,9 +412,11 @@ const detailMoney = value => typeof value === "string" && /^\d+(?:\.\d+)?$/.test
 const detailStates = {planned: "待核对发送状态", completed: "完成", failed: "失败", cancelled: "取消", recorded: "历史记录"};
 
 function DetailCostSummary({title, data, reconciled}) {
+    if (!data.attemptCount) return null;
     return html`<section class="field">
         <strong>${title}</strong>
-        <p class="hint">${data.attemptCount} 次尝试 · 已知估价 ${detailMoney(data.knownEstimatedCostCny)} · 占用 ${detailMoney(data.commitmentCny)}</p>
+        <p class="hint">${data.attemptCount} 次请求${data.attemptCount>data.unknownCostCount?" · 按用量估算 "+detailMoney(data.knownEstimatedCostCny):""}</p>
+        ${data.unknownCostCount>0 && html`<p class="hint">含待确认费用，合计占用 ${detailMoney(data.commitmentCny)}</p>`}
         ${data.unknownCostCount > 0 && html`<p class="hint">${data.unknownCostCount} 次费用未知 · 预留 ${detailMoney(data.unknownReservedCny)}</p>`}
         ${reconciled?.confirmedNoChargeCount > 0 && html`<p class="hint">${reconciled.confirmedNoChargeCount} 次经人工核实未扣费。核对后占用 ${detailMoney(reconciled.reconciledCommitmentCny)}。</p>`}
     </section>`;
@@ -428,12 +444,14 @@ function DetailCostHistory({project, runId, costs}) {
             if (!controller.signal.aborted) setError(reason.message);
         }
     };
+    useLayoutEffect(()=>{ void load(); },[project,runId]);
+    if (!report?.sharedCommitment?.attemptCount && !report?.summary?.attemptCount && !error) return null;
     return html`<details class="group" open=${costs || undefined} onToggle=${event => { if (event.currentTarget.open && !report) void load(); }}>
-        <summary>画面细节分析费用</summary>
+        <summary>额外精分析费用（不含整段分析）</summary>
         ${error ? html`<p role="alert">${error}</p><button class="btn ghost" type="button" onClick=${load}>重试读取</button>`
             : !report ? html`<p class="hint" role="status">正在读取费用记录…</p>` : html`
-                <${DetailCostSummary} title="此录像的精分析版本" data=${report.summary} reconciled=${report.humanBillingSummary} />
-                <${DetailCostSummary} title="项目的全部精分析" data=${report.sharedCommitment} reconciled=${report.sharedHumanBillingSummary} />
+                <${DetailCostSummary} title="这段录像单独细看的费用" data=${report.summary} reconciled=${report.humanBillingSummary} />
+                <${DetailCostSummary} title="这个项目所有录像的精分析合计（含本段）" data=${report.sharedCommitment} reconciled=${report.sharedHumanBillingSummary} />
                 ${report.attempts.slice(-limit).reverse().map(attempt => html`<details class="field">
                     <summary>${detailStates[attempt.status] || "待核对"} · 第 ${attempt.attemptNo} 次 · 估价 ${detailMoney(attempt.estimatedCostCny)}</summary>
                     <p class="hint">原预留 ${detailMoney(attempt.reservationCny)}${attempt.errorCode ? ` · ${attempt.errorCode}` : ""}</p>
@@ -448,7 +466,7 @@ function AnalysisStatus({job, onCancel, onDone}) {
     const jump = analysisJumpRun(job);
     const progress = job.task?.progress;
     const windows = Number.isSafeInteger(progress?.completedVisionWindows) && Number.isSafeInteger(progress?.plannedWindows)
-        ? `已完成 ${progress.completedVisionWindows} / ${progress.plannedWindows} 个窗口` : "";
+        ? `已分析 ${progress.completedVisionWindows} / ${progress.plannedWindows} 段` : "";
     const localReuse = job.mode === "reuse";
     return html`<div data-analysis-status=${job.status}>
         <p role="status">${LABELS[job.status] || job.status}${windows ? `。${windows}` : ""}</p>
@@ -500,7 +518,7 @@ async function loadQuote(project, row, active, setState, direct) {
         } catch (error) { quoteError = error.message; }
         if (controller.signal.aborted) return;
         if (quote?.done || quoteError.includes("分析已完成")) {
-            setState({done: row.runId});
+            setState({done: row.runId, cost:matchesTask ? task.cost : null, task:matchesTask ? task : null});
             return;
         }
         const prepared = document?.schemaVersion === "material-tasks-v2" && document.project === project
@@ -514,7 +532,7 @@ async function loadQuote(project, row, active, setState, direct) {
         if (!quote && !visibleJob) {
             setState({error: `核对分析任务失败。${quoteError}`, cost, checkingReuse});
         } else {
-            setState({...(quote || {}), job, cost, checkingReuse, model:task?.configuration?.analysis?.model,
+            setState({...(quote || {}), job, cost, checkingReuse, task, model:task?.configuration?.analysis?.model,
                 error: quoteError && !ACTIVE.includes(job?.status) ? `${recovery ? "无法安全接续。" : ""}${quoteError}` : ""});
         }
         if (checkingReuse) {
@@ -591,37 +609,40 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
         const notice = (message) => { if (!signal?.aborted) setState((value) => ({...value, notice: message})); };
         void client.copyText(state.command, () => notice("已复制分析命令。"), () => notice("无法自动复制，请手动选中下方命令复制。"));
     };
-    return html`<div class="actions-row">
+    return html`<div class="analysis-summary">
         <button type="button" class="btn ghost" disabled=${!!state.checking || !!state.busy} onClick=${() => void loadQuote(project, row, active, setState, direct)}>${direct ? "刷新分析状态" : "分析素材"}</button>
         ${state.checking ? html`<p role="status">正在核对分析任务…</p>` : null}
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
         ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
+        ${state.done && state.task && html`<strong>${state.task.eventCount} 个画面事件 · ${state.task.transcriptCount} 段语音</strong>
+            ${state.cost?.remoteRequests===0 && html`<p>${state.task.copiedAnalysis?"已复制其他项目的分析结果，原片和画面记录保存在当前项目。":"已在本机完成。"}没有新增云端请求。</p>`}`}
         ${!state.job && html`<${AnalysisCost} cost=${state.cost} />`}
+        ${!state.reuse?.eligible && !state.reuse?.missing && !state.checkingReuse && !state.task?.copiedAnalysis && html`<${PriceDetails} pricing=${state.job ? state.job.task?.pricing : state.task?.pricing} />`}
         ${direct && html`<${DetailCostHistory} costs=${costs} key=${`${project}:${row.runId}`} project=${project} runId=${row.runId} />`}
         ${gap && html`<${CoverageGap} project=${project} row=${row} task=${gap} onDone=${onDone} />`}
         ${state.done && onDone ? html`<p role="status">画面已分析。回到素材页，点「自动剪整片」。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
-        ${state.checkingReuse && html`<p class="hint" role="status">正在查找可复用的本地分析…</p>`}
+        ${state.checkingReuse && html`<p class="hint" role="status">正在查找这段录像的分析记录…</p>`}
         ${state.reuse && (state.reuse.eligible ? html`<div>
-            <p class="hint">已找到 ${state.reuse.windows} 个可复用窗口。复用在本机完成，上传 0 张画面，费用 ¥0。</p>
+            <p class="hint">这 ${state.reuse.windows} 段都分析过了。直接用本机结果，不发图、不收费。</p>
             <button type="button" class="btn" disabled=${!!state.busy || running} onClick=${() => start("reuse")}>复用已有分析</button>
         </div>` : html`<p class="hint">${state.reuse.message || "暂无可用于整段分析的本地缓存。"}</p>`)}
         ${state.reuse?.missing && html`<${MissingWindows} key=${state.reuse.missing.evidenceSha256} report=${state.reuse.missing} />`}
         ${state.reuse?.missing && (offer && state.cap ? html`<div>
-            <p class="hint">只向 ${state.model} 上传上面列出的窗口。相邻窗口共用的画面会再次上传，每窗最多发送一次。</p>
+            <p class="hint">只向 ${state.model} 发送上面列出的片段，每段发一次。相邻片段的重叠画面会重复发送。</p>
             <label class="check"><input type="checkbox" checked=${!!state.missingConsent} disabled=${!!state.busy || running}
-                onChange=${event => setState(value => ({...value, missingConsent: event.currentTarget.checked}))} />我同意上传缺窗画面，费用最高 ¥${offer.maxCostCny}。</label>
+                onChange=${event => setState(value => ({...value, missingConsent: event.currentTarget.checked}))} />同意发送待补片段的采样图，最高 ¥${offer.maxCostCny}。</label>
             <button type="button" class="btn" disabled=${!state.missingConsent || !!state.busy || running}
-                onClick=${() => start("missing")}>只分析缺少的 ${state.reuse.missing.windows.length} 窗</button>
-        </div>` : html`<p class="hint">请核对同一录像的原任务和费用记录。当前无法单独发送缺窗。</p>`)}
+                onClick=${() => start("missing")}>只分析缺少的 ${state.reuse.missing.windows.length} 段</button>
+        </div>` : html`<p class="hint">暂时无法只补这几段。请先查看上次分析的费用记录。</p>`)}
         ${state.cap && !state.checkingReuse && !state.reuse?.missing && !state.reuse?.eligible && !state.done && !analysisJumpRun(state.job) ? html`<div>
             <p class="hint">画面解析模型 · ${state.model === "qwen4-max" ? "阿里云百炼北京区 Qwen4-Max" : state.model}</p>
-            ${state.recovery ? html`<p class="hint">已完成 ${state.recovery.completedStageIds.length} 窗，跳过已拒绝的 ${state.recovery.rejectedStageIds.length} 窗。接续计划包含未发送的 ${state.recovery.remainingWindows} 窗、${state.recovery.remainingFrames} 帧次。相邻窗口共用的画面会随新窗口再次上传。已有结果和账本会保留。</p>
-                <p class="hint">本运行累计上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。有缺口的素材保留部分结果，暂不会进入完成态检索。</p>` : html`
+            ${state.recovery ? html`<p class="hint">已分析 ${state.recovery.completedStageIds.length} 段，跳过 ${state.recovery.rejectedStageIds.length} 段。继续分析会发送剩下 ${state.recovery.remainingWindows} 段的 ${state.recovery.remainingFrames} 张采样图，含与上次重叠的画面。</p>
+                <p class="hint">这段录像累计费用上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。已分析的内容会保留，补齐后才能搜索整段录像。</p>` : html`
             <p class="hint">本次分 ${state.windows} 段，上传 ${state.frames} 张采样图，费用上限 ¥${state.cap}。</p>
             <p class="hint">分析完就可以按内容搜片段，或让工作台自动剪片。</p>`}
             <label class="check"><input type="checkbox" aria-label="同意本次内容分析费用" checked=${!!state.consent} disabled=${!!state.busy || running}
-                onChange=${(event) => setState((value) => ({...value, consent: event.currentTarget.checked}))} />${state.recovery ? "我同意执行接续计划中的未发送窗口（包括随新窗口再次上传的共用画面），并确认本运行累计费用上限。" : "我同意开始这次内容分析，并确认费用上限。"}</label>
+                onChange=${(event) => setState((value) => ({...value, consent: event.currentTarget.checked}))} />${state.recovery ? "同意发送剩余采样图（含重复画面），并确认累计费用上限。" : "同意发送采样图，并确认费用上限。"}</label>
             <button type="button" class="btn" disabled=${!state.consent || !!state.busy || running} onClick=${() => start()}>${state.recovery ? `确认接续（累计上限 ¥${state.cap}）` : `确认分析（最高 ¥${state.cap}）`}</button>
             ${state.command && html`<details><summary>命令行备用方式</summary><button type="button" class="btn ghost" onClick=${copy}>复制分析命令</button>
             <textarea class="input" aria-label="分析命令（PowerShell）" readonly rows="5" value=${state.command}></textarea></details>`}

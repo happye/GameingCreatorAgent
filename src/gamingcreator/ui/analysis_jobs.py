@@ -518,6 +518,9 @@ async def _refresh_items(
                 row["cost"] = task["cost"]
                 row["progress"] = task["progress"]
                 row["phaseLabel"] = task["phaseLabel"]
+                for key in ("eventCount", "transcriptCount", "pricing"):
+                    if key in task:
+                        row[key] = task[key]
                 if row["status"] == "unknown" and task["searchEligible"] is True:
                     # The run can commit before the batch writes its terminal receipt.
                     timeline = await store.load_completed_timeline(run_id)

@@ -117,7 +117,7 @@ def check_selected_analysis(page, project, run):
         )
 
     page.route(path, respond)
-    page.get_by_label("时间轴", exact=True).get_by_role(
+    page.get_by_label("素材箱", exact=True).get_by_role(
         "button", name="分析素材", exact=True
     ).click()
     dialog = page.get_by_role("dialog", name="分析素材")
@@ -127,7 +127,7 @@ def check_selected_analysis(page, project, run):
     dialog.get_by_role("checkbox", name="同意本次内容分析费用").check()
     start.click()
     assert sent == [{"project": project, "runId": run, "confirmedMaxCny": "5", "consent": True}]
-    playwright.expect(dialog.get_by_text("已知费用", exact=False)).to_contain_text("¥0.01916784")
+    playwright.expect(dialog.get_by_text("按用量估算", exact=False)).to_contain_text("¥0.01916784")
     playwright.expect(dialog.get_by_text("另有 1 次费用未确认。", exact=False)).to_be_visible()
     dialog.get_by_role("button", name="回到这段素材").click()
     playwright.expect(dialog).to_have_count(0)
@@ -177,7 +177,7 @@ def check_gap_repair(page, project, run, derivative):
     repair_pattern = "**/api/analyze-gap*"
     page.route(task_pattern, task_response)
     page.route(repair_pattern, repair_response)
-    open_card = page.get_by_label("时间轴", exact=True).get_by_role("button", name="分析素材")
+    open_card = page.get_by_label("素材箱", exact=True).get_by_role("button", name="分析素材")
     dialog = page.get_by_role("dialog", name="分析素材")
     open_card.click()
     repair = dialog.get_by_label("缺口补分析")
@@ -271,10 +271,8 @@ def check_batch_analysis_recovery(page, project, runs):
     page.route("**/api/analyze*", respond)
     page.route("**/api/tasks?*", tasks)
     open_batch = page.get_by_role("button", name="批量分析", exact=True)
-    open_batch.click()
+    page.get_by_role("button", name="分析全部待处理素材（3）", exact=True).click()
     dialog = page.get_by_role("dialog", name="批量分析")
-    dialog.get_by_role("button", name="全选待分析").click()
-    dialog.get_by_role("button", name="核对所选素材（3）").click()
     playwright.expect(dialog.get_by_label("未纳入本批的录像")).to_contain_text("单独确认安全接续")
     dialog.get_by_label("同意分析以上素材", exact=False).check()
     dialog.get_by_role("button", name="开始批量分析").click()
@@ -312,7 +310,9 @@ def check_batch_analysis_recovery(page, project, runs):
         }
     )
     detail.get_by_role("button", name="刷新分析状态").click()
-    playwright.expect(detail.get_by_text("接续计划包含未发送的 1 窗", exact=False)).to_be_visible()
+    playwright.expect(
+        detail.get_by_text("继续分析会发送剩下 1 段的 9 张采样图", exact=False)
+    ).to_be_visible()
     playwright.expect(detail.get_by_role("button", name="确认接续", exact=False)).to_be_disabled()
     detail.get_by_role("button", name="返回批量分析").click()
     playwright.expect(dialog.get_by_role("button", name="查看结果")).to_be_visible()
