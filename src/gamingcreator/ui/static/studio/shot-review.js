@@ -74,7 +74,7 @@ export function refine(rows,candidates,issues,repeat,reserve,repairOnly=false,av
             const primary=r.primary||r.event;
             let best;
             for (const [rank,id] of [primary,...(r.alternatives||[])].entries()) {
-                const {event,run,fact,url}=candidates[id-1];
+                const {event,run,fact,url,imageUs}=candidates[id-1];
                 const {sourceSha256,sourceClock}=run;
                 const span=Math.min(duration,event.endUs-event.startUs);
                 const witness=Math.min(span,Math.max(333333,Math.round(span*.55)));
@@ -83,8 +83,10 @@ export function refine(rows,candidates,issues,repeat,reserve,repairOnly=false,av
                 if (min>max) continue;
                 const center=Math.round((event.startUs+event.endUs-duration)/2);
                 const edges=[used,near].flatMap(map=>(map.get(sourceSha256)||[]).flatMap(([a,b])=>[a-duration,b,a,b-duration]));
-                for (const x of [center,min,max,event.startUs,event.endUs-duration,r.choice.clip.startUs,...edges]) {
+                const bounds=imageUs.flatMap(us=>[us-duration+1,us]);
+                for (const x of [center,min,max,event.startUs,event.endUs-duration,r.choice.clip.startUs,...edges,...bounds]) {
                     const startUs=Math.max(min,Math.min(max,x)),endUs=startUs+duration;
+                    if (!imageUs.some(us=>startUs<=us && us<endUs)) continue;
                     if (exact.has([sourceSha256,startUs,endUs].join("/"))) continue;
                     if (avoid.some(plan=>{
                         const old=plan[i].choice.clip;

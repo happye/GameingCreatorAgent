@@ -16,7 +16,9 @@
 
 ## 当前交付与下一步（2026-12-20，北京时间）
 
-《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。总览能进「自动剪整片」；锁稿四镜短片说到鸭子时仍在钓鱼。先验动作时序，暂不评自动写稿。[操作与实测](docs/exec-plans/director-acceptance.md)
+《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿自动审片与重排](docs/exec-plans/director-acceptance.md#recut)后相邻镜头重放均为零。《无限暖暖》2 分 09 秒讲首领时画面仍不符。锁稿四镜短片的鸭子出场时序也待复查。
+
+工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。
 
 按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。
 
