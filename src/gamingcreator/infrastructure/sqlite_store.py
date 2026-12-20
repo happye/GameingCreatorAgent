@@ -1561,6 +1561,105 @@ class SqliteTimelineStore:
         ):
             raise _error("storage.integrity")
 
+    async def completed_for_hash(self, digest: str) -> tuple[str, ...]:
+        return await self._call(
+            lambda: tuple(
+                row[0]
+                for row in self._db.execute(
+                    "SELECT run_id FROM analysis_runs JOIN media_assets USING(media_id) "
+                    "WHERE content_hash=? AND status='completed' ORDER BY created_at DESC",
+                    (digest,),
+                )
+            )
+        )
+
+    async def import_completed(
+        self,
+        run_id: str,
+        source: StoredTimeline,
+        stages: dict[str, tuple[str, ...]],
+        links: dict[str, str],
+        receipt: str,
+    ) -> None:
+        """Commit a local copy with new event IDs and local evidence. Never copy charges."""
+
+        def persist() -> None:
+            with self._transaction():
+                run = self._load_run(run_id)
+                if (
+                    run.status != RunStatus.PENDING
+                    or run.asset.sha256 != source.run.asset.sha256
+                    or len(self._checkpoints(run_id)) != 1
+                    or self._invocations(run_id)
+                ):
+                    raise _error("storage.stage_state")
+                mid = run.asset.media_id
+                now = _now()
+
+                def stage(name: str, inputs: str, outputs: str) -> None:
+                    self._db.execute(
+                        "INSERT INTO stage_checkpoints VALUES (?,?,'completed',?,?,1,NULL,?)",
+                        (run_id, name, inputs, outputs, now),
+                    )
+
+                for check in source.checkpoints:
+                    if check.stage_id != "media" and not check.stage_id.startswith("project-copy-"):
+                        stage(check.stage_id, check.input_hash, check.output_hash)
+                stage("project-copy-" + source.run.run_id, source.run.config_hash, receipt)
+                events = {e.event_id: e for e in source.events}
+                for name, ids in stages.items():
+                    for old in ids:
+                        event = events.pop(old)
+                        eid = (
+                            run_id
+                            + ":"
+                            + mid
+                            + ":event:"
+                            + hashlib.sha256(old.encode()).hexdigest()[:24]
+                        )
+                        self._db.execute(
+                            "INSERT INTO semantic_events VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (
+                                eid,
+                                run_id,
+                                mid,
+                                name,
+                                event.source_range.start_us,
+                                event.source_range.end_us,
+                                _json(event.observable_facts),
+                                _json(event.mechanic_tags),
+                                event.modality,
+                                event.uncertainty,
+                            ),
+                        )
+                        self._db.executemany(
+                            "INSERT INTO event_evidence VALUES (?,?,?,?)",
+                            ((eid, links[ref], run_id, mid) for ref in event.evidence_ids),
+                        )
+                if events:
+                    raise _error("storage.invalid_event")
+                for i, segment in enumerate(source.transcripts):
+                    self._db.execute(
+                        "INSERT INTO transcript_segments VALUES (?,?,?,?,?,?,?,?)",
+                        (
+                            f"{run_id}:asr:{i:08d}",
+                            run_id,
+                            mid,
+                            "asr",
+                            segment.source_range.start_us,
+                            segment.source_range.end_us,
+                            segment.text,
+                            segment.uncertainty,
+                        ),
+                    )
+                self._consistent(run_id)
+                self._db.execute(
+                    "UPDATE analysis_runs SET status='completed',error_code=NULL,updated_at=? WHERE run_id=?",
+                    (now, run_id),
+                )
+
+        await self._call(persist)
+
     async def complete_run(self, run_id: str) -> None:
         def complete() -> None:
             self._mutable(run_id)

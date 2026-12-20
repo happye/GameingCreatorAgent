@@ -145,7 +145,7 @@ function ProgressRows({project, batchId, items, saved = false, onPreview, disabl
         const removed = imports.removal(batchId, row);
         return html`<li key=${row.runId} data-run=${row.runId} data-preparation-state=${row.status} data-import-removed=${removed || null}>
         <strong>${row.sourceName}</strong>
-        <p class="hint">${removed ? "已从项目移除" : row.status === "prepared" ? "已添加，可预览" : STATES[row.status]}
+        <p class="hint">${removed ? "已从项目移除" : row.result?.runStatus==="completed" ? "已分析，可以直接剪" : row.status === "prepared" ? "已添加，可预览" : STATES[row.status]}
             ${removed && !saved && ["pending", "running"].includes(row.status) && " · 仍在本机准备队列中"}
             ${!removed && Number.isSafeInteger(row.result?.imageCount) ? html`<span> · ${row.result.imageCount} 张画面 · ${row.result.audioAvailable ? "已保存音轨" : "没有音轨"}</span>` : null}
         </p>

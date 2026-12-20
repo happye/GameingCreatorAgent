@@ -21,6 +21,7 @@ from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.local_files import LocalInputReader
 from gamingcreator.infrastructure.local_paths import resolve_existing
 from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles, read_batch_bytes
+from gamingcreator.infrastructure.project_reuse import reuse_input, reuse_prepared
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 
 _UNSTARTED_BATCH_FILES = frozenset(
@@ -75,8 +76,9 @@ def require_media_preparation_config(config: AnalysisConfig | None) -> AnalysisC
     return config
 
 
-def _freeze_batch(
+async def _freeze_batch(
     project: Path,
+    repository: Path,
     input_path: Path,
     config_path: Path,
     max_cost_cny: str,
@@ -90,6 +92,9 @@ def _freeze_batch(
     if not budget.is_finite() or budget <= 0:
         raise ValueError("每任务后续上限须为有限正数。")
     inputs = loads_batch_input(source_bytes)
+    if project.parent == repository.resolve() / "artifacts":
+        source_bytes = await reuse_input(project, source_bytes, config)
+        inputs = loads_batch_input(source_bytes)
     items = tuple(
         MediaBatchItem(
             identifier,
@@ -136,7 +141,9 @@ async def execute_prepare_media_batch(
         else:
             if input_path is None or config_path is None or max_cost_cny is None:
                 raise ValueError("新批次需要清单／配置／每任务后续上限。")
-            files = _freeze_batch(project, input_path, config_path, max_cost_cny, timeout_seconds)
+            files = await _freeze_batch(
+                project, repository, input_path, config_path, max_cost_cny, timeout_seconds
+            )
         files.acquire()
         if resume is not None:
             # Re-check under the batch lock: nothing may have started in between.
@@ -153,9 +160,28 @@ async def execute_prepare_media_batch(
                 if on_progress is not None:
                     on_progress(document)
 
-            return await run_media_batch(
+            result = await run_media_batch(
                 plan, state, media, store, checkpoint, timeout_seconds=timeout_seconds
             )
+            if project.parent == repository.resolve() / "artifacts":
+                for row in result["items"]:
+                    if row["status"] == "prepared" and await reuse_prepared(store, row["runId"]):
+                        saved = await store.load_run(row["runId"])
+                        row.update(
+                            status="analysis_started",
+                            message="已从本机复制分析结果，无需重新发送。",
+                            result={
+                                "runId": saved.run_id,
+                                "runStatus": str(saved.status),
+                                "mediaId": saved.asset.media_id,
+                                "nextCommand": None,
+                            },
+                        )
+                state.update(
+                    items=result["items"], status=result["status"], exitCode=result["exitCode"]
+                )
+                checkpoint(state)
+            return result
         finally:
             await store.close()
     except (OSError, ValueError, UnicodeError, KeyError, TypeError, ArithmeticError):
