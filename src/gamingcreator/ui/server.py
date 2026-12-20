@@ -611,7 +611,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
         if name.lower().endswith(".docx"):
             from gamingcreator.infrastructure.narration_draft_import import _docx_text
 
-            source = {"text": _docx_text(raw), "sourceKind": "document"}
+            source: dict[str, object] = {"text": _docx_text(raw), "sourceKind": "document"}
         else:
             source = asyncio.run(
                 read_rule_source(

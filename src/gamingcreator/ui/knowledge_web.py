@@ -45,7 +45,7 @@ class KnowledgeWeb:
 
         if not game.strip() or max(len(game), len(topic)) > 100:
             raise ValueError("请填写游戏名，话题限 100 字。")
-        params = {
+        params: dict[str, str | int] = {
             "action": "query",
             "format": "json",
             "formatversion": 2,

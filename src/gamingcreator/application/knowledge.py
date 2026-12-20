@@ -228,7 +228,7 @@ def director_knowledge(
     for entry, excerpt, matches in passages:
         score = sum(math.log1p(len(passages) / counts[w]) * min(3, len(w)) for w in sorted(matches))
         ranked.append((score, entry, excerpt))
-    found = {}
+    found: dict[str, dict[str, Any]] = {}
     for _, entry, excerpt in sorted(ranked, key=lambda item: -item[0]):
         found.setdefault(
             entry["entryId"],
