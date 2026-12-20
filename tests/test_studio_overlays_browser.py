@@ -770,7 +770,7 @@ def test_director_preview_first_play_uses_prepared_nonzero_source_clock(tmp_path
             const {placeShots,DirectionShotPreview}=await import('/assets/studio/direction.js');
             const candidate={
                 run,event:{eventId:'blue',startUs:3000000,endUs:3500000},
-                fact:'蓝色测试画面',url:run.videoUrl,
+                fact:'蓝色测试画面',imageUs:[3000000],url:run.videoUrl,
             };
             const [row]=placeShots([{event:1}],[candidate],[{startFrame:0,frames:15}]);
             if (row.choice.clip.startUs!==3000000 || row.choice.clip.endUs!==3500000)
