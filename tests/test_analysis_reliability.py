@@ -90,13 +90,13 @@ def test_cli_policy_is_explicit_resume_only(tmp_path, resume, retry, policy, acc
         assert refused.value.code == "input.window_failure_policy"
 
 
-def response(*, reject=False, usage=True, end=4, simultaneous=False):
+def response(*, reject=False, usage=True, end=4, simultaneous=False, empty_facts=False):
     return response_fixture(
         events=[
             {
                 "startFrameId": "f0",
                 "endFrameId": "f0" if reject else f"f{end}",
-                "observableFacts": [fact],
+                "observableFacts": [] if empty_facts else [fact],
                 "mechanicTags": [],
                 "evidenceIds": ["f0", f"f{end}"],
                 "uncertainty": None,
@@ -771,7 +771,8 @@ def test_next_hard_failure_stops_and_records_remaining_coverage(tmp_path, monkey
     asyncio.run(scenario())
 
 
-def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
+@pytest.mark.parametrize("empty_facts", [False, True])
+def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, empty_facts):
     async def scenario():
         bundle, project, source = window_bundle(tmp_path)
         images = []
@@ -788,7 +789,9 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
             vision_prompt_hash=vision_prompt_fingerprint("phase0-vision-v4"),
         )
         store = await SqliteTimelineStore.open(project)
-        transport = Transport([response(), response(reject=True), response()])
+        transport = Transport(
+            [response(), response(reject=not empty_facts, empty_facts=empty_facts), response()]
+        )
         provider = DeepSeekVisionProvider(
             transport,
             BudgetLedger(Decimal(5), 20, 100),
@@ -841,17 +844,17 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path):
             rejected = [item for item in attempts if item.error_code == "provider.schema"][0]
             details = json.loads(rejected.metadata.execution_details)
             projection = details["schemaProjection"]
-            assert (
-                projection["events"][0]["startFrameId"]
-                == projection["events"][0]["endFrameId"]
-                == "f0"
-            )
+            assert projection["events"][0]["startFrameId"] == "f0"
+            assert projection["events"][0]["endFrameId"] == ("f4" if empty_facts else "f0")
             assert "角色移动" not in json.dumps(projection, ensure_ascii=False)
             assert len(json.dumps(projection).encode()) < 8192
-            detail = details["schemaDetail"]
-            assert detail["eventIndex"] == 0
-            assert set(detail) == {"eventIndex", "startUs", "endUs"}
-            assert detail["endUs"] == detail["startUs"] + 1
+            if empty_facts:
+                assert details["schemaError"] == "event_facts"
+            else:
+                detail = details["schemaDetail"]
+                assert detail["eventIndex"] == 0
+                assert set(detail) == {"eventIndex", "startUs", "endUs"}
+                assert detail["endUs"] == detail["startUs"] + 1
             selected = PreparedAnalyze(
                 source, project, None, None, RUN_ID, window_failure_policy=POLICY
             )

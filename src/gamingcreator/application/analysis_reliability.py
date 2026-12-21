@@ -33,6 +33,7 @@ CONTENT_ERRORS = frozenset(
         "event_boundary_evidence",
         "event_evidence_order",
         "event_evidence",
+        "event_facts",
         "evidence_outside_range",
         "evidence_unknown",
         "event_window_range",
