@@ -38,13 +38,13 @@ export function markRepeats(rows) {
 }
 
 export function placeShots(shots, candidates, rows) {
-    const result=shots.map((shot,i)=>({...shot,...rows[i],gap:"缺少对应事件"}));
+    const result=shots.map((shot,i)=>({...shot,...rows[i],gap:shot.need||"没找到对应画面"}));
     const used=new Map();
     // A unique match gets first pick. Flexible lines can then move to other verified events.
     const beats=result.map(shot=>{
         const duration=Math.ceil(shot.frames*1e6/30);
         const options=[];
-        if (shot.event) shot.gap="没有可保留画面证据并容纳实测旁白的选段";
+        if (shot.event) shot.gap="这句配音需要 "+(duration/1e6).toFixed(1)+" 秒，相关镜头不够长。";
         for (const id of [shot.event,...(shot.alternatives||[])]) {
             const item=candidates[id-1];
             if (!item) continue;
@@ -106,12 +106,32 @@ export async function directionCandidates(project,runs,signal) {
             if (fact && event.evidenceIds?.length && event.endUs>event.startUs && event.modality!=="audio") {
                 const imageUs=event.evidenceIds.map(id=>imageTimes.get(id))
                     .filter(us=>us>=event.startUs && us<event.endUs);
-                candidates.push({run,event,fact,imageUs,url:view.media.videoUrl});
+                if (imageUs.length) candidates.push({run,event,fact,imageUs,url:view.media.videoUrl});
             }
         }
     }
-    if (!candidates.length) throw Error("待补画面。未找到有证据的事件。");
+    if (!candidates.length) throw Error("所选录像还没有可核对的画面。请到「素材」查看分析记录。");
     return candidates;
+}
+
+function eventList(candidates,runs) {
+    // Share the text budget across sources. Keep both the setup and the outcome.
+    const limit=Math.max(40,Math.floor(50000/candidates.length)-10);
+    return candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,
+        Math.round(event.startUs/1000),Math.round(event.endUs/1000),
+        fact.length<=limit?fact:fact.slice(0,Math.floor(limit/2))+"…"+fact.slice(-Math.floor(limit/2))]);
+}
+
+export function defaultSources(runs,game) {
+    const byFile=new Map();
+    const name=game?.trim().toLowerCase();
+    for (const run of runs) {
+        if (run.removed || !run.sourceClock || !(run.completedEligible || run.status==="failed")) continue;
+        if (name && !run.sourceName.toLowerCase().includes(name)) continue;
+        const old=byFile.get(run.sourceSha256);
+        if (!old || (!old.completedEligible && run.completedEligible)) byFile.set(run.sourceSha256,run);
+    }
+    return [...byFile.values()];
 }
 
 export async function direct({project,workId,runs,mode,script,instruction,locked,game,maxSeconds},signal,progress) {
@@ -124,7 +144,7 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
     const record=text=>measure(project,text,id,signal,()=>signal.throwIfAborted(),maxSeconds);
     const measured=locked && script.trim() ? await record(script.trim()) : null;
     const payload={mode,game,script,instruction,lockedLines:measured?measured.rows.map(r=>r.text.trim()):[],
-        events:candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,Math.round(event.startUs/1000),Math.round(event.endUs/1000),fact])};
+        events:eventList(candidates,runs)};
     progress("正在按稿件和画面选择剪辑方向…");
     const q=await reason({action:"prepare_direction",projectId:project,workId,payload},signal);
     if (!q.budget.eligible) throw Error("本次超出自动预算，未发送。");
@@ -156,8 +176,7 @@ export async function reviewDraft(draft,candidates,{project,workId,mode,instruct
     const timeline=draft.rows.map((r,i)=>[i+1,r.event,Math.round((r.repeatUs||0)/1000),
         first[i]||r.gap||"",r.choice?Math.round(r.choice.clip.startUs/1000):null,Math.round(r.frames*1000/30)]);
     const payload={mode,game,script:"",lockedLines:draft.rows.map(r=>r.text.trim()),
-        instruction:instruction+"\n你负责审片和返工。按每句口播与前后动作核对初剪，纠正错配、因果倒置、黑场和相邻重放。缺少确切操作证据不能拿无关画面顶替。主观评价、开场和片尾可用游戏氛围镜头。检查全部素材，优先未用过的相关片段，给出同样贴切的不同时间段备选。理由简短说明保留或更换依据。初剪按[句号序号,事件,重复毫秒,问题,入点毫秒,时长毫秒]排列："+JSON.stringify(timeline),
-        events:candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,Math.round(event.startUs/1000),Math.round(event.endUs/1000),fact])};
+        instruction,review:timeline,events:eventList(candidates,runs)};
     progress("正在对照口播检查每个镜头…");
     const q=await reason({action:"prepare_direction",projectId:project,workId,payload},signal);
     if (!q.budget.eligible) throw Error("审片费用超出本次预算，已暂停。");
@@ -165,7 +184,9 @@ export async function reviewDraft(draft,candidates,{project,workId,mode,instruct
     if (!answer.direction) throw Error("审片结果不完整。"+(answer.failureStage||answer.errorCode||""));
     progress("正在重新安排镜头，复查改动…");
     const timings=draft.rows.map(({text,startFrame,frames})=>({text,startFrame,frames}));
-    return recut({...draft,knowledge:q.knowledge||[]},candidates,answer.direction.shots,timings,first,signal,q.preparedHash);
+    const sources=runs.map(run=>({name:run.sourceName,partial:!run.completedEligible,
+        count:candidates.filter(c=>c.run.id===run.id).length}));
+    return recut({...draft,sources,knowledge:q.knowledge||[]},candidates,answer.direction.shots,timings,first,signal,q.preparedHash);
 }
 
 export async function recut(draft,candidates,shots,timings,first,signal,preparedHash) {
@@ -186,6 +207,25 @@ export async function recut(draft,candidates,shots,timings,first,signal,prepared
             last=checked;
         }
     }
+    for (const [i,row] of rows.entries()) {
+        if (!row.choice) continue;
+        const clip=row.choice.clip;
+        const candidate=candidates[row.event-1];
+        const quote=row.proof?.[row.event];
+        row.witnessUs=candidate.imageUs.find(us=>clip.startUs<=us && us<clip.endUs);
+        if (last[i] || row.witnessUs==null || !quote || !candidate.fact.includes(quote)
+            || candidate.run.id!==clip.runId || candidate.event.eventId!==row.eventId) {
+            row.gap=row.need || row.line;
+            row.why=last[i] || "剪入的画面缺少可核对的记录。";
+            delete row.choice;
+            delete row.repeatUs;
+            delete row.witnessUs;
+            row.unverified=true;
+        } else {
+            row.why=quote;
+        }
+    }
+    markRepeats(rows);
     const review=compareCuts(draft.rows,rows,first,last);
     return {...draft,rows,review:{...review,preparedHash,problems}};
 }
@@ -331,6 +371,21 @@ export function DirectionShotPreview({row,effect,width,height,plain=false}) {
     </div>`;
 }
 
+export function MissingShots({plan,pending}) {
+    const missing=plan.rows.flatMap((r,i)=>r.gap?[{...r,number:i+1}]:[]);
+    if (!missing.length) return null;
+    return html`<section role="alert" aria-label="缺少的画面">
+        <h4>有 ${missing.length} 句还没配上画面</h4>
+        <p>${pending || plan.sources?.some(s=>s.partial)
+            ? "还有录像没分析完。先去「素材」看「哪些画面还没分析完」，再决定要补拍什么。"
+            : "在「素材」添加拍到这些内容的录像，分析后再生成方案。"}</p>
+        ${missing.map(r=>html`<details>
+            <summary>${Math.floor(r.startFrame/1800)}分${Math.floor(r.startFrame/30)%60}秒 · ${r.unverified?"没能核实 · ":""}${r.gap}</summary>
+            <p>第 ${r.number} 句「${r.line}」</p><p>${r.why}</p>
+        </details>`)}
+    </section>`;
+}
+
 export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen,game,width,height,tracks=[]}) {
     const [mode,setMode]=useState("自动"),[script,setScript]=useState(""),[instruction,setInstruction]=useState("");
     const [cueId,setCueId]=useState(""),[cueText,setCueText]=useState("");
@@ -340,15 +395,20 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
     const [proposal,setProposal]=useState(null);
     const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
     const [limit,setLimit]=useState(false);
-    const [ids,setIds]=useState([]),[locked,setLocked]=useState(false),[plan,setPlan]=useState(null);
+    const [selection,setSelection]=useState(null),[locked,setLocked]=useState(false),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
     const eligible=runs.filter(r=>!r.removed && r.sourceClock && (r.completedEligible || r.status==="failed"));
+    const ids=selection && selection.game===game ? selection.ids : defaultSources(eligible,game).map(r=>r.id);
+    const pending=runs.filter(r=>!r.removed && r.preparedPreview && r.status==="pending" &&
+        !eligible.some(e=>e.sourceSha256===r.sourceSha256));
     const run=async fn=>{
         const signal=new AbortController().signal;
         setBusy(true);setStatus("");
         try {await fn(signal);} catch(e){setStatus(e.message);} finally{setBusy(false);}
     };
     const selected=eligible.filter(r=>ids.includes(r.id));
+    const sourceKey=JSON.stringify([game,selected.map(r=>[r.id,r.status])]);
+    useEffect(()=>{setPlan(null);setProposal(null);},[sourceKey]);
     const inserts=runs.filter(r=>!r.removed && r.sourceClock && (r.preparedPreview || r.completedEligible));
     const sharesSource=run=>selected.some(r=>r.sourceSha256===run.sourceSha256);
     const next = blocked ? "请先完成当前操作，保存或撤销修改。" : !workId ? "先点上方「新建作品」，或选择已有作品。"
@@ -357,12 +417,13 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         : locked && !script.trim() ? "把定稿粘贴到稿件框里。"
         : new Set(selected.map(r=>r.sourceSha256)).size !== selected.length ? "同一段录像只选一个版本。" : "";
     return html`<details id="direction-panel" open=${directionOpen?.current} onToggle=${e=>{if(directionOpen) directionOpen.current=e.currentTarget.open;}}><summary>自动剪整片</summary>
-        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "有几段没找到画面。请补充相关录像后重新生成。" : "下方可以直接用整套方案，进时间线后再改。" : "有定稿就勾选「锁定稿件和顺序」。只想给个方向，写在「创作要求」里。")}</p>
+        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "还有 "+plan.rows.filter(r=>r.gap).length+" 句缺画面，已暂停剪片。" : "下方可以直接用整套方案，进时间线后再改。" : "有定稿就勾选「锁定稿件和顺序」。只想给个方向，写在「创作要求」里。")}</p>
+        ${pending.length>0 && html`<p role="status">还没分析，暂不参与选镜 · ${pending.map(r=>r.sourceName).join("、")}。请到「素材」点「分析全部待处理素材」。</p>`}
         <fieldset disabled=${blocked||busy} onInput=${()=>{setPlan(null);setStatus("");}}>
         ${game && html`<p class="hint">按「${game}」查资料，匹配的摘录会随稿件一起交给 DeepSeek。初剪后自动审片、调整镜头。</p>`}
         <label>创作类型<select class="select" value=${mode} onChange=${e=>setMode(e.target.value)}>${["自动","攻略","故事","高光"].map(m=>html`<option>${m}</option>`)}</select></label>
         ${eligible.map(r=>html`<label class="check"><input type="checkbox" data-source=${r.id} checked=${ids.includes(r.id)}
-          onChange=${e=>setIds(e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id))}/>${r.sourceName}${eligible.some(other=>other!==r && other.sourceSha256===r.sourceSha256) ? " · 版本 "+r.id.slice(0,6) : ""}</label>`)}
+          onChange=${e=>setSelection({game,ids:e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id)})}/>${r.sourceName}${!r.completedEligible?" · 只查已分析的部分":""}${eligible.some(other=>other!==r && other.sourceSha256===r.sourceSha256) ? " · 版本 "+r.id.slice(0,6) : ""}</label>`)}
         <label>参考稿或定稿<textarea class="input" rows="4" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
         <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
         <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>配音控制在 3 分钟内（会缩短停顿、加快语速，保留全文）</label>
@@ -421,7 +482,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             }
             const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,game,maxSeconds:limit?180:undefined},signal,setStatus);
             if (result.rows.some(r=>r.gap)) {
-                setPlan(result);setStatus("展开下面的镜头查看缺少的画面。");return;
+                setProposal(null);setPlan(result);setStatus("");return;
             }
             setStatus("正在编排后期…");
             const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
@@ -437,17 +498,18 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         })}>生成剪辑方案</button>
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
+        ${plan.sources?.map(s=>html`<p class="hint">${s.name} · ${s.count} 个候选画面${s.partial?"，只查了已分析的部分":""}</p>`)}
+        <${MissingShots} plan=${plan} pending=${pending.length} />
         ${plan.knowledge?.length>0 && html`<details><summary>找到 ${plan.knowledge.length} 段资料 · ${plan.rows.filter(r=>r.knowledgeIndex).length} 镜标注了参考资料</summary>
            ${plan.knowledge.map((k,i)=>html`<p><strong>${k.title}</strong> · ${k.source}</p><p>${k.text}</p>
               <p>${plan.rows.flatMap((r,n)=>r.knowledgeIndex===i+1?["第 "+(n+1)+" 镜"]:[]).join("、")||"未引用"}</p>`)}
         </details>`}
-        ${plan.review && html`<details><summary>审片后调整了 ${plan.review.changes.length} 镜 · 重复画面 ${plan.review.before.repeated.toFixed(1)} → ${plan.review.after.repeated.toFixed(1)} 秒</summary>
+        ${plan.review && html`<details><summary>${plan.review.after.gaps ? "查看审片记录" : "审片后调整了 "+plan.review.changes.length+" 镜 · 重复画面 "+plan.review.before.repeated.toFixed(1)+" → "+plan.review.after.repeated.toFixed(1)+" 秒"}</summary>
           ${plan.review.problems>0 && html`<p>重新排镜后发现 ${plan.review.problems} 处问题，再换镜复查后还剩 ${plan.review.after.bad} 处。</p>`}
           <p>本机每镜抽查三帧，检查黑场和相似画面。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}
         </details>`}
-        ${plan.review?.issues.map((issue,i)=>issue && html`<p role="alert">第 ${i+1} 镜 · ${issue}</p>`)}
-        <p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`导演选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>
+        ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`导演选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}
         ${plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
           <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}
             onChange=${ev=>{
@@ -456,7 +518,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             }}/>第 ${e.shot} 镜 · ${e.name} ${e.text} · ${e.why}</label>`)}</details>`}
         ${plan.blockedEffects?.map(reason=>html`<p role="alert">${reason}</p>`)}
         <p>重复画面共 ${(plan.rows.reduce((n,r)=>n+(r.repeatUs||0),0)/1e6).toFixed(1)} 秒 · ${plan.rows.filter(r=>r.primary).length} 镜选用备选画面</p>
-        <details open=${plan.rows.some(r=>r.gap)}><summary>查看 ${plan.rows.length} 个镜头</summary>
+        <details><summary>查看 ${plan.rows.length} 个镜头</summary>
         ${plan.rows.map((r,i)=>{
             const fx=proposal?.effects?.find(e=>e.shot===i+1 && e.kind==="fx");
             return html`<details open=${!!r.gap}><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>

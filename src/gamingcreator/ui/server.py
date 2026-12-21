@@ -853,6 +853,9 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 "/api/creation/activity-rules": 14_680_064,
                 # Campaign plans retain the checked rules and their source-line quotes.
                 "/api/creation/plans": 1_048_576,
+                # Multi-source direction includes every candidate plus the locked script.
+                # The service separately checks the final 200,000-byte model input.
+                "/api/creation/reasoning": 262_144,
                 "/api/creation/packages": 131_072,
                 # Four platform copies can each include a 5,000-character description.
                 "/api/creation/package-batches": 524_288,

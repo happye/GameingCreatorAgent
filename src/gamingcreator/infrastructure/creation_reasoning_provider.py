@@ -148,6 +148,9 @@ class DeepSeekCreationReasoningProvider:
         if (request.prompt_version, request.schema_version) not in {
             ("direction-prompt-v4", "direction-v1"),
             ("direction-prompt-v5", "direction-v1"),
+            ("direction-prompt-v6", "direction-v1"),
+            ("direction-prompt-v7", "direction-v1"),
+            ("direction-review-v2", "direction-v1"),
             ("effects-prompt-v5", "effects-v1"),
             ("effects-prompt-v6", "effects-v1"),
             ("effects-prompt-v7", "effects-v1"),

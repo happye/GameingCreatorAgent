@@ -1,7 +1,128 @@
+import json
+
 import pytest
+from test_analysis_jobs_http import post
 from test_inspection_http import workspace
 
 from gamingcreator.application.direction import Direction
+from gamingcreator.infrastructure.creation_reasoning_provider import (
+    DeepSeekCreationReasoningProvider,
+)
+
+
+def test_multisource_direction_preserves_candidates_over_64_kib(tmp_path):
+    project = "artifacts/project"
+    (tmp_path / project).mkdir(parents=True)
+    (tmp_path / project / "timeline.sqlite3").touch()
+    with workspace(tmp_path) as base:
+        status, _, body = post(
+            base, "/api/creation/works", dict(projectId=project, requestId="a" * 32)
+        )
+        assert status == 200
+        events = [
+            [i + 1, i % 2 + 1, i * 1000, i * 1000 + 1000, "玩家走上台阶" * 15] for i in range(220)
+        ]
+        value = dict(
+            action="prepare_direction",
+            projectId=project,
+            workId=json.loads(body)["work"]["workId"],
+            payload=dict(
+                mode="自动", instruction="", script="", lockedLines=["走上台阶。"], events=events
+            ),
+        )
+        assert len(json.dumps(value)) > 65536
+        status, _, body = post(base, "/api/creation/reasoning", value)
+        assert status == 200
+        assert json.loads(json.loads(body)["payloadPreview"]["user"])["events"] == events
+        value["payload"]["script"] = "a" * 262_144
+        assert post(base, "/api/creation/reasoning", value)[0] == 400
+
+
+def test_review_only_admits_quotes_from_the_referenced_picture():
+    request = dict(
+        mode="攻略",
+        script="",
+        instruction="",
+        lockedLines=["趁首领停手时攻击弱点。"],
+        events=[[1, 1, 0, 2000, "女孩收集星星"], [2, 2, 1000, 3000, "首领停手，玩家击中弱点"]],
+        review=[[1, 1, 0, "", 0, 2000]],
+    )
+    snapshot = Direction.create(request)
+    proof = "首领停手，玩家击中弱点"
+    shot = dict(role="实证", need="攻击首领弱点", why="画面可见", matches=[[1, proof]])
+
+    def check(**change):
+        return snapshot.validate(
+            dict(title="试剪", direction="攻略", shots={"1": dict(shot, **change)})
+        )["shots"][0]
+
+    assert check()["event"] is None
+    assert check(matches=[[0, proof], [True, proof], [3, proof]])["event"] is None
+    assert check(need="")["event"] is None
+    assert check(matches=[])["need"] == "攻击首领弱点"
+    assert check(matches=[[2, proof]], why="可见攻击，未见命中弱点")["event"] is None
+    assert check(matches=[[2, proof]], why="非直接实证")["event"] is None
+    assert check(matches=[[2, proof]], need="首领五个形态")["event"] is None
+    second = check(matches=[[1, proof], [2, proof]])
+    assert second["event"] == 2 and second["proof"] == {"2": proof}
+    assert second["alternatives"] == [] and second["line"] == request["lockedLines"][0]
+    with pytest.raises(ValueError, match="句数"):
+        Direction.create(dict(request, review=[]))
+
+
+def test_studio_direction_prompts_reach_the_provider():
+    provider = DeepSeekCreationReasoningProvider(
+        approval=None,
+        ledger=None,
+        recorder=None,
+        reservation_cny=None,
+    )
+    data = dict(
+        mode="自动",
+        script="",
+        instruction="",
+        lockedLines=["山谷里有条小溪。"],
+        events=[[1, 1, 1000, 2000, "山谷里溪水流过"]],
+    )
+    for extra in (
+        dict(lockedLines=[]),
+        dict(knowledge=[{"text": "游戏简介"}]),
+        dict(review=[[1, 1, 0, "", 1000, 1000]]),
+    ):
+        request = Direction.create(dict(data, **extra)).request()
+        assert provider._payload(request)["messages"][1]["content"] == request.user
+
+
+@pytest.mark.browser
+def test_automatic_source_selection_and_missing_footage(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        files, missing = page.evaluate("""async () => {
+            const {defaultSources,recut,MissingShots}=await import('/assets/studio/direction.js');
+            const {h,render}=await import('/assets/vendor/preact.module.js');
+            const runs = ["failed","pending","completed","completed","completed","failed"].map((status,i)=>({
+                status,completedEligible:status==="completed",sourceClock:{},id:i,
+                sourceName:(i===4?"别的游戏":"同一游戏")+i,sourceSha256:["a","b","b","a","c","d"][i]
+            }));
+            const shots=[{event:null,line:"攻击弱点",need:"攻击首领弱点",why:"未看到首领"}];
+            const plan=await recut({rows:[{event:1}]},[],shots,[{text:"攻击弱点",startFrame:0,frames:60}],
+                [""],new AbortController().signal,"audit");
+            const host=document.createElement("div");
+            document.body.append(host);
+            render(h(MissingShots,{plan,pending:true}),host);
+            return [defaultSources(runs,"同一游戏").map(r=>r.id),plan];
+        }""")
+        msg = page.get_by_role("alert", name="缺少的画面")
+        msg.get_by_text("0分0秒 · 攻击首领弱点").click(timeout=3000)
+        assert "未看到首领" in msg.inner_text() and "哪些画面还没分析完" in msg.inner_text()
+        browser.close()
+    assert files == [3, 2, 5]
+    assert missing["review"]["after"]["gaps"] == 1
+    assert missing["rows"][0]["gap"] == "攻击首领弱点"
+    assert "choice" not in missing["rows"][0]
 
 
 def test_writing_guidance_applies_only_to_unlocked_scripts_and_checks_source_numbers():
