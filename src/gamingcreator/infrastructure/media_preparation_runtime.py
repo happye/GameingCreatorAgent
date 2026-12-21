@@ -102,7 +102,7 @@ async def _freeze_batch(
     root = repository.resolve() / "artifacts"
     if project.is_relative_to(root) and project != root:
         source_bytes = await reuse_input(
-            project, source_bytes, config, root=root, existing=existing, budget=budget
+            project, source_bytes, config, root=root, existing=existing
         )
         inputs = loads_batch_input(source_bytes)
     items = tuple(

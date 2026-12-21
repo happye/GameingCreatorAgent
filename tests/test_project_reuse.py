@@ -76,7 +76,6 @@ def test_completed_copy_survives_source_removal_and_excludes_other_models(tmp_pa
             config.analysis,
             root=tmp_path,
             existing=existing,
-            budget=config.max_cost_cny,
         )
         assert json.loads(selected)["items"][0]["path"] == str(copied)
         assert existing == {copied: "run-2"}

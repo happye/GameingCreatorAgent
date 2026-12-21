@@ -241,7 +241,12 @@ async def run_media_batch(
                 if (
                     stored.asset.source_path != item.video
                     or stored.configuration.analysis != plan.config
-                    or stored.configuration.max_cost_cny != plan.max_cost_cny
+                    # Completed results never enter a paid stage. Their original
+                    # cap remains on the source run, even in a new import batch.
+                    or (
+                        stored.status != RunStatus.COMPLETED
+                        and stored.configuration.max_cost_cny != plan.max_cost_cny
+                    )
                     or row["sourceSha256"] not in (None, stored.asset.sha256)
                 ):
                     raise AppError(

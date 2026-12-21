@@ -4,7 +4,6 @@ import hashlib
 import json
 import shutil
 from collections.abc import Iterator
-from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -109,7 +108,6 @@ async def reuse_input(
     *,
     root: Path,
     existing: dict[Path, str],
-    budget: Decimal,
 ) -> bytes:
     if not project.parent.is_dir():
         return data
@@ -124,7 +122,7 @@ async def reuse_input(
         if own:
             run = own[0].run
             item["path"] = str(run.asset.source_path)
-            if run.configuration.analysis == config and run.configuration.max_cost_cny == budget:
+            if run.configuration.analysis == config:
                 existing[run.asset.source_path] = run.run_id
             changed = True
         elif (project / "timeline.sqlite3").is_file() and await registered(project, digest):
