@@ -1,10 +1,10 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-20，北京时间）· main
+## 最近一次会话（2026-12-21，北京时间）· main
 
-用户已确认平台包导出下载、90 秒手工版剪辑及动效。用用户定稿验选镜，暂不评自动写稿。「自动剪整片」现已接入逐句审片、整片重排、本机抽帧和自动换镜。先看[三片对照](docs/exec-plans/director-acceptance.md#recut)中《无限暖暖》2 分 09 秒的误配，再复查四句试剪里鸭子出场的时间。
+用户已确认平台包导出下载、90 秒手工版剪辑及动效。用用户定稿验选镜，暂不评自动写稿。[三片对照](docs/exec-plans/director-acceptance.md#gaps)已拦下《无限暖暖》2 分 09 秒的误配。三份方案在 `.cache/scratch/auto1218/verified21-*-plan.json`。本轮未手选镜头，50 句缺画面或没核实，三条均暂停出片。宣传片 4 段、实机 1 段分析失败，不能重发已有付费请求。后续留意多动作长句整句被拦和氛围镜头误用。
 
-工程 53/60，部分 7，正式分项质量 0/60。J1–J3 不变。新片在 `.cache/scratch/auto1218/自动审片终版/`。同级「导演限时版」留作对照。P059 [GIF 暂停、跳转与成片](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已复验交付。P060 [独立插入与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)两条入口和本机机制已验，真实导演按原稿取舍待验。已跑定向，未发布、未跑全量。
+工程 53/60，部分 7，正式分项质量 0/60。J1–J3 不变。12 月 20 日的旧版在 `.cache/scratch/auto1218/自动审片终版/`，仅供本轮同屏对照。P059 [GIF 暂停、跳转与成片](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已复验交付。P060 [独立插入与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)两条入口和本机机制已验，真实导演按原稿取舍待验。已跑定向，未发布、未跑全量。
 
 「素材」集中显示批量分析、费用、未分析片段和文档导入。跨项目复用只在本机 artifacts 下的工作台项目间查找。游戏资料存在 `.cache/workspace/knowledge/`，自动剪片按游戏和稿件检索。界面与口播按[给创作者写中文](docs/references/creator-language.md)核对。
 
