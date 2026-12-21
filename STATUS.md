@@ -16,14 +16,14 @@
 
 ## 当前交付与下一步（2026-12-21，北京时间）
 
-《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿自动审片](docs/exec-plans/director-acceptance.md#gaps)保留 36 句，50 句待核对，正式出片暂停。《无限暖暖》两条片源共 208 个候选，已拦下 2 分 09 秒的首领误配。多动作长句可能整句留空，锁稿四镜短片的鸭子出场时序仍待复查。
+《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿选镜](docs/exec-plans/director-acceptance.md#continuous)共 86 句，15 句有直接依据，21 句用氛围画面，50 句用替代画面。三条片均已导出，逐句匹配程度待人评。锁稿四镜短片的鸭子出场时序仍待复查。
 
 工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。
 
 按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。
 
 1. B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 未打包样本中位 534→349 ms，排序不变；真实工作台另验。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。
-2. C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。暖暖复用仍高。
+2. C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。小镇和 Atom 仍有较多重复画面。
 3. D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，匹配成片的[字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)已写入交接包 FCPXML；实机剪辑软件导入、重链及真实多语字幕准确率待验。
 4. E：P035 短版预览、P037 旧包重建、P038 抖音离线核对已测，未实发。F：P039 已补 3 份许可，待验干净 Win11；P040–042 已核快捷键、口语裁切及反馈。G：P043–049 的展示、活动画幅、攻略重排、对白、单帧高光和广告两版，工程证据见[联通清单](docs/exec-plans/studio-feature-connection.md#showcase-cross-game)，未验真实投放。
 5. A/H：P008 [缺窗核价、未知不重发](docs/exec-plans/studio-feature-connection.md#window-reuse-delivery)、P052 [接续确证未发的缺窗](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)已定向验证，未发模型请求。P009 英文识字、P026 英文语音已核。P050 保留坏账、P051 冲突保留输入。真实补窗及《蓝色星原：旅谣》未获新增发送许可；优先[同稿核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。

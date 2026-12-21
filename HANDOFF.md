@@ -1,8 +1,10 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-21，北京时间）· main
+## 最近一次会话（2026-12-22，北京时间）· main
 
-用户已确认平台包导出下载、90 秒手工版剪辑及动效。用用户定稿验选镜，暂不评自动写稿。[三片对照](docs/exec-plans/director-acceptance.md#gaps)已拦下《无限暖暖》2 分 09 秒的误配。三份方案在 `.cache/scratch/auto1218/verified21-*-plan.json`。本轮未手选镜头，50 句缺画面或没核实，三条均暂停出片。宣传片 4 段、实机 1 段分析失败，不能重发已有付费请求。后续留意多动作长句整句被拦和氛围镜头误用。
+本轮只在本机复用已有结果。用户暂不充值，禁止重发付费请求。[三份原稿已导出](docs/exec-plans/director-acceptance.md#continuous)。在 `.cache/scratch/auto1218/整片复查1222/选镜对照.html` 按句看。50 句有替代画面，仍缺直接依据。小镇和 Atom 重复取用偏多。原稿和字幕已核对，写稿质量暂不评。平台包导出、手工版剪辑和动效已获用户确认。
+
+已核对蓝色星原实机跨项目复制、重加、项目查找、自填时长和动效开关。当前工作台知识库为空，之前两份资料在隔离测试目录。本轮没有新增模型调用。导入与按稿浏览器测试的旧提示、请求判断已修正，原失败项复测通过。另见个人角色目录的 code-architect、code-developer、code-reviewer、Explore 四份文件，未加载或修改。
 
 工程 53/60，部分 7，正式分项质量 0/60。J1–J3 不变。12 月 20 日的旧版在 `.cache/scratch/auto1218/自动审片终版/`，仅供本轮同屏对照。P059 [GIF 暂停、跳转与成片](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已复验交付。P060 [独立插入与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)两条入口和本机机制已验，真实导演按原稿取舍待验。已跑定向，未发布、未跑全量。
 
