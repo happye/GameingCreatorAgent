@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from pathlib import Path
 
 from test_sqlite_store import CONFIG, HASH, bundle_fixture, event_fixture
 
@@ -61,6 +62,26 @@ def test_completed_copy_survives_source_removal_and_excludes_other_models(tmp_pa
             assert await reuse_prepared(dest, "run-2")
         finally:
             await dest.close()
+        import json
+
+        from gamingcreator.infrastructure.project_reuse import refresh_prepared, reuse_input
+        from gamingcreator.infrastructure.studio_materials import set_source_removed
+
+        set_source_removed(target, sha, True)
+        existing: dict[Path, str] = {}
+        data = json.dumps({"items": [{"path": str(bundle.asset.source_path)}]}).encode()
+        selected = await reuse_input(
+            target,
+            data,
+            config.analysis,
+            root=tmp_path,
+            existing=existing,
+            budget=config.max_cost_cny,
+        )
+        assert json.loads(selected)["items"][0]["path"] == str(copied)
+        assert existing == {copied: "run-2"}
+        assert not await refresh_prepared(target, tmp_path)
+        set_source_removed(target, sha, False)
         source.rename(tmp_path / "unavailable")
         bundle.asset.source_path.unlink()
         dest = await SqliteTimelineStore.open(target, read_only=True)

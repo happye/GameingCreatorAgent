@@ -39,6 +39,7 @@ from gamingcreator.infrastructure.entitlement_usage import admit_workspace_analy
 from gamingcreator.infrastructure.ffmpeg_media import FfmpegMediaProcessor
 from gamingcreator.infrastructure.http_transport import HttpxVisionTransport
 from gamingcreator.infrastructure.local_asr import LocalAsrProvider
+from gamingcreator.infrastructure.project_reuse import find_completed
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
 from gamingcreator.infrastructure.window_segment_cache import WindowSegmentCache
 
@@ -206,6 +207,16 @@ async def _resume(
                 raise invalid_config()
             require_analysis_config(stored_config)
             if not allow_reanalysis and not paid_calls(await store.load_invocations(run_id)):
+                root = repository.resolve() / "artifacts"
+                if project.is_relative_to(root) and await find_completed(
+                    project, stored.asset.sha256, stored_config, root=root
+                ):
+                    raise AppError(
+                        "analysis.already_available",
+                        "其他项目已分析这段录像。重新打开项目即可使用，未发送画面。",
+                        ExitCode.INPUT,
+                        run_id,
+                    )
                 # A freely prepared run has paid for nothing yet; continuing it must not
                 # repeat a result another run with the same settings already paid for.
                 refuse_resuming_duplicate(

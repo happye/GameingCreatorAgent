@@ -928,6 +928,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/studio/local-director",
                     "/api/match-project-details",
                     "/api/match-search-details",
+                    "/api/studio/reuse-analysis",
                     "/api/prepare-media-batch",
                     "/api/cancel-media-preparation",
                     "/api/studio/local-picker",
@@ -1539,6 +1540,21 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         change_studio_material(project, value["sourceSha256"], value["removed"])
                     ),
                 )
+                return
+            if path == "/api/studio/reuse-analysis":
+                from gamingcreator.infrastructure.project_reuse import refresh_prepared
+
+                if (
+                    type(value) is not dict
+                    or set(value) != {"project"}
+                    or type(value["project"]) is not str
+                ):
+                    raise ValueError("Expected project.")
+                project = preparation_project(self.repository, value["project"])
+                restored = asyncio.run(
+                    refresh_prepared(project, self.repository.resolve() / "artifacts")
+                )
+                self._json(200, {"restored": restored})
                 return
             if path == "/api/prepare-media-batch":
                 if type(value) is not dict:

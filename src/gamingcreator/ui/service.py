@@ -1,5 +1,6 @@
 """One read of a project run: source-time events plus an optional shipped search."""
 
+import hashlib
 import json
 import mimetypes
 import re
@@ -11,6 +12,7 @@ from urllib.parse import urlencode
 from gamingcreator.application.acceptance_readiness import build_acceptance_readiness
 from gamingcreator.application.analysis import vision_windows
 from gamingcreator.application.analysis_reliability import verified_partial_events
+from gamingcreator.application.analysis_reuse import stored_identity
 from gamingcreator.application.browser_source_clock import runtime_clock_document
 from gamingcreator.application.coverage_gap_report import build_coverage_gap_report
 from gamingcreator.application.detail_query import loads_constraint, query_options
@@ -312,6 +314,11 @@ async def project_runs_payload(
                 if profile in ("temporal", "detailed")
                 else "frame_observations",
                 "analysisProfile": profile,
+                "analysisKey": hashlib.sha256(
+                    json.dumps(
+                        stored_identity(run.configuration), sort_keys=True, default=str
+                    ).encode()
+                ).hexdigest(),
             }
             if repository is not None or project_reference is not None:
                 attach_run_previews(

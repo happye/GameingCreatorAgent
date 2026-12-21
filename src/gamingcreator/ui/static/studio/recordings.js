@@ -25,3 +25,15 @@ export function clipSelection(event, durationUs) {
     selection.endUs = selection.startUs + width;
     return selection;
 }
+
+
+export function availableVersions(runs) {
+    const key = row => row.sourceSha256 && row.analysisKey ? row.sourceSha256 + "/" + row.analysisKey : row.id;
+    const seen = new Set(runs.filter(r=>!r.removed && r.completedEligible).map(key));
+    return runs.filter(r=>{
+        if (r.removed || !r.preparedPreview || r.status!=="pending") return true;
+        if (seen.has(key(r))) return false;
+        seen.add(key(r));
+        return true;
+    });
+}

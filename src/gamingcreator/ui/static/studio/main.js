@@ -25,7 +25,7 @@ import {PanelResizers} from "./panel-layout.js";
 import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
-import {clipSelection, groupRecordings} from "./recordings.js";
+import {availableVersions, clipSelection, groupRecordings} from "./recordings.js";
 import {unanalyzedBasketNote} from "./guidance.js";
 import {CommandPalette, HubWorkspace, NoProject, attentionItems, useHubNavigation} from "./hub.js";
 
@@ -422,7 +422,17 @@ function App() {
         const readyIds = addedImportRuns ? addedImportRuns.split(":") : [];
         const read = async (attempt = 0) => {
             const materialVersion = materialChanges.current;
-            const result = await latestRuns(signal => client.runs(project, signal));
+            let reuseProblem = "";
+            const result = await latestRuns(async signal => {
+                const data = await client.runs(project,signal);
+                if (!data.activePreparation?.live && availableVersions(data.runs).some(r=>!r.removed && r.status==="pending" && r.preparedPreview)) {
+                    try {
+                        const {restored} = await client.reuseAnalysis(project,signal);
+                        if (restored.length) return client.runs(project,signal);
+                    } catch(e) { reuseProblem = "没能核对其他项目的分析记录。"+e.message; }
+                }
+                return data;
+            });
             if (disposed || result.aborted || materialVersion !== materialChanges.current) return;
             const intent = preparedPreviewIntent.current;
             const requestedRun = intent?.project === project ? intent.runId : null;
@@ -432,7 +442,8 @@ function App() {
                 timer = setTimeout(() => void read(attempt + 1), 500 * (attempt + 1));
             }
             if (!result.ok) return setStatus(result.error.message);
-            const {runs: list, removedImports = [], removedSources = [], activePreparation} = result.value;
+            const {removedImports = [], removedSources = [], activePreparation} = result.value;
+            const list = availableVersions(result.value.runs);
             setHiddenImports(removedImports);
             // The source-level flag controls all versions. A removed import only hides its own run.
             setRuns(list.map(row => row.removedImport ? {...row, removed: removedSources.includes(row.sourceSha256)} : row));
@@ -441,7 +452,9 @@ function App() {
                 setImportProgress(previous => previous?.jobId === activePreparation.jobId ? previous : activePreparation);
             }
             const usable = list.filter(r => !r.removed && canPreviewRun(r));
-            const previewRun = requestedRun && usable.find(r => r.id === requestedRun);
+            const requested = result.value.runs.find(r=>r.id===requestedRun && !r.removed);
+            const previewRun = requested && (usable.find(r => r.id === requestedRun) ||
+                usable.find(r=>r.sourceSha256===requested.sourceSha256 && r.analysisKey===requested.analysisKey));
             const removedRequest = requestedRun && list.find(r => r.id === requestedRun && r.removed);
             if (requestedRun && !previewRun) {
                 if (removedRequest || attempt >= 4) preparedPreviewIntent.current = null;
@@ -455,7 +468,7 @@ function App() {
                 || usable.find((r) => r.id === previous)
                 || usable.find((r) => project === prefs.project && r.id === prefs.runId)
                 || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
-            setStatus(usable.length ? "" : "这个项目还没有可预览的录像。");
+            setStatus(reuseProblem || (usable.length ? "" : "这个项目还没有可预览的录像。"));
         };
         void read();
         reloadWorks();
@@ -1087,7 +1100,7 @@ function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange
     const hiddenCount = removed.length + hiddenImports.length;
     const removedSources = new Set(removed.map(group => group.key));
     const importing = (importProgress?.progress?.items || []).filter(row =>
-        !registeredIds.has(row.runId) && !removedSources.has(row.sourceSha256));
+        !registeredIds.has(row.runId) && !removedSources.has(row.sourceSha256) && !runs.some(r=>row.sourceSha256 && row.sourceSha256===r.sourceSha256 && r.completedEligible && row.status==="prepared"));
     const pendingCount = runs.filter(r=>r.preparedPreview && !r.completedEligible).length;
     const registering = importProgress?.live && !importProgress.progress ? importProgress.registeringNames || [] : [];
     return html`<aside class="panel media-bin" hidden=${hidden} aria-label="素材箱">

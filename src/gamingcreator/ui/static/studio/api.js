@@ -185,6 +185,7 @@ export const mediaUrl = (project, run) => `/api/media?${new URLSearchParams({pro
 export const evidenceUrl = (project, run, id) => `/api/evidence?${new URLSearchParams({project, run, id})}`;
 
 export const projects = (signal) => api("/api/projects", {}, {signal});
+export const reuseAnalysis = (project, signal) => api("/api/studio/reuse-analysis", {}, {body:{project}, signal});
 export const runs = (project, signal) => api("/api/runs", {project}, {signal});
 export const preparationBatches = (project, limit, offset, signal) => api("/api/media-batches", {project, limit, offset}, {signal});
 export const preparationJob = (project, job, signal) => api("/api/media-preparation", {project, job}, {signal});

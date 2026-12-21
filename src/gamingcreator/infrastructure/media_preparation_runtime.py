@@ -24,6 +24,11 @@ from gamingcreator.infrastructure.local_paths import resolve_existing
 from gamingcreator.infrastructure.media_batch_files import MediaBatchFiles, read_batch_bytes
 from gamingcreator.infrastructure.project_reuse import reuse_input, reuse_prepared
 from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore
+from gamingcreator.infrastructure.studio_materials import (
+    removed_imports,
+    set_import_removed,
+    set_source_removed,
+)
 
 _UNSTARTED_BATCH_FILES = frozenset(
     {
@@ -93,14 +98,18 @@ async def _freeze_batch(
     if not budget.is_finite() or budget <= 0:
         raise ValueError("每任务后续上限须为有限正数。")
     inputs = loads_batch_input(source_bytes)
-    if project.parent == repository.resolve() / "artifacts":
-        source_bytes = await reuse_input(project, source_bytes, config)
+    existing: dict[Path, str] = {}
+    root = repository.resolve() / "artifacts"
+    if project.is_relative_to(root) and project != root:
+        source_bytes = await reuse_input(
+            project, source_bytes, config, root=root, existing=existing, budget=budget
+        )
         inputs = loads_batch_input(source_bytes)
     items = tuple(
         MediaBatchItem(
             identifier,
             (Path(path) if Path(path).is_absolute() else input_path.parent / path).resolve(),
-            uuid4().hex,
+            existing.get(Path(path), uuid4().hex),
         )
         for identifier, path in inputs
     )
@@ -111,6 +120,36 @@ async def _freeze_batch(
     files = MediaBatchFiles(project, plan.batch_id)
     files.create(plan, input_path.parent, source_bytes, config_bytes)
     return files
+
+
+async def _finish_imports(
+    store: SqliteTimelineStore, root: Path, result: dict[str, object], *, new_batch: bool
+) -> None:
+    project = store.project
+    for row in cast(list[dict[str, Any]], result["items"]):
+        if row["status"] == "prepared" and await reuse_prepared(store, row["runId"], root=root):
+            saved = await store.load_run(row["runId"])
+            row.update(
+                status="analysis_started",
+                message="已从本机复制分析结果，无需重新发送。",
+                result={
+                    "runId": saved.run_id,
+                    "runStatus": str(saved.status),
+                    "mediaId": saved.asset.media_id,
+                    "nextCommand": None,
+                },
+            )
+        if new_batch and row["status"] in (
+            "prepared",
+            "analysis_started",
+            "coverage_blocked",
+        ):
+            if row["status"] == "analysis_started" and row["result"]["runStatus"] == "completed":
+                row["message"] = "已使用本机的分析结果，可以直接剪。"
+            set_source_removed(project, row["sourceSha256"], False)
+            for batch_id, hidden_run in removed_imports(project):
+                if hidden_run == row["runId"]:
+                    set_import_removed(project, batch_id, hidden_run, False)
 
 
 async def execute_prepare_media_batch(
@@ -164,20 +203,9 @@ async def execute_prepare_media_batch(
             result = await run_media_batch(
                 plan, state, media, store, checkpoint, timeout_seconds=timeout_seconds
             )
-            if project.parent == repository.resolve() / "artifacts":
-                for row in cast(list[dict[str, Any]], result["items"]):
-                    if row["status"] == "prepared" and await reuse_prepared(store, row["runId"]):
-                        saved = await store.load_run(row["runId"])
-                        row.update(
-                            status="analysis_started",
-                            message="已从本机复制分析结果，无需重新发送。",
-                            result={
-                                "runId": saved.run_id,
-                                "runStatus": str(saved.status),
-                                "mediaId": saved.asset.media_id,
-                                "nextCommand": None,
-                            },
-                        )
+            root = repository.resolve() / "artifacts"
+            if project.is_relative_to(root) and project != root:
+                await _finish_imports(store, root, result, new_batch=resume is None)
                 state.update(
                     items=result["items"], status=result["status"], exitCode=result["exitCode"]
                 )

@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from fractions import Fraction
@@ -452,6 +452,23 @@ class SqliteTimelineStore:
             or asset.duration_us != media["duration_us"]
         ):
             raise _error("storage.integrity")
+        # A late copy keeps the original import receipt and media row intact.
+        # Only this completed run reads its private, hash-checked recording.
+        if (
+            row["status"] == "completed"
+            and self._db.execute(
+                "SELECT 1 FROM stage_checkpoints WHERE run_id=? AND stage_id LIKE 'project-copy-%'",
+                (run_id,),
+            ).fetchone()
+        ):
+            local = self.project / "recordings" / asset.sha256 / asset.source_path.name
+            if (
+                local.resolve() != local
+                or is_link(local)
+                or (local.exists() and local.stat().st_nlink != 1)
+            ):
+                raise _error("storage.source_integrity")
+            asset = replace(asset, source_path=local)
         return StoredRun(
             run_id,
             asset,
@@ -1560,6 +1577,16 @@ class SqliteTimelineStore:
             hash_artifacts and self._integrity(run_id, verified_paths)
         ):
             raise _error("storage.integrity")
+
+    async def has_media(self, digest: str) -> bool:
+        return await self._call(
+            lambda: (
+                self._db.execute(
+                    "SELECT 1 FROM media_assets WHERE content_hash=?", (digest,)
+                ).fetchone()
+                is not None
+            )
+        )
 
     async def completed_for_hash(self, digest: str) -> tuple[str, ...]:
         return await self._call(
