@@ -1,5 +1,6 @@
 import "../source-clock.js";
-import {checkFrames,refine,compareCuts} from "./shot-review.js";
+import {checkFrames,refine,compareCuts,cleanRanges} from "./shot-review.js";
+import {checkedReport} from "./shot-boundaries.js";
 import {h} from "../vendor/preact.module.js";
 import {useEffect,useLayoutEffect,useRef,useState} from "../vendor/hooks.module.js";
 import htm from "../vendor/htm.module.js";
@@ -53,8 +54,7 @@ export function placeShots(shots, candidates, rows) {
             const min=Math.max(run.sourceClock.videoStartUs,event.startUs+overlapMin-duration);
             const max=Math.min(Math.min(run.durationUs,run.sourceClock.videoEndUs)-duration,event.endUs-overlapMin);
             // Keep a cited image timestamp in the half-open cut, not just overlap with the event.
-            const ranges=item.imageUs.map(us=>[Math.max(min,us-duration+1),Math.min(max,us)])
-                .filter(([a,b])=>a<=b);
+            const ranges=cleanRanges(item,min,max,duration);
             if (ranges.length) options.push({id,item,ranges,center:Math.floor((event.startUs+event.endUs-duration)/2)});
         }
         return {shot,options,duration};
@@ -106,7 +106,7 @@ export async function directionCandidates(project,runs,signal) {
             if (fact && event.evidenceIds?.length && event.endUs>event.startUs && event.modality!=="audio") {
                 const imageUs=event.evidenceIds.map(id=>imageTimes.get(id))
                     .filter(us=>us>=event.startUs && us<event.endUs);
-                if (imageUs.length) candidates.push({run,event,fact,imageUs,url:view.media.videoUrl});
+                if (imageUs.length) candidates.push({project,run,event,fact,imageUs,url:view.media.videoUrl});
             }
         }
     }
@@ -114,12 +114,52 @@ export async function directionCandidates(project,runs,signal) {
     return candidates;
 }
 
-function eventList(candidates,runs) {
-    // Share the text budget across sources. Keep both the setup and the outcome.
-    const limit=Math.max(40,Math.floor(50000/candidates.length)-10);
-    return candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,
-        Math.round(event.startUs/1000),Math.round(event.endUs/1000),
-        fact.length<=limit?fact:fact.slice(0,Math.floor(limit/2))+"…"+fact.slice(-Math.floor(limit/2))]);
+// Leave room for the system prompt, the work identity and retrieved knowledge.
+// The model receives dense local IDs. Editing always uses the original event IDs.
+export function directionInput(candidates,runs,base) {
+    const encoder=new TextEncoder();
+    const size=x=>encoder.encode(JSON.stringify(x)).length;
+    let budget=165000-size({...base,events:[]});
+    const events=candidates.map(({run,event,fact},i)=>[i+1,runs.indexOf(run)+1,
+        Math.round(event.startUs/1000),Math.round(event.endUs/1000),fact]);
+    const selected=new Set();
+    function take(id,required=false) {
+        if (!id || selected.has(id)) return;
+        const cost=size(events[id-1])+1;
+        if (budget>=cost) {budget-=cost;selected.add(id);}
+        else if (required) throw Error("稿件和必查镜头太长。请把稿件分成两段再剪。");
+    }
+    if (base.lockedLines.length>100) throw Error("这篇稿子超过 100 句，请分段剪辑。");
+    if (size(events)<=budget) for (const [id] of events) selected.add(id);
+    else {
+        for (const row of base.review||[]) take(row[1],true);
+        // Give each source, then each spoken line, a turn before filling spare space.
+        const sources=runs.map((_,i)=>events.filter(e=>e[1]===i+1)).filter(a=>a.length);
+        for (const source of sources) take(source[Math.floor(source.length/2)][0],true);
+        const index=events.map(e=>terms(e[4]));
+        const queries=base.lockedLines.length ? base.lockedLines : [base.script,base.instruction];
+        const ranked=queries.map(line=>{
+            const wanted=terms(line);
+            return index.map((words,i)=>{
+                let score=0;
+                for (const word of words) if (wanted.has(word)) score++;
+                return [i+1,score];
+            }).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+        });
+        for (let rank=0;rank<5;rank++) for (const list of ranked) take(list[rank]?.[0]);
+        // Interleave dyadic time slices so even the last minute remains represented.
+        for (let step=2;step<4*events.length && budget>0;step*=2)
+            for (const source of sources) if (step<4*source.length)
+                for (let k=1;k<step;k+=2) take(source[Math.floor(k*source.length/step)][0]);
+    }
+    const ids=[...selected].sort((a,b)=>a-b);
+    const local=new Map(ids.map((id,i)=>[id,i+1]));
+    const payload={...base,events:ids.map((id,i)=>[i+1,...events[id-1].slice(1)])};
+    if (base.review) payload.review=base.review.map(([n,id,...rest])=>[n,local.get(id)??null,...rest]);
+    const restore=shot=>({...shot,event:ids[shot.event-1]??null,
+        alternatives:(shot.alternatives||[]).map(id=>ids[id-1]),
+        proof:Object.fromEntries(Object.entries(shot.proof||{}).map(([id,quote])=>[ids[Number(id)-1],quote]))});
+    return {payload,restore};
 }
 
 export function defaultSources(runs,game) {
@@ -141,16 +181,22 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
     const candidates=await directionCandidates(project,runs,signal);
     const {id,problem}=await freeVoices(signal);
     if (problem) throw Error(problem);
+    if (maxSeconds && id.startsWith("piper:")) throw Error("当前本机音色不能限时。请清空秒数，或换用 Windows 中文音色。");
+    if (maxSeconds) instruction += "\n配音最长 "+maxSeconds+" 秒。"+(locked ?
+        "保留每句原稿，按实测句长安排节奏。" :
+        "按每秒约四个汉字规划口播。优先讲清核心内容，给关键动作留时间，减少次要镜头。");
     const record=text=>measure(project,text,id,signal,()=>signal.throwIfAborted(),maxSeconds);
     const measured=locked && script.trim() ? await record(script.trim()) : null;
-    const payload={mode,game,script,instruction,lockedLines:measured?measured.rows.map(r=>r.text.trim()):[],
-        events:eventList(candidates,runs)};
+    if (measured && maxSeconds) instruction+="每句实测秒数按顺序为 "+measured.rows.map(r=>(r.frames/30).toFixed(2)).join("、")+"。";
+    const {payload,restore}=directionInput(candidates,runs,{mode,game,script,instruction,
+        lockedLines:measured?measured.rows.map(r=>r.text.trim()):[]});
     progress("正在按稿件和画面选择剪辑方向…");
     const q=await reason({action:"prepare_direction",projectId:project,workId,payload},signal);
     if (!q.budget.eligible) throw Error("本次超出自动预算，未发送。");
     const result=await reason({action:"execute_budget",preparedHash:q.preparedHash,snapshotFingerprint:q.snapshotFingerprint},signal);
     if (!result.direction) throw Error("导演提案未通过校验，未采用。"+(result.failureStage||result.errorCode||""));
-    const {shots,title,direction}=result.direction;
+    const {title,direction}=result.direction;
+    const shots=result.direction.shots.map(restore);
     progress("正在用本机旁白测时…");
     const voice=measured || await record(shots.map(s=>s.line.trim()).join("\n"));
     // One beat may contain several punctuation-delimited speech spans.
@@ -166,7 +212,7 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
         if (spoken.trim()!==shot.line.trim()) throw Error("分镜与实测旁白断句不一致。");
         return {text:spoken,startFrame,frames:cursor-startFrame};
     });
-    const draft={title,direction,audioMix:{sourceGainDb:-30,ducking:"off",bgm:null},preparedHash:q.preparedHash,asset:voice.asset,rows:placeShots(shots,candidates,rows),knowledge:q.knowledge};
+    const draft={title,direction,initialCount:payload.events.length,audioMix:{sourceGainDb:-30,ducking:"off",bgm:null},preparedHash:q.preparedHash,asset:voice.asset,rows:placeShots(shots,candidates,rows),knowledge:q.knowledge};
     return reviewDraft(draft,candidates,{project,workId,mode,instruction,runs,game},signal,progress);
 }
 
@@ -175,23 +221,96 @@ export async function reviewDraft(draft,candidates,{project,workId,mode,instruct
     const first=await checkFrames(draft.rows,signal);
     const timeline=draft.rows.map((r,i)=>[i+1,r.event,Math.round((r.repeatUs||0)/1000),
         first[i]||r.gap||"",r.choice?Math.round(r.choice.clip.startUs/1000):null,Math.round(r.frames*1000/30)]);
-    const payload={mode,game,script:"",lockedLines:draft.rows.map(r=>r.text.trim()),
-        instruction,review:timeline,events:eventList(candidates,runs)};
+    const {payload,restore}=directionInput(candidates,runs,{mode,game,script:"",lockedLines:draft.rows.map(r=>r.text.trim()),
+        instruction,review:timeline});
     progress("正在对照口播检查每个镜头…");
     const q=await reason({action:"prepare_direction",projectId:project,workId,payload},signal);
     if (!q.budget.eligible) throw Error("审片费用超出本次预算，已暂停。");
     const answer=await reason({action:"execute_budget",preparedHash:q.preparedHash,snapshotFingerprint:q.snapshotFingerprint},signal);
     if (!answer.direction) throw Error("审片结果不完整。"+(answer.failureStage||answer.errorCode||""));
-    progress("正在重新安排镜头，复查改动…");
+    progress("正在本机扫描原片，避开黑场并复查换过的镜头…");
     const timings=draft.rows.map(({text,startFrame,frames})=>({text,startFrame,frames}));
     const sources=runs.map(run=>({name:run.sourceName,partial:!run.completedEligible,
         count:candidates.filter(c=>c.run.id===run.id).length}));
-    return recut({...draft,sources,knowledge:q.knowledge||[]},candidates,answer.direction.shots,timings,first,signal,q.preparedHash);
+    return recut({...draft,sources,reviewCount:payload.events.length,knowledge:q.knowledge||[]},candidates,answer.direction.shots.map(restore),timings,first,signal,q.preparedHash);
+}
+
+// A supporting cut illustrates the topic. It never becomes proof of the narrated action.
+function terms(text) {
+    const words=new Set();
+    for (const token of (text||"").toLowerCase().match(/[一-鿿]+|[a-z0-9]+/g)||[]) {
+        if (/^[a-z0-9]/.test(token)) words.add(token);
+        else for (let i=0;i+1<token.length;i++) {
+            const pair=token.slice(i,i+2);
+            if (!/画面|游戏|一个|可以|出现|进行|看到|这个|玩家|镜头|展示|场景|自己|角色|人物|界面|标题|切换|显示|功能|部分|方面|获得|开始|操作|选择|以及|不同|各种|同时|以下|章节|这里|当前|介绍|玩法|出来|没有|左侧|右侧|中央|上方|下方|对应/.test(pair)) words.add(pair);
+        }
+    }
+    // A topic cue can support a cut, never an exact action or quantity claim.
+    for (const [topic,pattern] of [
+        ["战斗",/攻击|战斗|敌人|交战|命中|血条|射击|躲避|受击|首领|boss/i],
+        ["穿搭",/装扮|衣服|时装|服装|换装|搭配|试穿|套装|裙装|衣柜/],
+        ["探索",/探索|探险|攀爬|滑翔|飞行|跳跃|腾空|越过/],
+        ["社交",/社交|好友|组队|交谈|聚集|聚会|聊天|对话/],
+        ["家园",/家园|家具|建造|布置|装修|住宅|房屋/],
+        ["宠物",/宠物|猫咪|小猫|橘猫|小狗|狗狗|抚摸|喂食/],
+    ]) if (pattern.test(text)) words.add("@"+topic);
+    return words;
+}
+
+export function supportingShots(shots,draft,candidates) {
+    const indexed=candidates.map(c=>terms(c.fact));
+    const frequency=new Map();
+    for (const words of indexed) for (const w of words) frequency.set(w,(frequency.get(w)||0)+1);
+    return shots.map((shot,i)=>{
+        const primary=draft.rows[i];
+        const previous=[primary.event,...(primary.alternatives||[])].filter(Boolean);
+        const need=terms(shot.need), spoken=terms(shot.line);
+        const anchors=[draft.rows[i-1],draft.rows[i+1],primary].map(r=>candidates[r?.event-1]).filter(Boolean);
+        const ranked=[];
+        for (const [index,c] of candidates.entries()) {
+            const id=index+1;
+            if (shot.proof?.[id] || /纯黑|黑屏|黑场|全黑|纯白画面|几乎全白|全白画面|纯色背景仅|仅显示标志/.test(c.fact)) continue;
+            let score=0;
+            for (const w of indexed[index]) if (need.has(w)||spoken.has(w)) {
+                score+=(need.has(w)?3:1)*Math.log1p(candidates.length/frequency.get(w));
+            }
+            const topic=[...need].some(w=>w.startsWith("@") && indexed[index].has(w));
+            if (topic) score+=9;
+            const related=score>0;
+            if (previous.includes(id)) score+=4/(previous.indexOf(id)+1);
+            // Extend the scene around an existing editorial choice if the exact
+            // action was not filmed. Do not pull arbitrary footage from other games.
+            const distance=Math.min(...anchors.filter(a=>a.run.id===c.run.id)
+                .map(a=>Math.abs(a.event.startUs-c.event.startUs)));
+            if (distance<15e6) score+=2*(1-distance/15e6);
+            if (score>0) ranked.push({id,score,related,topic});
+        }
+        const topical=ranked.some(x=>x.topic);
+        const related=ranked.some(x=>x.related);
+        const pool=ranked.filter(x=>topical?x.topic:!related||x.related);
+        const ids=pool.sort((a,b)=>b.score-a.score).slice(0,12).map(x=>x.id);
+        if (!ids.length) return shot;
+        return {...shot,event:ids[0],alternatives:ids.slice(1),role:"替代画面",supporting:true,
+            missing:shot.need||shot.line,reviewNote:shot.why,proof:{}};
+    });
 }
 
 export async function recut(draft,candidates,shots,timings,first,signal,preparedHash) {
-    const next=placeShots(shots,candidates,timings);
-    let rows=refine(next,candidates,first.map((issue,i)=>draft.rows[i].event===next[i].event?issue:""),repeated,reserve);
+    const reports=new Map();
+    for (const item of candidates) {
+        const {project,run}=item;
+        if (!project) continue;
+        if (!reports.has(run.id)) {
+            const view={runId:run.id,media:{id:run.mediaId,sha256:run.sourceSha256,durationUs:run.durationUs}};
+            const saved=checkedReport(await client.shotBoundaries(project,run.id,signal),project,view,false);
+            const report=saved || checkedReport(await client.detectShots(project,run.id,signal),project,view,true);
+            reports.set(run.id,report.blackIntervals);
+        }
+        item.blackIntervals=reports.get(run.id);
+    }
+    const support=supportingShots(shots,draft,candidates);
+    const next=placeShots(shots.map((shot,i)=>shot.event?shot:support[i]),candidates,timings);
+    let rows=refine(next,candidates,first.map((issue,i)=>draft.rows[i].choice && draft.rows[i].event===next[i].event?issue:""),repeated,reserve);
     markRepeats(rows);
     const cache=new Map();
     let last=await checkFrames(rows,signal,cache);
@@ -207,13 +326,21 @@ export async function recut(draft,candidates,shots,timings,first,signal,prepared
             last=checked;
         }
     }
+    // If a cited cut proved unusable after decoding, re-cut that line with context.
+    if (rows.some((r,i)=>last[i] && !r.supporting && support[i].supporting)) {
+        const backups=placeShots(support,candidates,timings);
+        const replaced=rows.map((r,i)=>last[i] && !r.supporting && backups[i].choice ? backups[i] : r);
+        rows=refine(replaced,candidates,last,repeated,reserve,true);
+        markRepeats(rows);
+        last=await checkFrames(rows,signal,cache);
+    }
     for (const [i,row] of rows.entries()) {
         if (!row.choice) continue;
         const clip=row.choice.clip;
         const candidate=candidates[row.event-1];
         const quote=row.proof?.[row.event];
         row.witnessUs=candidate.imageUs.find(us=>clip.startUs<=us && us<clip.endUs);
-        if (last[i] || row.witnessUs==null || !quote || !candidate.fact.includes(quote)
+        if (last[i] || row.witnessUs==null || (!row.supporting && (!quote || !candidate.fact.includes(quote)))
             || candidate.run.id!==clip.runId || candidate.event.eventId!==row.eventId) {
             row.gap=row.need || row.line;
             row.why=last[i] || "剪入的画面缺少可核对的记录。";
@@ -222,7 +349,9 @@ export async function recut(draft,candidates,shots,timings,first,signal,prepared
             delete row.witnessUs;
             row.unverified=true;
         } else {
-            row.why=quote;
+            const lastBlack=Math.max(0,...(candidate.blackIntervals||[]).filter(b=>b.endUs<=clip.startUs).map(b=>b.endUs+33334));
+            row.availableLeadUs=clip.startUs-Math.max(row.sourceClock.videoStartUs,lastBlack);
+            row.why=row.supporting ? "缺少「"+row.missing+"」的直接画面。这里用的是："+candidate.fact : quote;
         }
     }
     markRepeats(rows);
@@ -265,18 +394,18 @@ async function matchScore(rows, tracks, signal) {
     return track;
 }
 
-export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,track,tracks,sticker,sound,insert,fx}, signal) {
+export async function finishDirection(plan, {project,workId,runs,instruction,width,height,motion,kinds,track,tracks,sticker,sound,insert,fx}, signal) {
     if (plan.rows.some(row=>row.gap)) throw Error("请先补齐画面再编排后期。");
     const output={...plan};
     if (motion) {
         const {proposeEffects}=await import("./effects.js");
-        const clips=plan.rows.map(({choice:{clip}})=>{
+        const clips=plan.rows.map(({choice:{clip},availableLeadUs})=>{
             const run=runs.find(r=>r.id===clip.runId && r.sourceSha256===clip.sourceSha256);
             if (!run) throw Error("素材已变化，请重新生成导演提案。");
-            return {...clip,availableLeadUs:clip.startUs-run.sourceClock.videoStartUs,
+            return {...clip,availableLeadUs:availableLeadUs??(clip.startUs-run.sourceClock.videoStartUs),
                 speed:{numerator:1,denominator:1},transitionIn:{type:"cut",frames:0}};
         });
-        const state={project,clips,sticker,sound,insert,fx,editor:{fps:30},overlays:[],subtitleOverrides:[],
+        const state={project,clips,kinds,sticker,sound,insert,fx,editor:{fps:30},overlays:[],subtitleOverrides:[],
             audio:{asset:plan.asset,narration:{startFrame:0},mix:plan.audioMix}};
         const proposal=await proposeEffects(state,workId,{},instruction,width,height,signal);
         output.effects=proposal.effects;
@@ -394,9 +523,11 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
     const [image,setImage]=useState(null),[description,setDescription]=useState("");
     const [proposal,setProposal]=useState(null);
     const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
-    const [limit,setLimit]=useState(false);
-    const [selection,setSelection]=useState(null),[locked,setLocked]=useState(false),[plan,setPlan]=useState(null);
+    const [limit,setLimit]=useState("");
+    const [kinds,setKinds]=useState({join:true,camera:true,card:true});
+    const [selection,setSelection]=useState(null),[writing,setWriting]=useState("original"),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
+    const locked=writing==="original" && !!script.trim();
     const eligible=runs.filter(r=>!r.removed && r.sourceClock && (r.completedEligible || r.status==="failed"));
     const ids=selection && selection.game===game ? selection.ids : defaultSources(eligible,game).map(r=>r.id);
     const pending=runs.filter(r=>!r.removed && r.preparedPreview && r.status==="pending" &&
@@ -414,20 +545,29 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
     const next = blocked ? "请先完成当前操作，保存或撤销修改。" : !workId ? "先点上方「新建作品」，或选择已有作品。"
         : !eligible.length ? "请到「素材」添加录像并分析画面。"
         : !selected.length ? "勾选要用的录像。自动选镜需要先分析画面。"
-        : locked && !script.trim() ? "把定稿粘贴到稿件框里。"
+        : limit!=="" && (!Number.isSafeInteger(Number(limit)) || Number(limit)<1) ? "配音时长请填大于 0 的整秒数。"
+        : motion && !Object.values(kinds).some(Boolean) && !image && !cueId && !insertId && !fxFile ? "选一种效果，或关闭自动动效。"
         : new Set(selected.map(r=>r.sourceSha256)).size !== selected.length ? "同一段录像只选一个版本。" : "";
     return html`<details id="direction-panel" open=${directionOpen?.current} onToggle=${e=>{if(directionOpen) directionOpen.current=e.currentTarget.open;}}><summary>自动剪整片</summary>
-        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "还有 "+plan.rows.filter(r=>r.gap).length+" 句缺画面，已暂停剪片。" : "下方可以直接用整套方案，进时间线后再改。" : "有定稿就勾选「锁定稿件和顺序」。只想给个方向，写在「创作要求」里。")}</p>
+        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "还有 "+plan.rows.filter(r=>r.gap).length+" 句缺画面，已暂停剪片。" : "下方可以直接用整套方案，进时间线后再改。" : "有原稿就贴到「口播稿」。没有稿子，在「创作要求」里写想讲什么。")}</p>
         ${pending.length>0 && html`<p role="status">还没分析，暂不参与选镜 · ${pending.map(r=>r.sourceName).join("、")}。请到「素材」点「分析全部待处理素材」。</p>`}
         <fieldset disabled=${blocked||busy} onInput=${()=>{setPlan(null);setStatus("");}}>
         ${game && html`<p class="hint">按「${game}」查资料，匹配的摘录会随稿件一起交给 DeepSeek。初剪后自动审片、调整镜头。</p>`}
         <label>创作类型<select class="select" value=${mode} onChange=${e=>setMode(e.target.value)}>${["自动","攻略","故事","高光"].map(m=>html`<option>${m}</option>`)}</select></label>
         ${eligible.map(r=>html`<label class="check"><input type="checkbox" data-source=${r.id} checked=${ids.includes(r.id)}
           onChange=${e=>setSelection({game,ids:e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id)})}/>${r.sourceName}${!r.completedEligible?" · 只查已分析的部分":""}${eligible.some(other=>other!==r && other.sourceSha256===r.sourceSha256) ? " · 版本 "+r.id.slice(0,6) : ""}</label>`)}
-        <label>参考稿或定稿<textarea class="input" rows="4" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
-        <label class="check"><input type="checkbox" checked=${locked} onChange=${e=>setLocked(e.target.checked)}/>锁定稿件和顺序</label>
-        <label class="check"><input type="checkbox" checked=${limit} onChange=${e=>setLimit(e.target.checked)}/>配音控制在 3 分钟内（会缩短停顿、加快语速，保留全文）</label>
-        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>{setMotion(e.target.checked);setImage(null);}}/>自动加转场、运镜和字卡（多一次文字调用）</label>
+        <label>口播稿<textarea class="input" rows="4" placeholder="粘贴原稿，或留空让 DeepSeek 按创作要求写稿。" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
+        ${script.trim() && html`<label>稿件用法<select class="select" value=${writing} onChange=${e=>setWriting(e.target.value)}>
+            <option value="original">照原稿剪</option><option value="adapt">参考这篇稿子改写</option>
+        </select></label>`}
+        <label>配音最长（秒）<input class="input" type="number" min="1" step="1" placeholder="不限时" value=${limit}
+            onInput=${e=>setLimit(e.target.value)}/></label>
+        ${limit && html`<p class="hint">${locked?"原稿逐字保留。超时会先缩短停顿，再加快语速。":"按时长安排字数和镜头，再用本机配音测时。"}</p>`}
+        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>setMotion(e.target.checked)}/>自动动效（多一次文字调用）</label>
+        <details class="direction-options"><summary>选择动效和附加素材</summary>
+        <p class="hint">开启自动动效后生效。</p>
+        <div class="actions-row">${[["join","转场"],["camera","运镜"],["card","字卡和标注"]].map(([key,name])=>html`<label class="check">
+            <input type="checkbox" checked=${kinds[key]} onChange=${e=>setKinds({...kinds,[key]:e.target.checked})}/>${name}</label>`)}</div>
         ${motion && html`<label>可选表情包（PNG 或 GIF，最多 8 MiB，仅在本机使用）<input type="file" accept="image/png,.png,image/gif,.gif"
             onChange=${e=>setImage(e.target.files[0]||null)}/></label>
             ${image && html`<label>表情含义和使用场景（只发送这段说明）<input class="input" value=${description}
@@ -447,6 +587,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             ${fxFile && html`<label>特效的使用时机（只发送说明）<input class="input" aria-label="特效的使用时机（只发送说明）"
                 value=${fxText} onInput=${e=>setFxText(e.target.value)} /></label>
                 <p class="hint">选用透明 PNG 或 GIF，画幅须与成片一致。特效覆盖整镜，区别于角落里的表情包。</p>`}`}
+        </details>
         <label>配乐<select class="select" value=${music} onChange=${e=>setMusic(e.target.value)}>
           <option value="">不加配乐</option><option value="sketch">按语速匹配本机试音曲（未确认使用权）</option>
           ${tracks.some(t=>t.licenseStatus==="user_declared") && html`<option value="match">按切点匹配已授权曲库</option>`}
@@ -480,14 +621,14 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
                 const asset=await client.api("/api/creation/overlay-assets",{},{body:await fileBody(image),signal});
                 sticker={asset,description:description.trim()};
             }
-            const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,game,maxSeconds:limit?180:undefined},signal,setStatus);
+            const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,game,maxSeconds:limit?Number(limit):undefined},signal,setStatus);
             if (result.rows.some(r=>r.gap)) {
                 setProposal(null);setPlan(result);setStatus("");return;
             }
             setStatus("正在编排后期…");
             const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
             if (music && !track) throw Error("曲库已变化，请重选配乐。");
-            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,track,tracks,sticker,sound,insert,fx},signal);
+            const finished=await finishDirection(result,{project,workId,runs:selected,instruction,width,height,motion,kinds,track,tracks,sticker,sound,insert,fx},signal);
             setProposal({rows:result.rows,effects:finished.effects});
             setPlan(finished);
             setStatus([sticker && !finished.effects?.some(e=>e.kind==="sticker")?"本次未选用表情包。":"",
@@ -499,14 +640,19 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         <p role="status">${status}</p>
         ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
         ${plan.sources?.map(s=>html`<p class="hint">${s.name} · ${s.count} 个候选画面${s.partial?"，只查了已分析的部分":""}</p>`)}
+        ${plan.reviewCount && html`<p class="hint">本机共查找 ${plan.sources.reduce((n,s)=>n+s.count,0)} 段画面。初剪发送 ${plan.initialCount} 段描述，审片发送 ${plan.reviewCount} 段描述。</p>`}
         <${MissingShots} plan=${plan} pending=${pending.length} />
+        ${plan.rows.some(r=>r.supporting && !r.gap) && html`<details>
+            <summary>有 ${plan.rows.filter(r=>r.supporting && !r.gap).length} 句用了替代画面，查看缺什么</summary>
+            ${plan.rows.map((r,i)=>r.supporting && !r.gap && html`<p>第 ${i+1} 句 · ${r.why}</p>`)}
+        </details>`}
         ${plan.knowledge?.length>0 && html`<details><summary>找到 ${plan.knowledge.length} 段资料 · ${plan.rows.filter(r=>r.knowledgeIndex).length} 镜标注了参考资料</summary>
            ${plan.knowledge.map((k,i)=>html`<p><strong>${k.title}</strong> · ${k.source}</p><p>${k.text}</p>
               <p>${plan.rows.flatMap((r,n)=>r.knowledgeIndex===i+1?["第 "+(n+1)+" 镜"]:[]).join("、")||"未引用"}</p>`)}
         </details>`}
         ${plan.review && html`<details><summary>${plan.review.after.gaps ? "查看审片记录" : "审片后调整了 "+plan.review.changes.length+" 镜 · 重复画面 "+plan.review.before.repeated.toFixed(1)+" → "+plan.review.after.repeated.toFixed(1)+" 秒"}</summary>
           ${plan.review.problems>0 && html`<p>重新排镜后发现 ${plan.review.problems} 处问题，再换镜复查后还剩 ${plan.review.after.bad} 处。</p>`}
-          <p>本机每镜抽查三帧，检查黑场和相似画面。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
+          <p>本机扫描整段录像避开黑场，每镜另抽查三帧，检查白屏和相似画面。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}
         </details>`}
         ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`导演选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}
@@ -530,7 +676,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             setStatus("正在保存导演版本…");
             const check=()=>signal.throwIfAborted();
             const audioMix=plan.song?{...plan.audioMix,...await assemblyMusic(plan,signal,check)}:plan.audioMix;
-            const done=await createVersion(project,workId,game||plan.title,{...plan,audioMix},signal,check);
+            const done=await createVersion(project,workId,game||plan.title,{...plan,audioMix,narrationOnly:true},signal,check);
             setStatus("已保存 "+done.jobId);onOpen(done);
         })}>用这套方案剪片</button></section>`}
     </details>`;

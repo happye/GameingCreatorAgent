@@ -212,10 +212,17 @@ def test_director_source_ranges_keep_a_cited_image(tmp_path):
                 [10000000,11000001,[11000000]],
             ].map(([startUs,endUs,imageUs],i)=>({run,imageUs,
                 event:{eventId:String(i),startUs,endUs}}));
-            return [{event:1},{event:2},{event:3,alternatives:[4]},{event:3}].map(shot =>
+            const cuts=[{event:1},{event:2},{event:3,alternatives:[4]},{event:3}].map(shot =>
                 placeShots([shot],candidates,[{frames:60}])[0]);
+            candidates[0].blackIntervals=[{startUs:3900000,endUs:4500000}];
+            cuts.push(placeShots([{event:1}],candidates,[{frames:60}])[0]);
+            candidates[0].blackIntervals.push({startUs:9700000,endUs:10100000});
+            cuts.push(placeShots([{event:1,alternatives:[4]}],candidates,[{frames:60}])[0]);
+            return cuts;
         }""")
         browser.close()
+    assert rows[4]["choice"]["clip"]["startUs"] >= 4500000
+    assert rows[5]["event"] == 4
     first, edge = [row["choice"]["clip"] for row in rows[:2]]
     assert (first["startUs"], first["endUs"]) == (4_000_000, 6_000_000)
     # An image at endUs is outside a half-open source range.
@@ -353,3 +360,40 @@ def test_director_external_fx_binds_its_own_plate_and_respects_layer_locks(tmp_p
         "game",
         "original-wav",
     ]
+
+
+def test_long_recording_keeps_review_ids_and_separates_context_from_proof(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async () => {
+            const {directionInput,supportingShots}=await import('/assets/studio/direction.js');
+            const {availableVersions}=await import('/assets/studio/recordings.js');
+            const runs=[{id:"a"},{id:"b"}];
+            const candidates=Array.from({length:3600},(_,i)=>({run:runs[i%2],
+                event:{eventId:i,startUs:i*1e6,endUs:(i+1)*1e6},fact:"走过广场。".repeat(30)}));
+            candidates[3511].fact="敌人发动攻击";
+            const base={lockedLines:["战斗方面"],mode:"自动",script:"",instruction:"",
+                review:[[1,3520,0,"",0,1500]]};
+            const {payload,restore}=directionInput(candidates,runs,base);
+            const selected=payload.events.find(e=>e[4]==="敌人发动攻击")[0];
+            const shot=restore({event:selected,alternatives:[payload.review[0][1]],
+                proof:{[selected]:"发动攻击"}});
+            const [support]=supportingShots([{event:null,need:"战斗章节标题",line:"战斗方面"}],
+                {rows:[{event:1}]},candidates);
+            const pending={status:"pending",preparedPreview:true,sourceSha256:"s",analysisKey:"a"};
+            const versions=availableVersions([{...pending,id:1},{...pending,id:2},
+                {...pending,id:3,analysisKey:"b"},{id:4,sourceSha256:"s",analysisKey:"a",
+                completedEligible:true}]);
+            return {payload,shot,support,versions:versions.map(x=>x.id)};
+        }""")
+        browser.close()
+    payload = result["payload"]
+    assert len(Direction.create(payload).request().user.encode()) <= 165000
+    assert {e[1] for e in payload["events"]} == {1, 2}
+    assert result["shot"] == dict(event=3512, alternatives=[3520], proof={"3512": "发动攻击"})
+    assert result["support"]["event"] == 3512
+    assert result["support"]["supporting"] and not result["support"]["proof"]
+    assert result["versions"] == [3, 4]

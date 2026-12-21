@@ -224,7 +224,7 @@ async function findAll(project, sources, rows, signal) {
     return found;
 }
 
-export async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin, effects = []}, signal, check) {
+export async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin, effects = [], narrationOnly=false}, signal, check) {
     const clips = rows.map(row => row.choice.clip);
     // The manual parent contains the extra lead-in frames. The revision spends
     // exactly these frames on each join, so every spoken line keeps its clock.
@@ -262,6 +262,9 @@ export async function createVersion(project, workId, game, {rows, asset, fromVer
     const narration = {assetJobId: asset.assetJobId, receiptSha256: asset.receiptSha256,
         startFrame: 0, gainDb: 0, ducking: "narration-v1"};
     const revision = {revisionGuard: "new", ...(audioMix ? {audioMix} : {}),
+        ...(narrationOnly && asset.captionCueCount>0 ? {
+            subtitleOverrides:editor.clips.map(({clipId})=>({clipId,text:""}))
+        } : {}),
         parentJobId: job.jobId, planId: "manual", expectedParentReceiptSha256: editor.expectedParentReceiptSha256,
         ...(layers.length ? {overlays:{schemaVersion:"creation-overlays-v1",items:layers}} : {}),
         clips: editor.clips.map(({clipId, startUs, endUs}, i) => ({clipId, startUs, endUs,

@@ -37,14 +37,27 @@ export async function checkFrames(rows,signal,cache=new Map()) {
             const samples=seen[i];
             if (!samples) { issues.push("无画面");continue; }
             const black=samples.filter(p=>p.every(x=>x<18)).length;
+            const white=samples.filter(p=>p.every(x=>x>242)).length;
             const same=seen.findIndex((prev,j)=>j<i && prev && samples.every((a,k)=>
                 a.reduce((sum,x,j)=>sum+Math.abs(x-prev[k][j]),0)/a.length<6));
-            issues.push(black>=2?"黑场":same>=0?"与第 "+(same+1)+" 镜近似":"");
+            issues.push(black>=2?"黑场":white>=2?"白屏":same>=0?"与第 "+(same+1)+" 镜近似":"");
         }
         return issues;
     } finally {
         videos.forEach(v=>{v.removeAttribute("src");v.load();});
     }
+}
+
+// Closed ranges of valid start times for a half-open source cut. Leave one
+// frame at either edge of detected black to allow for output clock rounding.
+export function cleanRanges(item,min,max,duration) {
+    let spans=item.imageUs.map(us=>[Math.max(min,us-duration+1),Math.min(max,us)]).filter(([a,b])=>a<=b);
+    for (const {startUs,endUs} of item.blackIntervals||[]) {
+        if (endUs+33334<=min || startUs-33334>=max+duration) continue;
+        spans=spans.flatMap(([a,b])=>[[a,Math.min(b,startUs-33334-duration)],
+            [Math.max(a,endUs+33334),b]]).filter(([a,b])=>a<=b);
+    }
+    return spans;
 }
 
 function totals(rows,issues) {
@@ -74,7 +87,7 @@ export function refine(rows,candidates,issues,repeat,reserve,repairOnly=false,av
             const primary=r.primary||r.event;
             let best;
             for (const [rank,id] of [primary,...(r.alternatives||[])].entries()) {
-                const {event,run,fact,url,imageUs}=candidates[id-1];
+                const {event,run,fact,url}=candidates[id-1];
                 const {sourceSha256,sourceClock}=run;
                 const span=Math.min(duration,event.endUs-event.startUs);
                 const witness=Math.min(span,Math.max(333333,Math.round(span*.55)));
@@ -83,10 +96,11 @@ export function refine(rows,candidates,issues,repeat,reserve,repairOnly=false,av
                 if (min>max) continue;
                 const center=Math.round((event.startUs+event.endUs-duration)/2);
                 const edges=[used,near].flatMap(map=>(map.get(sourceSha256)||[]).flatMap(([a,b])=>[a-duration,b,a,b-duration]));
-                const bounds=imageUs.flatMap(us=>[us-duration+1,us]);
+                const spans=cleanRanges(candidates[id-1],min,max,duration);
+                const bounds=spans.flat();
                 for (const x of [center,min,max,event.startUs,event.endUs-duration,r.choice.clip.startUs,...edges,...bounds]) {
                     const startUs=Math.max(min,Math.min(max,x)),endUs=startUs+duration;
-                    if (!imageUs.some(us=>startUs<=us && us<endUs)) continue;
+                    if (!spans.some(([a,b])=>startUs>=a && startUs<=b)) continue;
                     if (exact.has([sourceSha256,startUs,endUs].join("/"))) continue;
                     if (avoid.some(plan=>{
                         const old=plan[i].choice.clip;
@@ -95,7 +109,7 @@ export function refine(rows,candidates,issues,repeat,reserve,repairOnly=false,av
                     const clip={sourceSha256,runId:run.id,startUs,endUs};
                     const coverage=Math.min(endUs,event.endUs)-Math.max(startUs,event.startUs);
                     const cost=repeat(used,clip)+.65*repeat(near,clip)+.45*(span-coverage)
-                        +rank*Math.min(180000,duration*.04)+.02*Math.abs(center-startUs)
+                        +rank*(r.supporting ? duration*.16 : Math.min(180000,duration*.04))+.02*Math.abs(center-startUs)
                         +(issues[i] && rows[i].event===id ? 3*duration : 0);
                     if (!best || cost<best.cost) best={cost,clip,id,event,run,fact,url};
                 }

@@ -130,6 +130,12 @@ export async function proposeEffects(state, workId, locks, instruction, width, h
             startFrame:audio.narration.startFrame + Math.round(row.startFrame*fps/30),frames:Math.round(row.frames*fps/30)}));
     }
     const shots = shotOptions(state,locks,facts,voice,fps,width,height);
+    if (state.kinds) for (const s of shots) {
+        s.options=s.options.filter(k=>Object.hasOwn(joins,k) ? state.kinds.join :
+            ["push","pull"].includes(k) ? state.kinds.camera :
+            ["slide","pop","type","box"].includes(k) ? state.kinds.card : true);
+        if (!state.kinds.card) delete s.region;
+    }
     for (const s of shots.filter(s=>s.region)) {
         const c = state.clips[s.shot-1];
         const {startUs,endUs} = s.region;
