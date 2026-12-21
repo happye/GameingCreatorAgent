@@ -149,7 +149,7 @@ function ProgressRows({project, batchId, items, saved = false, onPreview, disabl
             ${removed && !saved && ["pending", "running"].includes(row.status) && " · 仍在本机准备队列中"}
             ${!removed && Number.isSafeInteger(row.result?.imageCount) ? html`<span> · ${row.result.imageCount} 张画面 · ${row.result.audioAvailable ? "已保存音轨" : "没有音轨"}</span>` : null}
         </p>
-        ${row.message ? html`<p class="hint">${row.message}</p>` : null}
+        ${row.message && row.result?.runStatus!=="completed" ? html`<p class="hint">${row.message}</p>` : null}
         ${!saved && !row.verifiedThisInvocation && !["pending", "running"].includes(row.status) ? html`<span class="hint"> · 本次尚未重新核对</span>` : null}
         <div class="actions-row">${!removed && canPreview(row) && onPreview && html`<button class="btn ghost" type="button" disabled=${disabled}
             onClick=${() => onPreview(row.runId)}>预览原片</button>`}
@@ -213,7 +213,15 @@ function ProjectLocations({start = "artifacts", selectFolder, openProject, onHis
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
     const [filter, setFilter] = useState("");
-    const navigate = (path) => { setFilter(""); setFolder(path); };
+    const [search,setSearch]=useState(""), [sort,setSort]=useState("latest"), [kind,setKind]=useState("all");
+    const navigate = (path) => { setFilter(""); setSearch(""); setFolder(path); };
+    const matches = item=>item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
+    const compare = (a,b) => {
+        const name=a.name.localeCompare(b.name,"zh-CN",{numeric:true});
+        if (sort==="name" || sort==="reverse") return sort==="name" ? name : -name;
+        if (!a.createdAt || !b.createdAt) return Number(!!b.createdAt)-Number(!!a.createdAt) || name;
+        return (Date.parse(b.createdAt)-Date.parse(a.createdAt))*(sort==="latest"?1:-1) || name;
+    };
     const current = listing?.folder === folder ? listing : null;
     useEffect(() => {
         const controller = new AbortController();
@@ -224,6 +232,8 @@ function ProjectLocations({start = "artifacts", selectFolder, openProject, onHis
         return () => controller.abort();
     }, [folder, retry]);
     const folders = current?.folders.filter(({name}) => name.toLowerCase().includes(filter.trim().toLowerCase())) || [];
+    const projects=kind==="unfinished"?[]:(current?.projects||[]).filter(matches).sort(compare);
+    const histories=kind==="ready"?[]:(current?.histories||[]).filter(matches).sort(compare);
     const folderList = current?.folders.length ? html`
         ${current.folders.length > 12 && html`<label class="form-row">查找文件夹<input class="input" type="search"
             value=${filter} onKeyDown=${keepSearchInPicker} onInput=${e => setFilter(e.currentTarget.value)} /></label>`}
@@ -246,8 +256,19 @@ function ProjectLocations({start = "artifacts", selectFolder, openProject, onHis
         ${error ? html`<p role="alert">${error} <button class="btn ghost" type="button" onClick=${() => setRetry(retry + 1)}>重试</button></p>`
             : !current ? html`<p role="status">正在读取目录…</p>`
             : html`
-                ${openProject && current.projects.length > 0 && html`<ul class="project-list" aria-label="可打开的项目">
-                    ${current.projects.map(({path, name, createdAt}) => html`<li key=${path}>
+                ${openProject && html`<div class="actions-row">
+                  <label class="form-row">项目名称<input class="input" type="search" placeholder="搜索当前目录" value=${search}
+                      onKeyDown=${keepSearchInPicker} onInput=${e=>setSearch(e.currentTarget.value)} /></label>
+                  <label class="form-row">排序<select class="select" value=${sort} onChange=${e=>setSort(e.target.value)}>
+                    <option value="latest">创建时间从新到旧</option><option value="oldest">创建时间从旧到新</option>
+                    <option value="name">名称升序</option><option value="reverse">名称降序</option>
+                  </select></label>
+                  <label class="form-row">筛选<select class="select" value=${kind} onChange=${e=>setKind(e.target.value)}>
+                    <option value="all">全部</option><option value="ready">可打开</option><option value="unfinished">导入未完成</option>
+                  </select></label>
+                </div>${!projects.length && !histories.length && (search||kind!=="all") && html`<p role="status">没有符合条件的项目。</p>`}`}
+                ${openProject && projects.length > 0 && html`<ul class="project-list" aria-label="可打开的项目">
+                    ${projects.map(({path, name, createdAt}) => html`<li key=${path}>
                         <button class="project-choice" type="button" disabled=${busy} onClick=${() => openProject(path)}>
                             <strong>${name}</strong><span>${path}</span>
                             ${createdAt && html`<time dateTime=${createdAt}>创建于 ${new Date(createdAt).toLocaleString("zh-CN", {hour12:false})}</time>`}
@@ -256,14 +277,14 @@ function ProjectLocations({start = "artifacts", selectFolder, openProject, onHis
                             onClick=${() => onHistory(path)}>导入记录</button>
                     </li>`)}
                 </ul>`}
-                ${openProject && current.histories?.length > 0 && html`<ul class="project-list" aria-label="未完成的导入">
-                    ${current.histories.map(({path, name}) => html`<li key=${path}>
+                ${openProject && histories.length > 0 && html`<ul class="project-list" aria-label="未完成的导入">
+                    ${histories.map(({path, name}) => html`<li key=${path}>
                         <button class="project-choice" type="button" disabled=${busy} onClick=${() => onHistory(path)}>
                             <strong>${name}</strong><span>${path} · 导入记录</span>
                         </button>
                     </li>`)}
                 </ul>`}
-                ${openProject && (current.projects.length || current.histories?.length) && folderList
+                ${openProject && (search.trim() || kind!=="all") ? null : openProject && (current.projects.length || current.histories?.length) && folderList
                     ? html`<section aria-label="浏览其他目录"><h3>浏览其他目录</h3>${folderList}</section>`
                     : folderList || html`<p class="hint">${openProject && !(current.projects.length || current.histories?.length)
                         ? "这里没有已保存的项目。" : "没有子目录。"}</p>`}            `}
@@ -485,7 +506,7 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
     };
     return html`<${ProjectDialog} title=${history ? "导入记录" : "添加素材"} onClose=${onClose} closeDisabled=${busy}>
         <p class="project-path">${scope}</p>
-        <p class="hint">先选视频，再点「添加到此项目」。这一步只在电脑上准备预览和音轨。</p>
+        <p class="hint">先选视频，再点「添加到此项目」。本机会查找已有的分析结果，不上传画面。</p>
         <form class="project-form" onSubmit=${(event) => { event.preventDefault(); submit(); }}>
             ${!history && html`<div class="actions-row">
                 <button class="btn" type="button" disabled=${locked} onClick=${chooseVideos}
@@ -517,7 +538,9 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                     ? "之前选择的模型不再可用，请重新选择。"
                     : "未读到画面解析模型，请更新并重启工作台。"}</p>`}
             `}
-            ${!history && ready && !active && html`<p class="next-step" role="status">导入好了。点「打开素材页」，选中录像后点「分析素材」自动找画面，或点「手动选段」自己剪。</p>`}
+            ${!history && ready && !active && html`<p class="next-step" role="status">${visible.every(r=>r.result?.runStatus==="completed") ?
+                "画面已分析。点「打开素材页」，再点「去剪辑」。" :
+                "点「打开素材页」。只需分析还没处理的录像，也可以直接手动选段。"}</p>`}
             <div class="actions-row">
                 ${!history && entries.length > 0 && html`<button class="btn" type="submit" disabled=${!canSubmit}>添加到此项目</button>`}
                 ${active && html`<button class="btn ghost" type="button" disabled=${writing || job.cancellationRequested || !catalog}

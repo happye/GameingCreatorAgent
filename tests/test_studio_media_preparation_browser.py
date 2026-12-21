@@ -373,6 +373,9 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(
                     if route.request.url == f"{base}/api/studio/projects":
                         assert route.request.post_data_json == {"project": project}
                         return route.continue_()
+                    if route.request.url == f"{base}/api/studio/reuse-analysis":
+                        assert route.request.post_data_json == {"project": project}
+                        return route.continue_()
                     if route.request.url == f"{base}/api/studio/native-videos":
                         native_picks.append(route.request.post_data_json)
                         return route.fulfill(
@@ -459,7 +462,7 @@ def test_studio_import_remembers_and_explicitly_resumes_nested_project(
                 dialog.get_by_role("checkbox", name=f"实机视频 {index}", exact=True).check()
             playwright.expect(dialog.get_by_label("已选视频").locator("li")).to_have_count(3)
             playwright.expect(
-                dialog.get_by_text("这一步只在电脑上准备预览和音轨", exact=False)
+                dialog.get_by_text("本机会查找已有的分析结果，不上传画面", exact=False)
             ).to_be_visible()
             model = dialog.get_by_label("画面解析模型")
             playwright.expect(model).to_have_value("qwen4-max")

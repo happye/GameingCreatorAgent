@@ -425,7 +425,7 @@ function App() {
             let reuseProblem = "";
             const result = await latestRuns(async signal => {
                 const data = await client.runs(project,signal);
-                if (!data.activePreparation?.live && availableVersions(data.runs).some(r=>!r.removed && r.status==="pending" && r.preparedPreview)) {
+                if (!data.activePreparation?.live && availableVersions(data.runs).some(r=>r.analysisKey && !r.removed && r.status==="pending" && r.preparedPreview)) {
                     try {
                         const {restored} = await client.reuseAnalysis(project,signal);
                         if (restored.length) return client.runs(project,signal);
@@ -473,7 +473,7 @@ function App() {
         void read();
         reloadWorks();
         return () => { disposed = true; clearTimeout(timer); };
-    }, [project, runsRefreshAt, addedImportRuns]);
+    }, [project, runsRefreshAt, addedImportRuns, activeImport?.live]);
     const importDialogOpen = ["import", "history"].includes(projectDialog?.kind) && projectDialog.path === project;
     useEffect(() => {
         if (!activeImport?.live || importDialogOpen) return;
@@ -939,7 +939,7 @@ function App() {
         ${notice}
         ${paletteOpen && html`<${CommandPalette} project=${project} onClose=${() => setPaletteOpen(false)} onGo=${goTo} />`}
         ${workspace === "assets" && html`<div class="dock"><span>${!project ? "新建剪辑项目，或打开已有项目。"
-            : currentRun?.completedEligible ? "点「自动剪整片」按稿剪辑。想自己挑一段，点「手动选段」。"
+            : currentRun?.completedEligible ? "点「去剪辑」按稿剪辑。想自己挑一段，点「手动选段」。"
             : currentRun?.preparedPreview ? "在素材箱点「分析素材」查看费用。手动选段可以直接剪。"
             : activeRuns.length ? "在素材箱选一段录像，查看导入进度或分析记录。"
             : "点「添加素材」选取录像，一次可以添加多段。"}</span></div>`}
@@ -1116,7 +1116,7 @@ function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange
                 ${selectedRun.completedEligible ? html`<strong>画面已分析</strong>
                     <button class="btn ghost" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>分析记录</button>
                     <p>按稿子自动剪，也可以在下方搜片段。</p>
-                    <button class="btn" onClick=${()=>onGuide({ws:"edit",focus:"#direction-panel"})}>自动剪整片</button>`
+                    <button class="btn" onClick=${()=>onGuide({ws:"edit",focus:"#direction-panel"})}>去剪辑</button>`
                 : selectedRun.preparedPreview ? html`<strong>已导入，可以预览</strong>
                     <p>只分析这段，或直接标记起点和终点。</p>
                     <button class="btn" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>分析素材</button>
@@ -1155,7 +1155,7 @@ function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange
             ${!runs.length && !hiddenCount && !importProgress?.live && !importing.length && (runsLoaded ? html`<div class="note first-run" role="note" aria-label="第一次使用">
                 <strong>第一次使用：三步出片</strong>
                 <ol><li>${!project ? html`<button class="btn ghost" type="button" onClick=${onImport}>新建项目</button>` : "点击「添加素材」导入视频。"}</li>
-                <li>点「分析素材」，确认要发送的画面和费用。</li><li>点「自动剪整片」，贴入稿件，选好方案后导出。</li></ol>
+                <li>点「分析素材」，确认要发送的画面和费用。</li><li>点「去剪辑」，贴入稿件，选好方案后导出。</li></ol>
             </div>` : html`<p class="note">这里会列出项目里的录像。</p>`)}
             <div class="media-bin-tools">${top}</div>
             <div class="section-label">我的作品</div>

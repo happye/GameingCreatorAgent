@@ -476,7 +476,7 @@ function AnalysisStatus({job, onCancel, onDone}) {
             ? "正在本机复用已有结果。关掉窗口不会自动停止。"
             : "关掉窗口不会自动停止。已经发出的画面调用仍会计费，不会自动再跑。"}</p>
             <button type="button" class="btn ghost" disabled=${!!job.cancellationRequested} title=${localReuse ? "停止本地复用" : "停止后续分析，已经发送的请求仍可能计费"} onClick=${onCancel}>停止分析</button>` : null}
-        ${jump && onDone ? html`<p class="next-step">现在可以回到素材页，点「自动剪整片」。</p><button type="button" class="btn" title="打开分析结果，按内容查找片段" onClick=${() => onDone(jump)}>回到这段素材</button>` : null}
+        ${jump && onDone ? html`<p class="next-step">现在可以回到素材页，点「去剪辑」。</p><button type="button" class="btn" title="打开分析结果，按内容查找片段" onClick=${() => onDone(jump)}>回到这段素材</button>` : null}
     </div>`;
 }
 
@@ -620,7 +620,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
         ${!state.reuse?.eligible && !state.reuse?.missing && !state.checkingReuse && !state.task?.copiedAnalysis && html`<${PriceDetails} pricing=${state.job ? state.job.task?.pricing : state.task?.pricing} />`}
         ${direct && html`<${DetailCostHistory} costs=${costs} key=${`${project}:${row.runId}`} project=${project} runId=${row.runId} />`}
         ${gap && html`<${CoverageGap} project=${project} row=${row} task=${gap} onDone=${onDone} />`}
-        ${state.done && onDone ? html`<p role="status">画面已分析。回到素材页，点「自动剪整片」。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
+        ${state.done && onDone ? html`<p role="status">画面已分析。回到素材页，点「去剪辑」。</p><button type="button" class="btn" onClick=${() => onDone(state.done)}>回到这段素材</button>` : null}
         ${state.job ? html`<${AnalysisStatus} job=${state.job} onDone=${onDone} onCancel=${() => void stopAnalysis(project, state.job, active, setState)} />` : null}
         ${state.checkingReuse && html`<p class="hint" role="status">正在查找这段录像的分析记录…</p>`}
         ${state.reuse && (state.reuse.eligible ? html`<div>
