@@ -851,9 +851,25 @@ async def _run_pipeline(
                         await ports.store.finish_stage(
                             run_id, stage_id, StageStatus.FAILED, error_code=code
                         )
-                        if policy_run and code == "provider.schema":
-                            rejected = await rejected_windows(ports.store, policy_run, windows)
+                        if code == "provider.schema" and (
+                            policy_run
+                            or (
+                                prepared.studio_snapshot_sha256
+                                and config.vision_prompt_version == "phase0-vision-v6"
+                                and ports.repair_windows is None
+                                and offline_origins is None
+                            )
+                        ):
+                            # Switch only after checking the saved response identity, cost,
+                            # input frames and every preceding window. Never retry the bad call.
+                            current = policy_run or await ports.store.load_run(run_id)
+                            rejected = await rejected_windows(ports.store, current, windows)
                             if stage_id in rejected:
+                                if policy_run is None:
+                                    await ports.store.record_analysis_policy(
+                                        run_id, policy_hash(current)
+                                    )
+                                    policy_run = current
                                 continue
                         raise AppError(
                             code, "视觉窗口分析没有完成；已保存先前窗口。", _exit_for(code), run_id
@@ -933,7 +949,7 @@ async def _run_pipeline(
                     if rejected:
                         raise AppError(
                             "analysis.coverage_gap",
-                            "后续窗口已保存；有拒绝缺口，整片仍未完成。",
+                            "可用画面已保存。部分片段的分析结果不完整，可单独补分析。",
                             ExitCode.PROVIDER,
                             run_id,
                         )

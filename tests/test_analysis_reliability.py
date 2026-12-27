@@ -98,7 +98,7 @@ def response(*, reject=False, usage=True, end=4, simultaneous=False, empty_facts
                 "endFrameId": "f0" if reject else f"f{end}",
                 "observableFacts": [] if empty_facts else [fact],
                 "mechanicTags": [],
-                "evidenceIds": ["f0", f"f{end}"],
+                **({"evidenceIds": ["f0", f"f{end}"]} if empty_facts is not None else {}),
                 "uncertainty": None,
             }
             for fact in (("角色移动", "镜头旋转") if simultaneous else ("角色移动",))
@@ -771,8 +771,10 @@ def test_next_hard_failure_stops_and_records_remaining_coverage(tmp_path, monkey
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("empty_facts", [False, True])
-def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, empty_facts):
+@pytest.mark.parametrize(
+    "studio,empty_facts", [(False, False), (False, True), (True, False), (True, None)]
+)
+def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, studio, empty_facts):
     async def scenario():
         bundle, project, source = window_bundle(tmp_path)
         images = []
@@ -783,14 +785,15 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, empty_
             )
         bundle = replace(bundle, images=tuple(images))
         write_manifest(bundle, SamplingParameters(max_width=512, max_frames=100))
+        version = "phase0-vision-v6" if studio else "phase0-vision-v4"
         config = replace(
             CONFIG,
-            vision_prompt_version="phase0-vision-v4",
-            vision_prompt_hash=vision_prompt_fingerprint("phase0-vision-v4"),
+            vision_prompt_version=version,
+            vision_prompt_hash=vision_prompt_fingerprint(version),
         )
         store = await SqliteTimelineStore.open(project)
         transport = Transport(
-            [response(), response(reject=not empty_facts, empty_facts=empty_facts), response()]
+            [response(), response(reject=empty_facts is False, empty_facts=empty_facts), response()]
         )
         provider = DeepSeekVisionProvider(
             transport,
@@ -818,12 +821,32 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, empty_
         try:
             with pytest.raises(AppError) as stopped:
                 await run_new_analysis(
-                    PreparedAnalyze(source, project, config, Decimal(5), None),
+                    PreparedAnalyze(
+                        source,
+                        project,
+                        config,
+                        Decimal(5),
+                        None,
+                        studio_snapshot_sha256="a" * 64 if studio else None,
+                    ),
                     ports,
                     bundle.asset,
                     project,
                     run_id=RUN_ID,
                 )
+            if studio:
+                assert stopped.value.code == "analysis.coverage_gap"
+                assert transport.calls == 3
+                coverage = json.loads(
+                    (project / "runs" / RUN_ID / "analysis_coverage.json").read_text()
+                )
+                assert [w["status"] for w in coverage["windows"]] == [
+                    "completed",
+                    "rejected",
+                    "completed",
+                ]
+                assert not coverage["completedEligible"]
+                return
             assert stopped.value.code == "provider.schema"
             assert transport.calls == 2
             quote = await isolated_resume_quote(store, project, RUN_ID)

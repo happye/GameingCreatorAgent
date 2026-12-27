@@ -116,6 +116,32 @@ def batch_quote_sha256(project: Path, snapshot: RunTaskSnapshot, task: dict[str,
     )
 
 
+def _analysis_issue(snapshot: RunTaskSnapshot) -> str | None:
+    if snapshot.run.error_code not in ("provider.schema", "analysis.coverage_gap"):
+        return None
+    for item in reversed(snapshot.invocations):
+        if item.error_code != "provider.schema" or not item.stage_id.startswith("vision-"):
+            continue
+        try:
+            number = int(item.stage_id.removeprefix("vision-")) + 1
+            details = json.loads(item.metadata.execution_details or "{}")
+        except (ValueError, TypeError):
+            continue
+        error = details.get("schemaError") if isinstance(details, dict) else None
+        reason = "模型返回的画面记录不完整"
+        if error == "event_frame_boundaries":
+            reason = "模型给出的动作起止帧无效"
+            detail = details.get("schemaDetail")
+            if (
+                isinstance(detail, dict)
+                and type(detail.get("startUs")) is int
+                and detail.get("endUs") == detail["startUs"] + 1
+            ):
+                reason = "模型把同一帧当成了动作的起点和终点"
+        return f"第 {number} 段，{reason}。其他已分析的画面已保存。"
+    return None
+
+
 def task_payload(
     snapshot: RunTaskSnapshot, *, project: Path | None = None, include_next_command: bool = False
 ) -> dict[str, object]:
@@ -237,7 +263,7 @@ def task_payload(
     if not supported_vision(config.provider, config.model, config.price_version):
         blockers.append("unsupported_cli_provider")
     search_eligible = run.status == RunStatus.COMPLETED
-    payload = {
+    payload: dict[str, object] = {
         "runId": run.run_id,
         "runStatus": str(run.status),
         "phase": phase,
@@ -249,6 +275,7 @@ def task_payload(
         "sourceSha256": run.asset.sha256,
         "configHash": run.config_hash,
         "errorCode": run.error_code,
+        **({"analysisIssue": issue} if (issue := _analysis_issue(snapshot)) else {}),
         "integrityCheck": "not_requested",
         "imageCount": snapshot.image_count,
         "audioCount": snapshot.audio_count,
