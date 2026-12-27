@@ -43,6 +43,14 @@ CONTENT_ERRORS = frozenset(
 )
 
 
+def vision_schema(version: str) -> str:
+    if version == "phase0-vision-v7":
+        return "observations-v1"
+    if version in ("phase0-vision-v4", "phase0-vision-v5", "phase0-vision-v6"):
+        return "temporal-actions-v1"
+    return "semantic-events-v1"
+
+
 def digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
@@ -165,13 +173,7 @@ async def rejected_windows(
                 and bool(metadata.request_id)
                 and bool(re.fullmatch(r"[a-f0-9]{32}", item.logical_request_id))
                 and metadata.prompt_version == config.vision_prompt_version
-                and metadata.schema_version
-                == (
-                    "temporal-actions-v1"
-                    if config.vision_prompt_version
-                    in ("phase0-vision-v4", "phase0-vision-v5", "phase0-vision-v6")
-                    else "semantic-events-v1"
-                )
+                and metadata.schema_version == vision_schema(config.vision_prompt_version)
                 and metadata.price_version == config.price_version
                 and cost is not None
                 and cost.is_finite()
@@ -181,7 +183,13 @@ async def rejected_windows(
                 and metadata.usage.output_tokens is not None
                 and details.get("evidenceIds") == expected_ids
                 and details.get("inputFrames") == len(window)
-                and details.get("schemaError") in CONTENT_ERRORS
+                and (
+                    details.get("schemaError") in CONTENT_ERRORS
+                    or (
+                        config.vision_prompt_version == "phase0-vision-v7"
+                        and details.get("schemaError") == "invalid_observation"
+                    )
+                )
             )
         if not safe:
             if strict:
@@ -215,13 +223,7 @@ def _successful_identity(
         and bool(metadata.request_id)
         and bool(re.fullmatch(r"[a-f0-9]{32}", item.logical_request_id))
         and metadata.prompt_version == config.vision_prompt_version
-        and metadata.schema_version
-        == (
-            "temporal-actions-v1"
-            if config.vision_prompt_version
-            in ("phase0-vision-v4", "phase0-vision-v5", "phase0-vision-v6")
-            else "semantic-events-v1"
-        )
+        and metadata.schema_version == vision_schema(config.vision_prompt_version)
         and metadata.price_version == config.price_version
         and cost is not None
         and cost.is_finite()
@@ -471,6 +473,12 @@ async def verified_partial_events(
     sources: dict[str, StoredTimeline] = {}
     accepted_ids: set[str] = set()
     unverified_windows: list[dict[str, str | int]] = []
+    partial = (
+        await rejected_windows(store, run, windows, strict=False)
+        if run.configuration.analysis.vision_prompt_version == "phase0-vision-v7"
+        else ()
+    )
+    by_id = {event.event_id: event for event in timeline.events}
     for index, window in enumerate(windows):
         stage = f"vision-{index:06d}"
         row = checkpoints.get(stage)
@@ -496,6 +504,21 @@ async def verified_partial_events(
             else:
                 accepted_ids.update(events)
                 continue
+        if stage in partial:
+            for call in timeline.invocations:
+                if call.stage_id != stage:
+                    continue
+                info = json.loads(call.metadata.execution_details or "{}")
+                ids = info.get("acceptedIds", [])
+                if not isinstance(ids, list) or not all(
+                    isinstance(k, str) and k in by_id for k in ids
+                ):
+                    continue
+                valid = tuple(by_id[k] for k in ids)
+                if window_event_digest(valid) == info.get("acceptedDigest") and all(
+                    set(event.evidence_ids) <= set(info["evidenceIds"]) for event in valid
+                ):
+                    accepted_ids.update(ids)
         unverified_windows.append({"stageId": stage, **_window_source_range(window)})
     return (
         tuple(event for event in timeline.events if event.event_id in accepted_ids),

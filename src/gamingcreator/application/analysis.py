@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 from time import monotonic
+from typing import cast
 from uuid import uuid4
 
 from gamingcreator.application.analysis_reliability import (
@@ -27,6 +28,7 @@ from gamingcreator.application.analysis_reliability import (
     validate_policy,
     verified_reused_events,
     verify_successful_window,
+    vision_schema,
     window_event_digest,
     write_coverage,
 )
@@ -70,6 +72,7 @@ from gamingcreator.application.window_segments import (
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.domain.media import MediaAsset, MediaPreprocessingResult, VisualEvidence
 from gamingcreator.domain.models import EvidenceReference, SemanticEvent
+from gamingcreator.domain.time import SourceInstant
 
 PIPELINE_VERSION = "phase0-analyze-v1"
 WINDOW_PIPELINE_VERSION = "phase0-analyze-v2"
@@ -205,6 +208,8 @@ def vision_windows(
 
 
 def _pipeline_version(config: AnalysisConfig) -> str:
+    if config.schema_version == 2 and config.vision_prompt_version == "phase0-vision-v7":
+        return "phase0-analyze-observations-v1"
     if config.schema_version == 2 and config.vision_prompt_version == "phase0-vision-v6":
         return DETAILED_ACTION_PIPELINE_VERSION
     if config.schema_version == 2 and config.vision_prompt_version == "phase0-vision-v5":
@@ -233,10 +238,24 @@ def planned_identity(config: AnalysisConfig) -> dict[str, object]:
     return analysis_identity(config, hashlib.sha256(version.encode()).hexdigest(), REQUIRED_STAGES)
 
 
+def legacy_analysis(config: AnalysisConfig) -> AnalysisConfig | None:
+    """A finished v6 timeline is usable as v6. Never relabel its windows as v7."""
+    if config.vision_prompt_version != "phase0-vision-v7":
+        return None
+    return replace(
+        config,
+        vision_prompt_version="phase0-vision-v6",
+        vision_prompt_hash="a60d114d9dd8bf82c5d2ea62c30c4cfe2b4316b08de34ade3cba883d6de9ea00",
+    )
+
+
 def _media_width(config: AnalysisConfig, maximum: int) -> int:
     return min(
         maximum,
-        1280 if config.vision_prompt_version in ("phase0-vision-v5", "phase0-vision-v6") else 512,
+        1280
+        if config.vision_prompt_version
+        in ("phase0-vision-v5", "phase0-vision-v6", "phase0-vision-v7")
+        else 512,
     )
 
 
@@ -591,6 +610,7 @@ async def _run_pipeline(
         "phase0-vision-v4",
         "phase0-vision-v5",
         "phase0-vision-v6",
+        "phase0-vision-v7",
     ):
         image_limit = min(image_limit, 5)
     context = CancellationContext(run_id, timeout_seconds)
@@ -712,6 +732,12 @@ async def _run_pipeline(
                         "provider.capability", "窗口超过模型图片上限。", ExitCode.PROVIDER, run_id
                     )
                 windows = vision_windows(bundle, config)
+                shot_edges = (
+                    await ports.media.shot_edges(asset, remaining())
+                    if config.vision_prompt_version == "phase0-vision-v7"
+                    and (ports.offline_origins is None or ports.repair_windows is not None)
+                    else ()
+                )
                 existing = {
                     event.event_id: event
                     for event in (
@@ -740,6 +766,17 @@ async def _run_pipeline(
                     if (cache is not None or offline_origins is not None)
                     and supports_cross_run_reuse(config)
                     else None
+                )
+                isolate_records = (
+                    ports.repair_windows is None
+                    and offline_origins is None
+                    and (
+                        config.vision_prompt_version == "phase0-vision-v7"
+                        or (
+                            prepared.studio_snapshot_sha256
+                            and config.vision_prompt_version == "phase0-vision-v6"
+                        )
+                    )
                 )
                 prior_attempts = {
                     item.stage_id for item in await ports.store.load_invocations(run_id)
@@ -837,29 +874,34 @@ async def _run_pipeline(
                                 run_id,
                                 window,
                                 config.vision_prompt_version,
-                                "temporal-actions-v1"
-                                if config.vision_prompt_version
-                                in ("phase0-vision-v4", "phase0-vision-v5", "phase0-vision-v6")
-                                else VISION_SCHEMA_VERSION,
+                                vision_schema(config.vision_prompt_version),
                                 config.max_output_tokens,
                                 stage_id=stage_id,
+                                shot_edges_us=tuple(
+                                    edge
+                                    for edge in shot_edges
+                                    if cast(SourceInstant, window[0].source_time).time_us
+                                    < edge
+                                    <= cast(SourceInstant, window[-1].source_time).time_us
+                                ),
                             ),
                             remaining(),
                         )
                     if visual.status != ProviderStatus.COMPLETED or visual.output is None:
                         code = visual.error.code if visual.error else "provider.failed"
-                        await ports.store.finish_stage(
-                            run_id, stage_id, StageStatus.FAILED, error_code=code
+                        kept = tuple(
+                            e for e in visual.accepted_observations if e.event_id not in existing
                         )
-                        if code == "provider.schema" and (
-                            policy_run
-                            or (
-                                prepared.studio_snapshot_sha256
-                                and config.vision_prompt_version == "phase0-vision-v6"
-                                and ports.repair_windows is None
-                                and offline_origins is None
+                        if kept and code == "provider.schema":
+                            await ports.store.persist_timeline(
+                                run_id, stage_id, kept, (), "", incomplete_observations=True
                             )
-                        ):
+                            existing.update((e.event_id, e) for e in kept)
+                        else:
+                            await ports.store.finish_stage(
+                                run_id, stage_id, StageStatus.FAILED, error_code=code
+                            )
+                        if code == "provider.schema" and (policy_run or isolate_records):
                             # Switch only after checking the saved response identity, cost,
                             # input frames and every preceding window. Never retry the bad call.
                             current = policy_run or await ports.store.load_run(run_id)

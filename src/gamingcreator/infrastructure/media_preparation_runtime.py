@@ -71,7 +71,10 @@ def require_media_preparation_config(config: AnalysisConfig | None) -> AnalysisC
     if (
         config is None
         or config.schema_version != 2
-        or (config.provider == "bailian" and config.vision_prompt_version != "phase0-vision-v6")
+        or (
+            config.provider == "bailian"
+            and config.vision_prompt_version not in ("phase0-vision-v6", "phase0-vision-v7")
+        )
         or vision_price(config.provider, config.model, config.price_version) is None
         or (
             config.vision_prompt_hash is not None
@@ -102,7 +105,7 @@ async def _freeze_batch(
     root = repository.resolve() / "artifacts"
     if project.is_relative_to(root) and project != root:
         source_bytes = await reuse_input(
-            project, source_bytes, config, root=root, existing=existing
+            project, source_bytes, config, root=root, existing=existing, cap=budget
         )
         inputs = loads_batch_input(source_bytes)
     items = tuple(

@@ -14,15 +14,21 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
-from gamingcreator.application.analysis import planned_identity
-from gamingcreator.application.analysis_reuse import stored_identity
+from gamingcreator.application.analysis import legacy_analysis, planned_identity
+from gamingcreator.application.analysis_reuse import paid_calls, stored_identity
 from gamingcreator.application.entitlements import EntitlementError
 from gamingcreator.application.inputs import AnalysisConfig
 from gamingcreator.application.media_batch import MediaBatchPlan
 from gamingcreator.application.pricing import QWEN4_MAX
 from gamingcreator.application.storage import StageStatus
 from gamingcreator.domain.errors import AppError, ExitCode
-from gamingcreator.infrastructure.deepseek_vision import MODEL as DEEPSEEK_MODEL
+from gamingcreator.infrastructure.deepseek_vision import (
+    MODEL as DEEPSEEK_MODEL,
+)
+from gamingcreator.infrastructure.deepseek_vision import (
+    PROMPT_VERSION_V7,
+    vision_prompt_fingerprint,
+)
 from gamingcreator.infrastructure.entitlement_usage import (
     load_selection,
     preparation_key,
@@ -165,7 +171,7 @@ class _Job:
 
 
 async def _model_sources(
-    project: Path, ids: list[str], config: dict[str, object]
+    project: Path, ids: list[str], config: AnalysisConfig
 ) -> tuple[dict[str, str], list[str], Decimal]:
     """Resolve local originals on the server. A profile change never edits a saved run."""
     hidden = {run for _, run in removed_imports(project)}
@@ -182,12 +188,21 @@ async def _model_sources(
             paths[sha] = str(run.asset.source_path)
             cap = min(cap, run.configuration.max_cost_cny)
         matched = {}
+        current = planned_identity(config)
+        legacy = legacy_analysis(config)
+        previous = planned_identity(legacy) if legacy else None
         for rid, _status in sorted(await store.list_runs(), key=lambda r: r[1] != "completed"):
             if rid in hidden:
                 continue
             run = await store.load_run(rid)
             sha = run.asset.sha256
-            if sha not in paths or sha in matched or stored_identity(run.configuration) != config:
+            if sha not in paths or sha in matched:
+                continue
+            identity = stored_identity(run.configuration)
+            if identity != current and not (
+                identity == previous
+                and (_status == "completed" or paid_calls(await store.load_invocations(rid)))
+            ):
                 continue
             if any(
                 cp.stage_id == "media" and cp.status == StageStatus.COMPLETED
@@ -213,13 +228,23 @@ class MediaPreparationJobs:
         path = directory / PROFILES[profile]
         config = require_media_preparation_config(LocalInputReader().load_config(path))
         content = path.read_bytes()
-        if profile == QWEN4_MAX.model_version:
+        if profile in ("detailed", QWEN4_MAX.model_version):
             config = replace(
-                config, provider="bailian", model=profile, price_version=QWEN4_MAX.version
+                config,
+                vision_prompt_version=PROMPT_VERSION_V7,
+                vision_prompt_hash=vision_prompt_fingerprint(PROMPT_VERSION_V7),
             )
+            if profile == QWEN4_MAX.model_version:
+                config = replace(
+                    config, provider="bailian", model=profile, price_version=QWEN4_MAX.version
+                )
             settings = json.loads(content)
             settings["vision"].update(
-                provider=config.provider, model=config.model, priceVersion=config.price_version
+                provider=config.provider,
+                model=config.model,
+                priceVersion=config.price_version,
+                promptVersion=config.vision_prompt_version,
+                promptHash=config.vision_prompt_hash,
             )
             content = json.dumps(settings, ensure_ascii=False).encode()
         return content, config
@@ -243,9 +268,7 @@ class MediaPreparationJobs:
         project = preparation_project(self.repository, ref)
         try:
             _, config = self._profile_config(profile)
-            existing, paths, cap = asyncio.run(
-                _model_sources(project, ids, planned_identity(config))
-            )
+            existing, paths, cap = asyncio.run(_model_sources(project, ids, config))
         except OSError:
             raise _invalid("找不到原片或模型设置，请检查文件。") from None
         job = (

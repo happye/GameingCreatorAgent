@@ -356,6 +356,23 @@ class FfmpegMediaProcessor:
         self.repository = repository.resolve()
         self.tool_directory = self.repository / ".tools" / "ffmpeg" / "bin"
 
+    async def shot_edges(self, asset: MediaAsset, context: CancellationContext) -> tuple[int, ...]:
+        from gamingcreator.domain.shot_boundaries import detect_shot_boundaries
+        from gamingcreator.infrastructure.ffmpeg_shots import FfmpegShotDetector
+
+        samples = await FfmpegShotDetector(self.repository).samples(asset, context)
+        boundaries = detect_shot_boundaries(samples.cuts, samples.transitions, asset.duration_us)
+        return tuple(
+            sorted(
+                {
+                    edge
+                    for shot in boundaries.shots
+                    for edge in (shot.start_us, shot.end_us)
+                    if 0 < edge < asset.duration_us
+                }
+            )
+        )
+
     async def probe(self, source: Path, context: CancellationContext) -> MediaAsset:
         from gamingcreator.infrastructure.proxy_media import reject_managed_proxy_source
 

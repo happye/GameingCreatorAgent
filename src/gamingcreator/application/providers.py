@@ -89,6 +89,7 @@ class ProviderResult[T]:
     output: T | None
     metadata: InvocationMetadata
     error: ProviderFailure | None = None
+    accepted_observations: tuple[SemanticEvent, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, ProviderStatus):
@@ -140,6 +141,7 @@ class VisionRequest:
     language: str = "zh"
     game_terms: tuple[str, ...] = ()
     stage_id: str = "vision"
+    shot_edges_us: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,9 +13,11 @@ from typing import cast
 
 from gamingcreator.application.analysis import (
     MediaPreparationOutcome,
+    legacy_analysis,
     prepare_media,
     vision_windows,
 )
+from gamingcreator.application.analysis_reuse import paid_calls
 from gamingcreator.application.inputs import AnalysisConfig, PreparedAnalyze
 from gamingcreator.application.media import MediaProcessor
 from gamingcreator.application.providers import CancellationContext
@@ -238,15 +240,21 @@ async def run_media_batch(
                     raise
                 stored = None
             if stored is not None:
+                history = stored.status == RunStatus.COMPLETED or (
+                    plan.config.vision_prompt_version == "phase0-vision-v7"
+                    and bool(paid_calls(await store.load_invocations(item.run_id)))
+                )
                 if (
                     stored.asset.source_path != item.video
-                    or stored.configuration.analysis != plan.config
-                    # Completed results never enter a paid stage. Their original
-                    # cap remains on the source run, even in a new import batch.
                     or (
-                        stored.status != RunStatus.COMPLETED
-                        and stored.configuration.max_cost_cny != plan.max_cost_cny
+                        stored.configuration.analysis != plan.config
+                        and not (
+                            history
+                            and stored.configuration.analysis == legacy_analysis(plan.config)
+                        )
                     )
+                    # Historical runs only open for inspection, with their original caps.
+                    or (not history and stored.configuration.max_cost_cny != plan.max_cost_cny)
                     or row["sourceSha256"] not in (None, stored.asset.sha256)
                 ):
                     raise AppError(

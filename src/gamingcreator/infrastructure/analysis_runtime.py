@@ -98,7 +98,8 @@ def vision_for_run(
 def require_analysis_config(config: AnalysisConfig) -> None:
     """A new run's configuration must name the supported model and its pinned prompt."""
     if not supported_vision(config.provider, config.model, config.price_version) or (
-        config.provider == "bailian" and config.vision_prompt_version != "phase0-vision-v6"
+        config.provider == "bailian"
+        and config.vision_prompt_version not in ("phase0-vision-v6", "phase0-vision-v7")
     ):
         raise invalid_config()
     if config.vision_prompt_hash is not None and config.vision_prompt_hash != (

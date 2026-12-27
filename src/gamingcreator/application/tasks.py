@@ -129,6 +129,9 @@ def _analysis_issue(snapshot: RunTaskSnapshot) -> str | None:
             continue
         error = details.get("schemaError") if isinstance(details, dict) else None
         reason = "模型返回的画面记录不完整"
+        if error == "invalid_observation":
+            count = len(details.get("acceptedIds", []))
+            reason = f"这组有记录无法核实，已保留其中 {count} 条有效记录"
         if error == "event_frame_boundaries":
             reason = "模型给出的动作起止帧无效"
             detail = details.get("schemaDetail")
@@ -165,7 +168,11 @@ def task_payload(
     )
     labels = {
         "completed": "分析已完成",
-        "analysis_coverage_gap": "分析保留覆盖缺口，未获完整资格",
+        "analysis_coverage_gap": (
+            "有片段需要补分析"
+            if config.vision_prompt_version == "phase0-vision-v7"
+            else "分析保留覆盖缺口，未获完整资格"
+        ),
         "analysis_incomplete": "分析未完成",
         "media_prepared": "素材已保存，等待分析",
         "preparation_incomplete": "素材准备未完成",
@@ -263,6 +270,14 @@ def task_payload(
     if not supported_vision(config.provider, config.model, config.price_version):
         blockers.append("unsupported_cli_provider")
     search_eligible = run.status == RunStatus.COMPLETED
+    if config.vision_prompt_version == "phase0-vision-v7" and phase == "analysis_incomplete":
+        if any(
+            row.stage_id.startswith("vision-") and row.error_code == "provider.schema"
+            for row in checkpoints
+        ):
+            labels[phase] = "部分片段需要补分析"
+        elif any(stage.startswith("vision-") for stage in completed):
+            labels[phase] = "已完成部分片段"
     payload: dict[str, object] = {
         "runId": run.run_id,
         "runStatus": str(run.status),
@@ -409,7 +424,13 @@ async def estimate_from_history(store: TimelineStore, target: RunTaskSnapshot) -
     from gamingcreator.application.analysis_reuse import stored_identity
 
     identity = stored_identity(target.run.configuration)
-    history = await store.load_task_page(limit=40)
+    try:
+        history = await store.load_task_page(limit=40)
+    except AppError as error:
+        if error.code != "storage.invalid":
+            raise
+        # The estimate is optional. Batch dispatch still checks all prior charges.
+        return {"historyUnavailable": "true"}
     paid = Decimal(0)
     count = frames = 0
     for item in history.tasks:

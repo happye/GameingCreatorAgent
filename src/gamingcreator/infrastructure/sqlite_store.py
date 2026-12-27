@@ -173,6 +173,7 @@ def _config_json(config: RunConfiguration) -> str:
         "phase0-vision-v4",
         "phase0-vision-v5",
         "phase0-vision-v6",
+        "phase0-vision-v7",
     )
     if (
         not analysis.provider.strip()
@@ -224,6 +225,7 @@ def _config_json(config: RunConfiguration) -> str:
             "phase0-vision-v4",
             "phase0-vision-v5",
             "phase0-vision-v6",
+            "phase0-vision-v7",
         )
         or (
             analysis.vision_prompt_hash is None
@@ -1141,6 +1143,7 @@ class SqliteTimelineStore:
         output_hash: str,
         *,
         reuse: WindowReuse | None = None,
+        incomplete_observations: bool = False,
     ) -> None:
         def persist() -> None:
             self._running_stage(run_id, stage_id)
@@ -1198,7 +1201,14 @@ class SqliteTimelineStore:
                             segment.uncertainty,
                         ),
                     )
-                self._finish_stage(run_id, stage_id, StageStatus.COMPLETED, output_hash, None)
+                if incomplete_observations:
+                    if not events or transcripts or reuse or not stage_id.startswith("vision-"):
+                        raise _error("storage.invalid_event")
+                    self._finish_stage(
+                        run_id, stage_id, StageStatus.FAILED, None, "provider.schema"
+                    )
+                else:
+                    self._finish_stage(run_id, stage_id, StageStatus.COMPLETED, output_hash, None)
 
         await self._call(persist)
 
@@ -1607,6 +1617,8 @@ class SqliteTimelineStore:
         stages: dict[str, tuple[str, ...]],
         links: dict[str, str],
         receipt: str,
+        *,
+        configuration: RunConfiguration,
     ) -> None:
         """Commit a local copy with new event IDs and local evidence. Never copy charges."""
 
@@ -1620,6 +1632,24 @@ class SqliteTimelineStore:
                     or self._invocations(run_id)
                 ):
                     raise _error("storage.stage_state")
+                if configuration != run.configuration:
+                    if (
+                        configuration.max_cost_cny != run.configuration.max_cost_cny
+                        or configuration.analysis.vision_prompt_version
+                        != source.run.configuration.analysis.vision_prompt_version
+                    ):
+                        raise _error("storage.invalid_config")
+                    config = _config_json(configuration)
+                    self._db.execute(
+                        "UPDATE analysis_runs SET config_json=?,config_hash=?,pipeline_version=?,pipeline_hash=? WHERE run_id=?",
+                        (
+                            config,
+                            hashlib.sha256(config.encode()).hexdigest(),
+                            configuration.pipeline_version,
+                            configuration.pipeline_hash,
+                            run_id,
+                        ),
+                    )
                 mid = run.asset.media_id
                 now = _now()
 

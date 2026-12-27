@@ -25,6 +25,10 @@ class SamplingParameters:
 
 
 class MediaProcessor(Protocol):
+    async def shot_edges(
+        self, asset: MediaAsset, context: CancellationContext
+    ) -> tuple[int, ...]: ...
+
     async def probe(self, source: Path, context: CancellationContext) -> MediaAsset: ...
 
     async def preprocess(

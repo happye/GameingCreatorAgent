@@ -14,6 +14,7 @@ LABELS = {
     "phase0-vision-v3": "连续动作 V3",
     "phase0-vision-v4": "连续动作 V4",
     "phase0-vision-v5": "主体细节 V5",
+    "phase0-vision-v7": "画面观察 V7",
     "phase0-vision-v6": "主体细节与动作 V6",
 }
 

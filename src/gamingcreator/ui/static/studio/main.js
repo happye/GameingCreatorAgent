@@ -1123,7 +1123,7 @@ function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange
                     <button class="btn ghost" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>分析记录</button>
                     <p>按稿子自动剪，也可以在下方搜片段。</p>
                     <button class="btn" onClick=${()=>onGuide({ws:"edit",focus:"#direction-panel"})}>去剪辑</button>`
-                : selectedRun.preparedPreview ? html`<strong>${selectedRun.status==="failed"?"分析未完成":"已导入，可以预览"}</strong>
+                : selectedRun.preparedPreview ? html`<strong>${selectedRun.errorCode==="analysis.coverage_gap"?"有片段需要补分析":selectedRun.status==="failed"?"分析未完成":"已导入，可以预览"}</strong>
                     <p>${selectedRun.status==="failed"?"点「分析素材」查看原因、继续分析或换模型。":"只分析这段，或直接标记起点和终点。"}</p>
                     <button class="btn" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>分析素材</button>
                     <button class="btn ghost" onClick=${()=>onGuide({ws:"assets",panel:"insp",focus:"#manual-selection"})}>去手动选段</button>`

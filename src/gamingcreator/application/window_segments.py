@@ -96,6 +96,7 @@ def supports_cross_run_reuse(config: AnalysisConfig) -> bool:
             "phase0-vision-v4",
             "phase0-vision-v5",
             "phase0-vision-v6",
+            "phase0-vision-v7",
         )
     )
 

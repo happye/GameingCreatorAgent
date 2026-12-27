@@ -86,7 +86,13 @@ class HttpxVisionTransport:
                     "Accept-Encoding": "identity",
                 },
             ) as client:
-                async with client.stream("POST", DEEPSEEK_ENDPOINT, json=payload) as response:
+                endpoint = (
+                    "https://api.deepseek.com/beta/chat/completions"
+                    if payload.get("tool_choice")
+                    == {"type": "function", "function": {"name": "save_observations"}}
+                    else DEEPSEEK_ENDPOINT
+                )
+                async with client.stream("POST", endpoint, json=payload) as response:
                     # Reject compressed 200 bodies before reading (same as prior contract).
                     # Non-200 still keeps a bounded body for offline diagnosis.
                     if (

@@ -488,6 +488,7 @@ def wait_batch(base, batch_id):
 _CRASH_BATCH = """
 import json, os, sys, time
 from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / "tests"))
 from test_analysis_reliability import response
 from gamingcreator.application.asr import LocalAsrSettings
 from gamingcreator.infrastructure import analysis_runtime

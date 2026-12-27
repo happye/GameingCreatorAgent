@@ -102,7 +102,8 @@ export async function directionCandidates(project,runs,signal) {
         if (!client.matchesInspection(view,project,run)) throw Error("素材版本已变化，请重新读取。");
         const imageTimes=new Map(view.evidence.filter(e=>e.kind==="image").map(e=>[e.id,e.startUs]));
         for (const event of view.timeline) {
-            const fact=factsOf(event).join(" ").slice(0,200);
+            const detail=factsOf(event).join(" ").slice(0,200);
+            const fact=detail && event.endUs-event.startUs===1 ? "【单帧】"+detail : detail;
             if (fact && event.evidenceIds?.length && event.endUs>event.startUs && event.modality!=="audio") {
                 const imageUs=event.evidenceIds.map(id=>imageTimes.get(id))
                     .filter(us=>us>=event.startUs && us<event.endUs);

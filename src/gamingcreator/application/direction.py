@@ -86,6 +86,12 @@ matches 按贴合度从高到低列出0到3个[事件编号,证据原文]。证�
 knowledge 只帮助理解背景。用到的资料另列 knowledgeIndex，编号从1开始。
 """
             system += f"共 {len(self.payload['lockedLines'])} 句，逐句返回，不得漏句。"
+        if any(
+            "【单帧】" in str(event[-1])
+            for event in self.payload["events"]
+            if isinstance(event, list) and event
+        ):
+            system += "\n【单帧】只证明这一刻可见的内容。例如画面出现伤害数字可以证明数字出现，不能证明完整攻击过程。起止毫秒相同表示采样时刻，剪辑长度由本机按配音确定。"
         return ReasoningRequest(
             system
             + f"候选编号只允许 1 到 {len(self.payload['events'])}，请逐镜核对编号，不存在的证据写 null。",

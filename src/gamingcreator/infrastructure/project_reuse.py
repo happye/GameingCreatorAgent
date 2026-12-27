@@ -4,11 +4,13 @@ import hashlib
 import json
 import shutil
 from collections.abc import Iterator
+from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from gamingcreator.application.analysis import planned_identity
-from gamingcreator.application.analysis_reuse import stored_identity
+from gamingcreator.application.analysis import legacy_analysis, planned_identity
+from gamingcreator.application.analysis_reuse import paid_calls, stored_identity
 from gamingcreator.application.inputs import AnalysisConfig
 from gamingcreator.application.storage import RunStatus, StageStatus, StoredTimeline
 from gamingcreator.domain.errors import AppError, ExitCode
@@ -37,6 +39,9 @@ async def find_completed(
     own: bool = False,
 ) -> tuple[StoredTimeline, dict[str, tuple[str, ...]]] | None:
     identity = planned_identity(config)
+    old = legacy_analysis(config)
+    older = planned_identity(old) if old else None
+    previous = None
     for folder in (project,) if own else _projects(root or project.parent):
         db = folder / "timeline.sqlite3"
         if (
@@ -57,21 +62,26 @@ async def find_completed(
                     if not own and run_id in hidden:
                         continue
                     run = await source.load_run(run_id)
-                    if stored_identity(run.configuration) != identity:
+                    version = stored_identity(run.configuration)
+                    if version != identity and version != older:
                         continue
                     timeline = await source.load_completed_timeline(run_id)
                     if timeline.events and all(
                         not s.stage_id.startswith("policy-") for s in timeline.checkpoints
                     ):
-                        return timeline, await source.vision_stage_event_ids(
-                            run_id, in_response_order=True
+                        match = (
+                            timeline,
+                            await source.vision_stage_event_ids(run_id, in_response_order=True),
                         )
+                        if version == identity:
+                            return match
+                        previous = match
             finally:
                 await source.close()
         except (AppError, OSError):
             # Unreadable or removed material cannot authorize a match.
             continue
-    return None
+    return previous
 
 
 def isolated_copy(project: Path, video: Path, digest: str) -> Path:
@@ -108,6 +118,7 @@ async def reuse_input(
     *,
     root: Path,
     existing: dict[Path, str],
+    cap: Decimal | None = None,
 ) -> bytes:
     if not project.parent.is_dir():
         return data
@@ -122,16 +133,60 @@ async def reuse_input(
         if own:
             run = own[0].run
             item["path"] = str(run.asset.source_path)
-            if run.configuration.analysis == config:
+            if run.configuration.analysis in (config, legacy_analysis(config)):
                 existing[run.asset.source_path] = run.run_id
             changed = True
         elif (project / "timeline.sqlite3").is_file() and await registered(project, digest):
-            # A pending import already owns the immutable media row for this digest.
-            continue
+            # A charged partial run must stay attached to its own ledger. Reopen
+            # the run, never clone an unverified window into a new paid task.
+            if config.vision_prompt_version == "phase0-vision-v7":
+                saved = await prepared_version(project, digest, config, cap)
+                if saved:
+                    path, identifier = saved
+                    existing[path] = identifier
+                    item["path"] = str(path)
+                    changed = True
         elif await find_completed(project, digest, config, root=root):
             item["path"] = str(isolated_copy(project, video, digest))
             changed = True
     return json.dumps(document, ensure_ascii=False).encode() if changed else data
+
+
+async def prepared_version(
+    project: Path, digest: str, config: AnalysisConfig, cap: Decimal | None
+) -> tuple[Path, str] | None:
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        pending = None
+        for rid, status in await store.list_runs():
+            if status == RunStatus.COMPLETED:
+                continue
+            run = await store.load_run(rid)
+            if (
+                run.asset.sha256 != digest
+                or run.configuration.repair_source_run_id
+                or run.configuration.analysis not in (config, legacy_analysis(config))
+            ):
+                continue
+            if not any(
+                cp.stage_id == "media" and cp.status == StageStatus.COMPLETED
+                for cp in await store.load_checkpoints(rid)
+            ):
+                continue
+            path = run.asset.source_path
+            if not path.is_file() or _hash(path) != digest:
+                continue
+            if paid_calls(await store.load_invocations(rid)):
+                return path, rid
+            if (
+                run.configuration.analysis == config
+                and status == RunStatus.PENDING
+                and run.configuration.max_cost_cny == cap
+            ):
+                pending = path, rid
+        return pending
+    finally:
+        await store.close()
 
 
 async def registered(project: Path, digest: str) -> bool:
@@ -169,7 +224,21 @@ async def reuse_prepared(
     isolated_copy(store.project, run.asset.source_path, digest)
     links = {e.evidence_id: local[key(e)] for e in source.evidence}
     receipt = hashlib.sha256(json.dumps(sorted(links.items())).encode()).hexdigest()
-    await store.import_completed(run_id, source, stages, links, receipt)
+    original = source.run.configuration
+    target_config = run.configuration
+    if original.analysis.vision_prompt_version != target_config.analysis.vision_prompt_version:
+        legacy = legacy_analysis(target_config.analysis)
+        if not legacy or stored_identity(original) != planned_identity(legacy):
+            raise AppError("storage.reuse", "旧分析的模型或采样设置不一致。", ExitCode.STORAGE)
+        target_config = replace(
+            target_config,
+            analysis=legacy,
+            pipeline_version=original.pipeline_version,
+            pipeline_hash=original.pipeline_hash,
+        )
+    await store.import_completed(
+        run_id, source, stages, links, receipt, configuration=target_config
+    )
     return True
 
 

@@ -772,9 +772,31 @@ def test_next_hard_failure_stops_and_records_remaining_coverage(tmp_path, monkey
 
 
 @pytest.mark.parametrize(
-    "studio,empty_facts", [(False, False), (False, True), (True, False), (True, None)]
+    "version,empty_facts",
+    [("v4", False), ("v4", True), ("v6", False), ("v6", None), ("v7", None)],
 )
-def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, studio, empty_facts):
+def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, version, empty_facts):
+    studio = version != "v4"
+
+    class Media(WindowMedia):
+        async def shot_edges(self, asset, timeout_seconds):
+            return ()
+
+    def tool_reply(mixed):
+        rows = [{"frames": ["f1"], "content": "出现数字"}]
+        if mixed:
+            rows.append({"frames": ["f9"], "content": "未提供的帧"})
+        envelope = response()
+        data = json.loads(envelope.body)
+        fn = {"name": "save_observations", "arguments": json.dumps({"observations": rows})}
+        choice = data["choices"][0]
+        choice["finish_reason"] = "tool_calls"
+        choice["message"] = {
+            "role": "assistant",
+            "tool_calls": [{"type": "function", "function": fn}],
+        }
+        return replace(envelope, body=json.dumps(data).encode())
+
     async def scenario():
         bundle, project, source = window_bundle(tmp_path)
         images = []
@@ -785,15 +807,21 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, studio
             )
         bundle = replace(bundle, images=tuple(images))
         write_manifest(bundle, SamplingParameters(max_width=512, max_frames=100))
-        version = "phase0-vision-v6" if studio else "phase0-vision-v4"
+        prompt = "phase0-vision-" + version
         config = replace(
             CONFIG,
-            vision_prompt_version=version,
-            vision_prompt_hash=vision_prompt_fingerprint(version),
+            vision_prompt_version=prompt,
+            vision_prompt_hash=vision_prompt_fingerprint(prompt),
         )
         store = await SqliteTimelineStore.open(project)
         transport = Transport(
-            [response(), response(reject=empty_facts is False, empty_facts=empty_facts), response()]
+            [tool_reply(False), tool_reply(True), tool_reply(False)]
+            if version == "v7"
+            else [
+                response(),
+                response(reject=empty_facts is False, empty_facts=empty_facts),
+                response(),
+            ]
         )
         provider = DeepSeekVisionProvider(
             transport,
@@ -812,7 +840,7 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, studio
             ),
         )
         ports = AnalysisPorts(
-            WindowMedia(bundle),
+            Media(bundle),
             ScriptedAsr(replace(asr_result(ProviderStatus.NO_AUDIO), metadata=local_asr)),
             provider,
             store,
@@ -846,6 +874,12 @@ def test_isolation_keeps_fees_and_resumes_without_replays(tmp_path: Path, studio
                     "completed",
                 ]
                 assert not coverage["completedEligible"]
+                if version == "v7":
+                    view = await inspect_run(project, RUN_ID, "", tmp_path, partial=True)
+                    assert view["partialCoverage"] == {"verifiedWindows": 2, "plannedWindows": 3}
+                    assert len(view["timeline"]) == 3 and not view["completedEligible"]
+                    replies = project / "runs" / RUN_ID / "observation-replies"
+                    assert len(list(replies.glob("*.txt"))) == 1 and transport.calls == 3
                 return
             assert stopped.value.code == "provider.schema"
             assert transport.calls == 2

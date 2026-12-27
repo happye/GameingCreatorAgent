@@ -181,6 +181,7 @@ class TimelineStore(Protocol):
         output_hash: str,
         *,
         reuse: WindowReuse | None = None,
+        incomplete_observations: bool = False,
     ) -> None: ...
 
     async def load_window_reuse(self, run_id: str, stage_id: str) -> WindowReuse | None: ...

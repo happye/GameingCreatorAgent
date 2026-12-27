@@ -339,6 +339,7 @@ export function PriceDetails({pricing:p}) {
     if (!p) return null;
     const varies=p.inputRate!==p.offInputRate || p.outputRate!==p.offOutputRate || p.cachedRate!==p.offCachedRate;
     return html`<div>${p.referenceEstimate && html`<p>预计 ¥${p.referenceEstimate}。参考本项目同一模型、同一设置的 ${p.referenceRuns} 条录像，按每张采样图的平均费用计算。</p>`}
+        ${p.historyUnavailable && html`<p>项目里有一笔分析记录读不出来，暂时算不了历史均价。请先检查费用记录。</p>`}
         <details><summary>${p.model} · 费用怎么算</summary>
         ${p.inputTokens && html`<p>输入 ${p.inputTokens}，输出 ${p.outputTokens} 个 token。</p>`}
         <p>每百万 token${varies?"（高峰）":""}，输入 ¥${p.inputRate}，输出 ¥${p.outputRate}。${p.cachedRate!==p.inputRate?"缓存命中 ¥"+p.cachedRate+"。":""}</p>
@@ -704,7 +705,7 @@ function AnalysisCard({project, row, onDone, direct = false, costs = false, onMo
                 onClick=${() => start("missing")}>只分析缺少的 ${state.reuse.missing.windows.length} 段</button>
         </div>` : html`<p class="hint">暂时无法只补这几段。请先查看上次分析的费用记录。</p>`)}
         ${state.cap && !state.checkingReuse && !state.reuse?.missing && !state.reuse?.eligible && !state.done && !analysisJumpRun(state.job) ? html`<div>
-            <p class="hint">遇到单段画面记录无效，会跳过并继续，最后列出缺少的片段。</p>
+            <p class="hint">同组里能核对的画面会保留。遇到无效记录会跳过，最后列出缺少的片段。</p>
             ${state.recovery ? html`<p class="hint">已分析 ${state.recovery.completedStageIds.length} 段，跳过 ${state.recovery.rejectedStageIds.length} 段。继续分析会发送剩下 ${state.recovery.remainingWindows} 段的 ${state.recovery.remainingFrames} 张采样图，含与上次重叠的画面。</p>
                 <p class="hint">这段录像累计费用上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。已分析的内容会保留，补齐后才能搜索整段录像。</p>` : html`
             <p class="hint">本次分 ${state.windows} 段，上传 ${state.frames} 张采样图，费用上限 ¥${state.cap}。</p>
