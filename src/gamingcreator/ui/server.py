@@ -929,6 +929,7 @@ class InspectionHandler(BaseHTTPRequestHandler):
                     "/api/match-project-details",
                     "/api/match-search-details",
                     "/api/studio/reuse-analysis",
+                    "/api/studio/analysis-model",
                     "/api/prepare-media-batch",
                     "/api/cancel-media-preparation",
                     "/api/studio/local-picker",
@@ -1540,6 +1541,11 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         change_studio_material(project, value["sourceSha256"], value["removed"])
                     ),
                 )
+                return
+            if path == "/api/studio/analysis-model":
+                if type(value) is not dict:
+                    raise ValueError("Expected model selection.")
+                self._json(200, self.preparation_jobs.select_model(value))
                 return
             if path == "/api/studio/reuse-analysis":
                 from gamingcreator.infrastructure.project_reuse import refresh_prepared
@@ -2563,6 +2569,8 @@ class InspectionHandler(BaseHTTPRequestHandler):
                 runs = attach_material_visibility(
                     project, asyncio.run(project_runs_payload(project))
                 )
+                if self.analysis_jobs.is_active(project):
+                    runs["activeAnalysis"] = True
                 if active_import is not None:
                     runs["activePreparation"] = active_import
                 self._json(

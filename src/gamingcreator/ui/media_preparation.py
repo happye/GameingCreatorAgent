@@ -6,7 +6,7 @@ import os
 import re
 import threading
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from math import isfinite
@@ -14,9 +14,13 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from gamingcreator.application.analysis import planned_identity
+from gamingcreator.application.analysis_reuse import stored_identity
 from gamingcreator.application.entitlements import EntitlementError
+from gamingcreator.application.inputs import AnalysisConfig
 from gamingcreator.application.media_batch import MediaBatchPlan
 from gamingcreator.application.pricing import QWEN4_MAX
+from gamingcreator.application.storage import StageStatus
 from gamingcreator.domain.errors import AppError, ExitCode
 from gamingcreator.infrastructure.deepseek_vision import MODEL as DEEPSEEK_MODEL
 from gamingcreator.infrastructure.entitlement_usage import (
@@ -33,6 +37,8 @@ from gamingcreator.infrastructure.media_preparation_runtime import (
     require_media_preparation_config,
     require_resumable_project,
 )
+from gamingcreator.infrastructure.sqlite_store import SqliteTimelineStore, _hash
+from gamingcreator.infrastructure.studio_materials import removed_imports, removed_sources
 
 PROFILES = {
     "frames": "config.example.json",
@@ -158,12 +164,104 @@ class _Job:
     updated_at: str = field(default_factory=_clock)
 
 
+async def _model_sources(
+    project: Path, ids: list[str], config: dict[str, object]
+) -> tuple[dict[str, str], list[str], Decimal]:
+    """Resolve local originals on the server. A profile change never edits a saved run."""
+    hidden = {run for _, run in removed_imports(project)}
+    removed = removed_sources(project)
+    store = await SqliteTimelineStore.open(project, read_only=True)
+    try:
+        paths = {}
+        cap = Decimal("5")
+        for rid in ids:
+            run = await store.load_run(rid)
+            sha = run.asset.sha256
+            if rid in hidden or sha in removed or _hash(run.asset.source_path) != sha:
+                raise _invalid("录像已移除或内容有变化，请重新打开素材。")
+            paths[sha] = str(run.asset.source_path)
+            cap = min(cap, run.configuration.max_cost_cny)
+        matched = {}
+        for rid, _status in sorted(await store.list_runs(), key=lambda r: r[1] != "completed"):
+            if rid in hidden:
+                continue
+            run = await store.load_run(rid)
+            sha = run.asset.sha256
+            if sha not in paths or sha in matched or stored_identity(run.configuration) != config:
+                continue
+            if any(
+                cp.stage_id == "media" and cp.status == StageStatus.COMPLETED
+                for cp in await store.load_checkpoints(rid)
+            ):
+                matched[sha] = rid
+        return matched, [p for sha, p in paths.items() if sha not in matched], cap
+    finally:
+        await store.close()
+
+
 class MediaPreparationJobs:
     def __init__(self, repository: Path) -> None:
         self.repository = repository.resolve()
         self._lock = threading.RLock()
         self._jobs: dict[str, _Job] = {}
         self._closed = False
+
+    def _profile_config(self, profile: str) -> tuple[bytes, AnalysisConfig]:
+        directory = self.repository
+        if (directory / ".gamingcreator-app.json").is_file():
+            directory /= "docs/references/media-preparation"
+        path = directory / PROFILES[profile]
+        config = require_media_preparation_config(LocalInputReader().load_config(path))
+        content = path.read_bytes()
+        if profile == QWEN4_MAX.model_version:
+            config = replace(
+                config, provider="bailian", model=profile, price_version=QWEN4_MAX.version
+            )
+            settings = json.loads(content)
+            settings["vision"].update(
+                provider=config.provider, model=config.model, priceVersion=config.price_version
+            )
+            content = json.dumps(settings, ensure_ascii=False).encode()
+        return content, config
+
+    def select_model(self, document: dict[str, object]) -> dict[str, object]:
+        if type(document) is not dict or set(document) != {"project", "profile", "runIds"}:
+            raise _invalid()
+        ref, profile, ids = document["project"], document["profile"], document["runIds"]
+        if (
+            not isinstance(ref, str)
+            or not isinstance(profile, str)
+            or profile not in {p[0] for p in SELECTABLE_PROFILES}
+            or not isinstance(ids, list)
+            or not 1 <= len(ids) <= 20
+            or not all(
+                isinstance(r, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", r)
+                for r in ids
+            )
+        ):
+            raise _invalid("请选择录像和可用的分析模型。")
+        project = preparation_project(self.repository, ref)
+        try:
+            _, config = self._profile_config(profile)
+            existing, paths, cap = asyncio.run(
+                _model_sources(project, ids, planned_identity(config))
+            )
+        except OSError:
+            raise _invalid("找不到原片或模型设置，请检查文件。") from None
+        job = (
+            self.submit(
+                dict(
+                    project=ref,
+                    paths=paths,
+                    profile=profile,
+                    maxCostCny=str(cap),
+                    timeoutSeconds=3600,
+                )
+            )
+            if paths
+            else None
+        )
+        return {"project": ref, "model": config.model, "existing": existing, "job": job}
 
     def submit(self, document: dict[str, object]) -> dict[str, object]:
         if type(document) is not dict:
@@ -220,20 +318,7 @@ class MediaPreparationJobs:
                 amount = Decimal(budget)
                 if not amount.is_finite() or amount <= 0:
                     raise ValueError
-                config_directory = self.repository
-                if (self.repository / ".gamingcreator-app.json").is_file():
-                    config_directory /= "docs/references/media-preparation"
-                config_path = config_directory / PROFILES[profile]
-                require_media_preparation_config(LocalInputReader().load_config(config_path))
-                config_bytes = config_path.read_bytes()
-                if profile == QWEN4_MAX.model_version:
-                    settings = json.loads(config_bytes)
-                    settings["vision"].update(
-                        provider="bailian",
-                        model=QWEN4_MAX.model_version,
-                        priceVersion=QWEN4_MAX.version,
-                    )
-                    config_bytes = json.dumps(settings, ensure_ascii=False).encode()
+                config_bytes, _ = self._profile_config(profile)
             except (InvalidOperation, ValueError, OSError, AppError):
                 raise _invalid("准备方案或以后每段分析上限无效。") from None
             items = []

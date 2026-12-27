@@ -200,7 +200,7 @@ function keepSearchInPicker(event) {
 }
 
 export function SelectedAnalysis({project, run, onClose, onDone, costs}) {
-    const row = {runId: run.id, sourceSha256: run.sourceSha256, sourceName: run.sourceName, sourceClock: run.sourceClock};
+    const row = {runId: run.id, analysisModel:run.analysisModel, sourceSha256: run.sourceSha256, sourceName: run.sourceName, sourceClock: run.sourceClock};
     return html`<${ProjectDialog} title="分析素材" onClose=${onClose}>
         <p>${run.sourceName}</p>
         <${AnalysisHandoff} key=${run.id} project=${project} row=${row} onDone=${onDone} direct=${true} costs=${costs} />
@@ -533,11 +533,12 @@ export function ImportRecordings({project: scope, history = false, onClose, onOp
                         ${profiles.map(({id, providerLabel, model}) => html`<option key=${id} value=${id}>${providerLabel} · ${model}</option>`)}
                     </select>
                 </label>
-                <p class="hint">仅用于新导入的录像。确认后续云端解析时才会发送；继续旧批次仍使用原模型。</p>
+                <p class="hint">添加后还可以在「分析素材」或「批量分析」里换模型。确认费用后才会发图。</p>
                 ${!profileAvailable && html`<p role="alert">${profiles.length
                     ? "之前选择的模型不再可用，请重新选择。"
                     : "未读到画面解析模型，请更新并重启工作台。"}</p>`}
             `}
+            ${active && html`<p class="hint">关闭窗口后继续添加。点「导入记录」查看进度。</p>`}
             ${!history && ready && !active && html`<p class="next-step" role="status">${visible.every(r=>r.result?.runStatus==="completed") ?
                 "画面已分析。点「打开素材页」，再点「去剪辑」。" :
                 "点「打开素材页」。只需分析还没处理的录像，也可以直接手动选段。"}</p>`}

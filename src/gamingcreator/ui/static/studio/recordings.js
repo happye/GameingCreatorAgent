@@ -9,6 +9,17 @@ export function groupRecordings(runs) {
     return [...groups.values()];
 }
 
+// The bulk shortcut should never schedule two models for the same recording.
+export function pendingRecordings(runs) {
+    return groupRecordings(runs).flatMap(({runs: versions})=>{
+        if (versions.some(r=>r.completedEligible)) return [];
+        const pending=versions.filter(r=>r.preparedPreview);
+        // Same-model tasks can have distinct samples and separate reuse offers.
+        if (new Set(pending.map(r=>r.analysisModel)).size<2) return pending;
+        return [pending.find(r=>r.status==="pending") || pending[0]];
+    });
+}
+
 export function recordingRuns(runs, selectedId) {
     const selected = new Set(Array.isArray(selectedId) ? selectedId : [selectedId]);
     return groupRecordings(runs).map((group) => group.runs.find((r) => selected.has(r.id) && r.completedEligible)

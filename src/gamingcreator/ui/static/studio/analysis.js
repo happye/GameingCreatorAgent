@@ -471,7 +471,7 @@ function AnalysisStatus({job, onCancel, onDone}) {
     return html`<div data-analysis-status=${job.status}>
         <p role="status">${LABELS[job.status] || job.status}${windows ? `。${windows}` : ""}</p>
         <${AnalysisCost} cost=${job.task?.cost} />
-        ${job.error?.message ? html`<p role="alert">${job.error.message}</p>` : null}
+        ${job.error?.message ? html`<p role="alert">${job.task?.analysisIssue||job.error.message}</p>` : null}
         ${ACTIVE.includes(job.status) ? html`<p class="hint">${localReuse
             ? "正在本机复用已有结果。关掉窗口不会自动停止。"
             : "关掉窗口不会自动停止。已经发出的画面调用仍会计费，不会自动再跑。"}</p>
@@ -505,7 +505,7 @@ async function loadQuote(project, row, active, setState, direct) {
         const task = document?.tasks?.[0];
         const matchesTask = document?.project === project && task?.runId === row.runId && task.sourceSha256 === row.sourceSha256;
         if (matchesTask && task.phase === "analysis_coverage_gap") {
-            setState({coverageGap: task, cost: task.cost});
+            setState({task, coverageGap: task, cost: task.cost});
             return;
         }
         const recovery = matchesTask && requiresRecovery(task);
@@ -530,7 +530,7 @@ async function loadQuote(project, row, active, setState, direct) {
         const cost = document?.project === project && task?.runId === row.runId
             && task.sourceSha256 === row.sourceSha256 ? task.cost : null;
         if (!quote && !visibleJob) {
-            setState({error: `核对分析任务失败。${quoteError}`, cost, checkingReuse});
+            setState({task, error: `核对分析任务失败。${quoteError}`, cost, checkingReuse});
         } else {
             setState({...(quote || {}), job, cost, checkingReuse, task, model:task?.configuration?.analysis?.model,
                 error: quoteError && !ACTIVE.includes(job?.status) ? `${recovery ? "无法安全接续。" : ""}${quoteError}` : ""});
@@ -588,7 +588,69 @@ async function stopAnalysis(project, job, active, setState) {
     }
 }
 
-export function AnalysisHandoff({project, row, onDone, direct = false, costs = false}) {
+// Model selection prepares a new local version or opens an existing one. Consent
+// and pricing always belong to a single version and are never carried across.
+export function AnalysisModel({project, rows, disabled, onChange, onBusy}) {
+    const [profiles,setProfiles]=useState([]);
+    const [error,setError]=useState("");
+    const [busy,setBusy]=useState(false);
+    const active=useRef(null);
+    useLayoutEffect(()=>{
+        const controller=new AbortController();
+        active.current=controller;
+        client.preparationBatches(project,20,0,controller.signal).then(data=>{
+            if (!controller.signal.aborted && data.project===project) setProfiles(data.analysisProfiles||[]);
+        }).catch(e=>{if (!controller.signal.aborted) setError(e.message);});
+        return ()=>controller.abort();
+    },[project]);
+    const models=new Set(rows.map(r=>r.analysisModel));
+    const current=profiles.find(p=>models.size===1 && models.has(p.model));
+    const change=async e=>{
+        const profile=profiles.find(p=>p.id===e.target.value);
+        if (!profile || busy || disabled || !rows.length) return;
+        const signal=active.current.signal;
+        setError("");setBusy(true);onBusy(true);
+        try {
+            const body={project,profile:profile.id,runIds:rows.map(r=>r.id)};
+            const result=await client.api("/api/studio/analysis-model",{},{body});
+            if (result.project!==project || result.model!==profile.model) throw Error("模型设置已变化，请重新选择。");
+            let job=result.job;
+            while (job?.live) {
+                await delay(600,signal);
+                job=await client.preparationJob(project,job.jobId,signal);
+            }
+            if (job && (job.status!=="finished" || job.project!==project))
+                throw Error(job.error?.message || job.progress?.items?.find(r=>r.errorCode)?.message || "模型切换未完成，请查看导入记录。");
+            const ids=new Map(Object.entries(result.existing));
+            for (const r of job?.result?.items||[]) ids.set(r.sourceSha256,r.runId);
+            const data=await client.runs(project,signal);
+            const selected=[...new Set(rows.map(r=>r.sourceSha256))].map(sha=>
+                data.runs.find(r=>r.id===ids.get(sha) && !r.removed && r.sourceSha256===sha && r.analysisModel===profile.model));
+            if (selected.some(r=>!r)) throw Error("素材版本已变化，请重新打开分析。");
+            if (!signal.aborted) onChange(selected,data.runs.filter(r=>!r.removed));
+        } catch(e) {if (!signal.aborted) setError(e.message);}
+        finally {if (!signal.aborted) {setBusy(false);onBusy(false);}}
+    };
+    return html`<div>
+        <label class="form-row">分析模型<select aria-label="分析模型" class="select" disabled=${disabled || busy || !profiles.length || !rows.length}
+            value=${current?.id||""} onChange=${change}>
+            ${!current && html`<option value="" disabled>${!rows.length?"先勾选录像":models.size>1?"各用原模型":rows[0]?.analysisModel||"选择模型"}</option>`}
+            ${profiles.map(p=>html`<option value=${p.id}>${p.providerLabel} · ${p.model}</option>`)}
+        </select></label>
+        <p class="hint">${busy?"正在本机查找已有结果、准备录像…":"切换模型会保留原进度。新模型单独分析，确认费用后才发图。"}</p>
+        ${error && html`<p role="alert">${error}</p>`}
+    </div>`;
+}
+
+export function AnalysisHandoff(props) {
+    const [chosen,choose]=useState(null);
+    const row=chosen||props.row;
+    return html`<${AnalysisCard} ...${props} key=${row.runId} row=${row} direct=${!!chosen||props.direct}
+        onModel=${([run])=>choose({...run,runId:run.id})}/>`;
+}
+
+function AnalysisCard({project, row, onDone, direct = false, costs = false, onModel}) {
+    const [switching,setSwitching]=useState(false);
     const active = useRef(null);
     const writing = useRef(false);
     const [state, setState] = useState({});
@@ -609,10 +671,16 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
         const notice = (message) => { if (!signal?.aborted) setState((value) => ({...value, notice: message})); };
         void client.copyText(state.command, () => notice("已复制分析命令。"), () => notice("无法自动复制，请手动选中下方命令复制。"));
     };
+    const model=row.analysisModel||state.task?.configuration?.analysis?.model||state.coverageGap?.configuration?.analysis?.model||state.job?.task?.configuration?.analysis?.model;
     return html`<div class="analysis-summary">
+        ${model && html`<${AnalysisModel} project=${project} rows=${[{...row,id:row.runId,analysisModel:model}]}
+            disabled=${running||state.checking||state.busy} onChange=${onModel}
+            onBusy=${flag=>{setSwitching(flag);setState(old=>({...old,consent:false,missingConsent:false}));}}/>`}
+        ${!switching && html`
         <button type="button" class="btn ghost" disabled=${!!state.checking || !!state.busy} onClick=${() => void loadQuote(project, row, active, setState, direct)}>${direct ? "刷新分析状态" : "分析素材"}</button>
         ${state.checking ? html`<p role="status">正在核对分析任务…</p>` : null}
         ${state.error ? html`<p role="alert">${state.error}</p>` : null}
+        ${!state.job && state.task?.analysisIssue && html`<p class="hint">${state.task.analysisIssue}</p>`}
         ${state.previousFailure && !state.job && html`<p class="hint">上次分析未完成。已保存的进度和费用仍可核对，再次启动前需要重新确认。</p>`}
         ${state.done && state.task && html`<strong>${state.task.eventCount} 个画面事件 · ${state.task.transcriptCount} 段语音</strong>
             ${state.cost?.remoteRequests===0 && html`<p>${state.task.copiedAnalysis?"已复制其他项目的分析结果，原片和画面记录保存在当前项目。":"已在本机完成。"}没有新增云端请求。</p>`}`}
@@ -636,7 +704,7 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
                 onClick=${() => start("missing")}>只分析缺少的 ${state.reuse.missing.windows.length} 段</button>
         </div>` : html`<p class="hint">暂时无法只补这几段。请先查看上次分析的费用记录。</p>`)}
         ${state.cap && !state.checkingReuse && !state.reuse?.missing && !state.reuse?.eligible && !state.done && !analysisJumpRun(state.job) ? html`<div>
-            <p class="hint">画面解析模型 · ${state.model === "qwen4-max" ? "阿里云百炼北京区 Qwen4-Max" : state.model}</p>
+            <p class="hint">遇到单段画面记录无效，会跳过并继续，最后列出缺少的片段。</p>
             ${state.recovery ? html`<p class="hint">已分析 ${state.recovery.completedStageIds.length} 段，跳过 ${state.recovery.rejectedStageIds.length} 段。继续分析会发送剩下 ${state.recovery.remainingWindows} 段的 ${state.recovery.remainingFrames} 张采样图，含与上次重叠的画面。</p>
                 <p class="hint">这段录像累计费用上限 ¥${state.cap}，当前剩余预算 ¥${state.recovery.remainingCny}。已分析的内容会保留，补齐后才能搜索整段录像。</p>` : html`
             <p class="hint">本次分 ${state.windows} 段，上传 ${state.frames} 张采样图，费用上限 ¥${state.cap}。</p>
@@ -648,5 +716,6 @@ export function AnalysisHandoff({project, row, onDone, direct = false, costs = f
             <textarea class="input" aria-label="分析命令（PowerShell）" readonly rows="5" value=${state.command}></textarea></details>`}
             ${state.notice ? html`<p role="status">${state.notice}</p>` : null}
         </div>` : null}
+        `}
     </div>`;
 }

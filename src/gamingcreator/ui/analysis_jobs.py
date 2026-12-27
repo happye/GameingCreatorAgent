@@ -518,7 +518,7 @@ async def _refresh_items(
                 row["cost"] = task["cost"]
                 row["progress"] = task["progress"]
                 row["phaseLabel"] = task["phaseLabel"]
-                for key in ("eventCount", "transcriptCount", "pricing"):
+                for key in ("eventCount", "transcriptCount", "pricing", "analysisIssue"):
                     if key in task:
                         row[key] = task[key]
                 if row["status"] == "unknown" and task["searchEligible"] is True:
@@ -1072,6 +1072,10 @@ class AnalysisJobs:
             threads = {entry.thread for entry in entries if entry.thread is not None}
         for thread in threads:
             thread.join(5)
+
+    def is_active(self, project: Path) -> bool:
+        with self._lock:
+            return self._live(project)
 
     def _live(self, project: Path) -> bool:
         return any(

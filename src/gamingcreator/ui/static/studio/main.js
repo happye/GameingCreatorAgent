@@ -25,7 +25,7 @@ import {PanelResizers} from "./panel-layout.js";
 import {PublishWorkspace} from "./publish.js";
 import {confirmLeave, renderRate} from "./edit.js";
 import {WorksWorkspace} from "./works.js";
-import {availableVersions, clipSelection, groupRecordings} from "./recordings.js";
+import {availableVersions, clipSelection, groupRecordings, pendingRecordings} from "./recordings.js";
 import {unanalyzedBasketNote} from "./guidance.js";
 import {CommandPalette, HubWorkspace, NoProject, attentionItems, useHubNavigation} from "./hub.js";
 
@@ -425,7 +425,7 @@ function App() {
             let reuseProblem = "";
             const result = await latestRuns(async signal => {
                 const data = await client.runs(project,signal);
-                if (!data.activePreparation?.live && availableVersions(data.runs).some(r=>r.analysisKey && !r.removed && r.status==="pending" && r.preparedPreview)) {
+                if (projects.some(item=>item.path!==project) && !data.activeAnalysis && !data.activePreparation?.live && availableVersions(data.runs).some(r=>r.analysisKey && !r.removed && r.status==="pending" && r.preparedPreview)) {
                     try {
                         const {restored} = await client.reuseAnalysis(project,signal);
                         if (restored.length) return client.runs(project,signal);
@@ -468,6 +468,12 @@ function App() {
                 || usable.find((r) => r.id === previous)
                 || usable.find((r) => project === prefs.project && r.id === prefs.runId)
                 || usable.find((r) => r.completedEligible) || usable[0])?.id || "");
+            if (result.value.activeAnalysis) {
+                clearTimeout(timer);
+                timer=setTimeout(()=>void read(),2500);
+                setStatus("正在后台分析素材…");
+                return;
+            }
             setStatus(reuseProblem || (usable.length ? "" : "这个项目还没有可预览的录像。"));
         };
         void read();
@@ -950,9 +956,9 @@ function App() {
                 ? html`<${NewStudioProject} onClose=${() => setProjectDialog(null)} onOpenProject=${openPreparedProject} />`
                 : projectDialog?.kind === "batch"
                     ? html`<${BatchAnalysis} key=${projectDialog.path} project=${projectDialog.path} runs=${activeRuns} all=${projectDialog.all}
-                        onClose=${() => setProjectDialog(null)} onResult=${returnToAnalysis} />`
+                        onClose=${() => {setProjectDialog(null);setRunsRefreshAt(n=>n+1);}} onResult=${returnToAnalysis} />`
                     : projectDialog?.kind === "analysis"
-                    ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} costs=${projectDialog.costs} onClose=${() => setProjectDialog(null)}
+                    ? html`<${SelectedAnalysis} project=${projectDialog.path} run=${projectDialog.run} costs=${projectDialog.costs} onClose=${() => {setProjectDialog(null);setRunsRefreshAt(n=>n+1);}}
                         onDone=${returnToAnalysis} />`
                     : projectDialog && html`<${ImportRecordings} project=${projectDialog.path} history=${projectDialog.kind === "history"}
                 hiddenImports=${projectDialog.path === project ? hiddenImports : undefined}
@@ -1101,7 +1107,7 @@ function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange
     const removedSources = new Set(removed.map(group => group.key));
     const importing = (importProgress?.progress?.items || []).filter(row =>
         !registeredIds.has(row.runId) && !removedSources.has(row.sourceSha256) && !runs.some(r=>row.sourceSha256 && row.sourceSha256===r.sourceSha256 && r.completedEligible && row.status==="prepared"));
-    const pendingCount = runs.filter(r=>r.preparedPreview && !r.completedEligible).length;
+    const pendingCount = pendingRecordings(runs).length;
     const registering = importProgress?.live && !importProgress.progress ? importProgress.registeringNames || [] : [];
     return html`<aside class="panel media-bin" hidden=${hidden} aria-label="素材箱">
         <div class="panel-head">素材箱</div>
@@ -1117,8 +1123,8 @@ function Bin({onGuide, project, runs, removedRuns, hiddenImports, onImportChange
                     <button class="btn ghost" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>分析记录</button>
                     <p>按稿子自动剪，也可以在下方搜片段。</p>
                     <button class="btn" onClick=${()=>onGuide({ws:"edit",focus:"#direction-panel"})}>去剪辑</button>`
-                : selectedRun.preparedPreview ? html`<strong>已导入，可以预览</strong>
-                    <p>只分析这段，或直接标记起点和终点。</p>
+                : selectedRun.preparedPreview ? html`<strong>${selectedRun.status==="failed"?"分析未完成":"已导入，可以预览"}</strong>
+                    <p>${selectedRun.status==="failed"?"点「分析素材」查看原因、继续分析或换模型。":"只分析这段，或直接标记起点和终点。"}</p>
                     <button class="btn" onClick=${()=>onGuide({dialog:"analysis",run:selectedRun})}>分析素材</button>
                     <button class="btn ghost" onClick=${()=>onGuide({ws:"assets",panel:"insp",focus:"#manual-selection"})}>去手动选段</button>`
                 : html`<p>打开「导入记录」查看这段录像的进度。</p>`}
@@ -1200,7 +1206,7 @@ function Recording({group, runId, onSelect, busy, confirming, onRemove, onConfir
             onClick=${() => onSelect(run.id)}><span class=${`dot ${run.completedEligible ? "ok" : run.preparedPreview ? "warn" : "bad"}`}></span><span class="name">${run.sourceName || run.id.slice(0, 8)}</span><span class="meta">${run.completedEligible ? "已分析" : run.status === "failed" ? "分析未完成" : run.preparedPreview ? "可预览" : "未就绪"}</span></button>
         ${group.runs.length > 1 && html`<details class="group"><summary>分析记录（${group.runs.length}）</summary>
             ${group.runs.map((version, i) => html`<button class="row" data-analysis-run=${version.id} title=${version.id} disabled=${!canPreviewRun(version)} aria-current=${version.id === runId}
-                onClick=${() => onSelect(version.id)}><span class="name">${version.analysisProfile || "分析"} · ${i + 1} · ${version.id.slice(0, 8)}</span><span class="meta">${version.completedEligible ? "查看" : version.status === "failed" ? "分析未完成" : version.preparedPreview ? "预览原片" : "未完成"}</span></button>`)}
+                onClick=${() => onSelect(version.id)}><span class="name">${version.analysisModel || version.analysisProfile || "分析"} · ${i + 1} · ${version.id.slice(0, 8)}</span><span class="meta">${version.completedEligible ? "查看" : version.status === "failed" ? "分析未完成" : version.preparedPreview ? "预览原片" : "未完成"}</span></button>`)}
         </details>`}
         ${onRemove && (confirming ? html`<div class="note">
             <p>将「${run.sourceName}」从项目素材列表移除？本地原文件、分析记录和已保存的剪辑会保留。正在进行的分析会继续。</p>

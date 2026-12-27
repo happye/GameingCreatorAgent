@@ -314,6 +314,7 @@ async def project_runs_payload(
                 if profile in ("temporal", "detailed")
                 else "frame_observations",
                 "analysisProfile": profile,
+                "analysisModel": run.configuration.analysis.model,
                 "analysisKey": hashlib.sha256(
                     json.dumps(
                         stored_identity(run.configuration), sort_keys=True, default=str

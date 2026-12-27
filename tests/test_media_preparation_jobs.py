@@ -71,6 +71,33 @@ def hashes(root):
     }
 
 
+def test_change_analysis_model_preserves_original_and_reopens_both_versions(preparation):
+    jobs, document, _ = preparation
+    detailed = "config.detailed-v6.example.json"
+    (jobs.repository / detailed).write_bytes((Path(__file__).parents[1] / detailed).read_bytes())
+    project = document["project"]
+    first = wait_job(jobs, jobs.submit(dict(document, profile="detailed")))
+    original = first["result"]["items"][0]
+    request = dict(project=project, profile="qwen4-max", runIds=[original["runId"]])
+    for change in ({"profile": "frames"}, {"runIds": []}, {"paths": document["paths"]}):
+        with pytest.raises(AppError):
+            jobs.select_model(request | change)
+    selected = jobs.select_model(request)
+    assert selected["model"] == "qwen4-max" and not selected["existing"]
+    result = wait_job(jobs, selected["job"])["result"]
+    assert result["modelInvocations"] == result["newReservations"] == 0
+    other = result["items"][0]
+    assert other["runId"] != original["runId"]
+    assert other["sourceSha256"] == original["sourceSha256"]
+    for profile, old, new in (("detailed", other, original), ("qwen4-max", original, other)):
+        answer = jobs.select_model(dict(project=project, profile=profile, runIds=[old["runId"]]))
+        assert answer["job"] is None
+        assert answer["existing"] == {new["sourceSha256"]: new["runId"]}
+    tasks = asyncio.run(task_snapshot(jobs.repository / project, [original, other]))
+    assert {r.configuration.analysis.model for r, _, _ in tasks} == {"deepseek-flash", "qwen4-max"}
+    assert all(str(r.configuration.max_cost_cny) == "1.25" and not calls for r, _, calls in tasks)
+
+
 def test_three_prepared_tasks_live_progress_and_fresh_manager_reads_saved_history(
     preparation, capsys
 ):
