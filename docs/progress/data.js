@@ -37,7 +37,7 @@ window.PROGRESS_DATA = {
    "open": 7
   },
   "tdTotal": 35,
-  "humanPending": 14,
+  "humanPending": 15,
   "journeyAgentPass": 3,
   "journeyHumanUsable": 1,
   "journeyTotal": 3
@@ -3311,6 +3311,7 @@ window.PROGRESS_DATA = {
   "note": "verify-20261117-002506保留；静态622文件/mypy233源通过，行为检查非通过。不主动重跑全量。真实UI已完成29秒MP4与B站包下载；历史Grok完整5486过101跳43失败1error不改绿，J1人评不提升。"
  },
  "fees": [
+  "2026-12-29 用户已确认的 99 和 1,110 张次均已执行。DeepSeek 费用不再单独询问，保留账本、应用预算和新图片发送确认。",
   "2026-11-08：用户要求尽量避免 PR/AE。成片和日常验证走 FFmpeg 与浏览器。专业格式为可选交接，剪辑软件实导待验。",
   "2026-11-09：用户先后授权2次动态策划调用，均已耗用：①估算¥0.0094516（7abf86df…，failed:validate_proposal，原输出留存）②估算¥0.0174276（成功并采用）。不得重发；之后的调用按2026-11-11月度预算规则。",
   "2026-11-05：用户要求语音暂用免费本机声音；不自动切换云端。",
@@ -3319,9 +3320,9 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。总览能进「自动剪整片」；锁稿四镜短片说到鸭子时仍在钓鱼。先验动作时序，暂不评自动写稿。[操作与实测](docs/exec-plans/director-acceptance.md)\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "[首选片段实测](docs/exec-plans/shot-study-2026-12-29.md)已跑完三轮同图、分组和审片。20 题里有 14 题三次都找回旧位置。47 对审片里 19 对改过判断。下一步两人独立看原片，首选和成片的 95% 目标均待验。\n\n[七条录像的本机对照](docs/exec-plans/observations-local-2026-12-28.md)已完成。工作台新分析按镜头收录单帧和多帧，兼容旧任务。30 秒整片 9 组入库，14 条单帧都可查回。实验排序和本机改选均保留在实验目录，正式选镜沿用原方案。后续模型测试只用 DeepSeek，暂停千问及百炼。本轮图片已发完。\n\nTest 04 的 4 条录像已完成 1 条。另 3 条的画面记录有误，已保存 89 段，119 段未发送，3 段需另行补分析。三组在独立试验里已通过格式检查，未回填原项目，也未接续余下 119 段。工作台现在标出出错段，核对通过后跳过该段并继续。单条、批量和接续页可切换分析模型。关闭弹窗后，已启动的导入和分析继续运行。\n\n《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿选镜](docs/exec-plans/director-acceptance.md#continuous)共 86 句，15 句有直接依据，21 句用氛围画面，50 句用替代画面。三条片均已导出，逐句匹配程度待人评。锁稿四镜短片的鸭子出场时序仍待复查。\n\n工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
   "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 未打包样本中位 534→349 ms，排序不变；真实工作台另验。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
-  "C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。暖暖复用仍高。",
+  "C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。小镇和 Atom 仍有较多重复画面。",
   "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，匹配成片的[字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)已写入交接包 FCPXML；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
   "E：P035 短版预览、P037 旧包重建、P038 抖音离线核对已测，未实发。F：P039 已补 3 份许可，待验干净 Win11；P040–042 已核快捷键、口语裁切及反馈。G：P043–049 的展示、活动画幅、攻略重排、对白、单帧高光和广告两版，工程证据见[联通清单](docs/exec-plans/studio-feature-connection.md#showcase-cross-game)，未验真实投放。",
   "A/H：P008 [缺窗核价、未知不重发](docs/exec-plans/studio-feature-connection.md#window-reuse-delivery)、P052 [接续确证未发的缺窗](docs/exec-plans/studio-feature-connection.md#batch-mixed-resume)已定向验证，未发模型请求。P009 英文识字、P026 英文语音已核。P050 保留坏账、P051 冲突保留输入。真实补窗及《蓝色星原：旅谣》未获新增发送许可；优先[同稿核对关键句](docs/exec-plans/studio-roadmap-v3.1.md#native-review-correction)。"
@@ -4540,6 +4541,12 @@ window.PROGRESS_DATA = {
   }
  ],
  "human": [
+  {
+   "item": "找镜头原片核对",
+   "how": "打开本机 `.cache/scratch/shot95/原片核对.html`，两人分别选评审甲、乙，先看原片再看选段，各点「导出我的判断」",
+   "when": "用于校准找片与审片，评审不选镜",
+   "state": "[操作步骤](shot-study-2026-12-29.md#先独立看片)。20 道原片题、28 处导演选择、47 处实际选段，待独立判断"
+  },
   {
    "item": "工作板 B 组试用",
    "how": "[七项验收单](../../src/gamingcreator/ui/static/video-retrieval-acceptance.html)可按实拍样本检查并下载反馈",
