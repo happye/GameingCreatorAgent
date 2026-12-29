@@ -154,15 +154,25 @@ def layout(key, voice, arm):
 
 async def render(folder, media, v, key, arm):
     layout_rows = layout(key, v, arm)
-    out = folder / f"{key}-{arm}.mp4"
+    return await render_layout(folder, media, v, f"{key}-{arm}", layout_rows)
+
+
+async def render_layout(folder, media, v, stem, layout_rows):
+    out = folder / f"{stem}.mp4"
     args = [".tools/ffmpeg/bin/ffmpeg.exe", "-nostdin", "-loglevel", "error", "-n"]
     filters = []
     for i, p in enumerate(layout_rows):
         m = media[p["run"]]
         assert 0 <= p["start"] and p["start"] + p["count"] / 30 < m["durationUs"] / 1e6
         args += ["-ss", str(p["start"]), "-t", str(p["count"] / 30 + 0.2), "-i", m["sourcePath"]]
+        timing = ""
+        if "stretch" in p:
+            pivot, span = p["stretch"]
+            assert 0 < pivot < span < p["count"] / 30
+            factor = (p["count"] / 30 - pivot) / (span - pivot)
+            timing = f"setpts='if(lt(T-STARTT,{pivot}),PTS-STARTPTS,({pivot}+(T-STARTT-{pivot})*{factor})/TB)',"
         filters.append(
-            f"[{i}:v]fps=30,scale=1280:720,setsar=1,trim=end_frame={p['count']},setpts=PTS-STARTPTS[v{i}]"
+            f"[{i}:v]{timing}fps=30,scale=1280:720,setsar=1,trim=end_frame={p['count']},setpts=PTS-STARTPTS[v{i}]"
         )
     args += ["-i", str(JOBS / v["job"] / "result/narration.wav")]
     n = len(layout_rows)
