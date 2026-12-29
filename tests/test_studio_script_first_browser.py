@@ -158,6 +158,31 @@ def script_first(crosscut_media, request):
             browser.close()
 
 
+def test_match_trace_preserves_choices_and_explains_gaps(script_first):
+    page, runs, posts, _ = script_first
+    trace = page.evaluate(
+        """async ([project, run]) => {
+            const {findAll} = await import('/assets/studio/script-first.js');
+            const {inspect} = await import('/assets/studio/api.js');
+            const signal = new AbortController().signal;
+            const view = await inspect(project, run.id, signal);
+            const rows = ['攻击。', '攻击。', '采集。', '学习园艺、烹饪。'].map(
+                text => ({text, frames:30, keyword:''}));
+            const trace = [];
+            const a = await findAll(project, [{view,run}], rows, signal);
+            const b = await findAll(project, [{view,run}], rows, signal, trace);
+            if (JSON.stringify(a) !== JSON.stringify(b)) throw Error('changed picks');
+            return trace;
+        }""",
+        [PROJECT, runs[0]],
+    )
+    assert [r["outcome"] for r in trace] == ["selected", "overlap", "conflict", "noPhrase"]
+    assert trace[0]["unchecked"] == 1 and trace[0]["frameId"]
+    assert trace[1]["overlaps"] == trace[2]["conflicts"] == 1
+    assert trace[3]["term"] == "学习园艺"
+    assert not posts
+
+
 @pytest.mark.parametrize("script_first", ["action-gap", "action-tags"], indirect=True)
 def test_script_first_does_not_substitute_a_shared_noun_or_tag_for_an_action(script_first):
     page, _runs, posts, _reads = script_first

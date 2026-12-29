@@ -34,14 +34,16 @@ export function orderedEvents(timeline, order) {
         (order === "最晚" ? -1 : 1) * (a.startUs - b.startUs || a.endUs - b.endUs)) : timeline;
 }
 
-export function* candidates(project, run, view, term, duration, previous, order, {allWitnesses = false, requireConsistent = false} = {}) {
+export function* candidates(project, run, view, term, duration, previous, order, {allWitnesses = false, requireConsistent = false, trace} = {}) {
     const frames = new Map(view.evidence.filter(e => e.kind === "image").map(e => [e.id, e]));
     if (!run.sourceClock) return;
     const min = run.sourceClock.videoStartUs;
     const max = Math.min(run.durationUs, run.sourceClock?.videoEndUs ?? run.durationUs);
     for (const event of orderedEvents(view.timeline, order)) {
-        const fact = supportedFact(event, term, requireConsistent);
+        if (trace) trace.checked++;
+        const fact = supportedFact(event, term, requireConsistent, trace);
         if (!fact) continue;
+        if (trace) trace.matches++;
         if (!event.eventId || !Number.isSafeInteger(event.startUs) || !Number.isSafeInteger(event.endUs)
             || event.startUs < min || event.endUs > max || event.startUs >= event.endUs || duration > max - min) {
             if (order) throw Error("指定时序的候选无法定位，请核对原片。");
@@ -57,6 +59,7 @@ export function* candidates(project, run, view, term, duration, previous, order,
         if (previous && (event.eventId === previous.eventId || startUs < previous.clip.endUs)) continue;
         // A single clip object belongs to exactly one event. Only crosscut may try
         // more than one of its own distinct image timestamps; script-first stays one per hit.
+        if (trace) trace.replayable++;
         const clip = {runId: run.id, sourceSha256: run.sourceSha256, startUs, endUs};
         const seen = new Set();
         for (const id of event.evidenceIds || []) {
@@ -65,6 +68,7 @@ export function* candidates(project, run, view, term, duration, previous, order,
                 || frame.startUs < Math.max(startUs, event.startUs)
                 || frame.startUs >= Math.min(event.endUs, endUs)) continue;
             seen.add(frame.startUs);
+            if (trace) trace.witnesses++;
             yield {clip, fact, term, order, name: run.sourceName, eventId: event.eventId,
                 thumb: client.evidenceUrl(project, run.id, frame.id), frameUs: frame.startUs, frameId: frame.id};
             if (!allWitnesses) break;

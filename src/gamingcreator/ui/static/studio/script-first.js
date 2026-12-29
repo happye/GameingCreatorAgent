@@ -195,19 +195,26 @@ function matchingTerms(row) {
     return phrases.filter(term => term.length >= 2).slice(0, 1);
 }
 
-function scriptCandidates(project, run, view, row, term, duration) {
-    return candidates(project, run, view, term, duration, null, "", {requireConsistent: !row.keyword.trim()});
+function scriptCandidates(project, run, view, row, term, duration, trace) {
+    return candidates(project, run, view, term, duration, null, "", {requireConsistent: !row.keyword.trim(), trace});
 }
 
-async function matchRow(project, sources, row, occupied, signal) {
+async function matchRow(project, sources, row, occupied, signal, trace) {
     const duration = Math.ceil(row.frames * 1e6 / fps);
     for (const term of matchingTerms(row)) {
         for (const {view, run} of sources) {
-            for (const hit of scriptCandidates(project, run, view, row, term, duration)) {
+            for (const hit of scriptCandidates(project, run, view, row, term, duration, trace)) {
                 if (occupied.some(other => other && other.clip.sourceSha256 === hit.clip.sourceSha256
-                    && other.clip.startUs < hit.clip.endUs && other.clip.endUs > hit.clip.startUs)) continue;
+                    && other.clip.startUs < hit.clip.endUs && other.clip.endUs > hit.clip.startUs)) {
+                    if (trace) trace.overlaps++;
+                    continue;
+                }
                 try { await verifyFrame(hit, signal); }
-                catch { signal.throwIfAborted(); continue; }
+                catch {
+                    signal.throwIfAborted();
+                    if (trace) trace.unreadable++;
+                    continue;
+                }
                 return {...hit, url: view.media.videoUrl, clock: run.sourceClock};
             }
         }
@@ -215,10 +222,31 @@ async function matchRow(project, sources, row, occupied, signal) {
     return null;
 }
 
-async function findAll(project, sources, rows, signal) {
+// Diagnostics are opt-in. Never persist them in the draft or scan beyond the first usable hit.
+function matchOutcome(t, choice) {
+    if (choice) return "selected";
+    if (!t.term) return "noTerm";
+    if (!t.total) return "noAnalysis";
+    if (!t.matches) return t.conflicts ? "conflict" : "noPhrase";
+    if (!t.replayable) return "range";
+    if (!t.witnesses) return "noFrame";
+    return t.unreadable ? "unreadable" : "overlap";
+}
+
+export async function findAll(project, sources, rows, signal, diagnostics) {
     const found = [];
     for (const row of rows) {
-        const choice = await matchRow(project, sources, row, found.map(r => r.choice), signal);
+        const trace = diagnostics && {
+            text:row.text, term:matchingTerms(row)[0] || "", started:performance.now(),
+            total:sources.reduce((n, s) => n + s.view.timeline.length, 0),
+            checked:0, conflicts:0, matches:0, replayable:0, witnesses:0, overlaps:0, unreadable:0
+        };
+        const choice = await matchRow(project, sources, row, found.map(r => r.choice), signal, trace);
+        if (trace) {
+            const {started, ...counts} = trace;
+            diagnostics.push({...counts, outcome:matchOutcome(trace, choice), ms:performance.now()-started,
+                unchecked:trace.total-trace.checked, frameId:choice?.frameId, clip:choice?.clip});
+        }
         found.push({...row, choice});
     }
     return found;
