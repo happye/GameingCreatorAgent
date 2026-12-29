@@ -2280,10 +2280,16 @@ window.PROGRESS_DATA = {
     "note": "180 帧已核对，54 处分歧。两种组长各有独有数字线索，独立事件标注待补。"
    },
    {
-    "id": "R02–03",
-    "name": "候选召回",
+    "id": "R02",
+    "name": "语义拆分与候选召回",
+    "status": "done",
+    "note": "七路离线对照完成。12 题混合前十覆盖 10 个旧位置，E5 首位覆盖 8 个。正确率待人评，正式选镜未改。"
+   },
+   {
+    "id": "R03",
+    "name": "描述遗漏",
     "status": "todo",
-    "note": "下一步。 先比拆词、关键词和 E5，再查文字遗漏。"
+    "note": "下一步。先按游戏限定素材，固定整句混合和 E5，分别查 OCR、对白与别名能否补回漏题。"
    },
    {
     "id": "V02–04",
@@ -3376,7 +3382,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "[工作板](docs/progress/index.html#study-map)已显示选镜路线。R01 复跑 99 次全部止于首短语，下一步 R02 比较拆词和混合检索。V01 已核 180 张图，54 处分歧待按事件核实。详见[台账](docs/exec-plans/shot-experiment-log.md)。正式选镜与质量结论不变。\n\n[首选片段实测](docs/archive/shot-study-2026-12-29.md)已跑完三轮同图、分组和审片。20 题里有 14 题三次都找回旧位置。47 对审片里 19 对改过判断。下一步两人独立看原片，首选和成片的 95% 目标均待验。\n\n[七条录像的本机对照](docs/archive/observations-local-2026-12-28.md)已完成。工作台新分析按镜头收录单帧和多帧，兼容旧任务。30 秒整片 9 组入库，14 条单帧都可查回。实验排序和本机改选均保留在实验目录，正式选镜沿用原方案。后续模型测试只用 DeepSeek，暂停千问及百炼。本轮图片已发完。\n\nTest 04 的 4 条录像已完成 1 条。另 3 条的画面记录有误，已保存 89 段，119 段未发送，3 段需另行补分析。三组在独立试验里已通过格式检查，未回填原项目，也未接续余下 119 段。工作台现在标出出错段，核对通过后跳过该段并继续。单条、批量和接续页可切换分析模型。关闭弹窗后，已启动的导入和分析继续运行。\n\n《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿选镜](docs/exec-plans/director-acceptance.md#continuous)共 86 句，15 句有直接依据，21 句用氛围画面，50 句用替代画面。三条片均已导出，逐句匹配程度待人评。锁稿四镜短片的鸭子出场时序仍待复查。\n\n工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "[工作板](docs/progress/index.html#study-map)已显示选镜路线。R02 七路离线对照完成。12 题整句混合前十覆盖 10 个旧位置，E5 首位覆盖 8 个。下一步 R03 限定游戏并查描述遗漏，正确率待独立核对。V01 已核 180 张图，54 处分歧待按事件核实。详见[台账](docs/exec-plans/shot-experiment-log.md)。正式选镜与质量结论不变。\n\n[首选片段实测](docs/archive/shot-study-2026-12-29.md)已跑完三轮同图、分组和审片。20 题里有 14 题三次都找回旧位置。47 对审片里 19 对改过判断。下一步两人独立看原片，首选和成片的 95% 目标均待验。\n\n[七条录像的本机对照](docs/archive/observations-local-2026-12-28.md)已完成。工作台新分析按镜头收录单帧和多帧，兼容旧任务。30 秒整片 9 组入库，14 条单帧都可查回。实验排序和本机改选均保留在实验目录，正式选镜沿用原方案。后续模型测试只用 DeepSeek，暂停千问及百炼。本轮图片已发完。\n\nTest 04 的 4 条录像已完成 1 条。另 3 条的画面记录有误，已保存 89 段，119 段未发送，3 段需另行补分析。三组在独立试验里已通过格式检查，未回填原项目，也未接续余下 119 段。工作台现在标出出错段，核对通过后跳过该段并继续。单条、批量和接续页可切换分析模型。关闭弹窗后，已启动的导入和分析继续运行。\n\n《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿选镜](docs/exec-plans/director-acceptance.md#continuous)共 86 句，15 句有直接依据，21 句用氛围画面，50 句用替代画面。三条片均已导出，逐句匹配程度待人评。锁稿四镜短片的鸭子出场时序仍待复查。\n\n工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
   "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 未打包样本中位 534→349 ms，排序不变；真实工作台另验。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
   "C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。小镇和 Atom 仍有较多重复画面。",
   "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，匹配成片的[字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)已写入交接包 FCPXML；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
@@ -4601,7 +4607,7 @@ window.PROGRESS_DATA = {
    "item": "V01 分组事实",
    "how": "两人先独立看 Test 04 四段开头各 45 张覆盖的原片，标出时间、主体、动作、数字和结果，再看本机 `.cache/scratch/shot95/V01.html`",
    "when": "判断独立事件遗漏与拆分，不能只看 54 处分歧",
-   "state": "[分组对照](shot-experiment-log.md)，不阻塞 R02"
+   "state": "[分组对照](shot-experiment-log.md)，不阻塞 R03"
   },
   {
    "item": "找镜头原片核对",

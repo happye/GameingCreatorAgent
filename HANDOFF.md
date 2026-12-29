@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-29，北京时间）· main
 
-看[原工作板的选镜实验图](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。R01 在 Edge 复跑 99 次均止于首短语。下一步 R02 同样本离线拆词与 E5 对照，禁止把非空当正确。V01 已校验 180 张图，筛出 54 处差异，本机 .cache/scratch/shot95/V01.html 仅供事后复盘。先盲标原片再看机器意见。保留整个 shot95 目录。历史 1,209 张次已执行完，不能重发。新图须确认范围。只用 DeepSeek，千问、百炼暂停。
+看[原工作板的选镜实验图](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。R02 已复跑 99 次原输入、12 题七时间线与 35 行暖暖单片源。盲评前别看本机 .cache/scratch/shot95/R02.html。R03 固定整句混合与 E5 对照，先限定游戏，查冰晶平台和紫色房子的漏因。旧位置只用于回归。V01 已校验 180 张图，筛出 54 处差异，本机 .cache/scratch/shot95/V01.html 仅供事后复盘。先盲标原片再看机器意见。保留整个 shot95 目录。历史 1,209 张次已执行完，不能重发。新图须确认范围。只用 DeepSeek，千问、百炼暂停。
 
 保留本机 `.cache/scratch/shot95/`。先用其中的「原片核对.html」做两人独立判断。用 `scripts/score-shot-study.py` 离线核对回执和导出文件。20 题来自历史描述，仅限查错。第 4 题冰块本身待核。三稿重剪与独立盲测待做。
 
