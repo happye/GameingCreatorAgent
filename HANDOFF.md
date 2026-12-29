@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。已跑到 V03、S01、T02、T01、S02 的本机阶段。继续 T03，先用已测过的原片、配音和固定剪点隔离直切、节拍吸附、动效与压低配乐，再测按段落选曲。明确保持对象和读数，不要重启已完成实验。V04 及审片同序复测需确认新图，既有回执禁止重发。人评不阻塞离线研发。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。T03 五版可同点切换。接续 L01 先测现有录像的开中末、跨窗与中断恢复，正式长片待素材。T03 三稿和盲看仍缺。V04 及审片同序复测需确认新图，不重发既有回执。
 
 保留 .cache/scratch/shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html、t01/sync-n189yv58/index.html、s02-0ym4839b/index.html 是盲评后复盘入口。鸭子旧例已用满两次修正，不再继续改同一题。原有任务和正式选镜未改。
 
