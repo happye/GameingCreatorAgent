@@ -16,7 +16,7 @@
 
 ## 当前交付与下一步（2026-12-29，北京时间）
 
-[工作板](docs/progress/index.html#study-map)已同步 12 月 30 日 V03、S01 和 T02 离线对照。原尺寸全景保留，三稿片源时长均不足，先做 T01 动作与声音对齐。人工核验、视觉发送和正式启用分开，见[台账](docs/exec-plans/shot-experiment-log.md)。
+[工作板](docs/progress/index.html#study-map)已同步 V03、S01、T02 离线对照和 T01、S02 的 13 条试片。保留旧版，下一步 T03 节奏与声音。独立动作与读数待核，详见[台账](docs/exec-plans/shot-experiment-log.md)。
 
 [首选片段实测](docs/archive/shot-study-2026-12-29.md)已跑完三轮同图、分组和审片。20 题里有 14 题三次都找回旧位置。47 对审片里 19 对改过判断。下一步两人独立看原片，首选和成片的 95% 目标均待验。
 

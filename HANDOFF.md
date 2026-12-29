@@ -2,7 +2,9 @@
 
 ## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。已完成 R03、V02、V03 本地 OCR、S01 文本与区间、T02 分配的离线回放。保留 shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html 供盲评后复盘。后续先做 T01，关注收竿 47.046 秒拉扯与 51.046 秒海鲈鱼提示，按原配音实测剪点。S02 可用现有证据离线对照。未获新图确认不做外发，暂不替换默认实现。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。已跑到 V03、S01、T02、T01、S02 的本机阶段。继续 T03，先用已测过的原片、配音和固定剪点隔离直切、节拍吸附、动效与压低配乐，再测按段落选曲。明确保持对象和读数，不要重启已完成实验。V04 及审片同序复测需确认新图，既有回执禁止重发。人评不阻塞离线研发。
+
+保留 .cache/scratch/shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html、t01/sync-n189yv58/index.html、s02-0ym4839b/index.html 是盲评后复盘入口。鸭子旧例已用满两次修正，不再继续改同一题。原有任务和正式选镜未改。
 
 01:39 调度运行目标为 chatgpt，未接入本地 Codex 或 G 盘。原任务已暂停，未新建。当前用户要求按原计划持续推进，有确切线程绑定前不依赖该调度。
 
