@@ -336,7 +336,7 @@ function scopeSummary(){
 }
 function studyMap(current){
   var nodes=Object.fromEntries(current.experiments.map(function(n){return [n.id,n];}));
-  var rows=[["R00"],["R01","V01"],["R02","V02"],["R03","V03–04"],["S01–02"],["T01–03"],["L01–02"],["Q01"]];
+  var rows=[["R00"],["R01","V01"],["R02","V02"],["R03","V03"],["S01","V04"],["S02"],["T01","T02"],["T03"],["L01–02"],["Q01"]];
   return '<div class="panel pad"><div class="plan-head"><h2>选镜与成片 · 实验路线</h2>'+
     '<div class="plan-links"><a href="../exec-plans/shot-development-roadmap.md">研发流程 ↗</a><a href="../exec-plans/shot-experiment-log.md">实验台账 ↗</a><a href="../exec-plans/shot-acceptance-protocol.md">验收目标 ↗</a></div></div>'+
     '<p class="muted small">同排可并行 · 展开查看证据和下一步 · 实验图每 30 秒检查一次更新</p>'+

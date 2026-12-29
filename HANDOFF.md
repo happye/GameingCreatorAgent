@@ -1,8 +1,10 @@
 # HANDOFF（覆盖快照）
 
-## 最近一次会话（2026-12-29，北京时间）· main
+## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。R03 文字实验与 V02 两档采样已跑完，别重复跑。接续前核实活动任务和最新记录。下一步 V03 先复用本机原 JPEG 和现有 OCR，按实际字高、尺寸、质量单变量对照。S01 可并行固定同游戏前十，先做文本核实，保留必要动作，核对换对换坏。小镇 14 秒事件缺口与 Atom 21.5 秒描述不符单列，禁止把答案喂给排序器。未发现漏掉的服装道具子集，暂不建图文索引。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。已完成 R03、V02、V03 本地 OCR、S01 文本与区间、T02 分配的离线回放。保留 shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html 供盲评后复盘。后续先做 T01，关注收竿 47.046 秒拉扯与 51.046 秒海鲈鱼提示，按原配音实测剪点。S02 可用现有证据离线对照。未获新图确认不做外发，暂不替换默认实现。
+
+01:39 调度运行目标为 chatgpt，未接入本地 Codex 或 G 盘。原任务已暂停，未新建。当前用户要求按原计划持续推进，有确切线程绑定前不依赖该调度。
 
 保留整个 .cache/scratch/shot95 目录，r03.json、v02.json 及各自哈希是断点。R02.html、V01.html、R03-V02.html 仅供盲评后复盘。V01 的 54 处分歧和 V02 的短动作待[独立核对](docs/exec-plans/human-inputs.md)。历史 1,209 张次不能重发。新图须确认范围。只用 DeepSeek，千问、百炼暂停。
 
