@@ -2,7 +2,9 @@
 
 ## 最近一次会话（2026-12-29，北京时间）· main
 
-看[原工作板的选镜实验图](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。R02 已复跑 99 次原输入、12 题七时间线与 35 行暖暖单片源。盲评前别看本机 .cache/scratch/shot95/R02.html。R03 固定整句混合与 E5 对照，先限定游戏，查冰晶平台和紫色房子的漏因。旧位置只用于回归。V01 已校验 180 张图，筛出 54 处差异，本机 .cache/scratch/shot95/V01.html 仅供事后复盘。先盲标原片再看机器意见。保留整个 shot95 目录。历史 1,209 张次已执行完，不能重发。新图须确认范围。只用 DeepSeek，千问、百炼暂停。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。R03 文字实验与 V02 两档采样已跑完，别重复跑。接续前核实活动任务和最新记录。下一步 V03 先复用本机原 JPEG 和现有 OCR，按实际字高、尺寸、质量单变量对照。S01 可并行固定同游戏前十，先做文本核实，保留必要动作，核对换对换坏。小镇 14 秒事件缺口与 Atom 21.5 秒描述不符单列，禁止把答案喂给排序器。未发现漏掉的服装道具子集，暂不建图文索引。
+
+保留整个 .cache/scratch/shot95 目录，r03.json、v02.json 及各自哈希是断点。R02.html、V01.html、R03-V02.html 仅供盲评后复盘。V01 的 54 处分歧和 V02 的短动作待[独立核对](docs/exec-plans/human-inputs.md)。历史 1,209 张次不能重发。新图须确认范围。只用 DeepSeek，千问、百炼暂停。
 
 保留本机 `.cache/scratch/shot95/`。先用其中的「原片核对.html」做两人独立判断。用 `scripts/score-shot-study.py` 离线核对回执和导出文件。20 题来自历史描述，仅限查错。第 4 题冰块本身待核。三稿重剪与独立盲测待做。
 
