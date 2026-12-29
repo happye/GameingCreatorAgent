@@ -2,7 +2,7 @@
 
 讨论交接稿 · 2026 年 12 月 29 日 · Gaming Creator Agent · 实测截至 `24936e25`
 
-后续讨论见[从《心动小镇》到多素材游戏解说](creator-editing-notes.md)，包括独立样片的时间码反例、五个问题的建议和两版三分钟视频的制作方案。
+后续讨论见[从《心动小镇》到多素材游戏解说](../exec-plans/creator-editing-notes.md)，包括独立样片的时间码反例、五个问题的建议和两版三分钟视频的制作方案。
 
 ## 先从一个真实问题说起
 
@@ -282,9 +282,9 @@ DeepSeek Flash 使用相同的 Test 04 四条录像，每条取开头连续 45 �
 
 | 内容 | 仓库内位置 |
 |---|---|
-| 95% 计分规则与分阶段计划 | `docs/exec-plans/shot-retrieval-95.md` |
-| 逐题命中、19 个改判片段与时间码 | `docs/exec-plans/shot-study-2026-12-29.md` |
-| V6/V7、检索与三稿本机实验 | `docs/exec-plans/observations-local-2026-12-28.md` |
+| 95% 计分规则与分阶段计划 | `docs/archive/shot-retrieval-95.md` |
+| 逐题命中、19 个改判片段与时间码 | `docs/archive/shot-study-2026-12-29.md` |
+| V6/V7、检索与三稿本机实验 | `docs/archive/observations-local-2026-12-28.md` |
 | 历史成片与原稿验收记录 | `docs/exec-plans/director-acceptance.md` |
 | 本机原片核对页与离线汇总工具 | `.cache/scratch/shot95/原片核对.html`、`scripts/score-shot-study.py` |
 

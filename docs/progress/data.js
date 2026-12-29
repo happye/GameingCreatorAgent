@@ -1,6 +1,6 @@
 window.PROGRESS_DATA = {
  "schemaVersion": 1,
- "nodesUpdated": "2026-12-19",
+ "nodesUpdated": "2026-12-29",
  "groups": {
   "A": "基础架构与本地处理",
   "B": "视频理解与检索",
@@ -37,7 +37,7 @@ window.PROGRESS_DATA = {
    "open": 7
   },
   "tdTotal": 35,
-  "humanPending": 15,
+  "humanPending": 16,
   "journeyAgentPass": 3,
   "journeyHumanUsable": 1,
   "journeyTotal": 3
@@ -2259,6 +2259,62 @@ window.PROGRESS_DATA = {
     "status": "partial",
     "note": "七种模式已有工程路径，分别验收代表性样片。P033 核对第三方重链，P038 核对授权回执，P039 验干净机，P050 微信与支付宝暂缓，P051 跳过角色分级。"
    }
+  ],
+  "experiments": [
+   {
+    "id": "R00",
+    "name": "冻结基线",
+    "status": "done",
+    "note": "已复算 223 份历史回执和开发清单。独立人评另验。"
+   },
+   {
+    "id": "R01",
+    "name": "普通按稿诊断",
+    "status": "done",
+    "note": "99 次均止于短语匹配。诊断开关结果一致，4 项浏览器测试通过。"
+   },
+   {
+    "id": "V01",
+    "name": "图片分组",
+    "status": "partial",
+    "note": "180 帧已核对，54 处分歧。两种组长各有独有数字线索，独立事件标注待补。"
+   },
+   {
+    "id": "R02–03",
+    "name": "候选召回",
+    "status": "todo",
+    "note": "下一步。 先比拆词、关键词和 E5，再查文字遗漏。"
+   },
+   {
+    "id": "V02–04",
+    "name": "短事件与小字",
+    "status": "todo",
+    "note": "固定图量比较补帧、局部图和定向问题。"
+   },
+   {
+    "id": "S01–02",
+    "name": "选镜与返工",
+    "status": "todo",
+    "note": "固定前十，核实必要动作，记录换对和换坏。"
+   },
+   {
+    "id": "T01–03",
+    "name": "剪辑与节奏",
+    "status": "todo",
+    "note": "先对词音和动作，再测全片分配与节奏，三稿重剪。"
+   },
+   {
+    "id": "L01–02",
+    "name": "多素材双版",
+    "status": "todo",
+    "note": "长录像恢复和三分钟锁稿、自由创作各一版。"
+   },
+   {
+    "id": "Q01",
+    "name": "独立验收",
+    "status": "todo",
+    "note": "首盲 60 题，另取 200 正例与 50 负例，J2 单验。"
+   }
   ]
  },
  "roadmap": [
@@ -3320,7 +3376,7 @@ window.PROGRESS_DATA = {
   "P038、P046–P051 已于 2026-11-03 由你确认解冻（J1 第三次试看“初版过得去”）。真实平台发布、支付和上述授权范围外的付费调用各自需要明确许可。"
  ],
  "now": [
-  "[首选片段实测](docs/exec-plans/shot-study-2026-12-29.md)已跑完三轮同图、分组和审片。20 题里有 14 题三次都找回旧位置。47 对审片里 19 对改过判断。下一步两人独立看原片，首选和成片的 95% 目标均待验。\n\n[七条录像的本机对照](docs/exec-plans/observations-local-2026-12-28.md)已完成。工作台新分析按镜头收录单帧和多帧，兼容旧任务。30 秒整片 9 组入库，14 条单帧都可查回。实验排序和本机改选均保留在实验目录，正式选镜沿用原方案。后续模型测试只用 DeepSeek，暂停千问及百炼。本轮图片已发完。\n\nTest 04 的 4 条录像已完成 1 条。另 3 条的画面记录有误，已保存 89 段，119 段未发送，3 段需另行补分析。三组在独立试验里已通过格式检查，未回填原项目，也未接续余下 119 段。工作台现在标出出错段，核对通过后跳过该段并继续。单条、批量和接续页可切换分析模型。关闭弹窗后，已启动的导入和分析继续运行。\n\n《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿选镜](docs/exec-plans/director-acceptance.md#continuous)共 86 句，15 句有直接依据，21 句用氛围画面，50 句用替代画面。三条片均已导出，逐句匹配程度待人评。锁稿四镜短片的鸭子出场时序仍待复查。\n\n工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
+  "[工作板](docs/progress/index.html#study-map)已显示选镜路线。R01 复跑 99 次全部止于首短语，下一步 R02 比较拆词和混合检索。V01 已核 180 张图，54 处分歧待按事件核实。详见[台账](docs/exec-plans/shot-experiment-log.md)。正式选镜与质量结论不变。\n\n[首选片段实测](docs/archive/shot-study-2026-12-29.md)已跑完三轮同图、分组和审片。20 题里有 14 题三次都找回旧位置。47 对审片里 19 对改过判断。下一步两人独立看原片，首选和成片的 95% 目标均待验。\n\n[七条录像的本机对照](docs/archive/observations-local-2026-12-28.md)已完成。工作台新分析按镜头收录单帧和多帧，兼容旧任务。30 秒整片 9 组入库，14 条单帧都可查回。实验排序和本机改选均保留在实验目录，正式选镜沿用原方案。后续模型测试只用 DeepSeek，暂停千问及百炼。本轮图片已发完。\n\nTest 04 的 4 条录像已完成 1 条。另 3 条的画面记录有误，已保存 89 段，119 段未发送，3 段需另行补分析。三组在独立试验里已通过格式检查，未回填原项目，也未接续余下 119 段。工作台现在标出出错段，核对通过后跳过该段并继续。单条、批量和接续页可切换分析模型。关闭弹窗后，已启动的导入和分析继续运行。\n\n《心动小镇》90 秒手工版剪辑、动效获认可，稿件和前三秒未过。暂不评自动写稿。[三份原稿选镜](docs/exec-plans/director-acceptance.md#continuous)共 86 句，15 句有直接依据，21 句用氛围画面，50 句用替代画面。三条片均已导出，逐句匹配程度待人评。锁稿四镜短片的鸭子出场时序仍待复查。\n\n工作台「素材」已接入批量分析、按模型估费和跨项目复制。游戏知识支持直接导入文档、查中文维基百科和按稿检索。已核对真实录像的费用与复用记录，知识库对选镜准确度的影响还没测出。\n\n按 [V3.1](docs/exec-plans/studio-roadmap-v3.1.md) 推进。工程 53/60，部分 7，[原稿复测](docs/exec-plans/director-acceptance.md#locked-review)；正式质量 0/60，真人、实机与实模另验。见[联通清单](docs/exec-plans/studio-feature-connection.md)。",
   "B：P014 [E4](scripts/spikes/README.md#e4-retrieval) 未打包样本中位 534→349 ms，排序不变；真实工作台另验。P015 支持十槽、漏检和恢复，独立人评 0/8。P016–018 可回查旧观察和引文版本，实模引用待验。",
   "C：P019 需求理解、P053 跨录像试剪、P054 按稿检索与复核、P055 锁定已接通。三份原稿限时、全篇选镜、字幕分页、配乐和动效实测完成。P059 [动图预览](docs/exec-plans/studio-feature-connection.md#gif-preview-clock)已与导出对齐。P060 [独立插入视频与外部特效](docs/exec-plans/studio-feature-connection.md#director-supplied-assets)已接通，实际导演按原稿取舍和成片待验。小镇和 Atom 仍有较多重复画面。",
   "D：P028 尾音、进度和转场回收，P029 [跨录像词级字幕](docs/exec-plans/studio-feature-connection.md#multi-source-word-caption)、混排、SRT 重叠和超长旁白，P030 试音，P032 名条和章卡已定向验证。P033 三种时间线字幕按 SRT 对齐首个可见帧，匹配成片的[字幕字色与粗体](docs/exec-plans/studio-feature-connection.md#matched-itt-style)已写入交接包 FCPXML；实机剪辑软件导入、重链及真实多语字幕准确率待验。",
@@ -4542,10 +4598,16 @@ window.PROGRESS_DATA = {
  ],
  "human": [
   {
+   "item": "V01 分组事实",
+   "how": "两人先独立看 Test 04 四段开头各 45 张覆盖的原片，标出时间、主体、动作、数字和结果，再看本机 `.cache/scratch/shot95/V01.html`",
+   "when": "判断独立事件遗漏与拆分，不能只看 54 处分歧",
+   "state": "[分组对照](shot-experiment-log.md)，不阻塞 R02"
+  },
+  {
    "item": "找镜头原片核对",
    "how": "打开本机 `.cache/scratch/shot95/原片核对.html`，两人分别选评审甲、乙，先看原片再看选段，各点「导出我的判断」",
    "when": "用于校准找片与审片，评审不选镜",
-   "state": "[操作步骤](shot-study-2026-12-29.md#先独立看片)。20 道原片题、28 处导演选择、47 处实际选段，待独立判断"
+   "state": "[操作步骤](../archive/shot-study-2026-12-29.md#先独立看片)。20 道原片题、28 处导演选择、47 处实际选段，待独立判断"
   },
   {
    "item": "工作板 B 组试用",

@@ -169,7 +169,17 @@ def execution_plan() -> dict[str, Any]:
     ids = [item["id"] for item in rows]
     if not ids or len(ids) != len(set(ids)) or any(n.split(".")[0] not in ids for n in ids):
         raise ValueError(f"Missing or duplicate roadmap entries in {path.name}")
-    return {"title": text.splitlines()[0].removeprefix("# "), "file": path.name, "rows": rows}
+    study = text.split("## 选镜实验进度\n", 1)[1].lstrip().split("\n\n", 1)[0]
+    experiments = []
+    for line in study.splitlines()[2:]:
+        number, title, status, note = _cells(line)
+        experiments.append({"id": number, "name": title, "status": states[status], "note": note})
+    return {
+        "title": text.splitlines()[0].removeprefix("# "),
+        "file": path.name,
+        "rows": rows,
+        "experiments": experiments,
+    }
 
 
 def sprint_dates() -> dict[str, str]:

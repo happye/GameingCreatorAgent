@@ -1,6 +1,6 @@
 # V3 工单对照索引
 
-原工单已并入 [V3.1 执行总表](studio-roadmap-v3.1.md)。本页仅用于查找旧编号，不独立排期。前端和服务按用户能完成的操作共同验收。原始技术草案可查 Git 提交 `bb537af`。
+原工单已并入 [V3.1 执行总表](../exec-plans/studio-roadmap-v3.1.md)。本页仅用于查找旧编号，不独立排期。前端和服务按用户能完成的操作共同验收。原始技术草案可查 Git 提交 `bb537af`。
 
 | 原编号 | 并入位置 | 保留与调整 |
 | --- | --- | --- |
@@ -12,4 +12,4 @@
 | R1、R2、R3 | 2、4 | 首次复杂任务即复看证据。时间定位、动态采样另做标注对照 |
 | A6、A7、R4 | 条件成立后评估 | 外部只读接入、提示词迁移、画面向量不作为第一批依赖。不得移除旧回执读取能力 |
 
-[原型风险](studio-review-v3.1.md) · [试点边界](../design-docs/adr-006-agent-runtime.md) · [证据记录](evidence-ledger-v3.md)
+[原型风险](../exec-plans/studio-review-v3.1.md) · [试点边界](../design-docs/adr-006-agent-runtime.md) · [证据记录](../exec-plans/evidence-ledger-v3.md)

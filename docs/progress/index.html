@@ -224,6 +224,10 @@ footer ol{margin:6px 0 0;padding-left:20px}
 .plan-row.batch{background:var(--panel2)}.plan-row.subtask b{padding-left:18px;font-weight:550}.plan-row div:last-child{color:var(--text2)}
 .archive{margin-top:14px}.archive summary{cursor:pointer;color:var(--text2)}.archive[open] summary{margin-bottom:15px}
 @media(max-width:760px){.plan-row{grid-template-columns:auto 1fr}.plan-row div:last-child{grid-column:1/-1}.plan-row.subtask b{padding-left:0}}
+.study-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}
+.study-row details{padding:9px 14px;line-height:1.7;background:var(--bg);border-radius:8px}
+.study-row summary{cursor:pointer}
+#study-map{margin-top:14px}
 </style>
 </head>
 <body>
@@ -330,6 +334,17 @@ function inBatch(f,b){return f.batches.some(function(id){return id===b||id.index
 function scopeSummary(){
   return "V3.1 沿用 "+(changes.retained||0)+" 项，调整 "+(changes.revised||0)+" 项，新列 "+(changes.added||0)+" 项。";
 }
+function studyMap(current){
+  var nodes=Object.fromEntries(current.experiments.map(function(n){return [n.id,n];}));
+  var rows=[["R00"],["R01","V01"],["R02–03","V02–04"],["S01–02"],["T01–03"],["L01–02"],["Q01"]];
+  return '<div class="panel pad"><div class="plan-head"><h2>选镜与成片 · 实验路线</h2>'+
+    '<div class="plan-links"><a href="../exec-plans/shot-development-roadmap.md">研发流程 ↗</a><a href="../exec-plans/shot-experiment-log.md">实验台账 ↗</a><a href="../exec-plans/shot-acceptance-protocol.md">验收目标 ↗</a></div></div>'+
+    '<p class="muted small">同排可并行 · 展开查看证据和下一步 · 实验图每 30 秒检查一次更新</p>'+
+    rows.map(function(row){return '<div class="study-row">'+row.map(function(i){
+      var n=nodes[i];
+      return '<details '+(n.status==="active"||n.status==="partial"?"open":"")+' style="border-left:4px solid var(--'+NODE[n.status][0]+')"><summary>'+chip(NODE,n.status)+' <b>'+esc(n.id+' '+n.name)+'</b></summary>'+esc(n.note)+'</details>';
+    }).join('')+'</div>';}).join('<div style="text-align:center" aria-hidden="true">↓</div>')+'</div>';
+}
 function currentPlan(){
   var active=plan.rows.filter(function(r){return r.status==="active";});
   return '<div class="panel pad plan-head"><div><h2>'+esc(plan.title)+'</h2>'+
@@ -339,7 +354,7 @@ function currentPlan(){
     active.map(function(r){return '<div class="plan-active">'+chip(NODE,r.status)+' <b>'+esc(r.id+" "+r.name)+'</b> '+esc(r.note)+'</div>';}).join("")+'</div>';
 }
 function overview(){
-return '<section id="overview" style="margin-top:22px">'+currentPlan()+
+return '<section id="overview" style="margin-top:22px">'+currentPlan()+'<div id="study-map">'+studyMap(plan)+'</div>'+
     '<div class="hero"><div class="panel"><div class="pad" style="padding-bottom:4px"><b>主指标 · 端到端流程</b> <span class="muted small">你试过可用 '+S.journeyHumanUsable+' / '+S.journeyTotal+' · Agent 跑通 '+S.journeyAgentPass+' / '+S.journeyTotal+'</span></div>'+journeys()+'</div>'+
     '<div class="kpis">'+kpis()+'</div></div>'+ladder()+
     '<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);margin-top:14px">'+
@@ -528,6 +543,21 @@ app.addEventListener("click",function(e){
   if(el.dataset.td) return tdDrawer(el.dataset.td);
 });
 document.getElementById("fq").addEventListener("input",function(e){fstate.q=e.target.value.trim();document.getElementById("fgroups").innerHTML=featureGroups();});
+setInterval(function(){
+  if(document.hidden)return;
+  var tag=document.createElement("script");
+  tag.src="data.js?refresh="+Date.now();
+  tag.onload=function(){
+    tag.remove();
+    var next=window.PROGRESS_DATA.execution;
+    if(JSON.stringify(next.experiments)!==JSON.stringify(plan.experiments)){
+      plan=next;
+      document.getElementById("study-map").innerHTML=studyMap(plan);
+    }
+  };
+  tag.onerror=function(){tag.remove();};
+  document.head.appendChild(tag);
+},30000);
 })();
 </script>
 </body>

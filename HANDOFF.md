@@ -2,15 +2,13 @@
 
 ## 最近一次会话（2026-12-29，北京时间）· main
 
-按[选镜开发路线](docs/exec-plans/shot-development-roadmap.md)接续。[实验台账](docs/exec-plans/shot-experiment-log.md)记录 R00 离线核对和 V01 分组差异。先做 R01 普通按稿逐句诊断，关开诊断后选段应一致。并行核对 54 个单帧差异位置和原片答案。无须重发历史请求。正式默认和质量结论未变。
+看[原工作板的选镜实验图](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。R01 在 Edge 复跑 99 次均止于首短语。下一步 R02 同样本离线拆词与 E5 对照，禁止把非空当正确。V01 已校验 180 张图，筛出 54 处差异，本机 .cache/scratch/shot95/V01.html 仅供事后复盘。先盲标原片再看机器意见。保留整个 shot95 目录。历史 1,209 张次已执行完，不能重发。新图须确认范围。只用 DeepSeek，千问、百炼暂停。
 
-[找镜头实测](docs/exec-plans/shot-study-2026-12-29.md)已完成 149 次画面分析、71 次审片、3 次文字选镜。仅用 DeepSeek Flash，99 加 1,110 张次已执行完。不要重跑发图脚本。后续 DeepSeek 费用不再单独询问，新图须确认范围，保留原账本和预算。千问及百炼暂停。正式流程和验收标记未改。
-
-保留本机 `.cache/scratch/shot95/`。先用其中的「原片核对.html」做两人独立判断。用 `scripts/score-shot-study.py` 离线核对回执和导出文件。下一步查普通按稿找片的首句匹配，再比较找候选和核对必要动作分开处理的效果。20 题来自历史描述，仅限查错。第 4 题冰块本身待核。三稿重剪与独立盲测待做。
+保留本机 `.cache/scratch/shot95/`。先用其中的「原片核对.html」做两人独立判断。用 `scripts/score-shot-study.py` 离线核对回执和导出文件。20 题来自历史描述，仅限查错。第 4 题冰块本身待核。三稿重剪与独立盲测待做。
 
 ## 12 月 28 日的本机对照
 
-只做本机验证，未发图或调用付费服务。d9050f6b 实现工作台 V7 画面记录，旧版保留原身份。见[同图实验、自动选镜和待验证费用](docs/exec-plans/observations-local-2026-12-28.md)。实验目录 `.cache/scratch/observations/`。本机改选 32 句自判直接匹配，独立模型仅支持 5 句，未切换正式排序和导演。定向复测见 `.cache/test-logs/pytest-20261228-012418.log`、`pytest-20261228-012714.log`，未跑全量。
+只做本机验证，未发图或调用付费服务。d9050f6b 实现工作台 V7 画面记录，旧版保留原身份。见[同图实验、自动选镜和待验证费用](docs/archive/observations-local-2026-12-28.md)。实验目录 `.cache/scratch/observations/`。本机改选 32 句自判直接匹配，独立模型仅支持 5 句，未切换正式排序和导演。定向复测见 `.cache/test-logs/pytest-20261228-012418.log`、`pytest-20261228-012714.log`，未跑全量。
 
 ## 12 月 27 日的批量接续
 

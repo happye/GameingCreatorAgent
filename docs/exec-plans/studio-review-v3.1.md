@@ -12,7 +12,7 @@
 | --- | --- |
 | 用户本机《GameingCreatorAgent_深度源码审计_完整报告_V2.docx》 | SHA-256 `15598e1691e3e4e9db8b7251b43beb7840c99237d0aacf562eb6ea3b1086f1f3`。按 Word 正文和表格顺序提取 989 个非空段落，24 张表。前 230 段新增，后 759 段与上版逐段一致，12 张嵌图字节一致。无另附批注正文或文本修订。原件未入库 |
 | 上版附录 | 原文件散列与审计 V2 自述一致。沿用[十七章逐项回应](source-audit-v2-review.md)。历史测试计数、三种不同夹具的字节数和本轮结果不累加。旧行号不直接套用到新版本 |
-| 远端文档及实验 | `047140e` 加入[四个实验](../../scripts/spikes/README.md)，`bb537af` 加入[总方案 V3](../../游戏内容创作与商业化产品总方案%20V3.0.txt)、[ADR-006](../design-docs/adr-006-agent-runtime.md)、[导演](../design-docs/agent-architecture-v3.md)、[检索](../design-docs/retrieval-architecture-v3.md)、[证据台账](evidence-ledger-v3.md)和[实施工单](codex-plan-v3.md) |
+| 远端文档及实验 | `047140e` 加入[四个实验](../../scripts/spikes/README.md)，`bb537af` 加入[总方案 V3](../../游戏内容创作与商业化产品总方案%20V3.0.txt)、[ADR-006](../design-docs/adr-006-agent-runtime.md)、[导演](../design-docs/agent-architecture-v3.md)、[检索](../design-docs/retrieval-architecture-v3.md)、[证据台账](evidence-ledger-v3.md)和[实施工单](../archive/codex-plan-v3.md) |
 | 远端界面 | `24420ef` 更新启动脚本、总览、命令面板和样式。`590f4da` 新增候选视频预览、本机旁白停止、旁白下载和创作漏斗。两个提交没有引入生产多步导演或矩阵库 |
 
 ## 新增十章逐项取舍

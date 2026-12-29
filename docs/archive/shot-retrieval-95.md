@@ -1,10 +1,10 @@
 # 找准镜头，第一条就能用
 
-2026 年 12 月 29 日 · [V3.1 同题对照](studio-roadmap-v3.1.md#怎样决定是否继续投资)的执行计划 · [上次实测与更正](observations-local-2026-12-28.md)
+2026 年 12 月 29 日 · [V3.1 同题对照](../exec-plans/studio-roadmap-v3.1.md#怎样决定是否继续投资)的执行计划 · [上次实测与更正](observations-local-2026-12-28.md)
 
 **目标是有画面可找时，至少 95% 的需求第一次就能拿到可以直接剪入的片段。** 没拍到的内容要能指出缺什么。三份原稿由程序从头剪到尾，保留原文和顺序，全程不手选、不手换镜头。
 
-后续按[开发与实验路线](shot-development-roadmap.md)分批执行。原有 95% 和 J2 口径保留，新增的样本配额、词画同步、盲看与启用规则见[验收协议](shot-acceptance-protocol.md)，本机实测与下一步见[实验台账](shot-experiment-log.md)。
+后续按[开发与实验路线](../exec-plans/shot-development-roadmap.md)分批执行。原有 95% 和 J2 口径保留，新增的样本配额、词画同步、盲看与启用规则见[验收协议](../exec-plans/shot-acceptance-protocol.md)，本机实测与下一步见[实验台账](../exec-plans/shot-experiment-log.md)。
 
 ## 12 月 29 日实测
 

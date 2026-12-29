@@ -23,7 +23,7 @@
 | 十一、稿件与成片闭环 | 当前能先选片再写稿、导入现成稿件，再按镜头合成。新增真实旅程从稿件和测得的旁白时长出发，给各段找片并全局分配。成片观察先验一次可解释的局部修正。 | [旁白推理](../../src/gamingcreator/application/narration_reasoning.py) · [导入](../../src/gamingcreator/infrastructure/narration_draft_import.py) · [现有真实证据](studio-feature-connection.md) |
 | 十二、值得保留的设计 | 直接保留媒体时钟、EDL 和回执、预算锁、已存观察、混合检索、确定性渲染和版本保护。已有用户验收状态继续独立记录。 | [架构基线](../design-docs/architecture.md) · [当前状态](../../STATUS.md) |
 | 十三、双路径架构 | 采纳双路径作为试点设计。首批读项目素材和已有证据、搜索、读时间轴及任务状态，写能力仅提案。暂缓通用执行环境、任意代码或脚本、MCP 平台和一组新 Agent 角色。 | [导演设计 V2](../design-docs/ai-native-creation-plan-v2.md) |
-| 十四、任务优先级 | 第一批修明确工程问题。第二批冻结同条件成片 A/C 对照，先接已有证据。新增视检、Provider 替换、成片自主改动及索引变更分别通过各自门槛。 | [研发路线 V2](accelerated-product-roadmap-v2.md) |
+| 十四、任务优先级 | 第一批修明确工程问题。第二批冻结同条件成片 A/C 对照，先接已有证据。新增视检、Provider 替换、成片自主改动及索引变更分别通过各自门槛。 | [研发路线 V2](../archive/accelerated-product-roadmap-v2.md) |
 | 十五、整体评价 | 本机工作台具备可用工程基础和实拍链路。开放导演、稿件反向找片、真实成片质量、独立安装及商业效果各有待验证项。保留分项证据。 | [验收旅程](journeys.json) · [功能入口与证据](studio-feature-connection.md) |
 | 十六、外部研究 | 已核对研究原文入口。VIVID 的按需视听观察和复查、Video Harness 的实测旁白时长和全局镜头分配，值得取实验方法；论文结果不外推为本项目质量。 | [VIVID](https://arxiv.org/abs/2611.20688) · [Video Harness](https://arxiv.org/abs/2611.39366) · [Building effective agents](https://www.anthropic.com/research/building-effective-agents) |
 | 十七、下一阶段 | 先从同一真实任务证明用户少找片、改一段更快、成片仍可发，再选择要抽取的能力和工具。采用和拒绝均依据对照结果。 | [V2 总方案](../../游戏内容创作与商业化产品总方案%20V2.0.txt) |

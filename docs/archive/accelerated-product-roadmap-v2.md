@@ -1,6 +1,6 @@
 # 全功能开发路线 V2.0
 
-2026-12-10 · 历史稿，开发顺序已由 [V3.1](studio-roadmap-v3.1.md) 取代。对应[产品总方案 V2](../../游戏内容创作与商业化产品总方案%20V2.0.txt)、[导演设计 V2](../design-docs/ai-native-creation-plan-v2.md)与[Phase 0 复验 V2](phase-0-plan-v2.md)。下文的 51 项是 V2 当时的范围，现行编号和通过条件见 [feature_list.json](../../feature_list.json)。
+2026-12-10 · 历史稿，开发顺序已由 [V3.1](../exec-plans/studio-roadmap-v3.1.md) 取代。对应[产品总方案 V2](../../游戏内容创作与商业化产品总方案%20V2.0.txt)、[导演设计 V2](../design-docs/ai-native-creation-plan-v2.md)与[Phase 0 复验 V2](../exec-plans/phase-0-plan-v2.md)。下文的 51 项是 V2 当时的范围，现行编号和通过条件见 [feature_list.json](../../feature_list.json)。
 
 | 顺序 | 产品变化 | 完成证据及进入下一步的条件 |
 | --- | --- | --- |
@@ -18,7 +18,7 @@
 | 编号 | V2 工程路线 |
 | --- | --- |
 | P001–P011 本地基础 | 保留媒体、环境、分析、预算和恢复。用实际导入、长录像、播放及跨刷新证据迭代。 |
-| P012–P018 理解、检索与知识 | 结合 [Phase 0 V2](phase-0-plan-v2.md) 验证主体动作、证据、多录像及未知条件。 |
+| P012–P018 理解、检索与知识 | 结合 [Phase 0 V2](../exec-plans/phase-0-plan-v2.md) 验证主体动作、证据、多录像及未知条件。 |
 | P019–P027 创作规划、稿件及旁白 | 导演试点、稿件链路、结构选用、按段旁白、缺口暴露；继续复用现有版本合同。 |
 | P028–P033 制作 | 原声、旁白、字幕、封面、配乐和导出继续用真实产物验收，目标剪辑软件实导仍需证据。 |
 | P034–P038 发布 | 各平台派生、配置、ZIP 和前置校验先走通。真实发布另行授权。 |
@@ -26,4 +26,4 @@
 | P043–P049 七模式 | 首批以玩法、攻略、解说验收新主线。活动、实况、高光、广告保留既有产品范围并各验样片。 |
 | P050–P051 商业 | 区分本地额度、沙箱与真实支付协作，保留对应发布证据。 |
 
-进度、证据和开放问题继续由 [联通清单](studio-feature-connection.md)、[STATUS](../../STATUS.md)和[验收旅程](journeys.json)维护。
+进度、证据和开放问题继续由 [联通清单](../exec-plans/studio-feature-connection.md)、[STATUS](../../STATUS.md)和[验收旅程](../exec-plans/journeys.json)维护。
