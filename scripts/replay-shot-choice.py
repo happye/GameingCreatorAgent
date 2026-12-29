@@ -58,7 +58,16 @@ JS = r"""async ({project,runs,rows})=>{
    }
    trials[arm]=results;
  }
- return {trials,decoded:verified.size};
+ const pool=[];
+ for(const options of prepared){
+   const eligible=[];
+   for(const hit of options.filter(Boolean)){
+     if(!verified.has(hit.thumb)){await verifyFrame(hit,signal);verified.add(hit.thumb)}
+     eligible.push({rank:hit.rank,clip:hit.clip,event:hit.eventId,frame:hit.frameUs});
+   }
+   pool.push(eligible);
+ }
+ return {trials,decoded:verified.size,pool,bounds:runs.map(r=>[r.sourceSha256,r.sourceClock.videoStartUs,Math.min(r.durationUs,r.sourceClock.videoEndUs??r.durationUs)])};
 }"""
 
 
@@ -133,8 +142,8 @@ def run(url):
     raw = json.dumps(
         dict(version=1, input=(W / "s01-guard.json.sha256").read_text(), results=results)
     ).encode()
-    (W / "s01-studio-v2.json").write_bytes(raw)
-    (W / "s01-studio-v2.json.sha256").write_text(hashlib.sha256(raw).hexdigest(), encoding="ascii")
+    (W / "s01-pool.json").write_bytes(raw)
+    (W / "s01-pool.json.sha256").write_text(hashlib.sha256(raw).hexdigest(), encoding="ascii")
 
 
 if __name__ == "__main__":
