@@ -72,7 +72,7 @@ def regions():
                     575,
                 )
             ),
-            **dict.fromkeys(range(591, 600), 9782),
+            **dict.fromkeys(range(591, 599), 9782),
         },
     }
 
