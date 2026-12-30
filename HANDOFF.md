@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。T03 五版可同点切换。L01 现有 21 段已跑，正式规模与 L02 新素材见人工待办。T03 已校准配乐并实测读数保护。接续核三稿同素材 A/B/C 的候选、配音与缺口，按原协议保留缺口。T03 三稿和盲看仍缺。V04 及审片同序复测需确认新图，不重发既有回执。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。三稿同源回归已交逐句诊断和补拍单，目录 .cache/scratch/shot95/drafts-hwgoryk0。A 0/86，B 离线回放有画面 81/86，C 仅 1 条同句同区间且已否决。接续查小镇 7 和暖暖 19、20、22、23、30，分清候选丢失和库存缺口，不能将 failed 来源当可用。未做三稿完整自动重剪。L01 正式规模与 L02 待新素材，V04 和新图审片仍需明确确认。
 
 保留 .cache/scratch/shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html、t01/sync-n189yv58/index.html、s02-0ym4839b/index.html 是盲评后复盘入口。鸭子旧例已用满两次修正，不再继续改同一题。原有任务和正式选镜未改。
 
