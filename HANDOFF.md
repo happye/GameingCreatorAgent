@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。T03 五版可同点切换。接续 L01 先测现有录像的开中末、跨窗与中断恢复，正式长片待素材。T03 三稿和盲看仍缺。V04 及审片同序复测需确认新图，不重发既有回执。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。T03 五版可同点切换。L01 现有 21 段已跑，正式规模与 L02 新素材见人工待办。接续 T03 先消除换曲音量差，再核必要结果和动效。T03 三稿和盲看仍缺。V04 及审片同序复测需确认新图，不重发既有回执。
 
 保留 .cache/scratch/shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html、t01/sync-n189yv58/index.html、s02-0ym4839b/index.html 是盲评后复盘入口。鸭子旧例已用满两次修正，不再继续改同一题。原有任务和正式选镜未改。
 
