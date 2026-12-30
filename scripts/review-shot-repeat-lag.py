@@ -15,6 +15,10 @@ def curve(plan):
     assert sum(p["end"] - p["start"] for p in pairs) == plan["totals"]["all"]
     # The average over every threshold in [0,T] is a linearly decreasing weighting.
     return dict(
+        events=[
+            [p["prev"], p["now"], p["lag"] / 30000000, (p["end"] - p["start"]) / 1000000]
+            for p in pairs
+        ],
         total=plan["totals"]["all"] / 1e6,
         count=[
             sum(p["end"] - p["start"] for p in pairs if p["lag"] <= t * 30000000) / 1e6
@@ -75,10 +79,17 @@ def main(guard):
  <svg viewBox="0 0 950 360"></svg>
  <table><thead><tr><th>方案</th><th>范围内重播</th><th>0 到 30 秒平均</th><th>整片重播</th></tr></thead><tbody></tbody></table>
  <p>平均值按每个时间范围等权计算。相隔越短，计入越多。这个指标只看重复间隔，不能判断观众是否觉得重复。半秒档只算计划。暖暖收回后沿用一秒档。</p>
- <script>
+ <h2>哪些句子重复得更多</h2><p>以下比较收回后与原诊断片，只列所选范围内增加超过一帧的句对。时长按最近一次出现归属。</p><ul id="more"></ul>\n <script>
  const data=DATAHERE, lag=document.querySelector('#lag'), game=document.querySelector('#game')
  const colors=['#ffc675','#82a8ff','#de99ff','#59dec1'], names=['原诊断','半秒档','一秒档','收回后']
  function show(){
+ const more=document.querySelector('#more');more.replaceChildren()
+ for(const k of game.value==='all'?['town','atom','merged']:[game.value]){
+ const delta={}
+ for(let i of [0,3])for(let [a,b,gap,seconds] of data[k][i].events)if(gap<=+lag.value){let key=a+' → '+b;delta[key]=(delta[key]||0)+(i?1:-1)*seconds}
+ for(let [key,diff] of Object.entries(delta).sort((a,b)=>b[1]-a[1]))if(diff>1/30){let li=document.createElement('li');li.textContent=({town:'心动小镇',atom:'代号 Atom',merged:'无限暖暖'})[k]+' 第 '+key+' 句 · 多 '+diff.toFixed(2)+' 秒';more.append(li)}
+ }
+ if(!more.children.length)more.textContent='没有超过一帧的增加'
  const t=+lag.value, rows=data[game.value], ymax=Math.ceil(Math.max(...rows.map(r=>r.count[60]))/10)*10
  document.querySelector('#sec').textContent=t+' 秒'
  const x=i=>65+14*i,y=v=>315-280*v/ymax
