@@ -38,12 +38,42 @@ CORES = {
     ],
 }
 
+LATE = {
+    "0c684c8bf0f591e1df81258e8251c2066d4e882e26a7de1e7ba70cb0d64360fa": [
+        [1698, 1718, "粉色光柱从画面上方落下"],
+        [1730, 1738, "地面粉色火花铺开"],
+        [1776, 1785, "红色弧斩右侧出现红白星光"],
+        [1798, 1807, "红色巨口露出白牙"],
+        [1860, 1864, "横向黑红突刺亮起金光"],
+        [1974, 1986, "红色突刺移过升降台"],
+        [2006, 2018, "斜坡上的红色巨口露出白牙"],
+    ],
+    "b23d2bd3369f735bd7db076da14a980da58d2897f03f7baba4849fe489fed8bb": [
+        [978, 986, "地图与角色同时可见"],
+        [1009, 1011, "虚化草地露出角色"],
+        [1052, 1055, "奖励栏首批图标出现"],
+        [1060, 1067, "新增奖励图标仍排成一行"],
+        [1109, 1110, "左侧第一张任务卡消散"],
+        [1130, 1138, "左侧角色闭眼扬起手臂"],
+        [1141, 1148, "多枚金币从画面中飞过"],
+    ],
+    "04a3f635a1e7a351f9e2bde88bcd7f4b437b4b4ba473aec8b6bb4e96a02794be": [
+        [758, 763, "门洞前大面积橙白闪光"],
+        [780, 780, "右边亮起横向红线"],
+        [786, 786, "准星右边斜向红线"],
+        [794, 798, "庭院对侧拱门变亮"],
+        [809, 813, "庭院右半边金色闪光"],
+        [814, 821, "右侧火球伴随火星"],
+        [839, 847, "雪地通道蒙上白雾"],
+    ],
+}
 
-def freeze(folder):
+
+def freeze(folder, cores=CORES):
     out = Path(mkdtemp(dir=folder, prefix="cores-"))
     rows = []
     data = {}
-    for key, labels in CORES.items():
+    for key, labels in cores.items():
         src = s["read"](folder / (key + ".json"))
         ts = src["times"]
 
@@ -73,7 +103,7 @@ def freeze(folder):
             )
     s["s"]["lib"]["save"](out / "cores.json", dict(schemaVersion=1, records=data))
     (out / "index.html").write_text(
-        '<meta charset="utf-8"><title>短特效逐帧核对</title><style>body{background:#141a24;color:#fff;max-width:1120px;margin:auto;font:17px system-ui}header{position:sticky;top:0;background:#203450;padding:15px}</style><h1>三款游戏中的短特效</h1><header>前一帧　｜　核心起点　｜　区间中帧　｜　核心末帧　｜　后一帧　　开发校准，仅标明显阶段，余光可能延续。</header>'
+        '<meta charset="utf-8"><title>短事件逐帧核对</title><style>body{background:#141a24;color:#fff;max-width:1120px;margin:auto;font:17px system-ui}header{position:sticky;top:0;background:#203450;padding:15px}</style><h1>三款游戏中的短事件</h1><header>前一帧　｜　核心起点　｜　区间中帧　｜　核心末帧　｜　后一帧　　开发校准，仅标明显阶段，余光可能延续。</header>'
         + "".join(rows),
         encoding="utf8",
     )
@@ -81,4 +111,4 @@ def freeze(folder):
 
 
 if __name__ == "__main__":
-    freeze(Path(sys.argv[1]))
+    freeze(Path(sys.argv[1]), LATE if sys.argv[2:] == ["late"] else CORES)
