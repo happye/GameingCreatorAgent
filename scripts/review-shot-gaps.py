@@ -65,6 +65,8 @@ def main(url, scope, drafts):
     study = verified(scope / "scope.json")
     games = verified(drafts / "drafts.json")["games"]
     runs, p, data, src = preview(url)
+    actions = verified(scope / "actions.json")
+    assert actions["drafts"] == lib["sha"](drafts / "drafts.json")
     result = []
     page = [
         """<!doctype html><meta charset=utf-8><title>三稿缺镜追踪</title><style>body{max-width:1100px;margin:32px auto;background:#f0f3f8;color:#1d3448;font:17px/1.65 system-ui}article{background:white;border-radius:14px;margin:18px 0;padding:18px}a{color:#086762}img{width:100%;display:block}figure{margin:4px;font-size:14px}div{display:grid;grid-template-columns:repeat(4,1fr)}b{color:#a43c21}</style>
@@ -122,6 +124,22 @@ def main(url, scope, drafts):
             lines=result,
         ),
     )
+    page.append(
+        "<h1>入选后仍缺动作依据</h1><p>三条诊断片中，有六个片段没有找到对应动作词，一处只有部分动作。小镇第 7 句也在上面的清单里。此处只提示复看，不自动弃用。</p>"
+    )
+    for row in actions["lines"]:
+        if row["chosen"] not in ("hold", "partial"):
+            continue
+        game = row["game"]
+        line = games[game]["lines"][row["line"] - 1]
+        hit = line["B"]["pick"]
+        assert hit["event"] == row["event"]
+        t = line["offset"] / 30
+        end = t + line["frames"] / 30
+        label = "缺少动作依据" if row["chosen"] == "hold" else "只覆盖部分动作"
+        page.append(
+            f'<article><a href="{(drafts / (game + ".mp4")).resolve().as_uri()}#t={t:.6f},{end:.6f}">{NAMES[game]} · 第 {row["line"]} 句</a>　<b>{label}</b><p>{escape(line["text"])}</p><details><summary>展开原镜头的画面记录</summary>{escape(" ".join(hit["facts"]))}</details></article>'
+        )
     (scope / "index.html").write_text("".join(page), encoding="utf8")
 
 
