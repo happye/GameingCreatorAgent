@@ -158,6 +158,54 @@ def script_first(crosscut_media, request):
             browser.close()
 
 
+def test_damage_study_preserves_script_and_matches_field_and_whole_number(script_first):
+    page, runs, posts, _ = script_first
+    result = page.evaluate(
+        """async ([project,run])=>{
+            const {findAll}=await import('/assets/studio/script-first.js');
+            const {inspect}=await import('/assets/studio/api.js');
+            const signal=new AbortController().signal;
+            const view=await inspect(project,run.id,signal);
+            async function look(text,fact,keyword='',damageStudy=true){
+                const event={...view.timeline[0],displayFacts:[fact],observableFacts:[fact]};
+                const trace=[],source={run,view:{...view,timeline:[event]}};
+                const [hit]=await findAll(project,[source],[{text,keyword,frames:30}],signal,trace,{damageStudy});
+                if(hit.text!==text||hit.keyword!==keyword)throw Error('script changed');
+                return trace[0].outcome;
+            }
+            const fact='累计伤害 DAMAGE 8425';
+            return [
+                await look('累计伤害 DAMAGE 842',fact,'',false),
+                await look('累计伤害 DAMAGE 842',fact),
+                await look('累计伤害达到８，４２５点。',fact),
+                await look('总伤害为8425','累计伤害达到8,425点'),
+                await look('总伤害为8425','没有累计伤害达到8425点'),
+                await look('累计伤害达到8,425点','单次伤害达到8425点'),
+                await look('累计伤害达到8.425点','累计伤害达到8点'),
+                await look('累计伤害达到8,42点','累计伤害达到8点'),
+                await look('累计伤害达到8,425点，之后闪避',fact),
+                await look('总伤害为8425',fact,'842'),
+                await look('总伤害为8425',fact,'8425'),
+            ];
+        }""",
+        [PROJECT, runs[0]],
+    )
+    assert result == [
+        "selected",
+        "numberMismatch",
+        "selected",
+        "selected",
+        "conflict",
+        "numberMismatch",
+        "unsupportedNumber",
+        "unsupportedNumber",
+        "unsupportedNumber",
+        "noPhrase",
+        "selected",
+    ]
+    assert not posts
+
+
 def test_match_trace_preserves_choices_and_explains_gaps(script_first):
     page, runs, posts, _ = script_first
     trace = page.evaluate(

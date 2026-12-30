@@ -199,11 +199,26 @@ function scriptCandidates(project, run, view, row, term, duration, trace) {
     return candidates(project, run, view, term, duration, null, "", {requireConsistent: !row.keyword.trim(), trace});
 }
 
-async function matchRow(project, sources, row, occupied, signal, trace) {
+// Offline comparison only. Do not persist a study choice in a draft. The number
+// has to belong to this field in a single affirmative fact.
+function damageReading(text) {
+    const line = text.normalize("NFKC").trim();
+    const field = /^(?:累计伤害(?:\s*DAMAGE)?|总伤害|DAMAGE栏)(?:达到|为|是|显示)?\s*(?=\d)/i.exec(line);
+    if (!field) return null;
+    const match = /^([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)\s*点?[。!]?$/i.exec(line.slice(field[0].length));
+    // A decimal or a second requirement must not fall back to the integer prefix.
+    return match?.[1].replaceAll(",", "") ?? "";
+}
+
+async function matchRow(project, sources, row, occupied, signal, trace, reading) {
     const duration = Math.ceil(row.frames * 1e6 / fps);
-    for (const term of matchingTerms(row)) {
+    for (const term of reading ? ["伤害"] : matchingTerms(row)) {
         for (const {view, run} of sources) {
             for (const hit of scriptCandidates(project, run, view, row, term, duration, trace)) {
+                if (reading && damageReading(hit.fact) !== reading) {
+                    if (trace) trace.numberRejected++;
+                    continue;
+                }
                 if (occupied.some(other => other && other.clip.sourceSha256 === hit.clip.sourceSha256
                     && other.clip.startUs < hit.clip.endUs && other.clip.endUs > hit.clip.startUs)) {
                     if (trace) trace.overlaps++;
@@ -230,21 +245,25 @@ function matchOutcome(t, choice) {
     if (!t.matches) return t.conflicts ? "conflict" : "noPhrase";
     if (!t.replayable) return "range";
     if (!t.witnesses) return "noFrame";
+    if (t.numberRejected === t.witnesses) return "numberMismatch";
     return t.unreadable ? "unreadable" : "overlap";
 }
 
-export async function findAll(project, sources, rows, signal, diagnostics) {
+export async function findAll(project, sources, rows, signal, diagnostics, {damageStudy = false} = {}) {
     const found = [];
     for (const row of rows) {
+        const reading = damageStudy && !row.keyword.trim() && damageReading(row.text);
         const trace = diagnostics && {
             text:row.text, term:matchingTerms(row)[0] || "", started:performance.now(),
             total:sources.reduce((n, s) => n + s.view.timeline.length, 0),
             checked:0, conflicts:0, matches:0, replayable:0, witnesses:0, overlaps:0, unreadable:0
         };
-        const choice = await matchRow(project, sources, row, found.map(r => r.choice), signal, trace);
+        if (reading && trace) Object.assign(trace, {term:"伤害", reading, numberRejected:0});
+        const choice = reading === "" ? null :
+            await matchRow(project, sources, row, found.map(r => r.choice), signal, trace, reading);
         if (trace) {
             const {started, ...counts} = trace;
-            diagnostics.push({...counts, outcome:matchOutcome(trace, choice), ms:performance.now()-started,
+            diagnostics.push({...counts, outcome:reading === "" ? "unsupportedNumber" : matchOutcome(trace, choice), ms:performance.now()-started,
                 unchecked:trace.total-trace.checked, frameId:choice?.frameId, clip:choice?.clip});
         }
         found.push({...row, choice});
