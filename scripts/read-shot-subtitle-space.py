@@ -29,8 +29,8 @@ def sample(plan):
     return positions
 
 
-def extract(video, plan, out):
-    rows = sample(plan)
+def extract(video, plan, out, positions=None):
+    rows = sample(plan) if positions is None else positions
     with av.open(str(video)) as src:
         for i, f in enumerate(src.decode(video=0)):
             if i not in rows:
