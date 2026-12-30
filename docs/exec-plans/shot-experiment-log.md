@@ -20,6 +20,15 @@
 | S02 修正 | 旧四镜导出 3 版 | 该题已停 | 两次修正后末镜仍回跳 |
 | V01 分组 | 180 张原图哈希、两路 OCR 及分歧页完成 | 先按事件核实两向差异 | 不凭记录条数更换组长 |
 
+## 12 月 30 日 · 六处缺口与否定范围复查
+
+运行[否定范围对照](../../scripts/compare-shot-negation.py)，新目录和 drafts-hwgoryk0 依次作为[动作核查](../../scripts/compare-shot-action-evidence.py)、[复盘页](../../scripts/review-shot-gaps.py)的两个参数。结果在 `.cache/scratch/shot95/scope-70kx999x/index.html`，Edge 验 20 张图及 13 处播放跳转。scope.json SHA256 为 `e9db6ca26b1a5f5d8f136051b68faa93f63022d76928c9a2d5d56dd8fe370bd5`。定向 4 + 2 项通过，日志 081803、081902。
+
+- 暖暖 19、20、22、23、30 两路查询都返回 no_positive_action_evidence。合格片源 34 份检索文档均未匹配所需动作词，裁剪前已经为空。小镇 7 在 44 份文档中未匹配跳跃词，混合仍召回钓鱼，三份 S04 旧判断均不符。未命中动作词不能推出原片没有动作。
+- 暖暖宣传片在 test04、无限暖暖-自主导演-1218 分别报 provider.schema 和 analysis.coverage_gap。工作台返回 preparedPreview 真、completedEligible 和 searchEligible 假。240～270 秒可见攻击和移动，未确认抵消子弹、躲避和脱战回血。279～283 秒可查平台起跳，不能证明解谜。仅供预览，未改变状态、重发图片或写入候选。
+- 三稿 86 句 × 两路均复现 R03 原顺序。原规则、排除标题中“无限”、再排除无意中等习语、再排除其他分句中的“不会感到枯燥”等，非空分别 142、141、140、139 组，候选 1357、1347、1331、1319。最后一组改变 7 组候选。对应动作词在整个库都没命中的行，返回项合计由 61 降为 23，仍有混合通道残留。36 条构造对照中 24 条否定均保留，12 条非否定不再被标记。只测规则分支，未证明理解否定意图。
+- 对照入选事件、见证帧所在事件和重叠事件，81 句结果一致。71 句不适用，6 句转复核（小镇 7、Atom 20、暖暖 3、13、14、24），Atom 13 仅部分覆盖，3 句动作词命中。旧 47 题仅 9 题适用，5 条转复核中 S04、S10 一致不符，另 3 条判断分歧。11 条一致支持均不适用，无法估计误拦。S27 普通移动误当立面奔跑，S32 单独审片不确定、两组均支持。下一步核主体、方向与结果。保留默认，不以词命中决定采用或弃用。
+
 ## 12 月 30 日 · 三稿同源回归，未通过
 
 [重放](../../scripts/replay-shot-drafts.py)创建目录，依次传给[渲染](../../scripts/render-shot-drafts.py)、[复盘](../../scripts/review-shot-drafts.py)和[帧检查](../../scripts/verify-shot-drafts.py)。本次 `.cache/scratch/shot95/drafts-hwgoryk0/index.html` 可按句定位，补拍单.md 另列 6 处问题。drafts.json SHA256 `7aa3d6437ce1d1ff352f907a90fe0eaae164325b2a4bf9b0dde34e1d94902df2`。
