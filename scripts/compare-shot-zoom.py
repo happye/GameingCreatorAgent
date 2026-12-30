@@ -55,7 +55,7 @@ def box(crop, rect=REWARD):
     )
 
 
-async def export(folder, event, key, crop):
+async def export(folder, event, key, crop, *, seek=55, measure=REWARD):
     path = folder / (key + ".mp4")
     limit = MediaOutputLimit(path.resolve(), 12 * 1024**2)
     x, y, w, h = crop
@@ -69,7 +69,7 @@ async def export(folder, event, key, crop):
         "-n",
         "-copyts",
         "-ss",
-        "55",
+        str(seek),
         "-i",
         event["path"],
         "-an",
@@ -93,7 +93,7 @@ async def export(folder, event, key, crop):
     ]
     await run_media_process(args, CancellationContext("edge", 100), output_limit=limit)
     assert path.stat().st_size < limit.max_bytes
-    left, top, right, bottom = box(crop)
+    left, top, right, bottom = box(crop, measure)
     patches = []
     with av.open(str(path)) as src:
         for i, f in enumerate(src.decode(video=0)):
@@ -104,7 +104,7 @@ async def export(folder, event, key, crop):
     return dict(
         file=path.name,
         sha=digest(path),
-        box=box(crop),
+        box=box(crop, measure),
         bright=[int((a > 180).sum()) for a in patches],
     )
 
