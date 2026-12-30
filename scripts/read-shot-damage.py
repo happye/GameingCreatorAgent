@@ -46,7 +46,10 @@ DAMAGE = [
 
 
 def views(im):
-    a = im[386:422, 581:675]
+    yield from number_views(im[386:422, 581:675])
+
+
+def number_views(a):
     yield "native", a
     b = av.VideoFrame.from_ndarray(np.ascontiguousarray(a), format="rgb24").to_ndarray(
         width=376, height=144, format="rgb24"

@@ -34,7 +34,7 @@ def match(gray, shape, kernel):
     return int(x), int(y), float(corr[y, x])
 
 
-def run(root):
+def run(root, previous=None):
     w = root.parent
     data = s["read"](root / "bind.json")
     assert data["parent"] == s["sha"](w / "fields.json")
@@ -42,7 +42,15 @@ def run(root):
     folder = w.parent.parent
     key = m["m"]["a"]["b"]["KEY"]
     anchors = [i for i, x in r.items() if 302 <= i <= 326 and x["label"] == "DAMAGE"]
-    targets = [i for i in r if not 302 <= i <= 326]
+    times = s["read"](folder / (key + ".json"))["times"]
+    targets = [i for i in range(len(times)) if not 302 <= i <= 326]
+    records = {}
+    if previous:
+        cached = s["read"](previous / "search.json")
+        assert cached["source"] == key and cached["anchors"] == anchors
+        assert cached["parent"] == s["sha"](root / "bind.json")
+        records = {int(i): x for i, x in cached["records"].items()}
+        assert all(x["us"] == times[i] for i, x in records.items())
 
     def inputs(ids):
         for i, im in s["frames"](folder, key, ids, 960, 540, None):
@@ -52,11 +60,10 @@ def run(root):
     kernel = prepare(ref, (540, 960))
     out = Path(mkdtemp(dir=root, prefix="search-"))
     print(out, flush=True)
-    records = {}
-    for i, gray in inputs(targets):
+    for i, gray in inputs(set(targets) - records.keys()):
         x, y, score = match(gray, ref.shape, kernel)
-        records[i] = dict(x=x * 2, y=y * 2, score=score, us=r[i]["us"])
-    assert len(records) == len(targets)
+        records[i] = dict(x=x * 2, y=y * 2, score=score, us=times[i])
+    assert set(records) == set(targets)
     s["s"]["lib"]["save"](
         out / "search.json",
         dict(
@@ -85,4 +92,4 @@ def run(root):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]))
+    run(*map(Path, sys.argv[1:]))
