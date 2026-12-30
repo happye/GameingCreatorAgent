@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。三稿同源回归已交逐句诊断和补拍单，目录 .cache/scratch/shot95/drafts-hwgoryk0。A 0/86，B 离线回放有画面 81/86，C 仅 1 条同句同区间且已否决。六处原因与动作筛查已复核，见 .cache/scratch/shot95/scope-70kx999x/index.html。暖暖五句在检索阶段为空，宣传片只能预览。接续对照动作主体、方向与结果，优先查 S27 立面奔跑和 S32 平台跳跃。保留真实否定与片源门槛。未做三稿完整自动重剪。L01 正式规模与 L02 待新素材，V04 和新图审片仍需明确确认。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。已复测 S27、S32 和 S45。证据页 .cache/scratch/shot95/scope-70kx999x/relations-n4gb5kpz/index.html，下层 pickup-6w9ppd40/index.html 查计数。接续核 S45 原镜内实际能读到什么、结果是否落在剪点外，再测同源不同片段自动找区域与剪点保护。不能跨镜头补证或把调过裁区的录像当独立验证。三稿诊断片在 drafts-hwgoryk0，仍未完成自动重剪。L01 正式规模及 L02 待新素材，V04 和新图审片需明确确认。
 
 保留 .cache/scratch/shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html、t01/sync-n189yv58/index.html、s02-0ym4839b/index.html 是盲评后复盘入口。鸭子旧例已用满两次修正，不再继续改同一题。原有任务和正式选镜未改。
 
