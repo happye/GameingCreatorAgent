@@ -76,7 +76,7 @@ def audio(path):
     return np.concatenate(frames, axis=1).mean(axis=0).astype(float)
 
 
-async def mix(folder, video, voice, tracks, mode, duck, punch, frames):
+async def mix(folder, video, voice, tracks, mode, duck, punch, frames, gains=None):
     out = folder / (mode + ".mp4")
     total = frames * 1600
     d = frames / 30
@@ -98,8 +98,9 @@ async def mix(folder, video, voice, tracks, mode, duck, punch, frames):
     filters = []
     for ix, t in enumerate(tracks):
         args += ["-i", str(t.path)]
+        level = f",volume={gains[ix]}dB" if gains is not None else ""
         filters.append(
-            f"[{ix + 2}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB[bg{ix}]"
+            f"[{ix + 2}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB{level}[bg{ix}]"
         )
     if len(tracks) == 2:
         filters += [
