@@ -27,7 +27,7 @@ def run(out):
         with av.open(str(path)) as f:
             im = next(f.decode(video=0)).to_ndarray(format="rgb24").astype(float)
         for j in range(*p["interval"]):
-            images[j] = im
+            images[j] = im[:72] if j < p.get("reveal", p["interval"][0]) else im
     errors = []
     panels = []
     empty = []
@@ -39,7 +39,10 @@ def run(out):
             diff = np.abs(x[::4, ::4].astype(float) - y[::4, ::4])
             errors.append(float(diff[56:].mean()))
             if j in images:
-                panels.append(float(np.abs(x[72:202, 36:366] - images[j]).mean()))
+                height = len(images[j])
+                panels.append(float(np.abs(x[72 : 72 + height, 36:366] - images[j]).mean()))
+                if height == 72:
+                    assert diff[38:50, 10:90].mean() < 8
             else:
                 empty.append(float(diff[:54, :96].mean()))
     with av.open(str(out / "inset.mp4")) as f:
@@ -48,7 +51,7 @@ def run(out):
     print(len(errors), max(errors), len(panels), max(panels), len(empty), max(empty), lag, score)
     assert (
         len(errors) == 270
-        and len(panels) == 78
+        and len(panels) == sum(p["interval"][1] - p["interval"][0] for p in r["plans"])
         and max(panels) < 10
         and max(empty) < 8
         and max(errors) < 5

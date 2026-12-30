@@ -1,4 +1,4 @@
-"""T01. Switch between four exports while keeping the same local audio clock."""
+"""T01. Switch between exports while keeping the same local audio clock."""
 
 import json
 import runpy
@@ -43,7 +43,7 @@ select(0);tick()
 </script></html>"""
 
 
-def run(qc, check):
+def run(qc, check, dual=None):
     root = qc.parent
     inset = check.parent
     v = s["read"](root.parent / "voice.json")
@@ -71,6 +71,22 @@ def run(qc, check):
         tracks.append(
             dict(name=name, note=note, url=path.resolve().relative_to(out, walk_up=True).as_posix())
         )
+    if dual:
+        report = s["read"](dual / "check.json")
+        path = dual.parent / "inset.mp4"
+        assert report["parent"] == s["sha"](path.with_suffix(".json"))
+        record = s["read"](path.with_suffix(".json"))
+        assert record["parent"] == s["sha"](root / "onset.json") and record["sha"] == s["sha"](path)
+        for p in record["plans"]:
+            assert p["nativeSha"] == s["sha"](dual.parent / f"{p['frame']}.yuv")
+        note = "先展示本段连击结果，念到累计伤害再展开第二行。截图来自第 422、591 帧，比主画面提前 43、48 帧。连击数经目读校准，不能当作自动识别通过。"
+        tracks.append(
+            dict(
+                name="分行预览",
+                note=note,
+                url=path.resolve().relative_to(out, walk_up=True).as_posix(),
+            )
+        )
     words = []
     offset = 0
     for r, p in zip(v["rows"], record["plans"], strict=True):
@@ -86,7 +102,7 @@ def run(qc, check):
         offset += len(p["frames"])
     assert offset == 270
     (out / "index.html").write_text(
-        PAGE.replace(
+        PAGE.replace("四版共用", "各版共用").replace(
             "=DATA,",
             "=" + json.dumps(dict(tracks=tracks, words=words)).replace("<", "\\u003c") + ",",
         ),
