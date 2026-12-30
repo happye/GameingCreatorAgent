@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2026-12-30，北京时间）· main
 
-看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。S02 暖暖已核实历史剪点并修订诊断片。目录从 .cache/scratch/shot95/scope-70kx999x/relations-n4gb5kpz/pickup-6w9ppd40 到 locate-lm94xpcf/repair-_aumawmk/merged-6bfdu0nu/index.html。逐帧数据在 locate-lm94xpcf/readback-0klv2n_v。接续比较同 OCR 预算下固定抽帧、按图标加密的漏读及冲突。保留默认。暖暖第 31 句已用两次修正，不再追改。三稿仍缺镜，正式长片待素材，新图外发仍需确认。
+看[工作板](docs/progress/index.html#study-map)、[台账](docs/exec-plans/shot-experiment-log.md)和[路线图](docs/exec-plans/shot-development-roadmap.md)。S02 暖暖已核实历史剪点并修订诊断片。目录从 .cache/scratch/shot95/scope-70kx999x/relations-n4gb5kpz/pickup-6w9ppd40 到 locate-lm94xpcf/repair-_aumawmk/merged-6bfdu0nu/index.html。逐帧数据在 locate-lm94xpcf/readback-0klv2n_v。同预算六路对照见 locate-lm94xpcf/readback-vijjv_7k/index.html。局部追踪耗时缩短，但按反馈选帧在修订片退步。接续隔离 540p 物品名输入对照，固定采样帧和识别次数，不推断缺字。保留默认。暖暖第 31 句已用两次修正，不再追改。三稿仍缺镜，正式长片待素材，新图外发仍需确认。
 
 保留 .cache/scratch/shot95/v03、v03-results.json、s01-guard.json、s01-pool.json、t02-ranked.json 及哈希。V03-S01-T02.html、t01/sync-n189yv58/index.html、s02-0ym4839b/index.html 是盲评后复盘入口。鸭子旧例已用满两次修正，不再继续改同一题。原有任务和正式选镜未改。
 
