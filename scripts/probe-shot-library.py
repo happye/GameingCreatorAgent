@@ -6,13 +6,14 @@ import json
 import sys
 import time
 from collections import Counter, defaultdict
+from fractions import Fraction
 from pathlib import Path
 from tempfile import mkdtemp
 
 import av
 
 ROOT = Path(".cache/scratch/shot95")
-VERSION = f"probe-1-av{av.__version__}"
+VERSION = f"probe-2-av{av.__version__}"
 
 
 def sha(path):
@@ -53,16 +54,19 @@ def historical():
             d = json.loads(cov.read_bytes())
             if d["sourceSha256"] != h or d["runId"] != cov.parent.name:
                 raise ValueError(cov)
+            d["originSeconds"] = manifest["media"]["originSeconds"]
             windows[h].append(d)
     return refs, windows
 
 
-def marks(duration, windows):
+def marks(duration, windows, video_start=0):
     targets = {"start": 0, "middle": duration // 2, "tail": max(0, duration - 500000)}
     if windows:
-        rows = max(windows, key=lambda d: len(d["windows"]))["windows"]
+        coverage = max(windows, key=lambda d: len(d["windows"]))
+        rows = coverage["windows"]
+        shift = round((Fraction(**coverage["originSeconds"]) - video_start) * 1000000)
         if len(rows) > 1:
-            border = rows[len(rows) // 2]["startUs"]
+            border = rows[len(rows) // 2]["startUs"] + shift
             if 100000 < border < duration - 100000:
                 targets.update(before=border - 100000, after=border + 100000)
     return targets
@@ -75,7 +79,7 @@ def probe(path, key, windows):
         unit = v.time_base * 1000000
         duration = round(v.duration * unit)
         frames = {}
-        for name, target in marks(duration, windows).items():
+        for name, target in marks(duration, windows, origin * v.time_base).items():
             src.seek(origin + int(target / unit), stream=v)
             for f in src.decode(v):
                 t = round((f.pts - origin) * unit)
