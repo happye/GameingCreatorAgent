@@ -49,7 +49,42 @@ def allocate(voice, clocks, delay):
     return [garden, cook]
 
 
-async def run(folder, transfer):
+def serve(voice, clocks, retime):
+    garden, cook = allocate(voice, clocks, 0)
+    start, contact, received = [
+        round(voice["words"][term] * 30) for term in ("美食", "招待", "好友")
+    ]
+    n = cook["count"] + cook["offset"] - start
+    cook["count"] = start - cook["offset"]
+    cook["sourceSteps"] = cook["sourceSteps"][: cook["count"]]
+    assert cook["first"] + cook["sourceSteps"][-1] >= cook["protected"][1]
+    first = 5367
+    times = clocks["60c"]
+    steps = [2 * j for j in range(n)]
+    if retime:
+        steps = positions(contact - start, 5382 - first)
+        steps.extend(5382 - first + j for j in positions(received - contact, 5400 - 5382)[1:])
+        steps.extend(5400 - first + 2 * j for j in range(1, n - (received - start)))
+    assert len(steps) == n
+    handoff = dict(
+        run="60c",
+        term="招待",
+        word=voice["words"]["招待"],
+        offset=start,
+        count=n,
+        start=times[first] / 1e6,
+        first=first,
+        sourceSteps=steps,
+        sourceEvent=[times[first] / 1e6, (times[5400] + 1) / 1e6],
+        anchor=times[5382] / 1e6,
+        protected=[first, 5400],
+        marker=contact,
+        inputSpan=(times[first + steps[-1]] - times[first]) / 1e6,
+    )
+    return [garden, cook, handoff]
+
+
+async def run(folder, transfer, mode="gap"):
     d = w["checked"](folder / "sync.json")
     v = d["voices"]["garden"]
     assert a["digest"](a["JOBS"] / v["job"] / "result/narration.wav") == v["sha"]
@@ -65,10 +100,11 @@ async def run(folder, transfer):
     out = Path(mkdtemp(dir=folder, prefix="garden-"))
     print(out, flush=True)
     files = []
-    for delay in (0, 6):
-        plan = allocate(v, clocks, delay)
+    assert mode in ("gap", "serve")
+    for delay in (0, 6) if mode == "gap" else (0, 1):
+        plan = allocate(v, clocks, delay) if mode == "gap" else serve(v, clocks, delay)
         print([(p["count"], p["marker"], p["protected"]) for p in plan])
-        files.append(await a["render_layout"](out, d["media"], v, f"garden-gap{delay}", plan))
+        files.append(await a["render_layout"](out, d["media"], v, f"garden-{mode}{delay}", plan))
     result = dict(
         version=1,
         parent=a["digest"](folder / "sync.json"),
@@ -83,4 +119,4 @@ async def run(folder, transfer):
 
 
 if __name__ == "__main__":
-    asyncio.run(run(*map(Path, sys.argv[1:])))
+    asyncio.run(run(*map(Path, sys.argv[1:3]), *sys.argv[3:]))

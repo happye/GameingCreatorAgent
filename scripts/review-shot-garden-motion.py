@@ -36,14 +36,39 @@ for(const [n,label] of [[25,'园艺'],[66,'烹饪'],[120,'美食'],[140,'好友'
 go(0)</script></html>"""
 
 
-def review(folder):
+def review(folder, previous=None):
     trace = s["read"](folder / "trace.json")
     assert trace["parent"] == s["sha"](folder.parent / "sync.json")
     items = []
-    for key, label in NAMES.items():
+    page = PAGE
+    names = NAMES
+    if previous:
+        base = s["read"](previous / "trace.json")
+        assert base["parent"] == s["sha"](previous.parent / "sync.json")
+        assert (
+            m["w"]["checked"](previous.parent / "sync.json")["parent"]
+            == m["w"]["checked"](folder.parent / "sync.json")["parent"]
+        )
+        names = {"serve1": "三镜按词位", "serve0": "三镜原速交接", "gap0": "两镜对照"}
+        page = (
+            page.replace("六版词画对照", "交接餐盘")
+            .replace("六种剪法", "三种剪法")
+            .replace(
+                "两个变速版均有三帧与相邻帧难以区分。",
+                "两镜版没有交接画面。厨房段有相邻帧难以区分，三镜版各一帧，两镜版三帧。",
+            )
+            .replace("[140,'好友']", "[131,'招待'],[140,'好友']")
+        )
+    for key, label in names.items():
         name = "garden-" + key + ".mp4"
-        x = trace["report"][name]
-        path = (folder.parent if key.startswith("gap") else folder.parent.parent) / name
+        if previous and key == "gap0":
+            x = base["report"][name]
+            path = previous.parent / name
+        else:
+            x = trace["report"][name]
+            path = (
+                folder.parent if key.startswith(("gap", "serve")) else folder.parent.parent
+            ) / name
         assert s["sha"](path) == x["sha"]
         text = []
         for seg in x["segments"]:
@@ -58,9 +83,9 @@ def review(folder):
             )
         )
     (folder / "index.html").write_text(
-        PAGE.replace("DATA", json.dumps(items, ensure_ascii=False)), encoding="utf8"
+        page.replace("DATA", json.dumps(items, ensure_ascii=False)), encoding="utf8"
     )
 
 
 if __name__ == "__main__":
-    review(Path(sys.argv[1]))
+    review(*map(Path, sys.argv[1:]))
