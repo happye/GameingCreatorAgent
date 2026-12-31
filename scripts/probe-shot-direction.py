@@ -86,18 +86,34 @@ def prepare(folder, model_example):
     )
 
 
-def endpoints(root):
+VISIBLE = (
+    ("白色相纸边框和举照片的手指同时入画", "角色从商店门口走出，没有白色照片边框"),
+    ("前景粉发角色站直，鱼竿朝左上斜伸", "前景粉发角色身体后仰，双手附近鱼竿朝右横伸"),
+    ("角色手里举着能辨出鱼鳍的大鱼", "水面有黑色鱼影，白色钓线连接鱼影"),
+    ("岸边有背对镜头的粉发角色", "水面中央有白色取景框，岸边没有角色"),
+    ("拍摄成果框左下角有黄色星标", "白色四角取景框对着鸟，没有黄色星标"),
+    ("左边近处的田里有金黄色麦穗", "左边近处的田里有红色果实"),
+    ("圆镜下方有黑白格地毯", "墙上是木架，右侧是厨房台面"),
+    ("粉色茶具在桌外的红色选框里，地上有网格", "粉色茶具放在桌面上，地上没有网格"),
+)
+
+
+def endpoints(root, visible=False):
     plan = s["read"](root / "plan.json")
     result = {}
     for idx, (ids, a, b, answer) in enumerate(CASES):
         base = plan["jobs"][f"{idx}-forward-separate"]
         assert base["ids"] == list(ids) and base["expected"] == answer
+        if visible:
+            a, b = VISIBLE[idx]
         for swap in (False, True):
             left, right = (b, a) if swap else (a, b)
             prompt = f"观察这一张游戏画面，判断画面更符合哪个状态。A：{left}。B：{right}。只输出一个字母A或B。都不符合、同时符合或无法判断时输出U。<__media__>"
             for j, index in enumerate((0, 2)):
                 filename = base["names"][index]
                 name = f"single-{idx}-{int(swap)}-{j}"
+                if visible:
+                    name = "visible-" + name
                 result[name] = dict(
                     case=idx,
                     swap=swap,
@@ -116,11 +132,11 @@ def endpoints(root):
         identity=plan["identity"],
         jobs=result,
     )
-    path = root / "endpoints.json"
+    path = root / ("visible.json" if visible else "endpoints.json")
     if not path.exists():
         s["s"]["lib"]["save"](path, spec)
     assert spec == s["read"](path)
-    run(root, "endpoints.json")
+    run(root, path.name)
 
 
 def run(root, manifest="plan.json"):
@@ -161,8 +177,8 @@ def run(root, manifest="plan.json"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--endpoints":
-        endpoints(Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[2] in ("--endpoints", "--visible"):
+        endpoints(Path(sys.argv[1]), sys.argv[2] == "--visible")
     elif len(sys.argv) == 3:
         prepare(*map(Path, sys.argv[1:]))
     else:

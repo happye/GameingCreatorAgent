@@ -26,9 +26,10 @@ def load(root, file):
     return p, receipts
 
 
-def score(root):
+def score(root, visible=False):
     data, multi = load(root, "plan.json")
-    solo, single = load(root, "endpoints.json")
+    label = "visible" if visible else "endpoints"
+    solo, single = load(root, label + ".json")
     assert solo["base"] == s["sha"](root / "plan.json") and solo["identity"] == data["identity"]
     groups = {}
     for mode in ("separate", "strip"):
@@ -59,7 +60,8 @@ def score(root):
         for swap in (0, 1):
             ends = []
             for j in (0, 1):
-                job = solo["jobs"][f"single-{idx}-{swap}-{j}"]
+                prefix = "visible-" if visible else ""
+                job = solo["jobs"][f"{prefix}single-{idx}-{swap}-{j}"]
                 assert job["expected"] == (expected[::-1] if swap else expected)[j]
                 assert job["names"] == [data["jobs"][f"{idx}-forward-separate"]["names"][2 * j]]
                 value = job["actual"]
@@ -79,15 +81,15 @@ def score(root):
         counts["stableCorrect"] += accepted and pair[0] == expected
         counts["stableWrong"] += accepted and pair[0] != expected
         entries[idx] = pair
-    print("endpoints", dict(counts), entries)
-    groups["endpoints"] = dict(counts=dict(counts), answers=entries)
+    print(label, dict(counts), entries)
+    groups[label] = dict(counts=dict(counts), answers=entries)
     out = Path(mkdtemp(dir=root, prefix="report-"))
     s["s"]["lib"]["save"](
         out / "directions.json",
         dict(
             schemaVersion=1,
             plan=solo["base"],
-            single=s["sha"](root / "endpoints.json"),
+            single=s["sha"](root / (label + ".json")),
             receipts={**multi, **single},
             groups=groups,
         ),
@@ -96,4 +98,4 @@ def score(root):
 
 
 if __name__ == "__main__":
-    score(Path(sys.argv[1]))
+    score(Path(sys.argv[1]), "--visible" in sys.argv)
