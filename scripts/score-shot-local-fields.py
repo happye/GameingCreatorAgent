@@ -22,7 +22,7 @@ HARD_COMBO = (
 )
 
 
-def collect(root, size, batch, reverse=False, allow_digits=False, modes=MODES):
+def collect(root, size, batch, reverse=False, allow_digits=False, modes=MODES, isolate=False):
     data = s["read"](root / "inputs.json")
     assert data["numbers"] == s["sha"](root.parent / "numbers.json")
     frames = data["frames"]
@@ -57,6 +57,10 @@ def collect(root, size, batch, reverse=False, allow_digits=False, modes=MODES):
             )
             assert x["rows"] == m["parse"](x["raw"], reference)
             parsed = m["parse"](x["raw"], reference, allow_digits)
+            if isolate and parsed is None:
+                assert allow_digits
+                audit = runpy.run_path(str(Path(__file__).with_name("audit-shot-field-formats.py")))
+                parsed = audit["isolated"](x["raw"], reference)
             times[mode] = times.get(mode, 0) + x["seconds"]
             for j, i in enumerate(reference):
                 k = str(i)
@@ -65,7 +69,9 @@ def collect(root, size, batch, reverse=False, allow_digits=False, modes=MODES):
                     and s["sha"](root / f"{mode}-{k}.png") == frames[k]["images"][mode]
                 )
                 rows[k][mode] = (
-                    parsed[j] if parsed else {"combo": None, "damage": None, "invalid": True}
+                    parsed[j]
+                    if parsed and parsed[j]
+                    else {"combo": None, "damage": None, "invalid": True}
                 )
     assert all(set(x) == set(modes) for x in rows.values())
     return frames, rows, dict(identity=model, receipts=receipts, seconds=times)

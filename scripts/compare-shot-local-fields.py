@@ -49,14 +49,40 @@ LABELS = {
 PROMPT = "逐图抄写游戏界面中 COMBO 的连击次数和 DAMAGE 的伤害值。只取对应行名右侧的整数，不取其他飘字。每张图独立读取，禁止根据相邻图片补数。行名不存在或数字无法辨认则相应字段写 null。只输出 JSON 数组，按输入顺序每图一项，每项仅有 id、combo、damage 三个键，id 为图号字符串。"
 
 
-def prepare(root, reference=None, automatic=False):
+def margins(records):
+    """Recheck the edge of stable UI runs using their coordinates, never their digits."""
+    loc = {int(i): v for i, v in records.items()}
+    positions = {i: (v["x"], v["y"]) for i, v in loc.items() if v["score"] >= 0.5}
+    choices = {}
+    for i, xy in positions.items():
+        for direction in (-1, 1):
+            if positions.get(i + direction) == xy:
+                continue
+            if not all(positions.get(i - j * direction) == xy for j in range(1, 3)):
+                continue
+            j = i + direction
+            while j in loc and abs(loc[i]["us"] - loc[j]["us"]) <= 250_000:
+                if positions.get(j) == xy:
+                    break
+                distance = abs(loc[i]["us"] - loc[j]["us"])
+                if j not in choices or distance < choices[j]["distanceUs"]:
+                    choices[j] = dict(x=xy[0], y=xy[1], anchor=i, distanceUs=distance)
+                j += direction
+    return choices
+
+
+def prepare(root, reference=None, automatic=False, edge=False):
     loc = s["read"](root.parent / "search.json")
     r = s["read"](root / "numbers.json")
     assert r["parent"] == s["sha"](root.parent / "search.json")
     out = Path(mkdtemp(dir=root, prefix="vision-"))
     print(out, flush=True)
     frames = {}
-    if automatic:
+    if edge:
+        extra = margins(loc["records"])
+        damage = dict.fromkeys(extra)
+        blank = set()
+    elif automatic:
         damage = {int(i): None for i, v in r["records"].items() if v["value"] is None}
         blank = set()
     elif reference:
@@ -83,8 +109,8 @@ def prepare(root, reference=None, automatic=False):
         None,
     ):
         x, y = 414 - 24, 388 - 78
-        if automatic:
-            a = loc["records"][str(i)]
+        if automatic or edge:
+            a = extra[i] if edge else loc["records"][str(i)]
             x = min(1920 - 330, max(0, a["x"] - 24))
             y = min(1080 - 130, max(0, a["y"] - 78))
         elif i in LABELS:
@@ -116,8 +142,10 @@ def prepare(root, reference=None, automatic=False):
             damage=damage.get(i),
             absent=i in blank,
         )
-        if automatic:
+        if automatic or edge:
             frames[i].update(combo=None, absent=None, xy=[x, y])
+        if edge:
+            frames[i]["anchor"] = extra[i]
     assert set(frames) == set(damage) | blank
     s["s"]["lib"]["save"](
         out / "inputs.json",
@@ -239,7 +267,9 @@ def run(root, size, forms, batch, groups, order="forward"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--auto":
+    if len(sys.argv) == 3 and sys.argv[2] == "--edge":
+        prepare(Path(sys.argv[1]), edge=True)
+    elif len(sys.argv) == 3 and sys.argv[2] == "--auto":
         prepare(Path(sys.argv[1]), automatic=True)
     elif len(sys.argv) in (2, 3):
         prepare(*map(Path, sys.argv[1:]))
