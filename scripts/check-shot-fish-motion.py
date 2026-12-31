@@ -15,28 +15,32 @@ s = w["s"]
 small = runpy.run_path(str(Path(__file__).with_name("review-shot-sync.py")))["small"]
 
 
-def reference(src):
+def reference(src, start=47, stop=55):
     samples = {}
     with av.open(src["path"]) as c:
         stream = c.streams.video[0]
         origin = Fraction(src["identity"]["origin"])
-        c.seek(int((origin + 47) / stream.time_base), stream=stream)
+        c.seek(int((origin + start) / stream.time_base), stream=stream)
         clock = {us: i for i, us in enumerate(src["times"])}
         for f in c.decode(video=0):
             us = int((f.pts * f.time_base - origin) * 1000000)
-            if us > 55_000_000:
+            if us > stop * 1_000_000:
                 break
-            if us >= 47_000_000:
+            if us >= start * 1_000_000:
                 samples[clock[us]] = small(f)
     return np.array(list(samples)), np.stack(list(samples.values()))
 
 
-def trace(path, ids, ref):
+def trace(path, ids, ref, offset=0, count=None):
     matched = []
     errors = []
     with av.open(str(path)) as c:
         for j, frame in enumerate(c.decode(video=0)):
             assert frame.pts * frame.time_base * 30 == j
+            if j < offset:
+                continue
+            if count is not None and j >= offset + count:
+                break
             x = small(frame)
             dist = np.abs(ref[:, ::3, ::3] - x[::3, ::3]).mean(axis=(1, 2))
             candidates = np.argpartition(dist, 8)[:8]

@@ -164,7 +164,8 @@ async def render_layout(folder, media, v, stem, layout_rows, *, crf=18):
     for i, p in enumerate(layout_rows):
         m = media[p["run"]]
         assert 0 <= p["start"] and p["start"] + p["count"] / 30 < m["durationUs"] / 1e6
-        args += ["-ss", str(p["start"]), "-t", str(p["count"] / 30 + 0.2), "-i", m["sourcePath"]]
+        span = max(p["count"] / 30, p.get("inputSpan", 0))
+        args += ["-ss", str(p["start"]), "-t", str(span + 0.2), "-i", m["sourcePath"]]
         timing = ""
         if "sourceSteps" in p:
             steps = p["sourceSteps"]
