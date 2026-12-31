@@ -72,8 +72,30 @@ def overlay(plans):
     return pipeline.replace(f"[bg{len(plans)}]", "[out]")
 
 
+def follow(plan, last, cut):
+    start = plan["comboStart"]
+    end = plan["speechEnd"]
+    at = plan["frames"][plan["start"]]
+    n = len(plan["frames"])
+    assert at <= last < cut and start < end <= n
+
+    def span(first, stop, count):
+        assert 0 < stop - first <= count
+        return [first + j * (stop - first) // count for j in range(count)]
+
+    frames = list(range(at - start, at))
+    if last + 1 == cut:
+        frames += span(at, cut, n - start)
+    else:
+        frames += span(at, last + 1, end - start) + span(last + 1, cut, n - end)
+    assert len(frames) == n and frames[start] == at and frames[-1] < cut
+    plan["frames"] = frames
+    plan["cut"] = cut
+    plan["lastMatching"] = last
+
+
 async def run(folder, mode="inset"):
-    assert mode in ("inset", "dual")
+    assert mode in ("inset", "dual", "follow")
     base = s["read"](folder / "onset.json")
     src = s["read"](folder.parents[5] / (base["source"] + ".json"))
     loc = s["read"](folder.parents[1] / "search.json")
@@ -83,7 +105,7 @@ async def run(folder, mode="inset"):
     out = Path(mkdtemp(dir=folder, prefix=mode + "-"))
     print(out, flush=True)
     ids = [p["frames"][p["start"]] for p in plans]
-    if mode == "dual":
+    if mode in ("dual", "follow"):
         voice = s["read"](folder.parent / "voice.json")
         assert s["sha"](folder.parent / "voice.json") == base["voice"]
         for p, v, (i, combo, damage) in zip(
@@ -97,6 +119,9 @@ async def run(folder, mode="inset"):
                 combo=combo,
                 reference="development-visual",
             )
+        if mode == "follow":
+            follow(plans[0], 444, 454)
+            follow(plans[1], 598, 599)
     images = dict(s["frames"](folder.parents[5], base["source"], ids, 1920, 1080, None))
     args = [
         ".tools/ffmpeg/bin/ffmpeg.exe",
@@ -115,7 +140,7 @@ async def run(folder, mode="inset"):
         target = out / f"{i}.png"
         s["write"](target, images[i][y : y + 130, x : x + 330])
         p.update(image=s["sha"](target), frame=i, box=[x, y, 330, 130])
-        if mode == "dual":
+        if mode in ("dual", "follow"):
             args.extend(
                 [
                     "-f",
@@ -134,11 +159,13 @@ async def run(folder, mode="inset"):
             )
         else:
             args.extend(["-i", str(target)])
-    if mode == "dual":
+    if mode in ("dual", "follow"):
         native_crops(src, out, plans)
     clip = out / "inset.mp4"
     limit = m["MediaOutputLimit"](clip.resolve(), 24 * 1024**2)
     filt = overlay(plans)
+    if mode == "follow":
+        filt = filt.replace("本段结果", "慢放定格")
     args.extend(
         [
             "-filter_complex",

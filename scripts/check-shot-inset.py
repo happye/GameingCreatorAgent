@@ -2,6 +2,7 @@
 
 import runpy
 import sys
+from itertools import groupby
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -31,11 +32,25 @@ def run(out):
     errors = []
     panels = []
     empty = []
+    original = {}
+    ids = []
+    repeats = []
+    if "cut" in r["plans"][0]:
+        for p in r["plans"]:
+            ids.extend(p["frames"])
+            frames = p["frames"]
+            assert max(frames) < p["cut"]
+            assert all(b - a in (0, 1) for a, b in zip(frames, frames[1:], strict=False))
+            assert frames[p["comboStart"]] == p["frame"]
+            assert frames[p["speechEnd"] - 1] <= p["lastMatching"]
+            repeats.append(max(len(list(g)) for _, g in groupby(frames)))
+        original = dict(s["frames"](root.parents[5], base["source"], set(ids), 1280, 720, None))
+        print("max consecutive holds", repeats)
     with av.open(str(out / "inset.mp4")) as f, av.open(str(root / "onset.mp4")) as g:
         for j, (a, b) in enumerate(zip(f.decode(video=0), g.decode(video=0), strict=True)):
             assert a.pts * a.time_base == b.pts * b.time_base and a.pts * a.time_base * 30 == j
             x = a.to_ndarray(format="rgb24")
-            y = b.to_ndarray(format="rgb24")
+            y = original[ids[j]] if original else b.to_ndarray(format="rgb24")
             diff = np.abs(x[::4, ::4].astype(float) - y[::4, ::4])
             errors.append(float(diff[56:].mean()))
             if j in images:
@@ -65,6 +80,7 @@ def run(out):
             schemaVersion=1,
             parent=s["sha"](out / "inset.json"),
             background=errors,
+            maxHolds=repeats,
             panels=panels,
             withoutPanel=empty,
             lag=lag,
