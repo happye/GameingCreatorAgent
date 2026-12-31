@@ -1,0 +1,206 @@
+"""Offline V03 paired-field study. No server, no paid inputs, no expected values in prompts."""
+
+import json
+import re
+import runpy
+import subprocess
+import sys
+import time
+from pathlib import Path
+from tempfile import mkdtemp
+
+import av
+import numpy as np
+
+s = runpy.run_path(str(Path(__file__).with_name("inspect-shot-events.py")))
+# Locked before local model runs. Occluded digits are omitted from the accuracy denominator.
+LABELS = {
+    380: None,
+    383: 4,
+    395: 5,
+    411: 5,
+    417: 6,
+    422: 6,
+    425: 6,
+    432: 6,
+    435: 6,
+    442: 6,
+    450: 7,
+    541: None,
+    543: 3,
+    546: 4,
+    549: 5,
+    554: 5,
+    561: 5,
+    570: 5,
+    578: 9,
+    579: None,
+    580: 9,
+    581: 11,
+    582: None,
+    584: 11,
+    585: None,
+    586: 12,
+    589: 12,
+    591: 12,
+    593: 12,
+    598: 12,
+}
+PROMPT = "逐图抄写游戏界面中 COMBO 的连击次数和 DAMAGE 的伤害值。只取对应行名右侧的整数，不取其他飘字。每张图独立读取，禁止根据相邻图片补数。行名不存在或数字无法辨认则相应字段写 null。只输出 JSON 数组，按输入顺序每图一项，每项仅有 id、combo、damage 三个键，id 为图号字符串。"
+
+
+def prepare(root):
+    loc = s["read"](root.parent / "search.json")
+    r = s["read"](root / "numbers.json")
+    assert r["parent"] == s["sha"](root.parent / "search.json")
+    out = Path(mkdtemp(dir=root, prefix="vision-"))
+    print(out, flush=True)
+    frames = {}
+    for i, im in s["frames"](
+        root.parent.parents[3],
+        loc["source"],
+        set(LABELS) | {330, 600, 930, 960, 1110, 1650},
+        1920,
+        1080,
+        None,
+    ):
+        x, y = 414 - 24, 388 - 78
+        if i in LABELS:
+            a = loc["records"][str(i)]
+            assert (x, y) == (a["x"] - 24, a["y"] - 78)
+        roi = np.ascontiguousarray(im[y : y + 130, x : x + 330])
+        images = {}
+        for name, img in [
+            (
+                "full",
+                av.VideoFrame.from_ndarray(im, format="rgb24").to_ndarray(
+                    width=1280, height=720, format="rgb24"
+                ),
+            ),
+            ("crop", roi),
+            (
+                "large",
+                av.VideoFrame.from_ndarray(roi, format="rgb24").to_ndarray(
+                    width=660, height=260, format="rgb24"
+                ),
+            ),
+        ]:
+            path = out / f"{name}-{i}.png"
+            s["write"](path, img)
+            images[name] = s["sha"](path)
+        frames[i] = dict(
+            images=images,
+            combo=LABELS.get(i),
+            damage=r["records"][str(i)]["value"] if i in LABELS else None,
+            absent=i not in LABELS,
+        )
+    s["s"]["lib"]["save"](
+        out / "inputs.json",
+        dict(
+            schemaVersion=1,
+            source=loc["source"],
+            numbers=s["sha"](root / "numbers.json"),
+            frames=frames,
+        ),
+    )
+
+
+def parse(text, ids):
+    try:
+        rows = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text))
+        if type(rows) is not list or len(rows) != len(ids):
+            return None
+        for j, r in enumerate(rows):
+            if not isinstance(r, dict) or set(r) != {"id", "combo", "damage"} or r["id"] != f"f{j}":
+                return None
+            if not all(r[k] is None or type(r[k]) is int for k in ("combo", "damage")):
+                return None
+        return rows
+    except ValueError:
+        return None
+
+
+def run(root, size, forms, batch, groups):
+    data = s["read"](root / "inputs.json")
+    (folder,) = Path(".cache/models").glob("qwen3-vl-" + size + "-*")
+    exe = Path(".tools/llama-b13335-vulkan/llama-mtmd-cli.exe")
+    (model,) = folder.glob("Qwen*.gguf")
+    (mm,) = folder.glob("mmproj*.gguf")
+    identity = dict(
+        model=s["sha"](model),
+        mmproj=s["sha"](mm),
+        exe=s["sha"](exe),
+        folder=folder.name,
+        inputs=s["sha"](root / "inputs.json"),
+    )
+    args = [
+        exe,
+        "--offline",
+        "-m",
+        model,
+        "--mmproj",
+        mm,
+        "-ngl",
+        "99",
+        "-c",
+        "8192",
+        "--image-max-tokens",
+        "256",
+        "--temp",
+        "0",
+        "--seed",
+        "42",
+        "-n",
+        "360",
+        "--perf",
+    ]
+    ids = sorted(map(int, data["frames"]))
+    # One blank per six, distributed across early/late footage.
+    pos = [i for i in ids if i in LABELS]
+    neg = [i for i in ids if i not in LABELS]
+    ordered = [i for j, n in enumerate(neg) for i in [*pos[j::6], n]]
+    for start in range(0, min(len(ids), groups * batch), batch):
+        selected = ordered[start : start + batch]
+        for form in forms.split(","):
+            path = root / f"{size}-{form}-{batch}-{start}.json"
+            prompt = PROMPT
+            images = []
+            for j, i in enumerate(selected):
+                p = root / f"{form}-{i}.png"
+                assert s["sha"](p) == data["frames"][str(i)]["images"][form]
+                images.extend(["--image", p])
+                prompt += f"\nf{j}<__media__>"
+            settings = dict(
+                **identity, ids=selected, prompt=prompt, form=form, args=list(map(str, args))
+            )
+            if path.exists():
+                assert s["read"](path)["settings"] == settings
+                continue
+            t = time.perf_counter()
+            result = subprocess.run(
+                [*args, *images, "-p", prompt], capture_output=True, timeout=150
+            )
+            text = result.stdout.decode("utf8", "replace").strip()
+            if result.returncode or not text:
+                raise RuntimeError(result.stderr.decode("utf8", "replace")[-900:])
+            parsed = parse(text, selected)
+            elapsed = time.perf_counter() - t
+            s["s"]["lib"]["save"](
+                path,
+                dict(
+                    schemaVersion=1,
+                    settings=settings,
+                    raw=text,
+                    rows=parsed,
+                    seconds=elapsed,
+                    perf=result.stderr.decode("utf8", "replace")[-1800:],
+                ),
+            )
+            print(path.name, round(elapsed, 2), bool(parsed), text[:94], flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        prepare(Path(sys.argv[1]))
+    else:
+        run(Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
