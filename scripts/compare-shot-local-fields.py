@@ -49,23 +49,45 @@ LABELS = {
 PROMPT = "逐图抄写游戏界面中 COMBO 的连击次数和 DAMAGE 的伤害值。只取对应行名右侧的整数，不取其他飘字。每张图独立读取，禁止根据相邻图片补数。行名不存在或数字无法辨认则相应字段写 null。只输出 JSON 数组，按输入顺序每图一项，每项仅有 id、combo、damage 三个键，id 为图号字符串。"
 
 
-def prepare(root):
+def prepare(root, reference=None, automatic=False):
     loc = s["read"](root.parent / "search.json")
     r = s["read"](root / "numbers.json")
     assert r["parent"] == s["sha"](root.parent / "search.json")
     out = Path(mkdtemp(dir=root, prefix="vision-"))
     print(out, flush=True)
     frames = {}
+    if automatic:
+        damage = {int(i): None for i, v in r["records"].items() if v["value"] is None}
+        blank = set()
+    elif reference:
+        bound = s["read"](reference / "bind.json")
+        assert bound["parent"] == s["sha"](root.parents[2] / "fields.json")
+        damage = {
+            int(i): v
+            for g in bound["references"].values()
+            for i, v in g.items()
+            if int(i) > 326 and r["records"].get(i, {}).get("value") is None
+        }
+        assert len(damage) == 56
+        blank = {750, 885, 1020, 1470}
+        assert blank <= set(bound["absent"])
+    else:
+        damage = {i: r["records"][str(i)]["value"] for i in LABELS}
+        blank = {330, 600, 930, 960, 1110, 1650}
     for i, im in s["frames"](
         root.parent.parents[3],
         loc["source"],
-        set(LABELS) | {330, 600, 930, 960, 1110, 1650},
+        set(damage) | blank,
         1920,
         1080,
         None,
     ):
         x, y = 414 - 24, 388 - 78
-        if i in LABELS:
+        if automatic:
+            a = loc["records"][str(i)]
+            x = min(1920 - 330, max(0, a["x"] - 24))
+            y = min(1080 - 130, max(0, a["y"] - 78))
+        elif i in LABELS:
             a = loc["records"][str(i)]
             assert (x, y) == (a["x"] - 24, a["y"] - 78)
         roi = np.ascontiguousarray(im[y : y + 130, x : x + 330])
@@ -91,21 +113,25 @@ def prepare(root):
         frames[i] = dict(
             images=images,
             combo=LABELS.get(i),
-            damage=r["records"][str(i)]["value"] if i in LABELS else None,
-            absent=i not in LABELS,
+            damage=damage.get(i),
+            absent=i in blank,
         )
+        if automatic:
+            frames[i].update(combo=None, absent=None, xy=[x, y])
+    assert set(frames) == set(damage) | blank
     s["s"]["lib"]["save"](
         out / "inputs.json",
         dict(
             schemaVersion=1,
             source=loc["source"],
+            reference=s["sha"](reference / "bind.json") if reference else None,
             numbers=s["sha"](root / "numbers.json"),
             frames=frames,
         ),
     )
 
 
-def parse(text, ids):
+def parse(text, ids, allow_digits=False):
     try:
         rows = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text))
         if type(rows) is not list or len(rows) != len(ids):
@@ -113,6 +139,9 @@ def parse(text, ids):
         for j, r in enumerate(rows):
             if not isinstance(r, dict) or set(r) != {"id", "combo", "damage"} or r["id"] != f"f{j}":
                 return None
+            for k in ("combo", "damage"):
+                if allow_digits and isinstance(r[k], str) and re.fullmatch(r"0|[1-9][0-9]*", r[k]):
+                    r[k] = int(r[k])
             if not all(r[k] is None or type(r[k]) is int for k in ("combo", "damage")):
                 return None
         return rows
@@ -120,7 +149,20 @@ def parse(text, ids):
         return None
 
 
-def run(root, size, forms, batch, groups):
+def batches(frames, batch, reverse=False):
+    ids = sorted(map(int, frames))
+    pos = [i for i in ids if not frames[str(i)]["absent"]]
+    neg = [i for i in ids if frames[str(i)]["absent"]]
+    ordered = [i for j, n in enumerate(neg) for i in [*pos[j :: len(neg)], n]]
+    if not neg:
+        ordered = ids
+    for start in range(0, len(ids), batch):
+        selected = ordered[start : start + batch]
+        yield start, selected[::-1] if reverse else selected
+
+
+def run(root, size, forms, batch, groups, order="forward"):
+    assert order in ("forward", "reverse")
     data = s["read"](root / "inputs.json")
     (folder,) = Path(".cache/models").glob("qwen3-vl-" + size + "-*")
     exe = Path(".tools/llama-b13335-vulkan/llama-mtmd-cli.exe")
@@ -154,15 +196,12 @@ def run(root, size, forms, batch, groups):
         "360",
         "--perf",
     ]
-    ids = sorted(map(int, data["frames"]))
-    # One blank per six, distributed across early/late footage.
-    pos = [i for i in ids if i in LABELS]
-    neg = [i for i in ids if i not in LABELS]
-    ordered = [i for j, n in enumerate(neg) for i in [*pos[j::6], n]]
-    for start in range(0, min(len(ids), groups * batch), batch):
-        selected = ordered[start : start + batch]
+    prefix = "" if order == "forward" else "reverse-"
+    for start, selected in batches(data["frames"], batch, order == "reverse"):
+        if start >= groups * batch:
+            break
         for form in forms.split(","):
-            path = root / f"{size}-{form}-{batch}-{start}.json"
+            path = root / f"{prefix}{size}-{form}-{batch}-{start}.json"
             prompt = PROMPT
             images = []
             for j, i in enumerate(selected):
@@ -200,7 +239,16 @@ def run(root, size, forms, batch, groups):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2:
-        prepare(Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[2] == "--auto":
+        prepare(Path(sys.argv[1]), automatic=True)
+    elif len(sys.argv) in (2, 3):
+        prepare(*map(Path, sys.argv[1:]))
     else:
-        run(Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
+        run(
+            Path(sys.argv[1]),
+            sys.argv[2],
+            sys.argv[3],
+            int(sys.argv[4]),
+            int(sys.argv[5]),
+            *sys.argv[6:],
+        )
