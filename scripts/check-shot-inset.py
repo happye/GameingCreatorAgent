@@ -35,14 +35,23 @@ def run(out):
     original = {}
     ids = []
     repeats = []
+    marked = set()
+    left, top = r["plans"][0].get("panelPosition", [32, 32])
     if "cut" in r["plans"][0]:
         for p in r["plans"]:
             ids.extend(p["frames"])
             frames = p["frames"]
             assert max(frames) < p["cut"]
-            assert all(b - a in (0, 1) for a, b in zip(frames, frames[1:], strict=False))
             assert frames[p["comboStart"]] == p["frame"]
-            assert frames[p["speechEnd"] - 1] <= p["lastMatching"]
+            if "replayStart" in p:
+                boundary = p["replayStart"]
+                assert boundary > p["comboStart"] and frames[boundary] < frames[0]
+                for part in (frames[:boundary], frames[boundary:]):
+                    assert part == list(range(part[0], p["cut"]))
+                marked.update(range(len(ids) - len(frames) + boundary, len(ids)))
+            else:
+                assert all(b - a in (0, 1) for a, b in zip(frames, frames[1:], strict=False))
+                assert frames[p["speechEnd"] - 1] <= p["lastMatching"]
             repeats.append(max(len(list(g)) for _, g in groupby(frames)))
         original = dict(s["frames"](root.parents[5], base["source"], set(ids), 1280, 720, None))
         print("max consecutive holds", repeats)
@@ -52,14 +61,27 @@ def run(out):
             x = a.to_ndarray(format="rgb24")
             y = original[ids[j]] if original else b.to_ndarray(format="rgb24")
             diff = np.abs(x[::4, ::4].astype(float) - y[::4, ::4])
-            errors.append(float(diff[56:].mean()))
+            if marked:
+                if j in marked:
+                    assert np.abs(x[46:64, 1114:1116].astype(float) - [240, 191, 103]).mean() < 16
+                else:
+                    assert diff[8:19, 275:312].mean() < 12
+            errors.append(float(diff[(top + 182) // 4 :].mean()))
             if j in images:
                 height = len(images[j])
-                panels.append(float(np.abs(x[72 : 72 + height, 36:366] - images[j]).mean()))
+                pixels = x[top + 40 : top + 40 + height, left + 4 : left + 334]
+                panels.append(float(np.abs(pixels - images[j]).mean()))
                 if height == 72:
-                    assert diff[38:50, 10:90].mean() < 8
+                    assert (
+                        diff[
+                            (top + 120) // 4 : (top + 168) // 4, (left + 8) // 4 : (left + 328) // 4
+                        ].mean()
+                        < 8
+                    )
             else:
-                empty.append(float(diff[:54, :96].mean()))
+                empty.append(
+                    float(diff[top // 4 : (top + 174) // 4, left // 4 : (left + 338) // 4].mean())
+                )
     with av.open(str(out / "inset.mp4")) as f:
         audio = np.concatenate([x.to_ndarray().ravel() for x in f.decode(audio=0)])
     lag, score = m["w"]["correlate"](audio, m["w"]["pcm"](root / "voice.wav"))
@@ -81,6 +103,7 @@ def run(out):
             parent=s["sha"](out / "inset.json"),
             background=errors,
             maxHolds=repeats,
+            replayFrames=len(marked),
             panels=panels,
             withoutPanel=empty,
             lag=lag,

@@ -57,6 +57,16 @@ def overlay(plans):
         p["reveal"] = start
         pipeline += f";[{j + 2}:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p,pad=338:174:4:40:color=0x101727,drawbox=x=12:y=11:w=4:h=18:c=0xF0BF67:t=fill,drawtext=fontfile='{face}':text='定格回看':fontcolor=white:fontsize=18:x=25:y=10,drawtext=fontfile='{face}':text='连击与累计伤害':fontcolor=0xD1DCF1:fontsize=15:x=w-tw-14:y=12[card{j}]"
         background = f"[bg{j}]"
+        if "replayStart" in p:
+            a = offset + p["replayStart"]
+            b = offset + len(p["frames"]) - 1
+            on = f"enable='between(n,{a},{b})'"
+            pipeline += (
+                f";{background}drawbox=x=1100:y=32:w=148:h=46:c=0x101727@0.94:t=fill:{on},"
+                f"drawbox=x=1112:y=44:w=6:h=22:c=0xF0BF67:t=fill:{on},"
+                f"drawtext=fontfile='{face}':text='动作回放':fontcolor=white:fontsize=22:x=1132:y=43:{on}[marked{j}]"
+            )
+            background = f"[marked{j}]"
         card = f"[card{j}]"
         if first < start:
             pipeline = pipeline.replace("定格回看", "本段结果")
@@ -95,7 +105,7 @@ def follow(plan, last, cut):
 
 
 async def run(folder, mode="inset"):
-    assert mode in ("inset", "dual", "follow")
+    assert mode in ("inset", "dual", "follow", "replay", "cover")
     base = s["read"](folder / "onset.json")
     src = s["read"](folder.parents[5] / (base["source"] + ".json"))
     loc = s["read"](folder.parents[1] / "search.json")
@@ -105,7 +115,7 @@ async def run(folder, mode="inset"):
     out = Path(mkdtemp(dir=folder, prefix=mode + "-"))
     print(out, flush=True)
     ids = [p["frames"][p["start"]] for p in plans]
-    if mode in ("dual", "follow"):
+    if mode != "inset":
         voice = s["read"](folder.parent / "voice.json")
         assert s["sha"](folder.parent / "voice.json") == base["voice"]
         for p, v, (i, combo, damage) in zip(
@@ -122,6 +132,13 @@ async def run(folder, mode="inset"):
         if mode == "follow":
             follow(plans[0], 444, 454)
             follow(plans[1], 598, 599)
+        if mode in ("replay", "cover"):
+            for p, cut, i in zip(plans, (454, 599), ids, strict=True):
+                first = i - p["comboStart"]
+                live = list(range(first, cut))
+                replay = list(range(cut - (len(p["frames"]) - len(live)), cut))
+                assert 0 < replay[0] < first and len(live) > p["comboStart"]
+                p.update(frames=live + replay, replayStart=len(live), cut=cut)
     images = dict(s["frames"](folder.parents[5], base["source"], ids, 1920, 1080, None))
     args = [
         ".tools/ffmpeg/bin/ffmpeg.exe",
@@ -140,7 +157,7 @@ async def run(folder, mode="inset"):
         target = out / f"{i}.png"
         s["write"](target, images[i][y : y + 130, x : x + 330])
         p.update(image=s["sha"](target), frame=i, box=[x, y, 330, 130])
-        if mode in ("dual", "follow"):
+        if mode != "inset":
             args.extend(
                 [
                     "-f",
@@ -159,13 +176,26 @@ async def run(folder, mode="inset"):
             )
         else:
             args.extend(["-i", str(target)])
-    if mode in ("dual", "follow"):
+    if mode != "inset":
         native_crops(src, out, plans)
     clip = out / "inset.mp4"
     limit = m["MediaOutputLimit"](clip.resolve(), 24 * 1024**2)
     filt = overlay(plans)
     if mode == "follow":
         filt = filt.replace("本段结果", "慢放定格")
+    if mode in ("replay", "cover"):
+        filt = filt.replace("本段结果", "定格回看")
+    if mode == "cover":
+        for p in plans:
+            p["panelPosition"] = [156, 190]
+            x, y, w, h = p["box"]
+            assert (
+                156 <= x * 2 / 3
+                and (x + w) * 2 / 3 <= 494
+                and 190 <= y * 2 / 3
+                and (y + h) * 2 / 3 <= 302
+            )
+        filt = filt.replace("overlay=x=32:y=32:", "overlay=x=156:y=190:")
     args.extend(
         [
             "-filter_complex",
