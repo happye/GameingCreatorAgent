@@ -44,18 +44,9 @@ def all_pairs(lines, hints):
         )
 
 
-def verify(path, retimed):
-    x = read(path)
-    arm, game = path.stem.split("-")
-    root = folder(path.parent, arm, game, retimed)
-    movie = root / f"{game}.mp4"
-    assert sha(movie) == x["video"] and sha(root / "drafts.json") == x["input"]
-    plan = read(root / "drafts.json")["games"][game]["lines"]
-    frames = px["frames"](movie)
-    assert len(frames) == plan[-1]["offset"] + plan[-1]["frames"]
+def inspect_pairs(plan, frames, pairs):
     events = []
-    cutoff = sum(e["end"] - e["start"] >= 1000000 for e in x["pairs"])
-    for e in [*x["pairs"], *all_pairs(plan, x["hints"])]:
+    for e in pairs:
         if e["end"] - e["start"] < 1000000:
             continue
         a, b = [round(e[key] / 1e6) for key in ("first", "second")]
@@ -78,8 +69,20 @@ def verify(path, retimed):
                 text=[plan[i - 1]["text"] for i in (e["prev"], e["now"])],
             )
         )
-    direct = events[cutoff:]
-    events = events[:cutoff]
+    return events
+
+
+def verify(path, retimed):
+    x = read(path)
+    arm, game = path.stem.split("-")
+    root = folder(path.parent, arm, game, retimed)
+    movie = root / f"{game}.mp4"
+    assert sha(movie) == x["video"] and sha(root / "drafts.json") == x["input"]
+    plan = read(root / "drafts.json")["games"][game]["lines"]
+    frames = px["frames"](movie)
+    assert len(frames) == plan[-1]["offset"] + plan[-1]["frames"]
+    events = inspect_pairs(plan, frames, x["pairs"])
+    direct = inspect_pairs(plan, frames, all_pairs(plan, x["hints"]))
     print(
         path.stem,
         len(direct),
