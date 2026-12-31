@@ -157,7 +157,7 @@ async def render(folder, media, v, key, arm):
     return await render_layout(folder, media, v, f"{key}-{arm}", layout_rows)
 
 
-async def render_layout(folder, media, v, stem, layout_rows):
+async def render_layout(folder, media, v, stem, layout_rows, *, crf=18):
     out = folder / f"{stem}.mp4"
     args = [".tools/ffmpeg/bin/ffmpeg.exe", "-nostdin", "-loglevel", "error", "-n"]
     filters = []
@@ -166,6 +166,30 @@ async def render_layout(folder, media, v, stem, layout_rows):
         assert 0 <= p["start"] and p["start"] + p["count"] / 30 < m["durationUs"] / 1e6
         args += ["-ss", str(p["start"]), "-t", str(p["count"] / 30 + 0.2), "-i", m["sourcePath"]]
         timing = ""
+        if "sourceSteps" in p:
+            steps = p["sourceSteps"]
+            assert len(steps) == p["count"] and steps[0] == 0 and steps == sorted(set(steps))
+            assert not {"wordWarp", "stretch"}.intersection(p)
+            # FFmpeg rejects one long left-nested sum for the 158-frame fixture.
+            chunks = [
+                "+".join(f"eq(n,{x})" for x in steps[j : j + 16]) for j in range(0, len(steps), 16)
+            ]
+            select = "+".join(f"({part})" for part in chunks)
+            timing = f"select='{select}',setpts=N/(30*TB),"
+        if "wordWarp" in p:
+            pivot, span = p["wordWarp"]
+            word = p["word"] - p["offset"] / 30
+            assert (
+                "stretch" not in p
+                and 0 < pivot < span < p["count"] / 30
+                and 0 < word < p["count"] / 30
+            )
+            before = word / pivot
+            after = (p["count"] / 30 - word) / (span - pivot)
+            timing = (
+                f"setpts='if(lt(T-STARTT,{pivot}),(PTS-STARTPTS)*{before},"
+                f"({word}+(T-STARTT-{pivot})*{after})/TB)',"
+            )
         if "stretch" in p:
             pivot, span = p["stretch"]
             assert 0 < pivot < span < p["count"] / 30
@@ -193,7 +217,7 @@ async def render_layout(folder, media, v, stem, layout_rows):
         "-preset",
         "veryfast",
         "-crf",
-        "18",
+        str(crf),
         "-pix_fmt",
         "yuv420p",
         "-c:a",
