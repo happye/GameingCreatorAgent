@@ -36,7 +36,7 @@ JS = """async ({source,requests})=>{
 }"""
 
 
-def replay(root, d):
+def replay(root, d, script=JS, requests=None):
     files = {k: root / (k + ".png") for k in d["frames"]}
     assert all(sha(p) == d["frames"][k] for k, p in files.items())
     server = create_server("127.0.0.1", 0, Path.cwd())
@@ -54,8 +54,11 @@ def replay(root, d):
                 ),
             )
             page.goto(f"http://127.0.0.1:{server.server_port}/studio")
-            requests = list(dict.fromkeys(t["text"] for t in d["results"] if t["kind"] == "match"))
-            result = page.evaluate(JS, dict(source=d["source"], requests=requests))
+            if requests is None:
+                requests = list(
+                    dict.fromkeys(t["text"] for t in d["results"] if t["kind"] == "match")
+                )
+            result = page.evaluate(script, dict(source=d["source"], requests=requests))
             b.close()
             return result
     finally:

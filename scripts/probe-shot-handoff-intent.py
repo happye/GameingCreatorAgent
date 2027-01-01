@@ -25,7 +25,16 @@ def batches(folders):
     return [items[i : i + 6] for i in range(0, len(items), 6)]
 
 
-def run(root, size, folders, template=PROMPT, binary=False, grouping="default", numbered=True):
+def run(
+    root,
+    size,
+    folders,
+    template=PROMPT,
+    binary=False,
+    grouping="default",
+    numbered=True,
+    value_rule="[01]",
+):
     exe = Path(".tools/llama-b13335-vulkan/llama-completion.exe")
     (model,) = Path(".cache/models").glob("qwen3-vl-" + size + "-*/Qwen*.gguf")
     identity = dict(exe=s["sha"](exe), model=s["sha"](model))
@@ -78,7 +87,7 @@ def run(root, size, folders, template=PROMPT, binary=False, grouping="default", 
         plan["numbered"] = False
     if binary:
         plan["grammars"] = [
-            'root ::= "[" ' + ' "," '.join(["[01]"] * len(group)) + ' "]"' for group in groups
+            'root ::= "[" ' + ' "," '.join([value_rule] * len(group)) + ' "]"' for group in groups
         ]
     if not (out / "plan.json").exists():
         save(out / "plan.json", plan)
