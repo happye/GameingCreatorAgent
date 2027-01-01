@@ -2,12 +2,23 @@
 
 ## 最近一次会话（2027-01-01，北京时间）· main
 
-工作板已分开 L01 / L02。打开 [实验图与本机样片](docs/progress/index.html#study-map) 或 [实验记录](docs/exec-plans/shot-experiment-log.md)。本机数据不提交，勿重录覆盖。
+[工作板](docs/progress/index.html#study-map) · [逐镜对照](.cache/scratch/compare02/index.html) · [台账](docs/exec-plans/shot-experiment-log.md)。原版见 f83a6b54，素材与原件保留。本机入口为剪辑 → 自动剪整片。
 
-- 工作台剪辑 → 自动剪整片 → 本机按稿粗剪。两段心动小镇旧片，锁稿作品 da382004f57b412ea6340c22a67f5f81，版本 792815a5b03f4e1dacdd978d39d062e1，渲染 e5d321105e634d2189575cc06f71c2ef。草稿与逐镜页在 .cache/scratch/whole0101。
-- 故事对照《屋顶之约》由 Codex 看已有描述写稿，产品按稿剪。作品 4a58c0835f414becaeed2928415ffc42，版本 1c60bfed70e64ab6869c646a0a691fca，渲染 f22a34497832480ea94a9093e0b66219，材料在 .cache/scratch/free0101。两版生成后新增换镜丢词提示，未改变旧片。
-- 优先走现有无稿入口，遵守预算与发送边界。对照锁稿第 7 镜和故事结尾，保留关键动作与对象后再避让重复，找不到就明确提示缺口。不要再扫旧 OCR 变体。正式 L01 缺长片与混合素材，Q01 另验。三稿 64+17 仅候选，暖暖 19、20、22、23、30 仍空。旧检索记录与其他交接见 6a8acdc0:HANDOFF.md。
-- 定向 4 项通过，换镜丢词提示追加后仅重跑受影响文件 2 项通过。未跑全量。工作板生成与检查用 scripts/progress_ui.py 及 --check。
+## 本轮可复看
+
+每行是 .cache/scratch 子目录、版本和渲染任务，媒体位于 .cache/workspace/creations/jobs/任务/result/video.mp4。
+
+- lock02　c34131f7a1964708807dfa818672b4cf　0f744a2122b340898d2d34060a7ec8da
+- story02　70c76311f1ed4d3190a55b6eb96ff04b　50404aab069948bfb50a1a6809f244b1
+- director02　2722dac527584443ba0f754699bd5ec5　facf0ff2da7f4bfcaaf3944883f5e5c4
+- long02　6ddaee029ea540058f1b2bc105895b63　5b0ec647a1d5468f9ed26b3aa653932e
+
+前两版沿用原稿与时钟。复核优先策略导致重复上升，默认关闭。导出后加了分词边界，已测跨词误选，未重导。后两版为 DeepSeek 预算内独立无稿创作和审片，未开自动动效。目标 180 秒版只有 117.93 秒，沿用旧回执，不自动重付。定向 6 项通过，追加分词后复测 1 项通过。均有 pytest cache_dir 警告。
+
+## 下一步
+
+1. 转 T01，按实际说到“流星”的时刻对比 story02 第 18 镜和 long02 末镜。先把已有动作时间定位接到整片，保留受保护帧，记录新错配和重复，不反复改排序。
+2. 锁稿第 7 镜缺跳跃获得材料的证据，仍需明确缺口。正式长片混合素材与 Q01 尚缺，人工待办保持。新任务不覆盖原作品。三稿 64+17 是候选数，暖暖 19、20、22、23、30 仍空。旧交接见 6a8acdc0。
 
 ## 验证断点
 
