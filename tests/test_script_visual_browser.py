@@ -89,6 +89,53 @@ def crosscut_media(tmp_path, monkeypatch, request):
     return tmp_path, asyncio.run(seed()), {}, None
 
 
+@pytest.mark.parametrize("script_first", ["visual"], indirect=True)
+@pytest.mark.parametrize("crosscut_media", [("更多候选", 1)], indirect=True)
+def test_semantic_retry_only_checks_empty_rows_and_requires_manual_selection(script_first):
+    page, _, posts, _ = script_first
+    expect = playwright.expect
+    calls = []
+
+    def capture(route):
+        body = route.request.post_data_json
+        calls.append((body["mode"], body["query"]))
+        # Simulate a hybrid miss for a line with real fixture hits in semantic mode.
+        if body["mode"] == "hybrid" and body["query"] == ACTION:
+            response = route.fetch()
+            data = response.json()
+            data["candidates"] = []
+            route.fulfill(response=response, json=data)
+        else:
+            route.fallback()
+
+    page.route("**/api/search-project", capture)
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    dialog.get_by_label("定稿正文").fill(ACTION_SCRIPT)
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    dialog.get_by_role("button", name="按整句查找剩余 2 段").click()
+    expect(dialog).to_contain_text("已查 2 段")
+    row = dialog.locator("[data-script-shot='2']")
+    expect(row.get_by_text("按这句的意思再找")).to_be_visible()
+    dialog.get_by_role("button", name="按意思再查 2 个空段").click()
+    expect(row).to_contain_text("查看相近的 5 条候选")
+    row.get_by_text("查看相近的 5 条候选，手动选画面").click()
+    expect(dialog.locator("[data-script-shot='1']")).to_contain_text("没有能核对的画面候选")
+    expect(dialog.get_by_text("按这句的意思再找")).to_have_count(0)
+    expect(row.locator("[data-visual-rank]")).to_have_count(0)
+    expect(dialog).to_contain_text("还有 2 段缺画面")
+    row.get_by_role("button", name="从第 1 名手动取景").click()
+    row.get_by_role("button", name="采用这段原片", exact=True).click()
+    expect(dialog).to_contain_text("还有 1 段缺画面")
+    assert calls == [
+        ("hybrid", "攻击。"),
+        ("hybrid", ACTION),
+        ("semantic", "攻击。"),
+        ("semantic", ACTION),
+    ]
+    assert [url for url, _ in posts] == [NARRATIONS]
+
+
 @pytest.mark.parametrize("script_first", ["visual-long"], indirect=True)
 @pytest.mark.parametrize("crosscut_media", [("更多候选", 1)], indirect=True)
 def test_long_script_can_skip_empty_results_and_keep_candidates(script_first):

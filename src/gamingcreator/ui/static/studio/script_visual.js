@@ -109,11 +109,12 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
     </div>`;
 }
 
-export async function sentenceOptions(project, sources, row, signal) {
-    const ranked = await sentenceHits(project, sources.map(source => source.run), row.text.trim(), signal);
+export async function sentenceOptions(project, sources, row, signal, mode = "hybrid") {
+    const ranked = await sentenceHits(project, sources.map(source => source.run), row.text.trim(), signal, mode);
     if (!ranked?.review) throw Error("没有可核对的本机检索记录，请重新找片。");
     // Only the first three visual positions are eligible for model review.
     const visual = ranked.hits.filter(hit => hit.candidate.eventId !== null);
+    if (mode === "semantic") return {hits:[], more:visual.filter(hit => !hit.unavailable), search:ranked.review};
     const hits = visual.slice(0, 3).filter(hit => !hit.unavailable);
     const more = visual.slice(3).filter(hit => !hit.unavailable);
     return {hits, more, search:ranked.review};
@@ -121,20 +122,22 @@ export async function sentenceOptions(project, sources, row, signal) {
 
 export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, update, manual, manualFrom, rememberOptions}) {
     const result = row.options;
-    const search = () => guarded("正在本机按整句检索…", async (signal, check) => {
-        const next = await sentenceOptions(project, sources, row, signal);
+    const similar = result?.search.mode === "semantic";
+    const search = (mode) => guarded("正在本机按整句检索…", async (signal, check) => {
+        const next = await sentenceOptions(project, sources, row, signal, mode);
         check();
         rememberOptions(next);
     });
     return html`<div class="field">
-        <button class="btn ghost" disabled=${busy} onClick=${search}>按这句找片</button>
-        ${result && (result.hits.length || result.more.length ? html`<p class="hint">按整句检索，前三条画面候选可看图核对。${row.choice ? "确认选用前保留原画面。" : "不自动选用。"}
-            云端核对需确认上传这句口播与采样图。本机核对使用另行配置的离线模型。</p>
+        <button class="btn ghost" disabled=${busy} onClick=${() => search("hybrid")}>按这句找片</button>
+        ${result && (result.hits.length || result.more.length ? html`${similar ? html`<p class="hint">这些片段的描述和口播意思相近，动作和数值可能不同。请查看原片后手动取景。</p>`
+            : html`<p class="hint">按整句检索，前三条画面候选可看图核对。${row.choice ? "确认选用前保留原画面。" : "不自动选用。"}
+            云端核对需确认上传这句口播与采样图。本机核对使用另行配置的离线模型。</p>`}
             ${result.hits.map(hit => html`<${VisualCandidate} key=${result.search.searchId + hit.candidate.candidateId}
                 hit=${hit} view=${sources.find(s => s.run.id === hit.run.id).view} search=${result.search} row=${row}
                 rows=${rows} fps=${fps} guarded=${guarded} busy=${busy} update=${update} manual=${manual} />`)}
             ${result.more.length > 0 && html`<details>
-                <summary>再看 ${result.more.length} 条候选，手动选画面</summary>
+                <summary>${similar ? "查看相近的" : "再看"} ${result.more.length} 条候选，手动选画面</summary>
                 <p class="hint">打开原片后可以调整入点。点「采用这段原片」才会换画面。</p>
                 ${result.more.map(({run, candidate:c}) => html`<div class="field" key=${c.candidateId}>
                     <strong>第 ${c.rank} 名 · ${run.sourceName} · ${seconds(c.startUs)}–${seconds(c.endUs)} 秒</strong>
@@ -142,6 +145,7 @@ export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, u
                     <button class="btn ghost" disabled=${busy} onClick=${() => manualFrom(run, c)}>从第 ${c.rank} 名手动取景</button>
                 </div>`)}
             </details>`}`
-            : html`<p class="note">没有能核对的画面候选，${row.choice ? "已保留原画面" : "仍待补"}。可手动选画面。</p>`)}
+            : html`<p class="note">没有能核对的画面候选，${row.choice ? "已保留原画面" : "仍待补"}。可手动选画面。</p>
+                ${!similar && html`<button class="btn ghost" disabled=${busy} onClick=${() => search("semantic")}>按这句的意思再找</button>`}`)}
     </div>`;
 }

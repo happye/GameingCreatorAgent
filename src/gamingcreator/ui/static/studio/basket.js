@@ -162,10 +162,10 @@ function useAllTimelines(project, runs) {
     return {...state, load};
 }
 
-function rankedCandidates(result, project, runs, query) {
+function rankedCandidates(result, project, runs, query, requestedMode) {
     const known = new Map(runs.map((run) => [run.id, run]));
     if (result?.schemaVersion !== "project-search-v1" || result.project !== project || result.query !== query
-        || result.mode !== "hybrid" || result.topK !== SENTENCE_TOP || !Array.isArray(result.sources)
+        || result.mode !== requestedMode || result.topK !== SENTENCE_TOP || !Array.isArray(result.sources)
         || result.sources.length !== runs.length || !Array.isArray(result.candidates) || result.candidates.length > SENTENCE_TOP) {
         throw new Error("返回的搜索范围或排名不一致，请重新搜索。");
     }
@@ -214,9 +214,9 @@ function SearchTiming({elapsed, timing}) {
     </details>`;
 }
 
-export async function sentenceHits(project, runs, query, signal) {
-    const result = await client.searchProject(project, runs.map((run) => run.id), query, SENTENCE_TOP, signal);
-    const ranked = rankedCandidates(result, project, runs, query);
+export async function sentenceHits(project, runs, query, signal, requestedMode = "hybrid") {
+    const result = await client.searchProject(project, runs.map((run) => run.id), query, SENTENCE_TOP, signal, requestedMode);
+    const ranked = rankedCandidates(result, project, runs, query, requestedMode);
     if (signal.aborted) return null;
     const needed = new Map(ranked.map(({run}) => [run.id, run]));
     const timelines = new Map(await Promise.all([...needed.values()].map(async (run) => {

@@ -800,10 +800,10 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
     const rememberOptions = (index, options) => setResult(current => ({
         ...current, rows: current.rows.with(index, {...current.rows[index], options})
     }));
-    const findGaps = () => guarded("正在按整句查找缺画面的段落…", async (signal, check) => {
+    const findGaps = (semantic = false) => guarded(semantic ? "正在本机按意思查找空段…" : "正在按整句查找缺画面的段落…", async (signal, check) => {
         for (const [index, row] of result.rows.entries()) {
-            if (!needsSearch(row)) continue;
-            const options = await sentenceOptions(project, result.sources, row, signal);
+            if (!(semantic ? needsSemantic(row) : needsSearch(row))) continue;
+            const options = await sentenceOptions(project, result.sources, row, signal, semantic ? "semantic" : "hybrid");
             check();
             rememberOptions(index, options);
         }
@@ -859,10 +859,15 @@ function needsSearch(row) {
     return !row.choice && !row.tail && !row.options && !row.keyword.trim() && !!row.text.trim();
 }
 
+function needsSemantic(row) {
+    return !row.choice && !row.tail && !row.keyword.trim() && row.options?.search.mode === "hybrid"
+        && !row.options.hits.length && !row.options.more.length;
+}
+
 function gapLabel(row, index) {
     const count = row.options && row.options.hits.length + row.options.more.length;
     const status = row.tail ? "收尾" : row.keyword.trim() ? "手填关键词" :
-        !row.options ? "待查" : count ? `${count} 条候选` : "没有候选";
+        !row.options ? "待查" : count ? `${row.options.search.mode === "semantic" ? "相近 " : ""}${count} 条候选` : "没有候选";
     return `第 ${index + 1} 段 · ${status} · ${Array.from(row.text.trim()).slice(0, 24).join("")}`;
 }
 
@@ -874,6 +879,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
     const [picking, pick] = useState(null);
     const gaps = result?.rows.filter(row => !row.choice).length;
     const pendingSearch = result?.rows.filter(needsSearch).length;
+    const retryCount = result?.rows.filter(needsSemantic).length;
     const searched = result?.rows.filter(r => !r.choice && r.options);
     const [expanded, setExpanded] = useState(false);
     const compact = result?.rows.length > 4 && !expanded;
@@ -924,7 +930,9 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
             <p class="next-step">${gaps ? `还有 ${gaps} 段缺画面。只需补上缺的部分。` : "画面已配齐，可以直接生成带旁白首版。"}</p>
             ${!!result.sources.length && gaps > 0 && html`<div class="actions-row">
                 ${pendingSearch > 0 && (pendingSearch > 1 || searched.length > 0) && html`<button class="btn ghost"
-                    disabled=${!!busy || blocked || picking !== null} onClick=${state.findGaps}>按整句查找剩余 ${pendingSearch} 段</button>`}
+                    disabled=${!!busy || blocked || picking !== null} onClick=${() => state.findGaps()}>按整句查找剩余 ${pendingSearch} 段</button>`}
+                ${retryCount > 0 && html`<button class="btn ghost" disabled=${!!busy || blocked || picking !== null}
+                    onClick=${() => state.findGaps(true)}>按意思再查 ${retryCount} 个空段</button>`}
                 ${searched.length > 0 && html`<span role="status">已查 ${searched.length} 段，${searched.filter(r => r.options.hits.length || r.options.more.length).length} 段有候选。</span>`}
                 ${(pendingSearch > 1 || searched.length > 0) && html`<span class="hint">只查本机已有描述，跳过已选画面和手填关键词的段落。候选需逐段确认，刷新后需重新查找。</span>`}
             </div>`}

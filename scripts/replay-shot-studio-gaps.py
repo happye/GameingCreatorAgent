@@ -1,5 +1,6 @@
 """R03: run the same Studio sentence search as the gap button. Isolate the local search history."""
 
+import argparse
 import runpy
 import threading
 from pathlib import Path
@@ -27,16 +28,24 @@ JS = """async ({project,runs,lines})=>{
  const rows=await findAll(project,sources,lines,signal,trace);
  return {rows,trace};
 }"""
-ONE = """async ({project,runs,row})=>{
+ONE = """async ({project,runs,row,mode})=>{
  const {sentenceOptions}=await import('/assets/studio/script_visual.js');
  const start=performance.now();
- const r=await sentenceOptions(project,runs.map(run=>({run})),row,new AbortController().signal);
+ const r=await sentenceOptions(project,runs.map(run=>({run})),row,new AbortController().signal,mode);
  const expose=({run,candidate:c})=>({rank:c.rank,run:run.id,source:run.sourceSha256,start:c.startUs,end:c.endUs,event:c.eventId,facts:c.displayFacts||c.observableFacts});
  return {search:r.search.searchId,digest:r.search.searchSha256,ms:performance.now()-start,initial:r.hits.map(expose),extra:r.more.map(expose)};
 }"""
 
 
-def run(url, out):
+def run(url, out, previous=None):
+    mode = "semantic" if previous else "hybrid"
+    if previous:
+        digest = sha(previous)
+        assert digest == previous.with_suffix(".sha256").read_text()
+        prior = d["read"](previous)
+        assert (
+            prior["scope"] == sha(d["W"] / "r03.json") and prior.get("mode", "hybrid") == "hybrid"
+        )
     scope = d["verified"]("r03")
     summary = {}
     with (
@@ -75,17 +84,38 @@ def run(url, out):
                     "media"
                 ]
                 assert sha(Path(media["sourcePath"])) == r["sourceSha256"] == media["sha256"]
-            result = page.evaluate(JS, dict(project=project, runs=runs, lines=data["lines"]))
+            if previous:
+                base = prior["results"][game]
+                assert base["voice"] == data["voiceSha"] and base["receipt"] == data["receipt"]
+                assert len(base["rows"]) == len(data["lines"])
+                result = dict(
+                    rows=data["lines"], trace=[dict(outcome="emptyHybrid")] * len(data["lines"])
+                )
+            else:
+                result = page.evaluate(JS, dict(project=project, runs=runs, lines=data["lines"]))
             records = []
             for i, (r, t) in enumerate(zip(result["rows"], result["trace"], strict=True)):
                 assert r["text"] == data["lines"][i]["text"]
+                if previous:
+                    old = base["rows"][i]
+                    assert old["text"] == r["text"] and old["frames"] == r["frames"]
+                    if old["initial"] or old["extra"] or old["status"] != "noPhrase":
+                        continue
                 line = dict(
-                    text=r["text"], frames=r["frames"], status=t["outcome"], initial=[], extra=[]
+                    number=i + 1,
+                    text=r["text"],
+                    frames=r["frames"],
+                    status=t["outcome"],
+                    initial=[],
+                    extra=[],
                 )
-                if r["choice"] is None:
-                    line.update(page.evaluate(ONE, dict(project=project, runs=runs, row=r)))
+                if previous or r["choice"] is None:
+                    line.update(
+                        page.evaluate(ONE, dict(project=project, runs=runs, row=r, mode=mode))
+                    )
                     path = out / (line["search"] + ".json")
                     assert sha(path) == path.with_suffix(".sha256").read_text()
+                    assert d["read"](path)["mode"] == mode
                     assert d["read"](path)["query"] == line["text"].strip()
                 records.append(line)
                 if (i + 1) % 10 == 0:
@@ -98,16 +128,28 @@ def run(url, out):
                 sum(bool(x["initial"]) for x in records),
                 sum(bool(x["extra"]) for x in records),
                 sum(len(x["extra"]) for x in records),
-                [i + 1 for i, x in enumerate(records) if not x["initial"] and not x["extra"]],
+                [x["number"] for x in records if not x["initial"] and not x["extra"]],
                 flush=True,
             )
         b.close()
     lib["save"](
-        out / "summary.json", dict(schemaVersion=1, scope=sha(d["W"] / "r03.json"), results=summary)
+        out / "summary.json",
+        dict(
+            schemaVersion=1,
+            mode=mode,
+            parent=digest if previous else None,
+            scope=sha(d["W"] / "r03.json"),
+            results=summary,
+        ),
     )
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--empty-from", type=Path, help="Hybrid summary.json to retry empty sentences only"
+    )
+    args = parser.parse_args()
     out = Path(mkdtemp(dir=d["W"], prefix="studio-gaps-"))
     print(out, flush=True)
     server = create_server("127.0.0.1", 0, Path.cwd())
@@ -119,7 +161,7 @@ if __name__ == "__main__":
 
     try:
         with patch.object(retrieval_runtime, "write_project_search", record):
-            run(f"http://127.0.0.1:{server.server_port}", out)
+            run(f"http://127.0.0.1:{server.server_port}", out, args.empty_from)
     finally:
         server.shutdown()
         server.server_close()

@@ -210,7 +210,7 @@ export const frameText = (project, run, signal, prepared) =>
 export const scanFrameText = (project, run, density, signal, proof) =>
     api("/api/ocr-frames", {}, {body:{project, run, density, ...(proof ? {mediaProof:proof} : {})}, signal});
 export const inspect = (project, run, signal, partial = false) => api("/api/inspect", {project, run, query: "", mode: "hybrid", top: 10, detailProfile: "v1", ...(partial ? {partial: 1} : {})}, {signal});
-export const searchProject = (project, runs, query, top, signal) => api("/api/search-project", {}, {signal, body: {project, runs, query, mode: "hybrid", top, includeCandidateViews: true}});
+export const searchProject = (project, runs, query, top, signal, mode = "hybrid") => api("/api/search-project", {}, {signal, body: {project, runs, query, mode, top, includeCandidateViews: true}});
 export function matchesInspection(view, project, run) {
     if (view?.runId !== run.id || view.media?.id !== run.mediaId || view.media?.sha256 !== run.sourceSha256
         || view.media?.durationUs !== run.durationUs) return false;
