@@ -175,6 +175,126 @@ export function defaultSources(runs,game) {
     return [...byFile.values()];
 }
 
+// Offline rough cut. Search citations are review leads, never confirmation of an action.
+export function localPicks(row, hits, eventIds) {
+    const ids = [...new Set(hits.map(({run,candidate}) =>
+        eventIds.get(JSON.stringify([run.id,candidate.eventId]))).filter(Boolean))];
+    return {line:row.text,need:row.text.trim(),event:ids[0] || null,alternatives:ids.slice(1),
+        role:"待核粗剪",supporting:true,missing:row.text.trim(),proof:{},
+        why:ids.length ? "本机检索候选，待核对。" : "检索没有可用的画面，需另找素材。"};
+}
+
+// Report a literal clue lost during reallocation. This is not a semantic verdict.
+export function lostCue(line, original, selected) {
+    let best="";
+    for (const match of line.matchAll(/[一-龥A-Za-z0-9]+/g)) {
+        const word=match[0];
+        for (let i=0;i<word.length;i++) {
+            for (let j=i+Math.max(2,best.length+1);j<=Math.min(i+12,word.length);j++) {
+                const part=word.slice(i,j);
+                if (!original.includes(part)) break;
+                if (!selected.includes(part)) best=part;
+            }
+        }
+    }
+    return best;
+}
+
+export function localReview(rows) {
+    return rows.map((r,i)=>{
+        const reasons=[];
+        if (r.gap) reasons.push("缺画面");
+        else {
+            if (!r.localMatch) reasons.push("仅有相关画面");
+            if (r.lostCue) reasons.push("换镜后描述未提到「"+r.lostCue+"」，请与首选对照");
+            if (/跳跃|跳上|跃上/.test(r.line) && !/跳跃|跳上|起跳|跃起|跳起|跃上|腾空/.test(r.fact)) reasons.push("描述未见跳跃");
+            if (/立面奔跑|沿墙跑/.test(r.line) && !/沿墙|墙面|墙上|立面/.test(r.fact)) reasons.push("描述未见沿墙奔跑");
+            if (/获得|收集|拾取/.test(r.line) && !/获得|拾取|收集到|入手|奖励到账/.test(r.fact)) reasons.push("描述未见取得物品");
+            if (/\d/.test(r.line)) reasons.push("核对口播数字");
+            if (r.repeatUs) reasons.push("重复 "+(r.repeatUs/1e6).toFixed(1)+" 秒");
+        }
+        const clip=r.choice?.clip;
+        return {number:i+1,line:r.line,start:r.startFrame/30,end:(r.startFrame+r.frames)/30,
+            source:r.name,clip,witness:r.witnessUs,fact:r.fact,reasons};
+    });
+}
+
+function LocalReview({rows}) {
+    const report=localReview(rows);
+    const flagged=report.filter(r=>r.reasons.length);
+    const text=report.map(r=>[
+        "第 "+r.number+" 镜　"+r.start.toFixed(3)+"–"+r.end.toFixed(3)+" 秒",
+        r.line, r.reasons.join("、") || "待人工核对",
+        r.clip ? r.source+"　"+(r.clip.startUs/1e6).toFixed(3)+"–"+(r.clip.endUs/1e6).toFixed(3)+" 秒" : "未取景",
+        r.fact || ""
+    ].join("\n")).join("\n\n");
+    return html`<details><summary>优先复看 ${flagged.length} 镜 · 下载逐镜清单</summary>
+        <p class="hint">按画面描述和重复区间提示，未标出的镜头也需核对。下方时间是口播所在位置。</p>
+        <a download="本机粗剪逐镜清单.txt" href=${"data:text/plain;charset=utf-8,"+encodeURIComponent(text)}>下载逐镜清单</a>
+        ${flagged.map(r=>html`<p>第 ${r.number} 镜 · ${r.start.toFixed(1)} 秒 · ${r.reasons.join("、")}<br/>${r.line}</p>`)}
+    </details>`;
+}
+
+export function localEffects(rows) {
+    const effects=[];
+    let last=-Infinity;
+    for (const [i,r] of rows.entries()) {
+        if (!i || r.frames<60 || r.startFrame-last<300 || rows[i-1].frames<60) continue;
+        const a=rows[i-1], text=r.line+" "+r.fact;
+        // Keep brief results and screen text away from reframing and dissolves.
+        if (/\d|提示|字幕|数值|获得|奖励|计数|文字|界面|菜单|面板|角落|血量|得分|按钮|图标|伤害/.test(text)) continue;
+        const shot=i+1;
+        if (r.availableLeadUs>=300000 && a.choice.clip.sourceSha256!==r.choice.clip.sourceSha256 &&
+            a.witnessUs < a.choice.clip.endUs-300000) {
+            effects.push({shot,kind:"crossfade",name:"交叉淡化",text:"0.3 秒",why:"换原片，保留上镜的参考帧。",transitionIn:{type:"crossfade",frames:9}});
+        } else if (/风景|远景|全景|天空|山谷|花海|街道|草地|小镇/.test(r.fact) && r.frames>=90) {
+            effects.push({shot,kind:"push",name:"缓推",text:"",why:"环境镜头，缓慢靠近画面中心。",
+                camera:{kind:"push",start:0,end:r.frames,x:50,y:50,size:32}});
+        } else continue;
+        last=r.startFrame;
+    }
+    return effects;
+}
+
+export async function localCut({project,workId,runs,script,maxSeconds},signal,progress) {
+    if (!workId || !script.trim() || !runs.length || runs.some(r=>!r.completedEligible || r.removed || !r.sourceClock)
+        || new Set(runs.map(r=>r.sourceSha256)).size!==runs.length)
+        throw Error("请选择作品、填写定稿，并只勾选已完成分析的原片。");
+    const {sentenceOptions}=await import("./script_visual.js");
+    const candidates=await directionCandidates(project,runs,signal);
+    const eventIds=new Map(candidates.map(({run,event},i)=>[JSON.stringify([run.id,event.eventId]),i+1]));
+    const {id,problem}=await freeVoices(signal);
+    if (problem) throw Error(problem);
+    progress("正在本机录制旁白并核对时长…");
+    const voice=await measure(project,script.trim(),id,signal,()=>signal.throwIfAborted(),maxSeconds);
+    const shots=[],sources=runs.map(run=>({run}));
+    for (const row of voice.rows) {
+        signal.throwIfAborted();
+        progress("正在本机找画面 · 第 "+(shots.length+1)+" / "+voice.rows.length+" 句");
+        const result=await sentenceOptions(project,sources,row,signal);
+        const shot=localPicks(row,[...result.hits,...result.more],eventIds);
+        shot.searchId=result.search.searchId;
+        shots.push(shot);
+    }
+    const timings=voice.rows.map(({text,startFrame,frames})=>({text,startFrame,frames}));
+    const initial=placeShots(shots,candidates,timings);
+    progress("正在本机检查黑场、重复画面和剪点…");
+    const first=await checkFrames(initial,signal);
+    const draft={title:"本机粗剪",direction:"已按配音时长排片。候选及邻近镜头均需复看，尤其是动作、物品和数字。",
+        local:true,asset:voice.asset,rows:initial,audioMix:{sourceGainDb:-30,ducking:"off",bgm:null},
+        sources:runs.map(run=>({name:run.sourceName,count:candidates.filter(c=>c.run.id===run.id).length}))};
+    const plan=await recut(draft,candidates,shots,timings,first,signal);
+    for (const [i,row] of plan.rows.entries()) if (row.choice) {
+        const shot=shots[i];
+        row.localMatch=[shot.event,...shot.alternatives].includes(row.event);
+        if (shot.event && row.event!==shot.event)
+            row.lostCue=lostCue(row.line,candidates[shot.event-1].fact,row.fact);
+        row.role=row.localMatch?"检索候选":"邻近画面";
+        row.why=row.role+"，请核对是否适合这句口播。"+row.fact;
+    }
+    return plan;
+}
+
 export async function direct({project,workId,runs,mode,script,instruction,locked,game,maxSeconds},signal,progress) {
     if (!workId || !runs.length) throw Error("请新建或选择作品，并勾选已分析的原片。");
     if (locked && !script.trim()) throw Error("请先输入要锁定的稿件。");
@@ -528,6 +648,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
     const [kinds,setKinds]=useState({join:true,camera:true,card:true});
     const [selection,setSelection]=useState(null),[writing,setWriting]=useState("original"),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
+    const [local,setLocal]=useState(false), [gentle,setGentle]=useState(true);
     const locked=writing==="original" && !!script.trim();
     const eligible=runs.filter(r=>!r.removed && r.sourceClock && (r.completedEligible || r.status==="failed"));
     const ids=selection && selection.game===game ? selection.ids : defaultSources(eligible,game).map(r=>r.id);
@@ -539,7 +660,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         try {await fn(signal);} catch(e){setStatus(e.message);} finally{setBusy(false);}
     };
     const selected=eligible.filter(r=>ids.includes(r.id));
-    const sourceKey=JSON.stringify([game,selected.map(r=>[r.id,r.status])]);
+    const sourceKey=JSON.stringify([project,workId,game,selected.map(r=>[r.id,r.status])]);
     useEffect(()=>{setPlan(null);setProposal(null);},[sourceKey]);
     const inserts=runs.filter(r=>!r.removed && r.sourceClock && (r.preparedPreview || r.completedEligible));
     const sharesSource=run=>selected.some(r=>r.sourceSha256===run.sourceSha256);
@@ -547,25 +668,30 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         : !eligible.length ? "请到「素材」添加录像并分析画面。"
         : !selected.length ? "勾选要用的录像。自动选镜需要先分析画面。"
         : limit!=="" && (!Number.isSafeInteger(Number(limit)) || Number(limit)<1) ? "配音时长请填大于 0 的整秒数。"
-        : motion && !Object.values(kinds).some(Boolean) && !image && !cueId && !insertId && !fxFile ? "选一种效果，或关闭自动动效。"
+        : local && !script.trim() ? "请粘贴口播稿，本机粗剪会保留原文。"
+        : local && selected.some(r=>!r.completedEligible) ? "本机粗剪只用分析完整的录像，请取消勾选未完成的录像。"
+        : !local && motion && !Object.values(kinds).some(Boolean) && !image && !cueId && !insertId && !fxFile ? "选一种效果，或关闭自动动效。"
         : new Set(selected.map(r=>r.sourceSha256)).size !== selected.length ? "同一段录像只选一个版本。" : "";
     return html`<details id="direction-panel" open=${directionOpen?.current} onToggle=${e=>{if(directionOpen) directionOpen.current=e.currentTarget.open;}}><summary>自动剪整片</summary>
-        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "还有 "+plan.rows.filter(r=>r.gap).length+" 句缺画面，已暂停剪片。" : "下方可以直接用整套方案，进时间线后再改。" : "有原稿就贴到「口播稿」。没有稿子，在「创作要求」里写想讲什么。")}</p>
+        <p class="next-step" role="status">${busy ? "正在处理，请稍等…" : next || (plan ? plan.rows.some(r=>r.gap) ? "还有 "+plan.rows.filter(r=>r.gap).length+" 句缺画面，已暂停剪片。" : "下方可以直接用整套方案，进时间线后再改。" : local ? "先看本机粗剪，再决定是否保存。" : "有原稿就贴到「口播稿」。没有稿子，在「创作要求」里写想讲什么。")}</p>
         ${pending.length>0 && html`<p role="status">还没分析，暂不参与选镜 · ${pending.map(r=>r.sourceName).join("、")}。请到「素材」点「分析全部待处理素材」。</p>`}
         <fieldset disabled=${blocked||busy} onInput=${()=>{setPlan(null);setStatus("");}}>
-        ${game && html`<p class="hint">按「${game}」查资料，匹配的摘录会随稿件一起交给 DeepSeek。初剪后自动审片、调整镜头。</p>`}
-        <label>创作类型<select class="select" value=${mode} onChange=${e=>setMode(e.target.value)}>${["自动","攻略","故事","高光"].map(m=>html`<option>${m}</option>`)}</select></label>
+        <label class="check"><input type="checkbox" checked=${local} onChange=${e=>{setPlan(null);setLocal(e.target.checked);}}/>本机按稿粗剪</label>
+        ${local && html`<p class="hint">请只勾选同一游戏的录像。按整句检索和配音时长排片，找不到时尝试相关画面。保存前可逐镜复看。不会调用云端模型。</p>
+        <label class="check"><input type="checkbox" checked=${gentle} onChange=${e=>setGentle(e.target.checked)}/>换片时淡化，环境镜头缓推</label>`}
+        ${!local && game && html`<p class="hint">按「${game}」查资料，匹配的摘录会随稿件一起交给 DeepSeek。初剪后自动审片、调整镜头。</p>`}
+        <label hidden=${local}>创作类型<select class="select" value=${mode} onChange=${e=>setMode(e.target.value)}>${["自动","攻略","故事","高光"].map(m=>html`<option>${m}</option>`)}</select></label>
         ${eligible.map(r=>html`<label class="check"><input type="checkbox" data-source=${r.id} checked=${ids.includes(r.id)}
           onChange=${e=>setSelection({game,ids:e.target.checked?[...ids,r.id]:ids.filter(i=>i!==r.id)})}/>${r.sourceName}${!r.completedEligible?" · 只查已分析的部分":""}${eligible.some(other=>other!==r && other.sourceSha256===r.sourceSha256) ? " · 版本 "+r.id.slice(0,6) : ""}</label>`)}
-        <label>口播稿<textarea class="input" rows="4" placeholder="粘贴原稿，或留空让 DeepSeek 按创作要求写稿。" value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
-        ${script.trim() && html`<label>稿件用法<select class="select" value=${writing} onChange=${e=>setWriting(e.target.value)}>
+        <label>口播稿<textarea class="input" rows="4" placeholder=${local?"粘贴定稿正文":"粘贴原稿，或留空让 DeepSeek 按创作要求写稿。"} value=${script} onInput=${e=>setScript(e.target.value)}></textarea></label>
+        ${!local && script.trim() && html`<label>稿件用法<select class="select" value=${writing} onChange=${e=>setWriting(e.target.value)}>
             <option value="original">照原稿剪</option><option value="adapt">参考这篇稿子改写</option>
         </select></label>`}
         <label>配音最长（秒）<input class="input" type="number" min="1" step="1" placeholder="不限时" value=${limit}
             onInput=${e=>setLimit(e.target.value)}/></label>
-        ${limit && html`<p class="hint">${locked?"原稿逐字保留。超时会先缩短停顿，再加快语速。":"按时长安排字数和镜头，再用本机配音测时。"}</p>`}
-        <label class="check"><input type="checkbox" checked=${motion} onChange=${e=>setMotion(e.target.checked)}/>自动动效（多一次文字调用）</label>
-        <details class="direction-options"><summary>选择动效和附加素材</summary>
+        ${limit && html`<p class="hint">${local||locked?"原稿逐字保留。超时会先缩短停顿，再加快语速。":"按时长安排字数和镜头，再用本机配音测时。"}</p>`}
+        <label hidden=${local} class="check"><input type="checkbox" checked=${motion} onChange=${e=>setMotion(e.target.checked)}/>自动动效（多一次文字调用）</label>
+        <details hidden=${local} class="direction-options"><summary>选择动效和附加素材</summary>
         <p class="hint">开启自动动效后生效。</p>
         <div class="actions-row">${[["join","转场"],["camera","运镜"],["card","字卡和标注"]].map(([key,name])=>html`<label class="check">
             <input type="checkbox" checked=${kinds[key]} onChange=${e=>setKinds({...kinds,[key]:e.target.checked})}/>${name}</label>`)}</div>
@@ -594,11 +720,21 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
           ${tracks.some(t=>t.licenseStatus==="user_declared") && html`<option value="match">按切点匹配已授权曲库</option>`}
           ${tracks.filter(t=>t.licenseStatus==="user_declared").map(t=>html`<option value=${t.trackId}>${t.title}</option>`)}
         </select></label>
-        <label>创作要求<textarea class="input" value=${instruction} onInput=${e=>setInstruction(e.target.value)}></textarea></label>
+        <label hidden=${local}>创作要求<textarea class="input" value=${instruction} onInput=${e=>setInstruction(e.target.value)}></textarea></label>
         </fieldset>
-        <p class="hint">DeepSeek 会收到稿件、要求和画面描述，按作品预算计费。配音在本机完成。</p>
+        <p hidden=${local} class="hint">DeepSeek 会收到稿件、要求和画面描述，按作品预算计费。配音在本机完成。</p>
         <button class="btn" disabled=${!!next||busy} onClick=${()=>run(async signal=>{
             setPlan(null);setProposal(null);
+            if (local) {
+                const result=await localCut({project,workId,runs:selected,script,maxSeconds:limit?Number(limit):undefined},signal,setStatus);
+                if (result.rows.some(r=>r.gap)) { setPlan(result);setStatus("");return; }
+                const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
+                if (music && !track) throw Error("曲库已变化，请重选配乐。");
+                const effects=gentle?localEffects(result.rows):[];
+                const finished=await finishDirection({...result,effects},{project,workId,runs:selected,track,tracks},signal);
+                setProposal({rows:result.rows,effects});
+                setPlan(finished);setStatus("");return;
+            }
             let sticker,sound,insert,fx;
             if (motion && fxFile) {
                 if (!fxText.trim()) throw Error("请填写画面特效的使用时机。");
@@ -637,13 +773,15 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
                 fx && !finished.effects?.some(e=>e.kind==="fx")?"本次未选用指定的外部画面特效。":"",
                 insert && !finished.effects?.some(e=>e.kind==="insert")
                     ? (finished.insertEligible?"导演未选用指定的插入视频，保留原镜。":"本方案没有可用的插镜位置，保留原镜。"):""].join(""));
-        })}>生成剪辑方案</button>
+        })}>${local?"生成本机粗剪":"生成剪辑方案"}</button>
         <p role="status">${status}</p>
-        ${plan && html`<section data-direction=${plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
+        ${plan && html`<section data-direction=${plan.local?"local":plan.preparedHash}><h3>${plan.title}</h3><p>${plan.direction} · 实测旁白 ${plan.asset.durationSeconds.toFixed(1)} 秒</p>
         ${plan.sources?.map(s=>html`<p class="hint">${s.name} · ${s.count} 个候选画面${s.partial?"，只查了已分析的部分":""}</p>`)}
         ${plan.reviewCount && html`<p class="hint">本机共查找 ${plan.sources.reduce((n,s)=>n+s.count,0)} 段画面。初剪发送 ${plan.initialCount} 段描述，审片发送 ${plan.reviewCount} 段描述。</p>`}
+        ${plan.local && html`<p role="status">整句检索选用 ${plan.rows.filter(r=>r.localMatch).length} 镜，相关画面 ${plan.rows.filter(r=>r.choice && !r.localMatch).length} 镜，缺 ${plan.rows.filter(r=>r.gap).length} 镜。请展开镜头核对，相关画面不能证明具体动作或数字。</p>`}
+        ${plan.local && html`<${LocalReview} rows=${plan.rows} />`}
         <${MissingShots} plan=${plan} pending=${pending.length} />
-        ${plan.rows.some(r=>r.supporting && !r.gap) && html`<details>
+        ${!plan.local && plan.rows.some(r=>r.supporting && !r.gap) && html`<details>
             <summary>有 ${plan.rows.filter(r=>r.supporting && !r.gap).length} 句用了替代画面，查看缺什么</summary>
             ${plan.rows.map((r,i)=>r.supporting && !r.gap && html`<p>第 ${i+1} 句 · ${r.why}</p>`)}
         </details>`}
@@ -651,12 +789,12 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
            ${plan.knowledge.map((k,i)=>html`<p><strong>${k.title}</strong> · ${k.source}</p><p>${k.text}</p>
               <p>${plan.rows.flatMap((r,n)=>r.knowledgeIndex===i+1?["第 "+(n+1)+" 镜"]:[]).join("、")||"未引用"}</p>`)}
         </details>`}
-        ${plan.review && html`<details><summary>${plan.review.after.gaps ? "查看审片记录" : "审片后调整了 "+plan.review.changes.length+" 镜 · 重复画面 "+plan.review.before.repeated.toFixed(1)+" → "+plan.review.after.repeated.toFixed(1)+" 秒"}</summary>
+        ${plan.review && html`<details><summary>${plan.local ? "查看黑场和重复画面检查 · 初剪缺 "+plan.review.before.gaps+" 镜，调整后缺 "+plan.review.after.gaps+" 镜" : plan.review.after.gaps ? "查看审片记录" : "审片后调整了 "+plan.review.changes.length+" 镜 · 重复画面 "+plan.review.before.repeated.toFixed(1)+" → "+plan.review.after.repeated.toFixed(1)+" 秒"}</summary>
           ${plan.review.problems>0 && html`<p>重新排镜后发现 ${plan.review.problems} 处问题，再换镜复查后还剩 ${plan.review.after.bad} 处。</p>`}
           <p>本机扫描整段录像避开黑场，每镜另抽查三帧，检查白屏和相似画面。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}
         </details>`}
-        ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`导演选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}
+        ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}
         ${plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
           <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}
             onChange=${ev=>{
