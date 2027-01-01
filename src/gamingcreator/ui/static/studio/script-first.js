@@ -238,6 +238,14 @@ async function matchRow(project, sources, row, occupied, signal, trace, reading)
     return null;
 }
 
+function matchTrace(sources, row) {
+    return {
+        text:row.text, term:matchingTerms(row)[0] || "", started:performance.now(),
+        total:sources.reduce((n, s) => n + s.view.timeline.length, 0),
+        checked:0, conflicts:0, matches:0, replayable:0, witnesses:0, overlaps:0, unreadable:0
+    };
+}
+
 // Diagnostics are opt-in. Never persist them in the draft or scan beyond the first usable hit.
 function matchOutcome(t, choice) {
     if (choice) return "selected";
@@ -254,11 +262,7 @@ export async function findAll(project, sources, rows, signal, diagnostics, {dama
     const found = [];
     for (const row of rows) {
         const reading = damageStudy && !row.keyword.trim() && damageReading(row.text);
-        const trace = diagnostics && {
-            text:row.text, term:matchingTerms(row)[0] || "", started:performance.now(),
-            total:sources.reduce((n, s) => n + s.view.timeline.length, 0),
-            checked:0, conflicts:0, matches:0, replayable:0, witnesses:0, overlaps:0, unreadable:0
-        };
+        const trace = diagnostics && matchTrace(sources, row);
         if (reading && trace) Object.assign(trace, {term:"伤害", reading, numberRejected:0});
         const choice = reading === "" ? null :
             await matchRow(project, sources, row, found.map(r => r.choice), signal, trace, reading);
@@ -270,6 +274,28 @@ export async function findAll(project, sources, rows, signal, diagnostics, {dama
         found.push({...row, choice});
     }
     return found;
+}
+
+async function findForEditor(project, sources, rows, signal) {
+    const diagnostics = [];
+    const found = await findAll(project, sources, rows, signal, diagnostics);
+    return found.map((row, i) => row.choice ? row : {...row, gap: diagnostics[i].outcome});
+}
+
+function gapMessage(row, number) {
+    const term = matchingTerms(row)[0];
+    const retry = `换个关键词，点「重找第 ${number} 段」，或手动选画面。`;
+    switch (row.gap) {
+        case "noTerm": return "这句没有可查找的完整短语。" + retry;
+        case "noAnalysis": return "当前素材没有可查找的画面描述。可手动选画面。";
+        case "conflict": return `描述里提到了「${term}」，但没有明确显示它发生了。` + retry;
+        case "noPhrase": return `画面描述中没找到「${term}」。` + retry;
+        case "range": return `找到了「${term}」，但无法按本段时长定位原片。请手动选画面。`;
+        case "noFrame": return `找到了「${term}」，但片段内没有可核对的采样帧。请手动选画面。`;
+        case "unreadable": return `找到了「${term}」，但采样帧打不开。可点「重找第 ${number} 段」再试，或手动选画面。`;
+        case "overlap": return `上次找到的「${term}」片段与其他段落重叠。` + retry;
+        default: return `点「重找第 ${number} 段」查找，或手动选画面。`;
+    }
 }
 
 export async function createVersion(project, workId, game, {rows, asset, fromVersion, audioMix, scriptOrigin, effects = [], narrationOnly=false}, signal, check) {
@@ -423,7 +449,6 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
     const manual = picking === index;
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
-    const opening = !row.keyword.trim() && matchingTerms(row)[0];
     return html`<li data-script-shot=${number}>
         <strong>第 ${number} 段 · ${(row.frames / fps).toFixed(2)} 秒</strong>
         <p>${row.text}</p>
@@ -435,7 +460,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
         : html`<p class="note">待补画面。${automatic
-            ? opening ? `未找到能核对「${opening}」的画面。可另填关键词或手选。` : "没有找到有画面依据的完整短语，可以另填关键词或手选。"
+            ? gapMessage(row, number)
             : "请从原片手动选择，不需要分析。"}</p>`}
         ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
             onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
@@ -444,7 +469,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
             rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`}
         ${automatic && !manual && html`<div class="actions-row script-query">
             <input class="input" aria-label=${`第 ${number} 段画面关键词`} placeholder="换个关键词，留空按原文匹配"
-                disabled=${busy} value=${row.keyword} onInput=${e => update({...row, keyword: e.currentTarget.value, choice: null})} />
+                disabled=${busy} value=${row.keyword} onInput=${e => update({...row, keyword: e.currentTarget.value, choice: null, gap: null})} />
             <button class="btn ghost" disabled=${busy} onClick=${() => find(false)}>重找第 ${number} 段</button>
         </div>`}
     </li>`;
@@ -725,7 +750,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         const sources = await inspections(project, runs, signal);
         check();
         const recorded = await measure(project, text.trim(), voice, signal, check);
-        const rows = await findAll(project, sources, recorded.rows, signal);
+        const rows = await findForEditor(project, sources, recorded.rows, signal);
         check("本机录音已生成，未更新画面。");
         remember(text, {...recorded, sources, rows});
     });
@@ -734,7 +759,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         if (pending) throw Error("请先恢复原草稿，核对已选画面。");
         const recorded = await reuseRecording(project, workId, text, source, signal);
         const sources = await inspections(project, runs, signal);
-        const rows = await findAll(project, sources, recorded.rows, signal);
+        const rows = await findForEditor(project, sources, recorded.rows, signal);
         check();
         remember(text, {...recorded, sources, rows});
     });
@@ -743,10 +768,11 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
     const find = (index, alternate) => guarded("正在核对本段采样帧…", async (signal, check) => {
         const row = result.rows[index];
         const occupied = result.rows.map((r, i) => i === index && !alternate ? null : r.choice);
-        const choice = await matchRow(project, result.sources, row, occupied, signal);
+        const trace = matchTrace(result.sources, row);
+        const choice = await matchRow(project, result.sources, row, occupied, signal, trace);
         check();
         if (!choice && alternate) setNote("没有找到其他不重叠的候选，已保留原画面。");
-        else update(index, {...row, choice});
+        else update(index, {...row, choice, gap: choice ? null : matchOutcome(trace, choice)});
     });
     const commit = async (next, signal, check) => {
         const done = await createVersion(project, workId, game, next, signal, check);

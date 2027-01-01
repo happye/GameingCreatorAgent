@@ -314,9 +314,16 @@ def test_script_first_confirms_timed_footage_only_after_review(script_first):
     find_again = dialog.get_by_role("button", name="重找第 2 段", exact=True)
     keyword.fill("火箭发射")
     find_again.click()
-    expect(shots.nth(1)).to_contain_text("待补画面")
+    expect(shots.nth(1)).to_contain_text("画面描述中没找到「火箭发射」")
     expect(generate).to_be_disabled()
     expect(shots.first).to_have_text(selected[0])
+
+    keyword.fill("攻击")
+    expect(shots.nth(1)).not_to_contain_text("火箭发射")
+    find_again.click()
+    expect(shots.nth(1)).to_contain_text("与其他段落重叠")
+    expect(shots.first).to_have_text(selected[0])
+    assert "overlap" not in page.evaluate("JSON.stringify(localStorage)")
 
     keyword.fill("采集")
     find_again.click()
@@ -373,6 +380,7 @@ def test_script_first_one_broken_source_keeps_the_other_shot(script_first):
     shots = dialog.locator("[data-script-shot]")
     playwright.expect(shots.first).to_contain_text(runs[0]["sourceName"])
     playwright.expect(shots.nth(1)).to_contain_text("待补画面")
+    playwright.expect(shots.nth(1)).to_contain_text("采样帧打不开")
     playwright.expect(dialog.get_by_role("button", name="生成带旁白首版")).to_be_disabled()
     assert [path for path, _ in posts] == [NARRATIONS]
 
