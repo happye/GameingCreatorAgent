@@ -42,10 +42,15 @@ def allocate(windows, policy, budget, fetch, start=0):
             p = proposal(x["visible"], x["seen"], policy)
             if p:
                 priority, i = p
-                choices.append((priority, -x["added"], -((j - start) % len(windows)), j, i))
+                rank = {
+                    "span": len(x["visible"]),
+                    "quality": x["visible"][i],
+                    "space": min(abs(i - k) for k in x["seen"]),
+                }.get(policy, 0)
+                choices.append((priority, -x["added"], rank, -((j - start) % len(windows)), j, i))
         if not choices:
             break
-        _, _, _, j, index = max(choices)
+        _, _, _, _, j, index = max(choices)
         x = windows[j]
         x["seen"][index] = fetch(j, index)
         x["added"] += 1
