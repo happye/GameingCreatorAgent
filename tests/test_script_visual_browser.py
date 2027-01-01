@@ -14,7 +14,7 @@ from test_benchmark_source_clock_browser import ROOT
 from test_retrieval import SynonymFixture
 from test_sqlite_store import CONFIG, HASH
 from test_studio_crosscut_browser import PROJECT, RUN_A, _ffmpeg, playwright
-from test_studio_script_first_browser import ACTION, ACTION_SCRIPT, NARRATIONS
+from test_studio_script_first_browser import ACTION, ACTION_SCRIPT, LONG_LINES, NARRATIONS
 from test_studio_script_first_browser import script_first as script_first
 
 from gamingcreator.application.media import SamplingParameters
@@ -87,6 +87,39 @@ def crosscut_media(tmp_path, monkeypatch, request):
 
     monkeypatch.setattr(LocalEmbeddingProvider, "from_manifest", lambda *_: SynonymFixture())
     return tmp_path, asyncio.run(seed()), {}, None
+
+
+@pytest.mark.parametrize("script_first", ["visual-long"], indirect=True)
+@pytest.mark.parametrize("crosscut_media", [("更多候选", 1)], indirect=True)
+def test_long_script_can_skip_empty_results_and_keep_candidates(script_first):
+    page, _, posts, _ = script_first
+    expect = playwright.expect
+    calls = []
+    page.on("request", lambda request: calls.append(urlsplit(request.url).path))
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    dialog.get_by_label("定稿正文").fill("".join(LONG_LINES))
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    dialog.get_by_role("button", name="按整句查找剩余 5 段").click()
+    expect(dialog).to_contain_text("已查 5 段")
+    picker = dialog.get_by_label("跳到待补段落")
+    expect(picker.locator("option")).to_have_count(5)
+    expect(picker.locator("option").last).to_contain_text("5 条候选")
+    picker.select_option(value="4")
+    row = dialog.locator("[data-script-shot='5']")
+    expect(row.locator("[data-visual-rank]")).to_have_count(3)
+    picker.select_option(value="0")
+    expect(row).to_have_count(0)
+    picker.select_option(value="4")
+    expect(row.locator("[data-visual-rank]")).to_have_count(3)
+    row.get_by_text("再看 2 条候选，手动选画面").click()
+    row.get_by_role("button", name="从第 4 名手动取景").click()
+    expect(picker).to_be_disabled()
+    row.get_by_role("button", name="采用这段原片", exact=True).click()
+    expect(picker.locator("option")).to_have_count(4)
+    expect(picker).to_have_value("0")
+    assert calls.count("/api/search-project") == 5 and "/api/script-visual-review" not in calls
+    assert [url for url, _ in posts] == [NARRATIONS]
 
 
 @pytest.mark.parametrize("script_first", ["visual"], indirect=True)

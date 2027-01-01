@@ -12,6 +12,7 @@ pytestmark = pytest.mark.browser
 
 SCRIPT_TEXT = "攻击。\n采集。"
 DAMAGE_LINE = "总伤害为８，４２５。"
+LONG_LINES = ("火箭发射。", "驾驶舱里有人。", "采集花朵。", "出海钓鱼。", "驾驶舱附近出现角色。")
 ACTION = "离开驾驶舱，又能在舰船和空间站里探索，或下地徒步作战。"
 ACTION_SCRIPT = "攻击。\n" + ACTION
 NARRATIONS = "/api/creation/narrations"
@@ -76,12 +77,18 @@ def script_first(crosscut_media, request):
     if scenario == "damage":
         timing["spans"][1]["text"] = DAMAGE_LINE
         job["narrationAsset"]["text"] = "攻击。\n" + DAMAGE_LINE
+    if scenario == "visual-long":
+        timing["spans"] = [
+            {"startSample": i * 12000, "endSample": (i + 1) * 12000, "text": line}
+            for i, line in enumerate(LONG_LINES)
+        ]
+        job["narrationAsset"].update(text="".join(LONG_LINES), captionCueCount=len(LONG_LINES))
 
     def answer(route):
         request = route.request
         url = urlsplit(request.url)
         params = parse_qs(url.query)
-        if scenario == "visual" and url.path in {
+        if scenario in {"visual", "visual-long"} and url.path in {
             "/api/runs",
             "/api/inspect",
             "/api/evidence",

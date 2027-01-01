@@ -856,7 +856,14 @@ export function ScriptFirst({project, workId, runs, game, blocked, onOpen, saved
 }
 
 function needsSearch(row) {
-    return !row.choice && !row.tail && !row.options && !row.keyword.trim() && row.text.trim();
+    return !row.choice && !row.tail && !row.options && !row.keyword.trim() && !!row.text.trim();
+}
+
+function gapLabel(row, index) {
+    const count = row.options && row.options.hits.length + row.options.more.length;
+    const status = row.tail ? "收尾" : row.keyword.trim() ? "手填关键词" :
+        !row.options ? "待查" : count ? `${count} 条候选` : "没有候选";
+    return `第 ${index + 1} 段 · ${status} · ${Array.from(row.text.trim()).slice(0, 24).join("")}`;
 }
 
 function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
@@ -870,7 +877,9 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
     const searched = result?.rows.filter(r => !r.choice && r.options);
     const [expanded, setExpanded] = useState(false);
     const compact = result?.rows.length > 4 && !expanded;
-    const missing = result?.rows.findIndex(row => !row.choice);
+    const [focus, setFocus] = useState(-1);
+    const missing = result?.rows[focus] && !result.rows[focus].choice ? focus :
+        result?.rows.findIndex(row => !row.choice);
     const audio = result && client.sameOrigin(result.asset.audioUrl,
         `/api/creation/jobs/${result.asset.assetJobId}/narration-files/narration.wav`);
     return html`<button id="script-first" class="btn ghost" onClick=${() => {
@@ -906,7 +915,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
         ${result && result.sources.length < analysed && html`<p class="note">有 ${analysed - result.sources.length} 段录像无法核对时间或分析结果，已跳过。</p>`}
         ${result && html`<p>已锁定 · 旁白 ${(result.asset.sampleCount / result.asset.sampleRate).toFixed(2)} 秒 · ${result.rows.length} 镜 · 待补 ${gaps} 镜</p>
             <div class="actions-row"><audio controls src=${audio} aria-label="试听定稿旁白"></audio>
-            <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${state.unlock}>解锁并修改稿件</button></div>
+            <button class="btn ghost" disabled=${!!busy || picking !== null} onClick=${() => { setFocus(-1); state.unlock(); }}>解锁并修改稿件</button></div>
             <${ScriptAssembly} runs=${runs} result=${result} disabled=${!!busy || blocked || picking !== null}
                 onPreview=${state.assembly.preview} onApprove=${state.assembly.approve} />
             <${ScriptTail} result=${result} fps=${fps} disabled=${!!busy || blocked || picking !== null} onSet=${state.tail} />
@@ -919,6 +928,11 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
                 ${searched.length > 0 && html`<span role="status">已查 ${searched.length} 段，${searched.filter(r => r.options.hits.length || r.options.more.length).length} 段有候选。</span>`}
                 ${(pendingSearch > 1 || searched.length > 0) && html`<span class="hint">只查本机已有描述，跳过已选画面和手填关键词的段落。候选需逐段确认，刷新后需重新查找。</span>`}
             </div>`}
+            ${compact && gaps > 1 && html`<label class="field">跳到待补段落
+                <select class="input" value=${missing} disabled=${!!busy || picking !== null}
+                    onChange=${e => setFocus(Number(e.currentTarget.value))}>
+                    ${result.rows.map((r,i) => !r.choice && html`<option key=${i} value=${i}>${gapLabel(r,i)}</option>`)}
+                </select></label>`}
             ${result.rows.length > 4 && html`<button type="button" class="btn ghost" disabled=${!!busy || picking !== null}
                 aria-expanded=${expanded} onClick=${()=>setExpanded(!expanded)}>${expanded ? "收起镜头列表" : `查看全部 ${result.rows.length} 个镜头`}</button>`}
             <ol class="script-shots">${result.rows.map((row, index) => compact && index !== (picking ?? missing) ? null : html`<${ScriptShot} key=${index} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
