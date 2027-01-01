@@ -2,7 +2,7 @@
 
 ## 最近一次会话（2027-01-01，北京时间）· main
 
-三稿真实检索已落在 .cache/scratch/shot95/studio-gaps-d30j5age/summary.json。86 句首轮均 noPhrase，整句混合检索后只有 22 句待查。接下来只对空段试本机语义检索，核对候选是否有用。保留现有前三名复看和手动取景边界，不动原项目。
+三稿真实检索已落在 .cache/scratch/shot95/studio-gaps-d30j5age/summary.json。86 句首轮均 noPhrase，整句混合检索后 22 句空。已用 --empty-from 只查这 22 句，结果见同层 studio-gaps-1sy66ht9/summary.json。17 句新增相近片段，仅手选。下轮先核暖暖第 19、20、22、23、30 句的素材和描述是否存在，再看 17 句的画面与口播是否相符，不重复检索。保留现有前三名复看和手动取景边界，不动原项目。
 
 先验实际工作台。剪辑 → 按稿找画面 → 锁定稿件并找画面。缺口已显示上次失败原因。纯累计伤害句若未配到且未手填关键词，可按完整数值重找。浏览器测过刷新恢复、改数失效和保留录音。默认数值匹配已修，未启用实验全自动放宽。数字对照 numbers-u76n1wuz/studio-6dxi3u9c。传输报告 .cache/scratch/shot95/transport-aqzjpozc/roundtrip-_rio5z5j。下轮优先处理真实工作台可复现的任务，先报入口、差异和剩余失败，已跑过的样本避免再做小变体。
 
