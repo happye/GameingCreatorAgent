@@ -384,9 +384,9 @@ export async function createVersion(project, workId, game, {rows, asset, fromVer
     return {...done, planId: "manual"};
 }
 
-function ManualShot({run, rows, index, use, busy}) {
+function ManualShot({run, rows, index, use, busy, initialUs}) {
     const video = useRef(null);
-    const [position, setPosition] = useState(String(run.sourceClock.videoStartUs / 1e6));
+    const [position, setPosition] = useState(String((initialUs ?? run.sourceClock.videoStartUs) / 1e6));
     const [observed, setObserved] = useState(null);
     const [message, setMessage] = useState("");
     const [clock] = SourceClock.clockCandidates(run);
@@ -400,7 +400,19 @@ function ManualShot({run, rows, index, use, busy}) {
     const problem = !valid ? "这段画面超出了原片范围，请重新选择开头或结尾。"
         : overlaps ? "与其他段的原片区间重叠，请换个入点。" : "";
     useLayoutEffect(() => {
+        if (!observed || initialUs == null) return;
+        const player = video.current;
+        const seek = () => {
+            const t = SourceClock.sourceUsToPlayerSeconds(observed, initialUs);
+            if (t != null && player.paused) player.currentTime = t;
+        };
+        if (player.readyState >= 1) seek();
+        else player.addEventListener("loadedmetadata", seek, {once:true});
+        return () => player.removeEventListener("loadedmetadata", seek);
+    }, [observed]);
+    useLayoutEffect(() => {
         let current = true;
+        if (initialUs != null) video.current.scrollIntoView({block:"nearest"});
         SourceClock.establish([clock], new URL(url, location.href).href).then(result => {
             if (!current) return;
             if (result.established) setObserved(result.clock);
@@ -439,8 +451,8 @@ function ManualShot({run, rows, index, use, busy}) {
         <button class="btn" disabled=${busy || !!problem} onClick=${apply}>采用这段原片</button>`;
 }
 
-function ManualPicker({runs, rows, index, busy, update, onClose}) {
-    const [id, setId] = useState(rows[index].choice?.clip.runId || runs[0].id);
+function ManualPicker({runs, rows, index, busy, update, onClose, seed}) {
+    const [id, setId] = useState(seed?.runId || rows[index].choice?.clip.runId || runs[0].id);
     const run = runs.find(item => item.id === id);
     return html`<div class="field">
         <label>来源录像<select class="input" aria-label=${`第 ${index + 1} 段来源录像`} value=${id}
@@ -448,6 +460,7 @@ function ManualPicker({runs, rows, index, busy, update, onClose}) {
             ${runs.map(r => html`<option value=${r.id}>${r.sourceName}</option>`)}
         </select></label>
         ${run && html`<${ManualShot} key=${id} run=${run} rows=${rows} index=${index} busy=${busy}
+            initialUs=${seed?.runId === id ? seed.startUs : null}
             use=${choice => { update({...rows[index], choice}); onClose(); }} />`}
         <button class="btn ghost" onClick=${onClose}>取消手动选画面</button>
     </div>`;
@@ -455,6 +468,14 @@ function ManualPicker({runs, rows, index, busy, update, onClose}) {
 
 function ScriptShot({project, sources, guarded, runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
     const manual = picking === index;
+    const [seed, setSeed] = useState(null);
+    const manualFrom = (run, candidate) => {
+        const {videoStartUs, videoEndUs} = run.sourceClock;
+        const last = videoEndUs - Math.ceil(row.frames * 1e6 / fps);
+        setSeed({runId:run.id, startUs:Math.max(videoStartUs, Math.min(candidate.startUs, last))});
+        setPreview(false);
+        pick(index);
+    };
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
     const reading = !row.keyword.trim() && damageReading(row.text);
@@ -471,11 +492,11 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
         : html`<p class="note">待补画面。${automatic
             ? gapMessage(row, number)
             : "请从原片手动选择，不需要分析。"}</p>`}
-        ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy}
-            onClose=${() => pick(null)} />` : html`<button class="btn ghost" disabled=${busy}
+        ${manual ? html`<${ManualPicker} runs=${runs} rows=${rows} index=${index} update=${update} busy=${busy} seed=${seed}
+            onClose=${() => { setSeed(null); pick(null); }} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
-        ${automatic && !manual && !hit?.manual && html`<${ScriptVisual} key=${hit?.eventId} project=${project} sources=${sources}
-            rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`}
+        ${automatic && !hit?.manual && html`<div hidden=${manual}><${ScriptVisual} key=${hit?.eventId} project=${project} sources=${sources}
+            rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} manual=${manual} manualFrom=${manualFrom} /></div>`}
         ${automatic && !manual && html`<div class="actions-row script-query">
             ${!hit && reading && html`<button class="btn ghost" disabled=${busy}
                 onClick=${() => find(false, true)}>按累计伤害 ${reading} 重找</button>`}

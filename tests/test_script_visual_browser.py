@@ -4,7 +4,9 @@ import asyncio
 import base64
 import hashlib
 import json
+from dataclasses import replace
 from fractions import Fraction
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -63,7 +65,21 @@ def crosscut_media(tmp_path, monkeypatch, request):
                 "visual",
                 None,
             )
-            await store.persist_timeline(RUN_A, "vision", (event,), (), HASH)
+            events = (event,)
+            if description == "更多候选":
+                events = tuple(
+                    replace(
+                        event,
+                        event_id=f"{RUN_A}:{bundle.asset.media_id}:event:{i:06}",
+                        source_range=SourceRange(
+                            i * 1_000_000, (i + 1) * 1_000_000, bundle.asset.duration_us
+                        ),
+                        observable_facts=(f"驾驶舱附近出现角色，第{i}处。",),
+                        evidence_ids=(bundle.images[i].evidence_id,),
+                    )
+                    for i in range(1, 6)
+                )
+            await store.persist_timeline(RUN_A, "vision", events, (), HASH)
             await store.complete_run(RUN_A)
             return bundle.images
         finally:
@@ -71,6 +87,46 @@ def crosscut_media(tmp_path, monkeypatch, request):
 
     monkeypatch.setattr(LocalEmbeddingProvider, "from_manifest", lambda *_: SynonymFixture())
     return tmp_path, asyncio.run(seed()), {}, None
+
+
+@pytest.mark.parametrize("script_first", ["visual"], indirect=True)
+@pytest.mark.parametrize("crosscut_media", [("更多候选", 1)], indirect=True)
+def test_later_hits_only_open_manual_trim_and_cancel_keeps_results(script_first):
+    page, _, posts, _ = script_first
+    expect = playwright.expect
+    calls = []
+    page.on("request", lambda request: calls.append(urlsplit(request.url).path))
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    dialog.get_by_label("定稿正文").fill(ACTION_SCRIPT)
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    row = dialog.locator("[data-script-shot='2']")
+    with page.expect_response("**/api/search-project") as response:
+        row.get_by_text("按这句找片", exact=True).click()
+    candidates = response.value.json()["candidates"]
+    assert len(candidates) == 5
+    expect(row.get_by_text("本机看图核对", exact=True)).to_have_count(3)
+    row.get_by_text("再看 2 条候选，手动选画面").click()
+    for i in (4, 5):
+        row.get_by_role("button", name=f"从第 {i} 名手动取景").click()
+        expected = min(candidates[i - 1]["startUs"], 4500000) / 1e6
+        expect(row.get_by_label("第 2 段入点秒")).to_have_value(f"{expected:g}")
+        page.wait_for_function(
+            """t=>{
+            const v=document.querySelector('[aria-label="第 2 段手动取景"]');
+            return v && !v.seeking && Math.abs(v.currentTime-t)<0.01;
+        }""",
+            arg=expected,
+            timeout=6000,
+        )
+        if i == 4:
+            row.get_by_text("取消手动选画面").click()
+            expect(row).to_contain_text("待补画面")
+    row.get_by_role("button", name="采用这段原片", exact=True).click()
+    expect(row).to_contain_text("手动选段")
+    assert calls.count("/api/search-project") == 1
+    assert "/api/script-visual-review" not in calls
+    assert [url for url, _ in posts] == [NARRATIONS]
 
 
 @pytest.mark.parametrize("script_first", ["visual"], indirect=True)

@@ -56,7 +56,7 @@ function proposedClip(answer, run, row, rows, fps) {
     return checkedClip({clip}, row, [run], rows.flatMap(r => r !== row && r.choice ? [r.choice.clip] : []), fps)?.clip;
 }
 
-function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, update}) {
+function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, update, manual}) {
     const {run, candidate} = hit;
     const {project, searchId, searchSha256} = search;
     const inside = view.evidence.filter(f => f.kind === "image" && candidate.startUs <= f.startUs && f.startUs < candidate.endUs);
@@ -102,30 +102,43 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
             <span class="hint">输入 ${answer.frames.length} 帧，引用 ${answer.cited.length} 帧。记录含时间与摘要，不含图片或口播原文。</span>
             <div class="actions-row">${answer.cited.map(f => html`<span><img width="100" alt="引用帧"
                 src=${evidenceUrl(project, run.id, f.id)} /><br />${seconds(f.sourceUs)} 秒</span>`)}</div>`}
-        ${preview && html`<${SourcePreview} source=${source} onClose=${() => setPreview(false)} />`}
+        ${preview && !manual && html`<${SourcePreview} source=${source} onClose=${() => setPreview(false)} />`}
         ${clip ? html`<p class="hint">请先预览核实动作。按旁白取 ${seconds(clip.startUs)}–${seconds(clip.endUs)} 秒，确认后记为手动选段。</p>
             <button class="btn" disabled=${busy} onClick=${adopt}>确认选用这段</button>`
             : answer?.verdict === "support" && html`<p class="note">取景无法容纳引用帧或与已选画面重叠，请手动选择。</p>`}
     </div>`;
 }
 
-export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, update}) {
+export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, update, manual, manualFrom}) {
     const [result, setResult] = useState(null);
     const search = () => guarded("正在本机按整句检索…", async (signal, check) => {
         setResult(null);
         const ranked = await sentenceHits(project, sources.map(source => source.run), row.text.trim(), signal);
         check();
         if (!ranked?.review) throw Error("没有可核对的本机检索记录，请重新找片。");
-        const hits = ranked.hits.filter(hit => hit.candidate.eventId !== null).slice(0, 3).filter(hit => !hit.unavailable);
-        setResult({hits, search:ranked.review});
+        // Keep the same first three visual positions as the review provider, even
+        // when an earlier result is unavailable. Later hits only open manual trim.
+        const visual = ranked.hits.filter(hit => hit.candidate.eventId !== null);
+        const hits = visual.slice(0, 3).filter(hit => !hit.unavailable);
+        const more = visual.slice(3).filter(hit => !hit.unavailable);
+        setResult({hits, more, search:ranked.review});
     });
     return html`<div class="field">
         <button class="btn ghost" disabled=${busy} onClick=${search}>按这句找片</button>
-        ${result && (result.hits.length ? html`<p class="hint">按整句检索，最多展示前三条画面候选。${row.choice ? "确认选用前保留原画面。" : "不自动选用。"}
+        ${result && (result.hits.length || result.more.length ? html`<p class="hint">按整句检索，前三条画面候选可看图核对。${row.choice ? "确认选用前保留原画面。" : "不自动选用。"}
             云端核对需确认上传这句口播与采样图。本机核对使用另行配置的离线模型。</p>
             ${result.hits.map(hit => html`<${VisualCandidate} key=${result.search.searchId + hit.candidate.candidateId}
                 hit=${hit} view=${sources.find(s => s.run.id === hit.run.id).view} search=${result.search} row=${row}
-                rows=${rows} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`)}`
+                rows=${rows} fps=${fps} guarded=${guarded} busy=${busy} update=${update} manual=${manual} />`)}
+            ${result.more.length > 0 && html`<details>
+                <summary>再看 ${result.more.length} 条候选，手动选画面</summary>
+                <p class="hint">打开原片后可以调整入点。点「采用这段原片」才会换画面。</p>
+                ${result.more.map(({run, candidate:c}) => html`<div class="field" key=${c.candidateId}>
+                    <strong>第 ${c.rank} 名 · ${run.sourceName} · ${seconds(c.startUs)}–${seconds(c.endUs)} 秒</strong>
+                    <p class="hint">${c.displayFacts?.[0] || c.observableFacts?.[0]}</p>
+                    <button class="btn ghost" disabled=${busy} onClick=${() => manualFrom(run, c)}>从第 ${c.rank} 名手动取景</button>
+                </div>`)}
+            </details>`}`
             : html`<p class="note">没有能核对的画面候选，${row.choice ? "已保留原画面" : "仍待补"}。可手动选画面。</p>`)}
     </div>`;
 }
