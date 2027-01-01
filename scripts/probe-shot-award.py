@@ -95,4 +95,12 @@ if __name__ == "__main__":
     grouping = (
         "single" if "--single" in sys.argv else "reverse" if "--reverse" in sys.argv else "default"
     )
-    p["run"](Path(args[0]) if args else root, sys.argv[2], [root], template, binary, grouping)
+    p["run"](
+        Path(args[0]) if args else root,
+        sys.argv[2],
+        [root],
+        template,
+        binary,
+        grouping,
+        numbered="--no-index" not in sys.argv,
+    )

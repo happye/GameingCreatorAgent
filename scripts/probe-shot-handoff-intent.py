@@ -25,7 +25,7 @@ def batches(folders):
     return [items[i : i + 6] for i in range(0, len(items), 6)]
 
 
-def run(root, size, folders, template=PROMPT, binary=False, grouping="default"):
+def run(root, size, folders, template=PROMPT, binary=False, grouping="default", numbered=True):
     exe = Path(".tools/llama-b13335-vulkan/llama-completion.exe")
     (model,) = Path(".cache/models").glob("qwen3-vl-" + size + "-*/Qwen*.gguf")
     identity = dict(exe=s["sha"](exe), model=s["sha"](model))
@@ -74,6 +74,8 @@ def run(root, size, folders, template=PROMPT, binary=False, grouping="default"):
             for f in folders
         ],
     )
+    if not numbered:
+        plan["numbered"] = False
     if binary:
         plan["grammars"] = [
             'root ::= "[" ' + ' "," '.join(["[01]"] * len(group)) + ' "]"' for group in groups
@@ -84,7 +86,9 @@ def run(root, size, folders, template=PROMPT, binary=False, grouping="default"):
     digest = s["sha"](out / "plan.json")
     for j, batch in enumerate(groups):
         path = out / f"batch-{j}.json"
-        body = json.dumps([[i, x[2]] for i, x in enumerate(batch)], ensure_ascii=False)
+        body = json.dumps(
+            [[i, x[2]] if numbered else [x[2]] for i, x in enumerate(batch)], ensure_ascii=False
+        )
         prompt = f"<|im_start|>user\n{template}\n{body}<|im_end|>\n<|im_start|>assistant\n"
         if path.exists():
             result = s["read"](path)
