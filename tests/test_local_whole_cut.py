@@ -62,3 +62,38 @@ def test_local_mode_rejects_incomplete_sources_without_cloud(tmp_path):
         assert "分析完整" in root.inner_text()
         assert "DeepSeek" not in root.inner_text()
         browser.close()
+
+
+@pytest.mark.browser
+def test_align_keeps_audio_and_flags_incomplete_evidence(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async ()=>{
+          const {alignShot}=await import('/assets/studio/align-shot.js');
+          const {missingCues,reviewLocalShots}=await import('/assets/studio/direction.js');
+          const clip={startUs:20100001,endUs:29866668};
+          const row={startFrame:3456,frames:293,witnessUs:27900001,choice:{clip}};
+          const plan={rows:[row],local:true,effects:[]};
+          const next=alignShot(plan,0,27.900001,118.86);
+          const [a,b]=next.rows;
+          const rejected=[];
+          for(const args of [[27,20],[22,116.99],[33,119]]) {
+            try {alignShot(plan,0,...args)} catch(e) {rejected.push(true)}
+          }
+          const shot={line:"跳跃获得材料",event:1,alternatives:[2]};
+          const reviewed=reviewLocalShots([shot],[{event:1}],
+            [{fact:"钓鱼获得材料"},{fact:"跳跃，拾取材料"}]);
+          return [a.frames+b.frames,b.startFrame+b.frames,
+              a.choice.clip.startUs===b.choice.clip.endUs,
+              Math.floor((a.choice.clip.endUs-a.choice.clip.startUs)*30/1e6)===a.frames,
+              Math.floor((b.choice.clip.endUs-b.choice.clip.startUs)*30/1e6)===b.frames,
+              !!a.witnessUs,!!b.witnessUs,plan.rows.length,rejected.length,
+              missingCues("伤害 1,024","伤害 10240"),missingCues("屋顶看流星","屋顶夜空"),
+              missingCues("伤害1024","伤害1,024"), reviewed[0].event];
+        }""")
+        assert result == [293, 3749, True, True, True, True, False, 1, 3,
+                          ["数字 1024"], ["流星"], [], 2]
+        browser.close()

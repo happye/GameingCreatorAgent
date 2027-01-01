@@ -148,6 +148,7 @@ ASSETS = {
     "/assets/studio/hub.js": ("studio/hub.js", "text/javascript; charset=utf-8"),
     "/assets/studio/effects.js": ("studio/effects.js", "text/javascript; charset=utf-8"),
     "/assets/studio/shot-review.js": ("studio/shot-review.js", "text/javascript; charset=utf-8"),
+    "/assets/studio/align-shot.js": ("studio/align-shot.js", "text/javascript; charset=utf-8"),
     "/assets/studio/direction.js": ("studio/direction.js", "text/javascript; charset=utf-8"),
     "/assets/studio/reasoning.js": ("studio/reasoning.js", "text/javascript; charset=utf-8"),
     "/assets/studio/waveform.js": ("studio/waveform.js", "text/javascript; charset=utf-8"),

@@ -1,4 +1,5 @@
 import "../source-clock.js";
+import {alignShot} from "./align-shot.js";
 import {checkFrames,refine,compareCuts,cleanRanges} from "./shot-review.js";
 import {checkedReport} from "./shot-boundaries.js";
 import {h} from "../vendor/preact.module.js";
@@ -200,6 +201,31 @@ export function lostCue(line, original, selected) {
     return best;
 }
 
+// A missing cue is a request for inspection, never evidence that footage is absent.
+const cues=[
+    ["跳跃",/跳跃|跳上|跃上/,/跳跃|跳上|起跳|跃起|跳起|跃上|腾空/],
+    ["沿墙奔跑",/立面奔跑|沿墙跑/,/沿墙|墙面|墙上|立面/],
+    ["取得物品",/获得|收集|拾取/,/获得|拾取|收集到|入手|奖励到账/],
+    ["钓鱼",/钓鱼|鱼竿|鱼线/,/钓鱼|钓竿|鱼竿|鱼线|拉杆/],
+    ["拍照",/拍照|自拍|快门/,/拍照|自拍|快门|相机|拍摄/],
+    ["弹奏",/弹奏|弹吉他|弹上了/,/弹奏|弹琴|拨弦|演奏/],
+    ["流星",/流星/,/流星/],
+    ["屋顶",/屋顶/,/屋顶|房顶/],
+    ["猫",/小猫|橘猫|猫咪(?!床)/,/猫(?!咪床|床|耳|头鹰)/],
+    ["伤害",/伤害/,/伤害|扣血|受击/],
+    ["击败",/击败|击杀|消灭/,/击败|击杀|消灭|战败|倒地死亡/],
+    ["闪避",/闪避|躲过/,/闪避|躲避|躲过/],
+];
+const digits=text=>text.normalize("NFKC").replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,"")
+    .match(/\d+(?:\.\d+)?%?/g)||[];
+
+export function missingCues(line,fact) {
+    const missing=cues.flatMap(([name,want,visible])=>want.test(line) && !visible.test(fact)?[name]:[]);
+    const values=new Set(digits(fact));
+    for (const n of new Set(digits(line))) if (!values.has(n)) missing.push("数字 "+n);
+    return missing;
+}
+
 export function localReview(rows) {
     return rows.map((r,i)=>{
         const reasons=[];
@@ -207,9 +233,7 @@ export function localReview(rows) {
         else {
             if (!r.localMatch) reasons.push("仅有相关画面");
             if (r.lostCue) reasons.push("换镜后描述未提到「"+r.lostCue+"」，请与首选对照");
-            if (/跳跃|跳上|跃上/.test(r.line) && !/跳跃|跳上|起跳|跃起|跳起|跃上|腾空/.test(r.fact)) reasons.push("描述未见跳跃");
-            if (/立面奔跑|沿墙跑/.test(r.line) && !/沿墙|墙面|墙上|立面/.test(r.fact)) reasons.push("描述未见沿墙奔跑");
-            if (/获得|收集|拾取/.test(r.line) && !/获得|拾取|收集到|入手|奖励到账/.test(r.fact)) reasons.push("描述未见取得物品");
+            for (const cue of missingCues(r.line,r.fact||"")) reasons.push("描述未见"+cue);
             if (/\d/.test(r.line)) reasons.push("核对口播数字");
             if (r.repeatUs) reasons.push("重复 "+(r.repeatUs/1e6).toFixed(1)+" 秒");
         }
@@ -222,18 +246,21 @@ export function localReview(rows) {
 function LocalReview({rows,reviewCues}) {
     const report=localReview(rows);
     const flagged=report.filter(r=>r.reasons.length);
+    const gaps=report.filter(r=>r.reasons.some(reason=>reason.startsWith("描述未见")));
     const text=report.map(r=>[
         "第 "+r.number+" 镜　"+r.start.toFixed(3)+"–"+r.end.toFixed(3)+" 秒",
         r.line, r.reasons.join("、") || "待人工核对",
         r.clip ? r.source+"　"+(r.clip.startUs/1e6).toFixed(3)+"–"+(r.clip.endUs/1e6).toFixed(3)+" 秒" : "未取景",
         r.repair || "", r.fact || ""
     ].join("\n")).join("\n\n");
-    return html`<details><summary>优先复看 ${flagged.length} 镜 · 下载逐镜清单</summary>
+    return html`<section>
+        ${gaps.length>0 && html`<p role="alert">第 ${gaps.map(r=>r.number).join("、")} 镜的描述缺少动作、对象或数字。请先看原片，确认后再用。下载的清单列出了缺项。</p>`}
+        <details><summary>优先复看 ${flagged.length} 镜 · 下载逐镜清单</summary>
         <p class="hint">按画面描述和重复区间提示，未标出的镜头也需核对。下方时间是口播所在位置。</p>
         ${reviewCues && html`<p>按口播线索换镜 ${report.filter(r=>r.repair).length} 次。描述相符的镜头仍需检查实际剪点。</p>`}
         <a download="本机粗剪逐镜清单.txt" href=${"data:text/plain;charset=utf-8,"+encodeURIComponent(text)}>下载逐镜清单</a>
         ${flagged.map(r=>html`<p>第 ${r.number} 镜 · ${r.start.toFixed(1)} 秒 · ${r.reasons.join("、")}<br/>${r.line}</p>`)}
-    </details>`;
+    </details></section>`;
 }
 
 export function localEffects(rows) {
@@ -281,11 +308,15 @@ export function reviewLocalShots(shots,initial,candidates) {
         ranked.sort((a,b)=>b.score-a.score || (a.rank<0?Infinity:a.rank)-(b.rank<0?Infinity:b.rank));
         const best=ranked[0];
         if (!best) return shot;
-        const pool=ranked.filter(x=>x.score>=best.score*.8 && (x.rank>=0 || x.score===best.score));
+        // Prefer candidates covering the requested actions and values before repeat minimisation.
+        const checked=ranked.map(x=>({...x,gaps:missingCues(shot.line,candidates[x.id-1].fact).length}));
+        const fewest=Math.min(...checked.map(x=>x.gaps));
+        const plausible=checked.filter(x=>x.gaps===fewest);
+        const pool=plausible.filter(x=>x.score>=plausible[0].score*.8);
         const ids=pool.map(x=>x.id);
         const previous=initial[i].event;
         return {...shot,event:ids[0],alternatives:ids.slice(1),reviewFrom:previous,
-            reviewCues:best.matched};
+            reviewCues:pool[0].matched};
     });
 }
 
@@ -591,7 +622,37 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
     return output.effects ? chooseEffects(output,output.effects) : output;
 }
 
-export function DirectionShotPreview({row,effect,width,height,plain=false}) {
+function ActionTiming({plan,row,index,onApply}) {
+    const audio=useRef(null), [source,setSource]=useState(null), [word,setWord]=useState(null);
+    const [message,setMessage]=useState("");
+    const low=row.startFrame/30, high=(row.startFrame+row.frames)/30;
+    function setAction(us) {
+        if (us>=row.choice.clip.startUs && us<row.choice.clip.endUs) setSource(us/1e6);
+        else setMessage("请在这段原片内暂停。");
+    }
+    return html`<details><summary>核对动作帧和口播 · ${low.toFixed(2)}–${high.toFixed(2)} 秒</summary>
+        <p>在原片里暂停到动作出现的位置。按 1/30 秒微调，标记后可按原图尺寸核对小字。</p>
+        <${DirectionShotPreview} row=${row} plain=${true} onMark=${setAction} />
+        <p>原片动作 ${source==null?"未标记":source.toFixed(3)+" 秒"} · 配音 ${word==null?"未标记":word.toFixed(3)+" 秒"}</p>
+        <audio controls preload="none" ref=${audio} src=${plan.asset.audioUrl+"#t="+low+","+high}></audio>
+        <button type="button" onClick=${()=>{
+            const a=audio.current;a.pause();
+            if (a.currentTime<low || a.currentTime>=high) {setMessage("请先播放这句口播，暂停到关键词。");return;}
+            setMessage("");setWord(a.currentTime);
+        }}>标记说到这里</button>
+        <p>在镜头内切一刀，把后半段放到前面。口播不变。只适合能调换先后的画面，连续动作请保留原顺序。</p>
+        <button type="button" disabled=${word==null || source==null} onClick=${()=>{
+            try {
+                const next=alignShot(plan,index,source,word);
+                markRepeats(next.rows);onApply({...next,original:plan});
+            } catch(e){setMessage(e.message);}
+        }}>对齐并预览两段</button>
+        <p role="status">${message}</p>
+    </details>`;
+}
+
+export function DirectionShotPreview({row,effect,width,height,plain=false,onMark}) {
+    const still=useRef(null);
     const stage = useRef(null), video = useRef(null);
     const [size,setSize] = useState(0), [offset,setOffset] = useState(0), [settled,setSettled] = useState(null);
     const {startUs,endUs} = row.choice.clip;
@@ -657,6 +718,22 @@ export function DirectionShotPreview({row,effect,width,height,plain=false}) {
         <video ref=${video} controls=${ready} preload="none" src=${source} onPlay=${replay}
             onTimeUpdate=${update} onSeeked=${update} aria-label=${effect?"本镜原片与所选特效":"本镜原片"}
             style=${{width:"100%",...(!plain?{height:"100%",objectFit:"contain"}:{}),visibility:ready?"visible":"hidden"}}></video>
+        ${onMark && html`<div>
+            ${[-1,1].map(dir=>html`<button type="button" onClick=${()=>{
+                const v=video.current;v.pause();
+                v.currentTime=Math.max(start,Math.min(end-0.001,v.currentTime+dir/30));
+            }}>${dir<0?"回退":"前进"} 1/30 秒</button>`)}
+            <button type="button" onClick=${()=>{
+                const v=video.current;v.pause();
+                if (!v.seeking && v.readyState>=2) {
+                    onMark(SourceClock.playerToSourceUs(clock,v.currentTime));
+                    const canvas=still.current;
+                    canvas.width=v.videoWidth;canvas.height=v.videoHeight;
+                    canvas.getContext("2d").drawImage(v,0,0);canvas.hidden=false;
+                }
+            }}>标记动作并查看原图</button>
+            <div style="overflow:auto;max-height:420px"><canvas hidden ref=${still} style="max-width:none"></canvas></div>
+        </div>`}
         ${positiveOrigin && !ready && html`<p role="status">${settled?.fragment === fragment
             ? "浏览器无法精确定位本镜原片。" : "正在定位本镜原片…"}</p>`}
         ${effect && size > 0 && ready && html`<${OverlayPreview} items=${[effect.layer]} assets=${[effect.asset]}
@@ -844,7 +921,8 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}
         </details>`}
         ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}
-        ${plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
+        ${plan.aligned && html`<button type="button" onClick=${()=>setPlan(plan.original)}>撤销动作对齐</button>`}
+        ${!plan.aligned && plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
           <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}
             onChange=${ev=>{
                 const effects=proposal.effects.filter(item=>item===e?ev.target.checked:plan.effects.includes(item));
@@ -858,6 +936,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
             return html`<details open=${!!r.gap}><summary>${r.repeatUs?"回放 "+(r.repeatUs/1e6).toFixed(1)+" 秒 · ":""}${r.role} · ${r.line}</summary><p>${r.why}</p>
                 ${r.gap?html`<strong>待补 · ${r.gap}</strong>`:html`<p>${r.name} · ${(r.choice.clip.startUs/1e6).toFixed(2)}–${(r.choice.clip.endUs/1e6).toFixed(2)} 秒 · ${r.frames} 帧</p>
                 <p class="hint">${r.fact}</p>
+                ${plan.local && !plan.aligned && html`<${ActionTiming} key=${plan.asset.assetJobId+"-"+i+"-"+r.choice.clip.startUs} plan=${plan} row=${r} index=${i} onApply=${setPlan} />`}
                 <${DirectionShotPreview} row=${r} effect=${plan.effects?.includes(fx)?fx:null} width=${width} height=${height} plain=${!fx} />`}</details>`;
         })}</details>
         <button class="btn" disabled=${blocked||busy||plan.rows.some(r=>r.gap)} onClick=${()=>run(async signal=>{
