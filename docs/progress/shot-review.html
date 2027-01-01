@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>逐镜复核 · 画面和口播</title>
+<style>
+body{background:#101820;color:#e4edf2;font:16px/1.6 system-ui;margin:2% auto;width:94%;max-width:1160px}
+header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}h2{margin:6px 0}
+button,select{border:1px solid #476174;color:inherit;border-radius:9px;background:#193042;padding:9px 12px;cursor:pointer;font:inherit}
+button:hover,button.active{border-color:#73e9c3;color:#73e9c3}small,p{color:#abcdde}main{display:grid;grid-template-columns:1fr 1fr;gap:16px}video{width:100%;background:#000;border-radius:12px}section{margin:14px 0;padding:16px;background:#162431;border-radius:12px}strong{color:#93ebcb}#line{font-size:19px}
+@media(max-width:740px){main{display:block}}
+</style>
+<header><h2>画面和口播 · 逐镜复核</h2><a style="color:#90e4cb" href="index.html#study-map">返回工作板</a></header>
+<p id="status">本机样片数据未加载。请在制作样片的电脑上打开。</p>
+<div id="app" hidden>
+<nav><select id="mode"><option>流星 · 对齐前后</option><option>复看缺项</option><option>独立看画面</option></select><select id="pick"></select><button id="play">从这里播放</button><button id="pause">暂停</button></nav>
+<section><strong id="line"></strong><div id="notes"></div></section>
+<main><div><video controls muted preload="metadata"></video><small id="left"></small></div><div><video controls preload="metadata"></video><small id="right"></small></div></main>
+<details id="frames" hidden><summary>查看这版所有缺项的抽帧</summary>
+<p>每行一镜，按播放顺序排列。左、中、右分别取该镜的 15%、50%、85%。三帧看不到的动作可能在帧间发生。</p>
+<img style="max-width:100%" alt="选段复核缩略图" id="strip"></details>
+<section id="ratings" hidden>
+<nav id="vote"></nav>
+<p>按正常速度首看，判断当前片段能否支持完整口播。提交后不能改判。本页开发样本与正式盲测分开。每位评审请独立打开一页，离开前下载结果。</p>
+<nav><button id="save">下载我的记录</button><label>合并两份独立记录 <input type="file" id="load" multiple accept=".json"></label></nav><p id="out"></p>
+</section>
+</div>
+<script src="../../.cache/scratch/align03/queue.js"></script>
+<script>
+if(window.queue){
+const q=window.queue,$=id=>document.getElementById(id),vs=[...document.querySelectorAll('video')],votes={},person=crypto.randomUUID();
+const options=['直接支持','只能辅助','不相干','看不清'],all=q.rows,groups=[[q.sync],all.filter(r=>r.gaps.length),all];
+let row,mode;
+function stop(){vs.forEach(v=>v.pause())}
+function go(play){
+ stop();const time=mode===0?(play?117.9:118.86):row.at;
+ vs.forEach((v,i)=>{if(mode!==0&&i===0){v.removeAttribute('src');v.load();return}
+ const url=mode===0?q.movies[i]:row.url;
+ if(v.src!==url)v.src=url;
+ v.currentTime=time;
+ if(play)v.play().catch(()=>{$('status').textContent='请在播放器中点击播放。'});
+ });
+}
+function show(){
+ row=groups[mode][+$('pick').value];$('line').textContent=row.line;
+ $('notes').textContent=mode===0?'本机识别的“流星”在 118.86–119.56 秒。点击播放，先听右侧，左侧默认静音。':mode===1?'描述未见 '+row.gaps.join('、')+'。仅作复看提示。'+row.fact.slice(0,120):'';
+ vs[0].parentElement.hidden=mode!==0;document.querySelector('main').style.gridTemplateColumns=mode===0?'1fr 1fr':'1fr';
+ $('left').textContent='调整前 · 花田';$('right').textContent=mode===0?'调整后 · 屋顶流星':mode===1?row.name+' · '+row.at.toFixed(2)+' 秒':'片段 '+row.id;
+ $('frames').hidden=mode!==1;
+ if(mode===1)$('strip').src='../../.cache/scratch/align03/'+({'原锁稿':'whole0101','复查锁稿':'lock02','原故事':'free0101','复查故事':'story02'})[row.name.split(' ')[0]]+'.jpg';
+ $('ratings').hidden=mode!==2;
+ $('status').textContent=mode===0?'同一份配音与字幕 · 124.97 秒 · 开发对照':mode===1?groups[1].length+' 处缺项提示，来自 '+all.length+' 个选段':'独立复核 '+Object.keys(votes).length+' / '+all.length;
+ [...$('vote').children].forEach(b=>{b.disabled=!!votes[row.id];b.classList.toggle('active',votes[row.id]===b.textContent)});
+ go(false);
+}
+function reset(){
+ mode=$('mode').selectedIndex;
+ $('pick').replaceChildren(...groups[mode].map((r,i)=>new Option(mode===0?'118.86 秒':mode===1?r.name:'片段 '+r.id,i)));
+ show();
+}
+vs.forEach(v=>v.ontimeupdate=()=>{if(!v.paused&&v.currentTime>=row.end)v.pause()});
+$('mode').onchange=reset;$('pick').onchange=show;$('play').onclick=()=>go(true);$('pause').onclick=stop;
+for(const label of options){
+ const b=document.createElement('button');b.textContent=label;$('vote').append(b);
+ b.onclick=()=>{votes[row.id]=label;const i=all.findIndex(r=>!votes[r.id]);if(i>=0)$('pick').value=i;show()};
+}
+$('save').onclick=()=>{const a=document.createElement('a');a.download='逐镜记录-'+person+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,batch:q.batch,person,votes})],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('load').onchange=async e=>{
+ try{
+ const files=[...e.target.files];if(files.length!==2)throw Error();
+ const [a,b]=await Promise.all(files.map(async f=>JSON.parse(await f.text())));
+ if(![a,b].every(x=>x.version===1&&x.batch===q.batch&&x.person&&x.votes)||a.person===b.person)throw Error();
+ const pending=[],disputed=[],yes=[];
+ for(const r of all){const x=a.votes[r.id],y=b.votes[r.id];if(!options.includes(x)||!options.includes(y))pending.push(r.id);else if(x!==y||x==='看不清')disputed.push(r.id);else if(x==='直接支持')yes.push(r.id)}
+ $('out').textContent='共同认可 '+yes.length+' / '+all.length+'，未填 '+pending.length+'，分歧或不清楚 '+disputed.length+'。待复查编号 '+disputed.join('、')+'。开发样本不计正式达标率。';
+ }catch{$('out').textContent='请选择本批次两位评审各自下载的一份记录。'}
+};
+$('app').hidden=false;reset()
+}
+</script></html>
