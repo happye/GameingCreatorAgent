@@ -1,6 +1,7 @@
-"""Compare before and after clips from the same pickup event without combining OCR across exports."""
+"""Review all one-second before/after pairs and report raw and retained outcomes."""
 
 import json
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -8,69 +9,70 @@ from tempfile import mkdtemp
 
 s = runpy.run_path(str(Path(__file__).with_name("review-shot-award-studio.py")))
 rt = runpy.run_path(str(Path(__file__).with_name("retime-shot-award.py")))
-read, sha = s["read"], s["sha"]
+read, sha = rt["read"], rt["sha"]
 
 
-def main(root, folder):
+def decision(before, after):
+    if not after["matches"]:
+        return False
+    if before["matches"] and not after["stats"]["ordered"]:
+        return False
+    a, b = before["stats"], after["stats"]
+    return min(b["counts"]) > min(a["counts"]) and min(b["run"]) >= min(a["run"])
+
+
+def collect(root, folder, extended):
     plan = read(root / "balance.json")
     base = read(root.parent / "summary.json")
     assert plan["input"] == sha(root.parent / "summary.json")
     original = root.parents[1]
-    meta = read(original / "cuts.json")
-    assert base["source"] == sha(original / "cuts.json")
+    path = original / ("later.json" if extended else "cuts.json")
+    meta = read(path)
+    assert base["source"] == sha(path)
     data = read(folder / "readback.json")
     assert data["locations"] == sha(folder.parent / "locations.json")
-    rows = {}
     for k, t in plan["cuts"].items():
         assert data["inputs"][k] == t["sha"] == sha(root / (k + ".mp4"))
-        assert meta["cuts"][k]["sha"] == sha(original / (k + ".mp4"))
+        src = original.parent if meta["cuts"][k].get("reused") else original
+        assert meta["cuts"][k]["sha"] == sha(src / (k + ".mp4"))
         before = base["groups"][k]
-        observations = [
-            dict(x, us=round(x["frame"] * 1e6 / 30)) for x in data["rows"] if x["video"] == k
-        ]
-        assert [x["frame"] for x in observations] == list(range(before["n"]))
-        after = dict(
-            name=k,
-            expected=before["expected"],
-            n=30,
-            clip=t["clip"],
-            names=[x["frame"] for x in observations if x["name"]],
-            numbers=[
-                x["frame"]
-                for x in observations
-                if x["left"]
-                and x["right"]
-                and before["expected"].endswith(f"从{x['left']}变成{x['right']}")
-            ],
-            matches=[
-                (a, b)
-                for a, b, left, right in s["s"]["pairs"](observations)
-                if before["expected"].endswith(f"从{left}变成{right}")
-            ],
-        )
-        for prefix, group, url, label in [
-            ("base", before, "../../../", "原剪点"),
-            ("after", after, "../", f"移动 {t['shift']:+d} 帧"),
-        ]:
-            stat = rt["support"](group, 0)
-            print(k, prefix, stat)
-            rows[prefix + k] = dict(**group, url=url + k + ".mp4", label=label, stats=stat)
-    out = Path(mkdtemp(dir=root, prefix="compare-"))
-    s["s"]["s"]["s"]["lib"]["save"](
-        out / "comparison.json",
-        dict(
-            schemaVersion=1,
-            input=sha(root / "balance.json"),
-            result=sha(folder / "readback.json"),
-            groups=rows,
-        ),
+        after = s["observation"](k, t, data, before["expected"])
+        for group in (before, after):
+            group["stats"] = rt["support"](group, 0)
+        keep = decision(before, after)
+        yield k, src, root, before, after, keep, t["shift"]
+
+
+def main(*paths):
+    out = Path(mkdtemp(dir=paths[0], prefix="compare-"))
+    rows = {}
+    inputs = []
+    for i in range(0, len(paths), 2):
+        root, folder = paths[i : i + 2]
+        inputs.append(dict(input=sha(root / "balance.json"), result=sha(folder / "readback.json")))
+        for k, src, p, before, after, keep, shift in collect(root, folder, i > 0):
+            print(k, keep, before["stats"]["counts"], after["stats"]["counts"])
+            assert "base" + k not in rows
+            for prefix, group, where, label in [
+                ("base", before, src, "原剪点"),
+                ("after", after, p, f"移动 {shift:+d} 帧"),
+            ]:
+                url = Path(os.path.relpath(where / (k + ".mp4"), out)).as_posix()
+                rows[prefix + k] = dict(
+                    **group, url=url, label=label, retained=keep == (prefix == "after")
+                )
+    rt["r"]["lib"]["save"](
+        out / "comparison.json", dict(schemaVersion=2, inputs=inputs, groups=rows)
     )
     html = (
         s["HTML"]
-        .replace("七条无声试片。", "两次拾取，各有原剪点和移动后的无声片段，时长均为一秒。")
+        .replace(
+            "七条无声试片。",
+            f"{len(rows) // 2} 次拾取各有两条一秒无声试片。点“原剪点”和“移动”对照，星号标出按读数保留的版本。",
+        )
         .replace("v.src='../'+x.name+'.mp4'", "v.src=x.url")
         .replace(".sort((a,b)=>a.n-b.n||a.clip.startUs-b.clip.startUs)", "")
-        .replace("r.n/30+' 秒 · '", "r.label+' · '")
+        .replace("r.n/30+' 秒 · '", "(r.retained?'★ ':'')+r.label+' · '")
         .replace("+' · 原片 '", "+' · 最长连续 '+x.stats.run.join(' / ')+' 帧 · 原片 '")
     )
     (out / "index.html").write_text(

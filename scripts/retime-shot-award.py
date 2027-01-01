@@ -49,7 +49,10 @@ async def main(review, folder):
     assert summary["output"] == sha(folder / "readback.json") and summary["source"] == sha(
         review.parent / "cuts.json"
     )
-    loc = folder.parent
+    await balance(review, folder.parent, summary)
+
+
+async def balance(review, loc, summary):
     source = read(loc / "locations.json")
     mf, meta = r["hud"]["evidence"](loc.parent)
     src = Path(meta["media"]["sourcePath"])

@@ -10,6 +10,28 @@ s = runpy.run_path(str(Path(__file__).with_name("replay-shot-award-studio.py")))
 read, sha = s["read"], s["sha"]
 
 
+def observation(k, m, data, expected):
+    rows = [dict(x, us=round(x["frame"] * 1000000 / 30)) for x in data["rows"] if x["video"] == k]
+    assert [x["frame"] for x in rows] == list(range(m["frames"]))
+    found = list(s["pairs"](rows))
+    names = [x["frame"] for x in rows if x["name"]]
+    numbers = [
+        x["frame"]
+        for x in rows
+        if x["left"] and x["right"] and expected.endswith(f"从{x['left']}变成{x['right']}")
+    ]
+    matches = [(a, b) for a, b, left, right in found if expected.endswith(f"从{left}变成{right}")]
+    return dict(
+        name=k,
+        expected=expected,
+        n=m["frames"],
+        clip=m["clip"],
+        names=names,
+        numbers=numbers,
+        matches=matches,
+    )
+
+
 def audit(root, folder):
     meta = read(root / "cuts.json")
     study = read(root.parent / "study.json")
@@ -24,30 +46,7 @@ def audit(root, folder):
             r for r in study["source"]["view"]["timeline"] if r["eventId"] == k.rsplit("-", 1)[0]
         ]
         expected = event["observableFacts"][0]
-        rows = [
-            dict(x, us=round(x["frame"] * 1000000 / 30)) for x in data["rows"] if x["video"] == k
-        ]
-        assert [x["frame"] for x in rows] == list(range(m["frames"]))
-        found = list(s["pairs"](rows))
-        names = [x["frame"] for x in rows if x["name"]]
-        numbers = [
-            x["frame"]
-            for x in rows
-            if x["left"] and x["right"] and expected.endswith(f"从{x['left']}变成{x['right']}")
-        ]
-        matches = [
-            (a, b) for a, b, left, right in found if expected.endswith(f"从{left}变成{right}")
-        ]
-        groups[k] = dict(
-            name=k,
-            expected=expected,
-            n=m["frames"],
-            clip=m["clip"],
-            names=names,
-            numbers=numbers,
-            matches=matches,
-        )
-        print(k, len(names), len(numbers), matches)
+        groups[k] = observation(k, m, data, expected)
     return groups
 
 
