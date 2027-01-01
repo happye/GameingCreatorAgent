@@ -25,7 +25,7 @@ def batches(folders):
     return [items[i : i + 6] for i in range(0, len(items), 6)]
 
 
-def run(root, size, folders):
+def run(root, size, folders, template=PROMPT, binary=False, grouping="default"):
     exe = Path(".tools/llama-b13335-vulkan/llama-completion.exe")
     (model,) = Path(".cache/models").glob("qwen3-vl-" + size + "-*/Qwen*.gguf")
     identity = dict(exe=s["sha"](exe), model=s["sha"](model))
@@ -54,6 +54,12 @@ def run(root, size, folders):
         )
     )
     groups = batches(folders)
+    if grouping == "reverse":
+        groups = [batch[::-1] for batch in groups]
+    elif grouping == "single":
+        groups = [[item] for batch in groups for item in batch]
+    elif grouping != "default":
+        raise ValueError(grouping)
     out = Path(mkdtemp(dir=root, prefix="intent-")) if root.name.startswith("relation-") else root
     print(out, flush=True)
     save = s["s"]["lib"]["save"]
@@ -61,13 +67,17 @@ def run(root, size, folders):
         schemaVersion=1,
         identity=identity,
         args=args,
-        template=PROMPT,
+        template=template,
         groups=json.loads(json.dumps(groups)),
         inputs=[
             s["sha"](f / ("controls.json" if (f / "controls.json").exists() else "sentences.json"))
             for f in folders
         ],
     )
+    if binary:
+        plan["grammars"] = [
+            'root ::= "[" ' + ' "," '.join(["[01]"] * len(group)) + ' "]"' for group in groups
+        ]
     if not (out / "plan.json").exists():
         save(out / "plan.json", plan)
     assert s["read"](out / "plan.json") == plan
@@ -75,13 +85,14 @@ def run(root, size, folders):
     for j, batch in enumerate(groups):
         path = out / f"batch-{j}.json"
         body = json.dumps([[i, x[2]] for i, x in enumerate(batch)], ensure_ascii=False)
-        prompt = f"<|im_start|>user\n{PROMPT}\n{body}<|im_end|>\n<|im_start|>assistant\n"
+        prompt = f"<|im_start|>user\n{template}\n{body}<|im_end|>\n<|im_start|>assistant\n"
         if path.exists():
             result = s["read"](path)
             assert result["prompt"] == prompt and result["parent"] == digest
             continue
         start = time.perf_counter()
-        result = subprocess.run([*args, "-p", prompt], capture_output=True, timeout=150)
+        extra = ["--grammar", plan["grammars"][j]] if binary else []
+        result = subprocess.run([*args, *extra, "-p", prompt], capture_output=True, timeout=150)
         text = result.stdout.decode("utf8", "replace").strip()
         if result.returncode or not text:
             raise RuntimeError(result.stderr.decode("utf8", "replace")[-650:])
