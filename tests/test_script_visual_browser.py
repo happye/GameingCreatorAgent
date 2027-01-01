@@ -91,6 +91,47 @@ def crosscut_media(tmp_path, monkeypatch, request):
 
 @pytest.mark.parametrize("script_first", ["visual"], indirect=True)
 @pytest.mark.parametrize("crosscut_media", [("更多候选", 1)], indirect=True)
+def test_batch_search_stops_and_keeps_finished_lines_without_adopting(script_first):
+    page, _, posts, _ = script_first
+    expect = playwright.expect
+    queries = []
+    pending = []
+
+    def hold_second(route):
+        queries.append(route.request.post_data_json["query"])
+        if len(queries) == 2:
+            pending.append(route)
+        else:
+            route.fallback()
+
+    page.route("**/api/search-project", hold_second)
+    page.get_by_role("button", name="按稿找画面", exact=True).click()
+    dialog = page.get_by_role("dialog", name="按稿找画面")
+    dialog.get_by_label("定稿正文").fill(ACTION_SCRIPT)
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    batch = dialog.get_by_role("button", name="按整句查找剩余 2 段")
+    expect(batch).to_be_visible()
+    field = dialog.get_by_label("第 1 段画面关键词")
+    field.fill("手动查找")
+    expect(batch).to_have_count(0)
+    field.fill("")
+    batch.click()
+    expect(dialog).to_contain_text("已查 1 段")
+    dialog.get_by_role("button", name="停止等待").click()
+    assert queries == ["攻击。", ACTION]
+    pending.pop().abort()
+    dialog.get_by_role("button", name="按整句查找剩余 1 段").click()
+    expect(dialog).to_contain_text("已查 2 段")
+    assert queries == ["攻击。", ACTION, ACTION]
+    expect(dialog.locator("[data-script-shot='2'] [data-visual-rank]")).to_have_count(3)
+    expect(dialog.locator("[data-script-shot]").filter(has_text="待补画面")).to_have_count(2)
+    expect(dialog.get_by_role("button", name="生成带旁白首版")).to_be_disabled()
+    assert "searchSha256" not in page.evaluate("JSON.stringify(localStorage)")
+    assert [url for url, _ in posts] == [NARRATIONS]
+
+
+@pytest.mark.parametrize("script_first", ["visual"], indirect=True)
+@pytest.mark.parametrize("crosscut_media", [("更多候选", 1)], indirect=True)
 def test_later_hits_only_open_manual_trim_and_cancel_keeps_results(script_first):
     page, _, posts, _ = script_first
     expect = playwright.expect

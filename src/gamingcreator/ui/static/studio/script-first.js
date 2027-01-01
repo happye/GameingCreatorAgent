@@ -14,7 +14,7 @@ import {candidates, verifyFrame} from "./crosscut.js";
 import {matchingText} from "./time-location.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {SourcePreview} from "./proposal.js";
-import {ScriptVisual} from "./script_visual.js";
+import {ScriptVisual, sentenceOptions} from "./script_visual.js";
 import {groupRecordings} from "./recordings.js";
 
 const html = htm.bind(h);
@@ -466,7 +466,7 @@ function ManualPicker({runs, rows, index, busy, update, onClose, seed}) {
     </div>`;
 }
 
-function ScriptShot({project, sources, guarded, runs, rows, row, index, update, find, busy, automatic, picking, pick}) {
+function ScriptShot({project, sources, guarded, runs, rows, row, index, update, find, busy, automatic, picking, pick, rememberOptions}) {
     const manual = picking === index;
     const [seed, setSeed] = useState(null);
     const manualFrom = (run, candidate) => {
@@ -496,7 +496,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
             onClose=${() => { setSeed(null); pick(null); }} />` : html`<button class="btn ghost" disabled=${busy}
             onClick=${() => { setPreview(false); pick(index); }}>手动选画面</button>`}
         ${automatic && !hit?.manual && html`<div hidden=${manual}><${ScriptVisual} key=${hit?.eventId} project=${project} sources=${sources}
-            rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} manual=${manual} manualFrom=${manualFrom} /></div>`}
+            rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} manual=${manual} manualFrom=${manualFrom} rememberOptions=${rememberOptions} /></div>`}
         ${automatic && !manual && html`<div class="actions-row script-query">
             ${!hit && reading && html`<button class="btn ghost" disabled=${busy}
                 onClick=${() => find(false, true)}>按累计伤害 ${reading} 重找</button>`}
@@ -796,6 +796,18 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         remember(text, {...recorded, sources, rows});
     });
     const update = (index, row) => remember(text, {...result, rows: result.rows.with(index, row)});
+    // Keep search results only in this locked session. The draft holds confirmed clips only.
+    const rememberOptions = (index, options) => setResult(current => ({
+        ...current, rows: current.rows.with(index, {...current.rows[index], options})
+    }));
+    const findGaps = () => guarded("正在按整句查找缺画面的段落…", async (signal, check) => {
+        for (const [index, row] of result.rows.entries()) {
+            if (!needsSearch(row)) continue;
+            const options = await sentenceOptions(project, result.sources, row, signal);
+            check();
+            rememberOptions(index, options);
+        }
+    });
     const {fill, tail} = slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote});
     const find = (index, alternate, byDamage) => guarded("正在核对本段采样帧…", async (signal, check) => {
         const row = result.rows[index];
@@ -825,7 +837,7 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
         await commit(result, signal, check);
     });
     return {busy, stop, note, text, guarded, assembly, setText: value => remember(value), result, voices, voice, setVoice,
-        voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, tail, find, save, warning, pending, restore,
+        voiceProblem, loadVoices, loadFile, lock, reuse, update, fill, tail, find, findGaps, rememberOptions, save, warning, pending, restore,
         unlock: () => { remember(text); setNote(""); }};
 }
 
@@ -843,6 +855,10 @@ export function ScriptFirst({project, workId, runs, game, blocked, onOpen, saved
             sources.map(r => [r.id, r.sourceSha256, r.completedEligible, r.durationUs])])} />`;
 }
 
+function needsSearch(row) {
+    return !row.choice && !row.tail && !row.options && !row.keyword.trim() && row.text.trim();
+}
+
 function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
     const [open, setOpen] = useState(false);
     const state = useScriptSearch(project, workId, runs, game, source, job => { setOpen(false); onOpen(job); });
@@ -850,6 +866,8 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
     const analysed = runs.filter(run => run.completedEligible).length;
     const [picking, pick] = useState(null);
     const gaps = result?.rows.filter(row => !row.choice).length;
+    const pendingSearch = result?.rows.filter(needsSearch).length;
+    const searched = result?.rows.filter(r => !r.choice && r.options);
     const [expanded, setExpanded] = useState(false);
     const compact = result?.rows.length > 4 && !expanded;
     const missing = result?.rows.findIndex(row => !row.choice);
@@ -895,10 +913,16 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
             ${gaps > 0 && html`<${ScriptFill} runs=${runs} rows=${result.rows} fps=${fps}
                 disabled=${!!busy || blocked || picking !== null} onApply=${state.fill} />`}
             <p class="next-step">${gaps ? `还有 ${gaps} 段缺画面。只需补上缺的部分。` : "画面已配齐，可以直接生成带旁白首版。"}</p>
+            ${!!result.sources.length && gaps > 0 && html`<div class="actions-row">
+                ${pendingSearch > 0 && (pendingSearch > 1 || searched.length > 0) && html`<button class="btn ghost"
+                    disabled=${!!busy || blocked || picking !== null} onClick=${state.findGaps}>按整句查找剩余 ${pendingSearch} 段</button>`}
+                ${searched.length > 0 && html`<span role="status">已查 ${searched.length} 段，${searched.filter(r => r.options.hits.length || r.options.more.length).length} 段有候选。</span>`}
+                ${(pendingSearch > 1 || searched.length > 0) && html`<span class="hint">只查本机已有描述，跳过已选画面和手填关键词的段落。候选需逐段确认，刷新后需重新查找。</span>`}
+            </div>`}
             ${result.rows.length > 4 && html`<button type="button" class="btn ghost" disabled=${!!busy || picking !== null}
                 aria-expanded=${expanded} onClick=${()=>setExpanded(!expanded)}>${expanded ? "收起镜头列表" : `查看全部 ${result.rows.length} 个镜头`}</button>`}
             <ol class="script-shots">${result.rows.map((row, index) => compact && index !== (picking ?? missing) ? null : html`<${ScriptShot} key=${index} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
-                picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${(alternate, byDamage) => state.find(index, alternate, byDamage)} />`)}</ol>
+                picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} rememberOptions=${options => state.rememberOptions(index, options)} find=${(alternate, byDamage) => state.find(index, alternate, byDamage)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>
             ${blocked && html`<p class="note">请先完成当前操作，保存或撤销已有修改。</p>`}

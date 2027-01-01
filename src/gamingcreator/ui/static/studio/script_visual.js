@@ -109,19 +109,22 @@ function VisualCandidate({hit, search, view, row, rows, fps, guarded, busy, upda
     </div>`;
 }
 
-export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, update, manual, manualFrom}) {
-    const [result, setResult] = useState(null);
+export async function sentenceOptions(project, sources, row, signal) {
+    const ranked = await sentenceHits(project, sources.map(source => source.run), row.text.trim(), signal);
+    if (!ranked?.review) throw Error("没有可核对的本机检索记录，请重新找片。");
+    // Only the first three visual positions are eligible for model review.
+    const visual = ranked.hits.filter(hit => hit.candidate.eventId !== null);
+    const hits = visual.slice(0, 3).filter(hit => !hit.unavailable);
+    const more = visual.slice(3).filter(hit => !hit.unavailable);
+    return {hits, more, search:ranked.review};
+}
+
+export function ScriptVisual({project, sources, rows, row, fps, busy, guarded, update, manual, manualFrom, rememberOptions}) {
+    const result = row.options;
     const search = () => guarded("正在本机按整句检索…", async (signal, check) => {
-        setResult(null);
-        const ranked = await sentenceHits(project, sources.map(source => source.run), row.text.trim(), signal);
+        const next = await sentenceOptions(project, sources, row, signal);
         check();
-        if (!ranked?.review) throw Error("没有可核对的本机检索记录，请重新找片。");
-        // Keep the same first three visual positions as the review provider, even
-        // when an earlier result is unavailable. Later hits only open manual trim.
-        const visual = ranked.hits.filter(hit => hit.candidate.eventId !== null);
-        const hits = visual.slice(0, 3).filter(hit => !hit.unavailable);
-        const more = visual.slice(3).filter(hit => !hit.unavailable);
-        setResult({hits, more, search:ranked.review});
+        rememberOptions(next);
     });
     return html`<div class="field">
         <button class="btn ghost" disabled=${busy} onClick=${search}>按这句找片</button>
