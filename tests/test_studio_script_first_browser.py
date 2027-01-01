@@ -11,6 +11,7 @@ from test_studio_crosscut_browser import crosscut_media as crosscut_media
 pytestmark = pytest.mark.browser
 
 SCRIPT_TEXT = "攻击。\n采集。"
+DAMAGE_LINE = "总伤害为８，４２５。"
 ACTION = "离开驾驶舱，又能在舰船和空间站里探索，或下地徒步作战。"
 ACTION_SCRIPT = "攻击。\n" + ACTION
 NARRATIONS = "/api/creation/narrations"
@@ -72,6 +73,10 @@ def script_first(crosscut_media, request):
         },
     }
 
+    if scenario == "damage":
+        timing["spans"][1]["text"] = DAMAGE_LINE
+        job["narrationAsset"]["text"] = "攻击。\n" + DAMAGE_LINE
+
     def answer(route):
         request = route.request
         url = urlsplit(request.url)
@@ -119,6 +124,10 @@ def script_first(crosscut_media, request):
                     mechanicTags=["驾驶舱"] if action else ["采集"],
                 )
                 view = dict(view, timeline=[view["timeline"][0], negative])
+            elif scenario == "damage":
+                facts = ["累计伤害 DAMAGE 8425"]
+                event = dict(view["timeline"][0], displayFacts=facts, observableFacts=facts)
+                view = dict(view, timeline=[event])
             elif action:
                 row = view["timeline"][0]
                 facts = (
@@ -222,6 +231,60 @@ def test_damage_study_preserves_script_and_matches_field_and_whole_number(script
         "selected",
     ]
     assert not posts
+
+
+@pytest.mark.parametrize("script_first", ["damage"], indirect=True)
+def test_damage_retry_rechecks_value_after_reopening(script_first):
+    page, runs, posts, _ = script_first
+    expect = playwright.expect
+    text = "攻击。\n" + DAMAGE_LINE
+
+    def open_script():
+        page.get_by_role("button", name="按稿找画面", exact=True).click()
+        return page.get_by_role("dialog", name="按稿找画面")
+
+    dialog = open_script()
+    dialog.get_by_label("定稿正文", exact=True).fill(text)
+    dialog.get_by_role("button", name="锁定稿件并找画面").click()
+    shot = dialog.locator("[data-script-shot]").nth(1)
+    expect(shot).to_contain_text("待补画面")
+    retry = shot.get_by_role("button", name="按累计伤害 8425 重找")
+    retry.click()
+    expect(shot).to_contain_text("匹配「累计伤害 8425」")
+    expect(shot).to_contain_text(runs[1]["sourceName"])
+    expect(dialog.get_by_label("定稿正文", exact=True)).to_have_value(text)
+    shot.get_by_role("button", name="换一段画面").click()
+    expect(dialog).to_contain_text("已保留原画面")
+    def reopen():
+        page.reload()
+        page.get_by_role("tab", name="剪辑", exact=True).click()
+        restored = open_script()
+        restored.get_by_role("button", name="恢复并核对已选画面").click()
+        return restored
+
+    reopen()
+    expect(shot).to_contain_text("匹配「累计伤害 8425」")
+    latest = page.evaluate(
+        """async ([p,r]) => {
+          const api=await import('/assets/studio/api.js');
+          const view=await api.inspect(p,r,new AbortController().signal);
+          const e=view.timeline[0];
+          e.displayFacts=e.observableFacts=['累计伤害 DAMAGE 84250'];
+          return view;
+        }""",
+        [PROJECT, runs[1]["id"]],
+    )
+
+    def change_number(route):
+        route.fulfill(status=200, json=latest)
+
+    page.route(f"**/api/inspect?*{runs[1]['id']}*", change_number)
+    dialog = reopen()
+    expect(shot).to_contain_text("待补画面")
+    retry.click()
+    expect(shot).to_contain_text("没有查到累计伤害为 8425")
+    expect(dialog.get_by_role("button", name="生成带旁白首版")).to_be_disabled()
+    assert [path for path, _ in posts] == [NARRATIONS]
 
 
 def test_match_trace_preserves_choices_and_explains_gaps(script_first):

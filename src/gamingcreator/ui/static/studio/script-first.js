@@ -86,8 +86,10 @@ async function recoverChoice(project, pick, row, runs, sources, occupied, signal
             manual: true, sequential:pick.sequential === true, eventId: JSON.stringify(clip)};
     }
     const view = sources.find(source => source.run.id === run.id)?.view;
-    if (!view || !matchingTerms(row).includes(pick.term)) return null;
+    const reading = selectedDamage(row, pick);
+    if (!view || (!reading && !matchingTerms(row).includes(pick.term))) return null;
     for (const hit of scriptCandidates(project, run, view, row, pick.term, clip.endUs - clip.startUs)) {
+        if (reading && damageReading(hit.fact) !== reading) continue;
         if (hit.eventId !== pick.eventId || hit.frameUs !== pick.frameUs || hit.clip.startUs !== clip.startUs) continue;
         try {
             const imageHash = await verifyFrame(hit, signal, fingerprint);
@@ -200,8 +202,7 @@ function scriptCandidates(project, run, view, row, term, duration, trace) {
     return candidates(project, run, view, term, duration, null, "", {requireConsistent: !row.keyword.trim(), trace});
 }
 
-// Offline comparison only. Do not persist a study choice in a draft. The number
-// has to belong to this field in a single affirmative fact.
+// Explicit retry only. The number must belong to this field in one affirmative fact.
 function damageReading(text) {
     const line = text.normalize("NFKC").trim();
     const field = /^(?:累计伤害(?:\s*DAMAGE)?|总伤害|DAMAGE栏)(?:达到|为|是|显示)?\s*(?=\d)/i.exec(line);
@@ -209,6 +210,12 @@ function damageReading(text) {
     const match = /^([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)\s*点?[。!]?$/i.exec(line.slice(field[0].length));
     // A decimal or a second requirement must not fall back to the integer prefix.
     return match?.[1].replaceAll(",", "") ?? "";
+}
+
+// A numeric sentence never has "伤害" alone as its opening term. An explicit
+// user keyword must still follow the ordinary search path when reopening a draft.
+function selectedDamage(row, pick) {
+    return pick?.term === "伤害" && !row.keyword.trim() && damageReading(row.text);
 }
 
 async function matchRow(project, sources, row, occupied, signal, trace, reading) {
@@ -288,6 +295,7 @@ function gapMessage(row, number) {
     switch (row.gap) {
         case "noTerm": return "这句没有可查找的完整短语。" + retry;
         case "noAnalysis": return "当前素材没有可查找的画面描述。可手动选画面。";
+        case "numberMismatch": return `没有查到累计伤害为 ${damageReading(row.text)} 的画面。请核对原片或手动选画面。`;
         case "conflict": return `描述里提到了「${term}」，但没有明确显示它发生了。` + retry;
         case "noPhrase": return `画面描述中没找到「${term}」。` + retry;
         case "range": return `找到了「${term}」，但无法按本段时长定位原片。请手动选画面。`;
@@ -449,6 +457,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
     const manual = picking === index;
     const [preview, setPreview] = useState(false);
     const number = index + 1, hit = row.choice;
+    const reading = !row.keyword.trim() && damageReading(row.text);
     return html`<li data-script-shot=${number}>
         <strong>第 ${number} 段 · ${(row.frames / fps).toFixed(2)} 秒</strong>
         <p>${row.text}</p>
@@ -456,7 +465,7 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
             ${hit.thumb && html`<img width="100" src=${hit.thumb} alt="匹配采样帧" />`}
             <button class="btn ghost" onClick=${() => setPreview(true)}>回看第 ${number} 段</button>
             ${automatic && !manual && html`<button class="btn ghost" disabled=${busy} onClick=${() => find(true)}>换一段画面</button>`}</div>
-            <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.sequential ? "顺序填空（非语义）" : hit.manual ? "手动选段" : `匹配「${hit.term}」 · ${hit.fact}`}</p>
+            <p class="hint">${hit.name} · ${seconds(hit.clip.startUs)}–${seconds(hit.clip.endUs)} 秒 · ${hit.sequential ? "顺序填空（非语义）" : hit.manual ? "手动选段" : `匹配「${selectedDamage(row, hit) ? "累计伤害 " + reading : hit.term}」 · ${hit.fact}`}</p>
             ${preview && html`<${SourcePreview} key=${hit.eventId} source=${{...hit, ...hit.clip}}
                 onClose=${() => setPreview(false)} />`}`
         : html`<p class="note">待补画面。${automatic
@@ -468,6 +477,8 @@ function ScriptShot({project, sources, guarded, runs, rows, row, index, update, 
         ${automatic && !manual && !hit?.manual && html`<${ScriptVisual} key=${hit?.eventId} project=${project} sources=${sources}
             rows=${rows} row=${row} fps=${fps} guarded=${guarded} busy=${busy} update=${update} />`}
         ${automatic && !manual && html`<div class="actions-row script-query">
+            ${!hit && reading && html`<button class="btn ghost" disabled=${busy}
+                onClick=${() => find(false, true)}>按累计伤害 ${reading} 重找</button>`}
             <input class="input" aria-label=${`第 ${number} 段画面关键词`} placeholder="换个关键词，留空按原文匹配"
                 disabled=${busy} value=${row.keyword} onInput=${e => update({...row, keyword: e.currentTarget.value, choice: null, gap: null})} />
             <button class="btn ghost" disabled=${busy} onClick=${() => find(false)}>重找第 ${number} 段</button>
@@ -765,14 +776,20 @@ function useScriptSearch(project, workId, runs, game, source, onOpen) {
     });
     const update = (index, row) => remember(text, {...result, rows: result.rows.with(index, row)});
     const {fill, tail} = slotActions({slot, guarded, project, workId, text, source, result, setResult, setNote});
-    const find = (index, alternate) => guarded("正在核对本段采样帧…", async (signal, check) => {
+    const find = (index, alternate, byDamage) => guarded("正在核对本段采样帧…", async (signal, check) => {
         const row = result.rows[index];
         const occupied = result.rows.map((r, i) => i === index && !alternate ? null : r.choice);
         const trace = matchTrace(result.sources, row);
-        const choice = await matchRow(project, result.sources, row, occupied, signal, trace);
+        const reading = byDamage ? damageReading(row.text) : alternate && selectedDamage(row, row.choice);
+        if (reading) Object.assign(trace, {term:"伤害", numberRejected:0});
+        const choice = await matchRow(project, result.sources, row, occupied, signal, trace, reading);
         check();
         if (!choice && alternate) setNote("没有找到其他不重叠的候选，已保留原画面。");
-        else update(index, {...row, choice, gap: choice ? null : matchOutcome(trace, choice)});
+        else {
+            const outcome = matchOutcome(trace, choice);
+            update(index, {...row, choice, gap: choice ? null :
+                reading && outcome === "noPhrase" ? "numberMismatch" : outcome});
+        }
     });
     const commit = async (next, signal, check) => {
         const done = await createVersion(project, workId, game, next, signal, check);
@@ -860,7 +877,7 @@ function ScriptDialog({project, workId, runs, game, blocked, onOpen, source}) {
             ${result.rows.length > 4 && html`<button type="button" class="btn ghost" disabled=${!!busy || picking !== null}
                 aria-expanded=${expanded} onClick=${()=>setExpanded(!expanded)}>${expanded ? "收起镜头列表" : `查看全部 ${result.rows.length} 个镜头`}</button>`}
             <ol class="script-shots">${result.rows.map((row, index) => compact && index !== (picking ?? missing) ? null : html`<${ScriptShot} key=${index} project=${project} guarded=${state.guarded} sources=${result.sources} rows=${result.rows} runs=${runs} automatic=${!!result.sources.length && !row.tail} row=${row} index=${index}
-                picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${alternate => state.find(index, alternate)} />`)}</ol>
+                picking=${picking} pick=${pick} busy=${!!busy || (picking !== null && picking !== index)} update=${next => state.update(index, next)} find=${(alternate, byDamage) => state.find(index, alternate, byDamage)} />`)}</ol>
             ${result.fromVersion && html`<p class="hint">复用已核对的原录音，从第 0 秒开始、增益 0 dB。不复制原版本的起点、混音或画面。</p>`}
             <p class="hint">选用后新建独立方案并保存带旁白的版本，旁白期间压低原声。不会自动导出。</p>
             ${blocked && html`<p class="note">请先完成当前操作，保存或撤销已有修改。</p>`}
