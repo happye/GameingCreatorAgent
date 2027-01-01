@@ -61,8 +61,14 @@ export function looksTimed(text) {
 const contrast = /[，,；;。！？!?\n]|但是?|然而|不过|随后|接着|而后|却/;
 const negative = /没|未(?!来)|无法|不(?!断|停|时)|并非|无(?!敌|限|伤|效操作|清晰游戏内容)|看不到|可能|疑似|似乎|预告|即将|将于|将在|计划|未来|敬请期待|(?:^|\D)[零0]\s*(?:次|个)\s*$/;
 const deniedAfter = /^\s*["”」』']?\s*(?:(?:数(?:量)?|次数|画面|功能|模式|操作|释放|特效)\s*)?(?:(?:[、和与或及][^、和与或及]{1,8}){1,6}[均都皆])?(?:也|都|均|皆|并|还|尚|暂时?|目前|已)*\s*(?:失败|未|没有|不存在|不可用|不可见|不支持|不开放|不开启|禁用|下线|关闭|(?:(?:仅|只)(?:为|是|在)?)?预告|即将|将在|将于|预计|计划|未来|敬请期待|[:=]?\s*(?:为|是)?\s*[零0](?!\d))/;
+// Compare the entire number even when a Chinese phrase touches its first or last digit.
+export function matchingText(text) {
+    return text.normalize("NFKC").toLowerCase().replace(
+        /(?<!\d)(?<!\d[.,])\d{1,3}(?:,\d{3})+(?!\d|,\d)/g, n => n.replaceAll(",", ""));
+}
+
 export function supportedFact(event, term, requireConsistent = false, trace) {
-    const target = term.normalize("NFKC").trim().toLowerCase();
+    const target = matchingText(term).trim();
     if (!target) return null;
     const facts = event.displayFacts || event.observableFacts || [];
     let mentioned = false, first = null;
@@ -71,9 +77,11 @@ export function supportedFact(event, term, requireConsistent = false, trace) {
     const groups = requireConsistent ? [[...facts, ...(event.observableFacts || [])]] : [facts, event.mechanicTags || []];
     for (const group of groups) {
         for (const line of group) {
-            for (const clause of line.normalize("NFKC").toLowerCase().split(contrast)) {
+            for (const clause of matchingText(line).split(contrast)) {
                 for (let i = clause.indexOf(target); i >= 0; i = clause.indexOf(target, i + target.length)) {
                     const end = i + target.length;
+                    if (/^\d/.test(target) && /\d\.?$/.test(clause.slice(Math.max(0, i - 2), i))) continue;
+                    if (/\d$/.test(target) && /^\.?\d/.test(clause.slice(end, end + 2))) continue;
                     if (/^[a-z0-9]+$/.test(target) && /[a-z0-9]/.test((clause[i - 1] || "") + (clause[end] || ""))) continue;
                     mentioned = true;
                     if (!negative.test(clause.slice(Math.max(0, i - 24), i))

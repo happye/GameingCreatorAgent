@@ -11,6 +11,7 @@ import {checkedReport} from "./shot-boundaries.js";
 import {prepareSketch, registeredSketch, registerSketch, scoreForSpeech} from "./music_sketches.js";
 import {preferLocal, readBase64} from "./audio.js";
 import {candidates, verifyFrame} from "./crosscut.js";
+import {matchingText} from "./time-location.js";
 import {ProjectDialog} from "./media-preparation.js";
 import {SourcePreview} from "./proposal.js";
 import {ScriptVisual} from "./script_visual.js";
@@ -189,7 +190,7 @@ async function inspections(project, runs, signal) {
 // for the action in a longer phrase. Explicit object searches still work.
 function matchingTerms(row) {
     if (row.keyword.trim()) return [row.keyword.trim()];
-    const phrases = row.text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[ \t]+[\p{L}\p{N}]+)*/gu) || [];
+    const phrases = matchingText(row.text).match(/[\p{L}\p{N}]+(?:(?:[ \t]+|(?<=\d)[.,](?=\d))[\p{L}\p{N}]+)*/gu) || [];
     // Each measured span has one shot. Evidence for a later clause cannot
     // establish the action at the start of that shot.
     return phrases.filter(term => term.length >= 2).slice(0, 1);

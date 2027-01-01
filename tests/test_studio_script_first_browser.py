@@ -186,12 +186,21 @@ def test_damage_study_preserves_script_and_matches_field_and_whole_number(script
                 await look('累计伤害达到8,425点，之后闪避',fact),
                 await look('总伤害为8425',fact,'842'),
                 await look('总伤害为8425',fact,'8425'),
+                await look('累计伤害 DAMAGE 8425。',fact,'',false),
+                await look('计数变成65。','计数变成650。','',false),
+                await look('计数变成65。','计数变成65.5。','',false),
+                await look('计数变成65.5。','计数变成65。','',false),
+                await look('计数变成65.5。','计数变成65.5。','',false),
+                await look('累计伤害达到８，４２５点。','累计伤害达到8点。','',false),
+                await look('累计伤害达到８，４２５点。','累计伤害达到8425点。','',false),
+                await look('累计伤害达到8425点。','累计伤害达到8,425点。','',false),
+                await look('计数变成65。','计数变成65，打开背包。','',false),
             ];
         }""",
         [PROJECT, runs[0]],
     )
     assert result == [
-        "selected",
+        "noPhrase",
         "numberMismatch",
         "selected",
         "selected",
@@ -201,6 +210,15 @@ def test_damage_study_preserves_script_and_matches_field_and_whole_number(script
         "unsupportedNumber",
         "unsupportedNumber",
         "noPhrase",
+        "selected",
+        "selected",
+        "noPhrase",
+        "noPhrase",
+        "noPhrase",
+        "selected",
+        "noPhrase",
+        "selected",
+        "selected",
         "selected",
     ]
     assert not posts
