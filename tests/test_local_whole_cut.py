@@ -18,6 +18,17 @@ def test_local_cut_binds_events_and_preserves_voice_clock(tmp_path):
           const rows=['a','b','a'].map((id,i)=>({startFrame:i*330,frames:330,availableLeadUs:500000,witnessUs:1000000,
              localMatch:true,line:i===0?'跳跃获得材料':'走进小镇',fact:i===0?'角色在钓鱼':i===2?'获得 64 个道具':'小镇街道',
              choice:{clip:{sourceSha256:id,startUs:500000,endUs:11500000}}}));
+          const shot={line:"屋顶看流星。",event:1,alternatives:[2,3],supporting:true};
+          const [review]=m.reviewLocalShots([shot],[{event:1}],
+            [{fact:"骑车"},{fact:"屋顶划过流星"},{fact:"屋顶有猫"}]);
+          if (review.event!==2 || review.alternatives.length || !review.supporting ||
+              review.reviewFrom!==1 || shot.event!==1) throw Error("review");
+          const weak={...shot,line:"翻肚皮的小猫"};
+          if (m.reviewLocalShots([weak],[{event:1}],[{fact:"草地"},{fact:"旁边的小河"}])[0]!==weak)
+            throw Error("cross-word false positive");
+          const empty={...shot,line:"尚无依据"};
+          if (m.reviewLocalShots([empty],[{event:1}],[{fact:"骑车"}])[0]!==empty)
+            throw Error("unsupported change");
           const effects=m.localEffects(rows);
           const plan=m.chooseEffects({rows},effects);
           return [pick.event,pick.alternatives,effects.map(e=>e.shot),plan.rows[1].choice.clip.startUs,

@@ -86,6 +86,7 @@ def test_studio_direction_prompts_reach_the_provider():
     )
     for extra in (
         dict(lockedLines=[]),
+        dict(lockedLines=[], targetSeconds=180),
         dict(knowledge=[{"text": "游戏简介"}]),
         dict(review=[[1, 1, 0, "", 1000, 1000]]),
     ):
@@ -397,3 +398,16 @@ def test_long_recording_keeps_review_ids_and_separates_context_from_proof(tmp_pa
     assert result["support"]["event"] == 3512
     assert result["support"]["supporting"] and not result["support"]["proof"]
     assert result["versions"] == [3, 4]
+
+
+def test_target_duration_is_opt_in_and_does_not_change_locked_scripts():
+    payload = dict(mode="自动", script="", instruction="", lockedLines=[],
+                   events=[[i, 1, 100, 200, "看流星"] for i in range(1, 24)])
+    ordinary = Direction.create(payload).request()
+    full = Direction.create(dict(payload, targetSeconds=180)).request()
+    assert ordinary.prompt_version == "direction-prompt-v7"
+    assert full.prompt_version == "direction-prompt-v8"
+    assert "规划20镜" in full.system and "6至9镜" not in full.system
+    for extra in (dict(targetSeconds=181), dict(targetSeconds=90, lockedLines=["定稿。"])):
+        with pytest.raises(ValueError):
+            Direction.create(dict(payload, **extra))

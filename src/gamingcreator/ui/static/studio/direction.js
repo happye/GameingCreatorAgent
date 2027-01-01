@@ -215,21 +215,22 @@ export function localReview(rows) {
         }
         const clip=r.choice?.clip;
         return {number:i+1,line:r.line,start:r.startFrame/30,end:(r.startFrame+r.frames)/30,
-            source:r.name,clip,witness:r.witnessUs,fact:r.fact,reasons};
+            source:r.name,clip,witness:r.witnessUs,fact:r.fact,repair:r.repair,reasons};
     });
 }
 
-function LocalReview({rows}) {
+function LocalReview({rows,reviewCues}) {
     const report=localReview(rows);
     const flagged=report.filter(r=>r.reasons.length);
     const text=report.map(r=>[
         "第 "+r.number+" 镜　"+r.start.toFixed(3)+"–"+r.end.toFixed(3)+" 秒",
         r.line, r.reasons.join("、") || "待人工核对",
         r.clip ? r.source+"　"+(r.clip.startUs/1e6).toFixed(3)+"–"+(r.clip.endUs/1e6).toFixed(3)+" 秒" : "未取景",
-        r.fact || ""
+        r.repair || "", r.fact || ""
     ].join("\n")).join("\n\n");
     return html`<details><summary>优先复看 ${flagged.length} 镜 · 下载逐镜清单</summary>
         <p class="hint">按画面描述和重复区间提示，未标出的镜头也需核对。下方时间是口播所在位置。</p>
+        ${reviewCues && html`<p>按口播线索换镜 ${report.filter(r=>r.repair).length} 次。描述相符的镜头仍需检查实际剪点。</p>`}
         <a download="本机粗剪逐镜清单.txt" href=${"data:text/plain;charset=utf-8,"+encodeURIComponent(text)}>下载逐镜清单</a>
         ${flagged.map(r=>html`<p>第 ${r.number} 镜 · ${r.start.toFixed(1)} 秒 · ${r.reasons.join("、")}<br/>${r.line}</p>`)}
     </details>`;
@@ -256,7 +257,39 @@ export function localEffects(rows) {
     return effects;
 }
 
-export async function localCut({project,workId,runs,script,maxSeconds},signal,progress) {
+// One editorial pass over the first cut. Restrict BOTH placement and refinement
+// to comparable evidence. Never promote a local description to verified proof.
+export function reviewLocalShots(shots,initial,candidates) {
+    // A pair spanning two words (e.g. 的小 in 的小猫) cannot justify a replacement.
+    const segmenter=new Intl.Segmenter("zh",{granularity:"word"});
+    const facts=candidates.map(c=>terms(c.fact));
+    const freq=new Map();
+    for (const words of facts) for (const w of words) freq.set(w,(freq.get(w)||0)+1);
+    return shots.map((shot,i)=>{
+        const original=[shot.event,...shot.alternatives].filter(Boolean);
+        const cues=new Set();
+        for (const {segment,isWordLike} of segmenter.segment(shot.line)) {
+            if (!isWordLike) continue;
+            for (const w of terms(segment)) if (!w.startsWith("@") && freq.has(w)) cues.add(w);
+        }
+        if (!cues.size) return shot;
+        const ranked=facts.map((words,j)=>{
+            const matched=[...cues].filter(w=>words.has(w));
+            const score=matched.reduce((sum,w)=>sum+1/Math.sqrt(freq.get(w)),0);
+            return {id:j+1,score,matched,rank:original.indexOf(j+1)};
+        }).filter(x=>x.score && (x.rank>=0 || x.matched.length>=2 || x.score>=.7));
+        ranked.sort((a,b)=>b.score-a.score || (a.rank<0?Infinity:a.rank)-(b.rank<0?Infinity:b.rank));
+        const best=ranked[0];
+        if (!best) return shot;
+        const pool=ranked.filter(x=>x.score>=best.score*.8 && (x.rank>=0 || x.score===best.score));
+        const ids=pool.map(x=>x.id);
+        const previous=initial[i].event;
+        return {...shot,event:ids[0],alternatives:ids.slice(1),reviewFrom:previous,
+            reviewCues:best.matched};
+    });
+}
+
+export async function localCut({project,workId,runs,script,maxSeconds,reviewCues=false},signal,progress) {
     if (!workId || !script.trim() || !runs.length || runs.some(r=>!r.completedEligible || r.removed || !r.sourceClock)
         || new Set(runs.map(r=>r.sourceSha256)).size!==runs.length)
         throw Error("请选择作品、填写定稿，并只勾选已完成分析的原片。");
@@ -283,19 +316,28 @@ export async function localCut({project,workId,runs,script,maxSeconds},signal,pr
     const draft={title:"本机粗剪",direction:"已按配音时长排片。候选及邻近镜头均需复看，尤其是动作、物品和数字。",
         local:true,asset:voice.asset,rows:initial,audioMix:{sourceGainDb:-30,ducking:"off",bgm:null},
         sources:runs.map(run=>({name:run.sourceName,count:candidates.filter(c=>c.run.id===run.id).length}))};
-    const plan=await recut(draft,candidates,shots,timings,first,signal);
+    if (reviewCues) progress("正在复核口播线索，再安排重复画面…");
+    const reviewed=reviewCues?reviewLocalShots(shots,initial,candidates):shots;
+    const plan=await recut(draft,candidates,reviewed,timings,first,signal);
+    plan.reviewCues=reviewCues;
     for (const [i,row] of plan.rows.entries()) if (row.choice) {
         const shot=shots[i];
         row.localMatch=[shot.event,...shot.alternatives].includes(row.event);
         if (shot.event && row.event!==shot.event)
             row.lostCue=lostCue(row.line,candidates[shot.event-1].fact,row.fact);
+        const review=reviewed[i];
+        if (review.reviewFrom && review.reviewFrom!==row.event && review.reviewCues) {
+            const words=terms(row.fact);
+            const kept=review.reviewCues.filter(w=>words.has(w));
+            if (kept.length) row.repair="复查换镜 · "+kept.join("、");
+        }
         row.role=row.localMatch?"检索候选":"邻近画面";
-        row.why=row.role+"，请核对是否适合这句口播。"+row.fact;
+        row.why=(row.repair?row.repair+"。":"")+row.role+"，请核对是否适合这句口播。"+row.fact;
     }
     return plan;
 }
 
-export async function direct({project,workId,runs,mode,script,instruction,locked,game,maxSeconds},signal,progress) {
+export async function direct({project,workId,runs,mode,script,instruction,locked,game,maxSeconds,targetSeconds},signal,progress) {
     if (!workId || !runs.length) throw Error("请新建或选择作品，并勾选已分析的原片。");
     if (locked && !script.trim()) throw Error("请先输入要锁定的稿件。");
     if (new Set(runs.map(r=>r.sourceSha256)).size!==runs.length) throw Error("同一录像只选一个分析版本。");
@@ -310,6 +352,7 @@ export async function direct({project,workId,runs,mode,script,instruction,locked
     const measured=locked && script.trim() ? await record(script.trim()) : null;
     if (measured && maxSeconds) instruction+="每句实测秒数按顺序为 "+measured.rows.map(r=>(r.frames/30).toFixed(2)).join("、")+"。";
     const {payload,restore}=directionInput(candidates,runs,{mode,game,script,instruction,
+        ...(targetSeconds && !script.trim()?{targetSeconds}:{}),
         lockedLines:measured?measured.rows.map(r=>r.text.trim()):[]});
     progress("正在按稿件和画面选择剪辑方向…");
     const q=await reason({action:"prepare_direction",projectId:project,workId,payload},signal);
@@ -645,6 +688,9 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
     const [proposal,setProposal]=useState(null);
     const [motion,setMotion]=useState(false),[music,setMusic]=useState("");
     const [limit,setLimit]=useState("");
+    const [aim,setAim]=useState(false);
+    const [reviewCues,setReviewCues]=useState(false);
+    const targetSeconds=aim && !script.trim()?Number(limit):undefined;
     const [kinds,setKinds]=useState({join:true,camera:true,card:true});
     const [selection,setSelection]=useState(null),[writing,setWriting]=useState("original"),[plan,setPlan]=useState(null);
     const [busy,setBusy]=useState(false),[status,setStatus]=useState("");
@@ -668,6 +714,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         : !eligible.length ? "请到「素材」添加录像并分析画面。"
         : !selected.length ? "勾选要用的录像。自动选镜需要先分析画面。"
         : limit!=="" && (!Number.isSafeInteger(Number(limit)) || Number(limit)<1) ? "配音时长请填大于 0 的整秒数。"
+        : !local && targetSeconds!==undefined && (targetSeconds<30 || targetSeconds>180) ? "按目标时长写稿，请填 30 到 180 秒。"
         : local && !script.trim() ? "请粘贴口播稿，本机粗剪会保留原文。"
         : local && selected.some(r=>!r.completedEligible) ? "本机粗剪只用分析完整的录像，请取消勾选未完成的录像。"
         : !local && motion && !Object.values(kinds).some(Boolean) && !image && !cueId && !insertId && !fxFile ? "选一种效果，或关闭自动动效。"
@@ -678,6 +725,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         <fieldset disabled=${blocked||busy} onInput=${()=>{setPlan(null);setStatus("");}}>
         <label class="check"><input type="checkbox" checked=${local} onChange=${e=>{setPlan(null);setLocal(e.target.checked);}}/>本机按稿粗剪</label>
         ${local && html`<p class="hint">请只勾选同一游戏的录像。按整句检索和配音时长排片，找不到时尝试相关画面。保存前可逐镜复看。不会调用云端模型。</p>
+        <label class="check"><input type="checkbox" checked=${reviewCues} onChange=${e=>setReviewCues(e.target.checked)}/>优先保留口播线索，自动换镜一次（可能重复更多画面）</label>
         <label class="check"><input type="checkbox" checked=${gentle} onChange=${e=>setGentle(e.target.checked)}/>换片时淡化，环境镜头缓推</label>`}
         ${!local && game && html`<p class="hint">按「${game}」查资料，匹配的摘录会随稿件一起交给 DeepSeek。初剪后自动审片、调整镜头。</p>`}
         <label hidden=${local}>创作类型<select class="select" value=${mode} onChange=${e=>setMode(e.target.value)}>${["自动","攻略","故事","高光"].map(m=>html`<option>${m}</option>`)}</select></label>
@@ -690,6 +738,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         <label>配音最长（秒）<input class="input" type="number" min="1" step="1" placeholder="不限时" value=${limit}
             onInput=${e=>setLimit(e.target.value)}/></label>
         ${limit && html`<p class="hint">${local||locked?"原稿逐字保留。超时会先缩短停顿，再加快语速。":"按时长安排字数和镜头，再用本机配音测时。"}</p>`}
+        ${!local && !script.trim() && html`<label class="check"><input type="checkbox" checked=${aim} onChange=${e=>setAim(e.target.checked)}/>按目标时长写稿（30 到 180 秒，画面不足时会缩短）</label>`}
         <label hidden=${local} class="check"><input type="checkbox" checked=${motion} onChange=${e=>setMotion(e.target.checked)}/>自动动效（多一次文字调用）</label>
         <details hidden=${local} class="direction-options"><summary>选择动效和附加素材</summary>
         <p class="hint">开启自动动效后生效。</p>
@@ -726,7 +775,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         <button class="btn" disabled=${!!next||busy} onClick=${()=>run(async signal=>{
             setPlan(null);setProposal(null);
             if (local) {
-                const result=await localCut({project,workId,runs:selected,script,maxSeconds:limit?Number(limit):undefined},signal,setStatus);
+                const result=await localCut({project,workId,runs:selected,script,reviewCues,maxSeconds:limit?Number(limit):undefined},signal,setStatus);
                 if (result.rows.some(r=>r.gap)) { setPlan(result);setStatus("");return; }
                 const track=["sketch","match"].includes(music)?music:tracks.find(t=>t.trackId===music && t.licenseStatus==="user_declared");
                 if (music && !track) throw Error("曲库已变化，请重选配乐。");
@@ -758,7 +807,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
                 const asset=await client.api("/api/creation/overlay-assets",{},{body:await fileBody(image),signal});
                 sticker={asset,description:description.trim()};
             }
-            const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,game,maxSeconds:limit?Number(limit):undefined},signal,setStatus);
+            const result=await direct({project,workId,runs:selected,mode,script,instruction,locked,game,targetSeconds,maxSeconds:limit?Number(limit):undefined},signal,setStatus);
             if (result.rows.some(r=>r.gap)) {
                 setProposal(null);setPlan(result);setStatus("");return;
             }
@@ -779,7 +828,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         ${plan.sources?.map(s=>html`<p class="hint">${s.name} · ${s.count} 个候选画面${s.partial?"，只查了已分析的部分":""}</p>`)}
         ${plan.reviewCount && html`<p class="hint">本机共查找 ${plan.sources.reduce((n,s)=>n+s.count,0)} 段画面。初剪发送 ${plan.initialCount} 段描述，审片发送 ${plan.reviewCount} 段描述。</p>`}
         ${plan.local && html`<p role="status">整句检索选用 ${plan.rows.filter(r=>r.localMatch).length} 镜，相关画面 ${plan.rows.filter(r=>r.choice && !r.localMatch).length} 镜，缺 ${plan.rows.filter(r=>r.gap).length} 镜。请展开镜头核对，相关画面不能证明具体动作或数字。</p>`}
-        ${plan.local && html`<${LocalReview} rows=${plan.rows} />`}
+        ${plan.local && html`<${LocalReview} rows=${plan.rows} reviewCues=${plan.reviewCues} />`}
         <${MissingShots} plan=${plan} pending=${pending.length} />
         ${!plan.local && plan.rows.some(r=>r.supporting && !r.gap) && html`<details>
             <summary>有 ${plan.rows.filter(r=>r.supporting && !r.gap).length} 句用了替代画面，查看缺什么</summary>

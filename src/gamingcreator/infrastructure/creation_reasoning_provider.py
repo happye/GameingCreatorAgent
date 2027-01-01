@@ -150,6 +150,7 @@ class DeepSeekCreationReasoningProvider:
             ("direction-prompt-v5", "direction-v1"),
             ("direction-prompt-v6", "direction-v1"),
             ("direction-prompt-v7", "direction-v1"),
+            ("direction-prompt-v8", "direction-v1"),
             ("direction-review-v2", "direction-v1"),
             ("effects-prompt-v5", "effects-v1"),
             ("effects-prompt-v6", "effects-v1"),
