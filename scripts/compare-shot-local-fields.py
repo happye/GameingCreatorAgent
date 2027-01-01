@@ -189,7 +189,7 @@ def batches(frames, batch, reverse=False):
         yield start, selected[::-1] if reverse else selected
 
 
-def run(root, size, forms, batch, groups, order="forward"):
+def run(root, size, forms, batch, groups, order="forward", *, instruction=PROMPT, parser=parse):
     assert order in ("forward", "reverse")
     data = s["read"](root / "inputs.json")
     (folder,) = Path(".cache/models").glob("qwen3-vl-" + size + "-*")
@@ -230,7 +230,7 @@ def run(root, size, forms, batch, groups, order="forward"):
             break
         for form in forms.split(","):
             path = root / f"{prefix}{size}-{form}-{batch}-{start}.json"
-            prompt = PROMPT
+            prompt = instruction
             images = []
             for j, i in enumerate(selected):
                 p = root / f"{form}-{i}.png"
@@ -250,7 +250,7 @@ def run(root, size, forms, batch, groups, order="forward"):
             text = result.stdout.decode("utf8", "replace").strip()
             if result.returncode or not text:
                 raise RuntimeError(result.stderr.decode("utf8", "replace")[-900:])
-            parsed = parse(text, selected)
+            parsed = parser(text, selected)
             elapsed = time.perf_counter() - t
             s["s"]["lib"]["save"](
                 path,
