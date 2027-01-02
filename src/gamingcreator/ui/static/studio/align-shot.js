@@ -53,7 +53,10 @@ export function applyEvidence(plan,runs,record) {
     if (frames<row.frames) frames=3*Math.floor(Math.min(frames,row.frames-15)/3);
     if (startUs<clock.videoStartUs || frames<15 || frames+row.startFrame<end*30 ||
         (frames<row.frames && rows.length>=100)) throw Error("原片可用时长不足以覆盖词音。");
-    if (record.reading && (row.line.trim().replace(/^看这里，/u,"").replace(/[。！!]+$/u,"")!==record.reading ||
+    const evidenceLine=record.spokenLine ? row.line.trim() : row.line.trim().replace(/^看这里，/u,"").replace(/[。！!]+$/u,"");
+    if (record.reading && (evidenceLine!==(record.spokenLine||record.reading) ||
+        (record.spokenLine && !(record.healthStart>=end && record.healthEnd>record.healthStart &&
+            record.healthEnd*30<=row.startFrame+frames)) ||
         !Number.isSafeInteger(record.previousUs) || record.previousUs<startUs || record.previousUs>=anchorUs ||
         !Number.isSafeInteger(record.followingUs) || record.followingUs<=anchorUs ||
         record.followingUs>=startUs+Math.ceil(frames*1e6/30)))
@@ -64,6 +67,9 @@ export function applyEvidence(plan,runs,record) {
         witnessUs:anchorUs,role:"原图复查",localMatch:false,repair:"按词音对齐「"+term+"」",
         fact:"本机模型复查「"+(record.reading||term)+"」，需核实画面与前后动作。",why:"原片和配音按识别时刻对齐。",
         event:null,eventId:null,primary:null,lostCue:null};
+    if (record.cropPng && record.spokenLine)
+        picked.resultInset={image:record.image,png:record.cropPng,startFrame:row.startFrame+offset,
+            endFrame:Math.min(row.startFrame+frames,Math.ceil(record.healthEnd*30)+6)};
     const split=frames!==row.frames;
     next[index]=picked;
     if (split) {
@@ -95,7 +101,8 @@ export function batchEvidence(plan,runs,records) {
             }
             const key=JSON.stringify([target.sha,target.anchorUs,target.term,target.start,target.end]);
             if (!groups.has(i)) groups.set(i,new Map());
-            groups.get(i).set(key,{...target,job:record.job,receipt:record.receipt,schemaVersion:1});
+            if (!groups.get(i).has(key) || target.cropPng)
+                groups.get(i).set(key,{...target,job:record.job,receipt:record.receipt,schemaVersion:1});
         }
     }
     let next=plan;

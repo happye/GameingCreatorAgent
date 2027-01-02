@@ -39,6 +39,68 @@ def cue_matches(text, label):
     )
 
 
+def spoken_amount(value):
+    """Cardinal reading for positive HUD integers below ten thousand."""
+    if not 0 < value < 10000:
+        return None
+    result = ""
+    zero = False
+    for unit, place in [(1000, "千"), (100, "百"), (10, "十"), (1, "")]:
+        digit, value = divmod(value, unit)
+        if digit:
+            if zero:
+                result += "零"
+            if not (unit == 10 and digit == 1 and not result):
+                result += "零一二三四五六七八九"[digit]
+            result += place
+            zero = False
+        elif result:
+            zero = True
+    return result
+
+
+def number_times(words, value, start, end):
+    import re
+
+    digits = "零一二三四五六七八九十百千万亿0123456789"
+    text = ""
+    clock = []
+    for word in words:
+        token = word["text"].replace("两", "二").replace("兩", "二")
+        text += token
+        clock.extend([(float(word["start"]), float(word["end"]))] * len(token))
+    allowed = {value, spoken_amount(int(value))}
+    results = []
+    for m in re.finditer(f"[{digits}]+", text):
+        if m[0] not in allowed:
+            continue
+        a, b = clock[m.start()][0], clock[m.end() - 1][1]
+        if start <= a < b <= end:
+            results.append((a, b))
+    return results
+
+
+def numeric_cue(text, label):
+    import re
+
+    pair = re.fullmatch(r"飘字([1-9]\d*)，血量([1-9]\d*)", label)
+    line = text.strip().rstrip("。！!")
+    if not pair:
+        return None
+    if line.removeprefix("看这里，") == label:
+        return "飘字"
+    # Require two explicit fields in one affirmative clause, without extra amounts.
+    spoken = re.fullmatch(
+        r"(?:(?:再看)?(?:这|那|第[一二三四五六七八九十])(?:一?击|一?次|招|一下)，?)?"
+        r"(?:扣了|扣掉|掉了|损失了|受到|打出)([1-9]\d*)点(?:血量|血|伤害)?，"
+        r"(?:血量|生命值|血条)(?:还剩|剩下|降到|降至|剩)([1-9]\d*)(?:点)?",
+        line,
+    )
+    if spoken and spoken.groups() == pair.groups():
+        return spoken[1]
+    return None
+
+
 def sentence_targets(vision, timing, receipt):
     words = timing["result"]["words"]
     rate = receipt["audio"]["sampleRate"]
@@ -51,16 +113,14 @@ def sentence_targets(vision, timing, receipt):
             if label in s.get("confirmed", {})
         ]
         matches = []
+        health_times = {}
         start = 0
         for i, span in enumerate(receipt["captionSpans"]):
             end = span["endSample"] / rate
             if vision.get("kind") == "popup":
                 # One complete pair on one line; a shared digit or noun is not a match.
-                terms = (
-                    ["飘字"]
-                    if span["text"].strip(" 。！!").removeprefix("看这里，") == label
-                    else []
-                )
+                cue = numeric_cue(span["text"], label)
+                terms = [cue] if cue else []
             else:
                 terms = cue_matches(span["text"], label)
             if terms:
@@ -72,6 +132,12 @@ def sentence_targets(vision, timing, receipt):
                         for a, b in occurrences(words, term)
                         if start <= (a + b) / 2 < end and a >= start - 0.12 and b <= end + 0.12
                     ]
+                    if vision.get("kind") == "popup" and term.isdigit():
+                        times = number_times(words, term, start, end)
+                        health = number_times(words, label.split("血量")[1], start, end)
+                        if len(times) != 1 or len(health) != 1 or times[0][1] > health[0][0]:
+                            continue
+                        health_times[i] = health[0]
                     if len(times) == 1 and len(candidates) == 1:
                         matches.append((len(set("".join(terms))), i, term, times[0]))
                         break
@@ -108,6 +174,15 @@ def sentence_targets(vision, timing, receipt):
                 **(
                     {
                         "reading": label,
+                        **(
+                            {
+                                "spokenLine": receipt["captionSpans"][i]["text"].strip(),
+                                "healthStart": health_times[i][0],
+                                "healthEnd": health_times[i][1],
+                            }
+                            if i in health_times
+                            else {}
+                        ),
                         "previousUs": r["previousUs"],
                         "followingUs": r["followingUs"],
                     }
@@ -125,6 +200,11 @@ def main():
     parser.add_argument("words", type=Path)
     parser.add_argument("term")
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--inset",
+        action="store_true",
+        help="Attach the verified numeric crop during spoken results",
+    )
     parser.add_argument("--job", help="Use an identical waveform from another saved version")
     parser.add_argument(
         "--studio", action="store_true", help="Make the result available in this local Studio"
@@ -154,6 +234,21 @@ def main():
         raise ValueError("Narration identity mismatch")
     if opts.term == "*":
         targets, gaps = sentence_targets(vision, timing, b)
+        if opts.inset:
+            import base64
+
+            for target_row in targets:
+                if "healthEnd" not in target_row:
+                    continue
+                evidence = next(
+                    s["confirmed"][target_row["reading"]]
+                    for s in vision["sources"]
+                    if s["sha"] == target_row["sha"]
+                )
+                crop = Path(evidence["file"])
+                if crop.stat().st_size > 250000 or digest(crop) != target_row["image"]:
+                    raise ValueError("Invalid numeric crop")
+                target_row["cropPng"] = base64.b64encode(crop.read_bytes()).decode("ascii")
         record = dict(
             schemaVersion=2,
             job=job,

@@ -8,7 +8,7 @@ import htm from "../vendor/htm.module.js";
 import * as client from "./api.js";
 import {prepareSketch,scoreForSpeech} from "./music_sketches.js";
 import {measure, freeVoices, createVersion, assemblyMusic} from "./script-first.js";
-import {fileBody,OverlayPreview} from "./overlays.js";
+import {fileBody,OverlayPreview,newItem} from "./overlays.js";
 import {factsOf} from "./basket.js";
 
 const html = htm.bind(h);
@@ -654,6 +654,28 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
     return output.effects ? chooseEffects(output,output.effects) : output;
 }
 
+async function resultLayer(row,shot,total,signal) {
+    const {image,png,startFrame,endFrame}=row.resultInset;
+    const bytes=Uint8Array.from(atob(png),c=>c.charCodeAt(0));
+    const sum=await crypto.subtle.digest("SHA-256",bytes);
+    if (Array.from(new Uint8Array(sum),x=>x.toString(16).padStart(2,"0")).join("")!==image)
+        throw Error("读数截图已变化，请重新核对原片。");
+    const still=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+    const canvas=document.createElement("canvas");
+    canvas.width=408;canvas.height=448;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="#101d30";ctx.fillRect(0,0,408,448);
+    ctx.drawImage(still,4,64,400,380);still.close();
+    ctx.fillStyle="#72f0cf";ctx.fillRect(18,18,6,28);
+    ctx.fillStyle="#ffffff";ctx.font="bold 32px Microsoft YaHei";
+    ctx.fillText("命中瞬间",40,44);
+    const body={kind:"image",fileName:"hit.png",dataBase64:canvas.toDataURL().split(",")[1]};
+    const asset=await client.api("/api/creation/overlay-assets",{},{body,signal});
+    const layer={...newItem(asset,total,1280,720,30),x:330,y:3550,width:2050,
+        startFrame,endFrame,fadeInFrames:2,fadeOutFrames:4};
+    return {shot,kind:"image",name:"命中瞬间",why:"保留扣血时的原片读数。",layer};
+}
+
 export async function reviewEvidence(plan,project,runs,signal) {
     const {asset}=plan;
     const {records}=await client.api("/api/creation/jobs/"+asset.assetJobId+"/shot-evidence",
@@ -663,6 +685,13 @@ export async function reviewEvidence(plan,project,runs,signal) {
     const changed=next.rows.filter(r=>r.role==="原图复查" || r.role==="保留原镜收尾");
     const issues=await checkFrames(changed,signal);
     if (issues.some(Boolean)) throw Error("换镜后画面检查未通过，已保留原剪辑。");
+    const total=next.rows.reduce((sum,r)=>sum+r.frames,0);
+    for (const [i,row] of next.rows.entries()) {
+        if (!row.resultInset) continue;
+        const fx=await resultLayer(row,i+1,total,signal);
+        next.effects=[...(next.effects||[]),fx];
+        delete row.resultInset;
+    }
     markRepeats(next.rows);
     return next;
 }

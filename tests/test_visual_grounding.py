@@ -222,3 +222,42 @@ def test_popup_requires_matching_drop_and_adjacent_reads(tmp_path):
         receipt = dict(audio=dict(sampleRate=100), captionSpans=[dict(text=text, endSample=200)])
         targets, _ = bind["sentence_targets"](vision, timing, receipt)
         assert bool(targets) == (text in [label, "看这里，" + label + "。"])
+
+
+def test_numeric_speech_requires_both_fields_in_order(tmp_path):
+    bind = runpy.run_path("scripts/bind-shot-clock.py")
+    label = "飘字780，血量2150"
+    f = tmp_path / "crop.png"
+    f.write_bytes(b"test")
+    r = dict(
+        file=str(f),
+        tags=[label],
+        sha256=bind["digest"](f),
+        us=10300000,
+        previousUs=10100000,
+        followingUs=10400000,
+    )
+    vision = dict(kind="popup", labels=[label], sources=[dict(sha="source", confirmed={label: r})])
+    receipt = dict(
+        audio=dict(sampleRate=100),
+        captionSpans=[dict(text="这一击扣了780点，血量还剩2150。\n", endSample=500)],
+    )
+
+    def match(a, b):
+        words = [
+            dict(start=1.2, end=2.0, text=a),
+            dict(start=2, end=3, text="点血量还剩"),
+            dict(start=3, end=4, text=b),
+        ]
+        return bind["sentence_targets"](vision, dict(result=dict(words=words)), receipt)[0]
+
+    (row,) = match("七百八十", "两千一百五十")
+    assert row["term"] == "780" and row["start"] == 1.2 and row["healthEnd"] == 4
+    assert match("780", "2150")
+    assert bind["numeric_cue"]("受到780点伤害，生命值降至2150点。", label) == "780"
+    assert bind["numeric_cue"]("没有受到780点伤害，生命值降至2150点。", label) is None
+    assert bind["numeric_cue"]("掉了2150点血，血量剩下780点。", label) is None
+    assert not match("一千七百八十", "两千一百五十")
+    assert not match("七百八十", "21500")
+    assert not match("2150", "780")
+    assert not match("七百八十", "")

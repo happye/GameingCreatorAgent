@@ -35,6 +35,12 @@ section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3
 <details><summary>逐帧查看读数与选择</summary><div id="pairs"></div></details>
 </section>
 <section hidden><h3>红色飘字和血量 · 漫画群星：大集结</h3>
+<h3>真实配音 · 同一条录音对照</h3>
+<p>左侧跟随游戏原画面，右侧在报出伤害时放大命中瞬间。两版同时播放，声音来自右侧。留意念到剩余血量时，主画面的数字已经变化。</p>
+<nav><button id="hitA">第一击 · 780</button><button id="hitB">第二击 · 990</button><button id="hitPause">暂停对照</button><a id="hitOpen">打开有声版</a></nav>
+<div class="pair"><video muted controls id="hitBase" preload="metadata"></video><video controls id="hitInset" preload="metadata"></video></div>
+<p>成片音轨复识别 · 七百八十出现在 1.24～1.94 秒，九百九十出现在 7.82～8.54 秒。原片读数锚点在成片第 47 和 245 帧（从零计）。</p>
+<h3>上轮静音回放 · 查看自动定位结果</h3>
 <p>程序从整条录像定位红字和绿条，再用血量差核对两次变化。回放用模拟的口播时刻检查剪点，视频静音。左边是变化前，右边是变化后。</p>
 <nav><button id="drop1">2930 → 2150 · 红字 780</button><button id="drop2">2490 → 1500 · 红字 990</button></nav>
 <div class="pair"><video id="dropFilm" muted controls preload="metadata"></video><img id="dropStill" alt="两次血量变化的前后画面"></div>
@@ -95,9 +101,15 @@ if(window.report){
  }
  if(window.readings08){
   const base='../../.cache/scratch/observe08/',clip=$('dropFilm');
-  add($('nav'),'button','飘字和血量 · 2 次').onclick=()=>tab(5);
+  add($('nav'),'button','飘字和血量 · 有声对照').onclick=()=>tab(5);
+  const compare=[$('hitBase'),$('hitInset')];
+  compare[0].src='../../.cache/workspace/creations/jobs/cbafd4d3025342d9896ea41680602cf5/result/video.mp4';
+  compare[1].src='../../.cache/workspace/creations/jobs/19add16ebcbf4389974aa824a23392d4/result/video.mp4';
+  $('hitOpen').href=compare[1].src;
+  ['hitA','hitB'].forEach((id,i)=>$(id).onclick=()=>{pause();compare.forEach(v=>{v.currentTime=i?5.7:0;v.play().catch(()=>{})})});
+  $('hitPause').onclick=pause;
   clip.src=base+'cut.mp4';$('dropStill').src=base+'verify2.png';
-  ['drop1','drop2'].forEach((id,i)=>$(id).onclick=()=>{clip.currentTime=3*i;clip.play().catch(()=>{})});
+  ['drop1','drop2'].forEach((id,i)=>$(id).onclick=()=>{pause();clip.currentTime=3*i;clip.play().catch(()=>{})});
   for(const r of window.readings08){
    const a=add($('dropRows'),'article',(r.us/1e6).toFixed(2)+' 秒 · 第 '+r.index+' 号裁区');
    add(a,r.reference && String(r.pair)===String(r.reference)?'strong':'em','模型 '+(r.pair||'无有效组合')+'　参考 '+(r.reference||'待核'));
