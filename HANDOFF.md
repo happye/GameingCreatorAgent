@@ -6,7 +6,7 @@
 
 [批量换镜复核](docs/progress/vision-batch.html)用 .cache/scratch/batch05。基线 long02，版本 b00b0943ad2e479c8f6682a9b1cf3067，渲染 47a5060018cc49e2a51309aca6763efb。22 句自动换两处，23 镜，字幕不变，解码通过。两版都看得到目标，未证明画质或选镜提升。三稿绑定 2、2、0 条，保留锁镜。定向 9 项通过，追加核数后定向 1 项通过，pytest cache_dir 警告。未跑全量。
 
-26376bfc 单词版见自动对照。保留 .cache/scratch/eyes04c、eyes05、clocks03、events05、panels05。新项目仍要离线生成记录。跨游戏四图 4/24、单图 9/24，均漏 12 项，保留分组。比较见 events05/comparison.json。奖励严格确认 4/10，非独立验收。工作台 checkFrames 已接遮罩检查，events06/check.json、long.json 共 48 处，两种镜长均命中 4/5，绿色渐变漏掉。定向 2 项通过，未重导成片。下一步核对实际剪入位置及未命中旁白，补独立来源。禁止用手工时间代替自动路径。
+26376bfc 单词版见自动对照。保留 .cache/scratch/eyes04c、eyes05、clocks03、events05、panels05。新项目仍要离线生成记录。跨游戏四图 4/24、单图 9/24，均漏 12 项，保留分组。比较见 events05/comparison.json。奖励严格确认 4/10，非独立验收。工作台 checkFrames 已接遮罩检查，events06/check.json、long.json 共 48 处，两种镜长均命中 4/5，绿色渐变漏掉。定向 2 项通过，未重导成片。cuts07 已查五版 95 镜，颜色变化仅提示。伤害和连击已按字段换镜，构造对照 64 条选回、14 条待核。定向 6 项通过，未重导。下一步补新来源的数量与对象定位、未命中旁白。禁止用手工时间代替自动路径。
 
 ## 1 月 1 日历史对照
 

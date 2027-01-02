@@ -97,3 +97,28 @@ def test_align_keeps_audio_and_flags_incomplete_evidence(tmp_path):
         assert result == [293, 3749, True, True, True, True, False, 1, 3,
                           ["数字 1024"], ["流星"], [], 2]
         browser.close()
+
+
+@pytest.mark.browser
+def test_local_review_binds_numbers_to_damage_and_combo(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async ()=>{
+            const {missingCues,reviewLocalShots}=await import('/assets/studio/direction.js');
+            const line="12连击，累计伤害8425";
+            const facts=["连击12，累计伤害9999，生命8425","累计伤害12，连击8425",
+                "连击 12，累计伤害 DAMAGE：８，４２５点","连击12，没有累计伤害8425"];
+            const reviewed=reviewLocalShots([{line,event:1,alternatives:[2,3,4]}],
+                [{event:1}],facts.map(fact=>({fact})));
+            const incomplete=reviewLocalShots([{line,event:1,alternatives:[2]}],[{event:1}],
+                [{fact:facts[0]},{fact:"连击12，累计伤害不清楚"}]);
+            return [incomplete[0].event,incomplete[0].alternatives,reviewed[0].event,reviewed[0].alternatives,
+                facts.map(f=>missingCues(line,f)),missingCues("伤害1024","伤害1024万"),
+                missingCues("伤害10%","伤害10 %")];
+        }""")
+        assert result == [1, [], 3, [], [["累计伤害 8425"], ["连击 12", "累计伤害 8425"], [],
+                                  ["数字 8425"]], ["数字 1024"], []]
+        browser.close()

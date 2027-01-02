@@ -216,14 +216,39 @@ const cues=[
     ["击败",/击败|击杀|消灭/,/击败|击杀|消灭|战败|倒地死亡/],
     ["闪避",/闪避|躲过/,/闪避|躲避|躲过/],
 ];
-const digits=text=>text.normalize("NFKC").replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,"")
-    .match(/\d+(?:\.\d+)?%?/g)||[];
+// Keep counts attached to their own field. A second number on the HUD
+// cannot establish the requested damage or combo.
+function readings(text) {
+    const line=text.normalize("NFKC").replace(/(?<=\d),(?=\d{3}(?:\D|$))/g,"");
+    const result=[];
+    for (const m of line.matchAll(/\d+(?:\.\d+)?(?:\s*[%万亿])?/g)) {
+        const before=line.slice(0,m.index), after=line.slice(m.index+m[0].length);
+        const left=before.match(/(累计伤害(?:\s*DAMAGE)?|总伤害|DAMAGE栏|连击(?:数)?|COMBO|伤害)\s*(?:达到|为|是|显示|达)?\s*[:=]?\s*$/i);
+        const right=after.match(/^\s*(?:点|次)?\s*(连击|COMBO|累计伤害|总伤害|伤害)/i);
+        const name=left?.[1]||right?.[1]||"";
+        const field=/连击|COMBO/i.test(name)?"连击":name==="伤害"?"伤害":name?"累计伤害":"";
+        const denied=/(?:没有|并非|不是|未见|未达到|不到|不足|未达|未显示|无)\s*$/.test(before.slice(0,left?.index??m.index));
+        result.push({value:m[0].replace(/\s/g,""),field,denied});
+    }
+    return result;
+}
 
 export function missingCues(line,fact) {
     const missing=cues.flatMap(([name,want,visible])=>want.test(line) && !visible.test(fact)?[name]:[]);
-    const values=new Set(digits(fact));
-    for (const n of new Set(digits(line))) if (!values.has(n)) missing.push("数字 "+n);
-    return missing;
+    const seen=readings(fact);
+    for (const {value,field} of readings(line)) {
+        const equal=seen.filter(r=>r.value===value && !r.denied);
+        if (!equal.length) missing.push("数字 "+value);
+        else if (field && !equal.some(r=>r.field===field || (field==="伤害" && r.field==="累计伤害"))) {
+            missing.push(field+" "+value);
+        }
+    }
+    return [...new Set(missing)];
+}
+
+function fillWarning(row) {
+    const clip=row.choice?.clip, note=row.fillReview;
+    return clip && note && note.sha===clip.sourceSha256 && note.start===clip.startUs && note.end===clip.endUs;
 }
 
 export function localReview(rows) {
@@ -235,6 +260,7 @@ export function localReview(rows) {
             if (r.lostCue) reasons.push("换镜后描述未提到「"+r.lostCue+"」，请与首选对照");
             for (const cue of missingCues(r.line,r.fact||"")) reasons.push("描述未见"+cue);
             if (/\d/.test(r.line)) reasons.push("核对口播数字");
+            if (fillWarning(r)) reasons.push("疑似转场遮罩，已保留画面");
             if (r.repeatUs) reasons.push("重复 "+(r.repeatUs/1e6).toFixed(1)+" 秒");
         }
         const clip=r.choice?.clip;
@@ -309,7 +335,13 @@ export function reviewLocalShots(shots,initial,candidates) {
         const best=ranked[0];
         if (!best) return shot;
         // Prefer candidates covering the requested actions and values before repeat minimisation.
-        const checked=ranked.map(x=>({...x,gaps:missingCues(shot.line,candidates[x.id-1].fact).length}));
+        const checked=ranked.flatMap(x=>{
+            const gaps=missingCues(shot.line,candidates[x.id-1].fact);
+            if (gaps.some(g=>/^(?:数字|伤害|累计伤害|连击) /.test(g))) return [];
+            return [{...x,gaps:gaps.length}];
+        });
+        // No complete numeric evidence: keep the current cut for review.
+        if (!checked.length) return {...shot,event:initial[i].event,alternatives:[]};
         const fewest=Math.min(...checked.map(x=>x.gaps));
         const plausible=checked.filter(x=>x.gaps===fewest);
         const pool=plausible.filter(x=>x.score>=plausible[0].score*.8);
@@ -929,6 +961,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
               <p>${plan.rows.flatMap((r,n)=>r.knowledgeIndex===i+1?["第 "+(n+1)+" 镜"]:[]).join("、")||"未引用"}</p>`)}
         </details>`}
         ${plan.review && html`<details><summary>${plan.local ? "查看黑场和重复画面检查 · 初剪缺 "+plan.review.before.gaps+" 镜，调整后缺 "+plan.review.after.gaps+" 镜" : plan.review.after.gaps ? "查看审片记录" : "审片后调整了 "+plan.review.changes.length+" 镜 · 重复画面 "+plan.review.before.repeated.toFixed(1)+" → "+plan.review.after.repeated.toFixed(1)+" 秒"}</summary>
+          ${plan.rows.some(fillWarning) && html`<p>第 ${plan.rows.flatMap((r,i)=>fillWarning(r)?[i+1]:[]).join("、")} 镜可能有转场遮罩。水面或闪光也会触发提示，已保留画面。</p>`}
           ${plan.review.problems>0 && html`<p>重新排镜后发现 ${plan.review.problems} 处问题，再换镜复查后还剩 ${plan.review.after.bad} 处。</p>`}
           <p>本机扫描整段录像避开黑场，每镜抽查三帧，检查白屏和相似画面。遇到大块纯色，会对照相邻帧检查是否有转场遮罩。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}

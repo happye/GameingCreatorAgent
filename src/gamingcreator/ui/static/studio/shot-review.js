@@ -83,7 +83,11 @@ export async function checkFrames(rows,signal,cache=new Map()) {
             const white=samples.filter(p=>p.every(x=>x>242)).length;
             const same=seen.findIndex((prev,j)=>j<i && prev && samples.every((a,k)=>
                 a.reduce((sum,x,j)=>sum+Math.abs(x-prev.samples[k][j]),0)/a.length<6));
-            issues.push(black>=2?"黑场":white>=2?"白屏":wipe?"疑似转场遮罩":same>=0?"与第 "+(same+1)+" 镜近似":"");
+            // Water, flash effects and actual wipes can all trigger this cue.
+            // Keep a scoped note without suppressing duplicate/blank-frame checks.
+            const row=rows[i],clip=row.choice.clip;
+            row.fillReview=wipe?{sha:clip.sourceSha256,start:clip.startUs,end:clip.endUs}:null;
+            issues.push(black>=2?"黑场":white>=2?"白屏":same>=0?"与第 "+(same+1)+" 镜近似":"");
         }
         return issues;
     } finally {

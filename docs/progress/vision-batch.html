@@ -26,6 +26,15 @@ section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3
 <p>工作台审片用半秒和约三秒两种长度检查相同位置。两种长度都找到 5 处遮罩中的 4 处。《跳舞的线》第二行绿色圆形渐变漏掉了。其余 43 处没有触发。点时间从原片提前一秒播放。</p>
 <select id="wipeGame"></select><video id="wipeClip" controls muted preload="metadata" style="max-height:40vh"></video>
 <div id="wipeRows"></div></section>
+<section hidden><h3>实际剪入位置 · 五版成片</h3>
+<p>95 镜共有 75 个不同的原片区间。13 镜触发大块颜色变化，含重复使用的画面。水面和拍照闪光也可能触发，因此只在审片时提示，保留已有剪辑。点镜号回看对应成片。</p>
+<select id="cutSelect"></select><nav id="jumpCuts"></nav>
+<video id="cutFilm" muted controls preload="metadata" style="max-height:48vh"></video>
+<h3>连击和累计伤害 · 78 帧字段对照</h3>
+<p>沿用两种裁区的实际读数，故意把连击和伤害对调作为错误候选。旧规则放过 64 条错配，新规则放过 0 条。64 条选回正确组合，14 条读数不全，保留原镜待核。这项对照检验选镜规则，不能衡量新录像的识字准确率。</p>
+<details><summary>逐帧查看读数与选择</summary><div id="pairs"></div></details>
+</section>
+<script src="../../.cache/scratch/cuts07/report.js"></script>
 <script src="../../.cache/scratch/events06/wipes.js"></script>
 <script src="../../.cache/scratch/batch05/review.js"></script>
 <script>
@@ -58,6 +67,23 @@ if(window.report){
    })
   };
   pick.onchange()
+ }
+ if(window.cuts07){
+  const pick=$('cutSelect'),clip=$('cutFilm'),box=$('jumpCuts');
+  add($('nav'),'button','实际剪入与数字对照').onclick=()=>tab(4);
+  window.cuts07.films.forEach((g,i)=>pick.add(new Option(g.name+' · '+g.count+' 镜',i)));
+  pick.onchange=()=>{
+   const g=window.cuts07.films[pick.selectedIndex];clip.src=g.video;box.replaceChildren();
+   g.hits.forEach(([n,t])=>add(box,'button','第 '+n+' 镜 · '+t.toFixed(2)+' 秒').onclick=()=>{
+    clip.currentTime=t;clip.play().catch(()=>{})
+   })
+  };
+  pick.onchange();
+  for(const r of window.cuts07.fields){
+   const a=add($('pairs'),'article','帧 '+r.frame+' · 参考 '+r.line);
+   add(a,'div','裁区读数 · 连击 '+(r.observed.combo??'待核')+'，累计伤害 '+(r.observed.damage??'待核'));
+   add(a,r.selected===2?'strong':'em',r.selected===2?'选回对应字段':'保留原镜待核')
+  }
  }
  function draw(){const g=q.games[$('game').selectedIndex],root=$('samples');root.replaceChildren();
  const counts=m=>m.exact+' 张完全一致，漏 '+m.missedLabels+' 项，多报 '+m.extraLabels+' 项，未解析 '+m.invalid+' 张';
