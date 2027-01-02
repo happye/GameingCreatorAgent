@@ -22,6 +22,11 @@ section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3
 <section hidden><h3>奖励名称与数量</h3>
 <p>画面先经 OCR 定位，再用本机模型重读。只有文字识别能在同一行找到完整名称、乘号和数量时才确认。待核对值不能作为获得证明。下面列出全部候选区域，包括未参与标注的位置。</p>
 <div id="items" class="pair"></div></section>
+<section hidden><h3>原片里的转场遮罩 · 6 款游戏各 8 处</h3>
+<p>工作台审片用半秒和约三秒两种长度检查相同位置。两种长度都找到 5 处遮罩中的 4 处。《跳舞的线》第二行绿色圆形渐变漏掉了。其余 43 处没有触发。点时间从原片提前一秒播放。</p>
+<select id="wipeGame"></select><video id="wipeClip" controls muted preload="metadata" style="max-height:40vh"></video>
+<div id="wipeRows"></div></section>
+<script src="../../.cache/scratch/events06/wipes.js"></script>
 <script src="../../.cache/scratch/batch05/review.js"></script>
 <script>
 if(window.report){
@@ -31,11 +36,29 @@ if(window.report){
  function pause(){vs.forEach(v=>v.pause())}
  function tab(i){pause();document.querySelectorAll('section').forEach((s,j)=>s.hidden=i!==j);[...$('nav').children].forEach((b,j)=>b.classList.toggle('on',i===j))}
  q.titles.forEach((t,i)=>add($('nav'),'button',t).onclick=()=>tab(i));tab(0);
- vs.forEach((v,i)=>{v.src=q.videos[i];v.currentTime=101.4});$('full').href=q.videos[1];
- const play=t=>vs.forEach(v=>{v.currentTime=t;v.play().catch(()=>{})});
+ vs.slice(0,2).forEach((v,i)=>{v.src=q.videos[i];v.currentTime=101.4});$('full').href=q.videos[1];
+ const play=t=>vs.slice(0,2).forEach(v=>{v.currentTime=t;v.play().catch(()=>{})});
  $('guitar').onclick=()=>play(101.4);$('star').onclick=()=>play(115.9);$('stop').onclick=pause;
  add($('gaps'),'h3','保留原剪辑的线索');q.gaps.forEach(g=>add($('gaps'),'div','第 '+g.sentence+' 句 · '+g.label+' · '+g.reason));
  q.games.forEach((g,i)=>$('game').add(new Option(g.name,i)));
+ if(window.wipes){
+  const pick=$('wipeGame'),clip=$('wipeClip'),box=$('wipeRows');
+  add($('nav'),'button','遮罩检查 · 48 处').onclick=()=>tab(3);
+  window.wipes.forEach((g,i)=>pick.add(new Option(g.name,i)));
+  pick.onchange=()=>{
+   const g=window.wipes[pick.selectedIndex];clip.src=g.video;box.replaceChildren();
+   g.rows.forEach((r,i)=>{
+    const a=add(box,'article','');
+    add(a,'button',(r.us/1e6).toFixed(3)+' 秒').onclick=()=>{
+     clip.currentTime=Math.max(0,r.us/1e6-1);clip.play().catch(()=>{});clip.scrollIntoView({block:'center'})
+    };
+    add(a,r.short||r.long?'em':'span','　半秒 · '+(r.short||'未触发')+'　约三秒 · '+(r.long||'未触发'));
+    const d=add(a,'div','');d.style.cssText='aspect-ratio:16/3;overflow:hidden';
+    const im=add(d,'img','');im.src=g.panel;im.style.transform='translateY(-'+i*12.5+'%)';im.alt=g.name
+   })
+  };
+  pick.onchange()
+ }
  function draw(){const g=q.games[$('game').selectedIndex],root=$('samples');root.replaceChildren();
  const counts=m=>m.exact+' 张完全一致，漏 '+m.missedLabels+' 项，多报 '+m.extraLabels+' 项，未解析 '+m.invalid+' 张';
  $('counts').textContent=g.metrics?'四图一组 · '+counts(g.metrics.group)+'。单图 · '+counts(g.metrics.single)+'。':'';

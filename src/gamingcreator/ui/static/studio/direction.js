@@ -930,7 +930,7 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
         </details>`}
         ${plan.review && html`<details><summary>${plan.local ? "查看黑场和重复画面检查 · 初剪缺 "+plan.review.before.gaps+" 镜，调整后缺 "+plan.review.after.gaps+" 镜" : plan.review.after.gaps ? "查看审片记录" : "审片后调整了 "+plan.review.changes.length+" 镜 · 重复画面 "+plan.review.before.repeated.toFixed(1)+" → "+plan.review.after.repeated.toFixed(1)+" 秒"}</summary>
           ${plan.review.problems>0 && html`<p>重新排镜后发现 ${plan.review.problems} 处问题，再换镜复查后还剩 ${plan.review.after.bad} 处。</p>`}
-          <p>本机扫描整段录像避开黑场，每镜另抽查三帧，检查白屏和相似画面。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
+          <p>本机扫描整段录像避开黑场，每镜抽查三帧，检查白屏和相似画面。遇到大块纯色，会对照相邻帧检查是否有转场遮罩。DeepSeek 对照口播与画面记录复查选镜。统计不含转场。</p>
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}
         </details>`}
         ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}

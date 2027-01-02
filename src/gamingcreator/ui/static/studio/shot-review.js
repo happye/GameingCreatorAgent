@@ -1,3 +1,33 @@
+// A moving solid fill should cover part of two nearby frames. Ignore bars,
+// near-white flashes and static game overlays.
+function fillSize(pixels,r,g,b) {
+    let size=0;
+    for (let i=0;i<pixels.length;i+=3) {
+        if (Math.abs(pixels[i]-r)<=10 && Math.abs(pixels[i+1]-g)<=10 && Math.abs(pixels[i+2]-b)<=10) size++;
+    }
+    return size/(pixels.length/3);
+}
+
+function* fills(frame) {
+    for (let i=0;i<frame.length;i+=3) {
+        const r=frame[i],g=frame[i+1],b=frame[i+2];
+        if (Math.max(r,g,b)-Math.min(r,g,b)<18 || Math.max(r,g,b)<85) continue;
+        const area=fillSize(frame,r,g,b);
+        if (area<.22 || area>.9) continue;
+        yield [r,g,b];
+    }
+}
+
+export function movingFill(samples) {
+    for (const frame of samples) {
+        for (const [r,g,b] of fills(frame)) {
+            const sizes=samples.map(p=>fillSize(p,r,g,b));
+            if (sizes.filter(x=>x>=.06).length>=2 && Math.max(...sizes)-Math.min(...sizes)>.15) return true;
+        }
+    }
+    return false;
+}
+
 // Sample the *cut*, including handles outside the annotated event, without uploading frames.
 export async function checkFrames(rows,signal,cache=new Map()) {
     const canvas=document.createElement("canvas");
@@ -20,27 +50,40 @@ export async function checkFrames(rows,signal,cache=new Map()) {
                 videos.set(row.url,video);
                 await SourceClock.prepare(video,new URL(row.url,location.href).href);
             }
-            const samples=[];
-            for (const t of [.15,.5,.85]) {
+            const read=async us=>{
                 signal.throwIfAborted();
-                const seconds=SourceClock.sourceUsToPlayerSeconds(row.sourceClock,Math.round(startUs+(endUs-startUs)*t));
+                const seconds=SourceClock.sourceUsToPlayerSeconds(row.sourceClock,Math.round(us));
                 const at=await SourceClock.settle(video,seconds);
                 if (at==null || Math.abs(at-seconds)>.08) throw Error("第 "+(i+1)+" 镜无法定位，请检查原片。");
                 ctx.drawImage(video,0,0,16,9);
-                const pixels=ctx.getImageData(0,0,16,9).data.filter((_,j)=>j%4!==3);
-                samples.push(pixels);
+                return ctx.getImageData(0,0,16,9).data.filter((_,j)=>j%4!==3);
+            };
+            const times=[.15,.5,.85].map(t=>startUs+(endUs-startUs)*t);
+            const samples=[];
+            for (const us of times) samples.push(await read(us));
+            let wipe=false;
+            if ((endUs-startUs)*.35<=250000) {
+                wipe=movingFill(samples);
+            } else {
+                // Confirm colour movement locally, never across distant scenes.
+                for (const [k,frame] of samples.entries()) {
+                    if (fills(frame).next().done) continue;
+                    const t=times[k],delta=Math.min(180000,t-startUs,endUs-t-1);
+                    wipe=movingFill([await read(t-delta),frame,await read(t+delta)]);
+                    if (wipe) break;
+                }
             }
-            cache.set(key,samples);
-            seen[i]=samples;
+            seen[i]={samples,wipe};
+            cache.set(key,seen[i]);
         }
         for (let i=0;i<rows.length;i++) {
-            const samples=seen[i];
+            const {samples,wipe}=seen[i]||{};
             if (!samples) { issues.push("无画面");continue; }
             const black=samples.filter(p=>p.every(x=>x<18)).length;
             const white=samples.filter(p=>p.every(x=>x>242)).length;
             const same=seen.findIndex((prev,j)=>j<i && prev && samples.every((a,k)=>
-                a.reduce((sum,x,j)=>sum+Math.abs(x-prev[k][j]),0)/a.length<6));
-            issues.push(black>=2?"黑场":white>=2?"白屏":same>=0?"与第 "+(same+1)+" 镜近似":"");
+                a.reduce((sum,x,j)=>sum+Math.abs(x-prev.samples[k][j]),0)/a.length<6));
+            issues.push(black>=2?"黑场":white>=2?"白屏":wipe?"疑似转场遮罩":same>=0?"与第 "+(same+1)+" 镜近似":"");
         }
         return issues;
     } finally {

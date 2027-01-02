@@ -154,3 +154,23 @@ def test_batch_evidence_preserves_clocks_rejects_conflict_and_undo(tmp_path):
         }""")
         assert result == [2, [0, 135, 300, 435, 600], 5, True, 3, 1, 1]
         browser.close()
+
+
+@pytest.mark.browser
+def test_moving_fill_ignores_static_overlay_and_flash(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async ()=>{
+            const {movingFill}=await import("/assets/studio/shot-review.js");
+            const sample=(n,color=[35,195,240])=>Uint8Array.from(
+                Array.from({length:144},(_,i)=>i<n?color:[25,25,25]).flat());
+            return [movingFill([sample(9),sample(55),sample(110)]),
+                movingFill([sample(56),sample(55),sample(56)]),
+                movingFill([sample(0),sample(80,[255,255,255]),sample(0)]),
+                movingFill([sample(0),sample(80),sample(0)])];
+        }""")
+        assert result == [True, False, False, False]
+        browser.close()
