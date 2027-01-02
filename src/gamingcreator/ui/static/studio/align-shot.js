@@ -53,11 +53,16 @@ export function applyEvidence(plan,runs,record) {
     if (frames<row.frames) frames=3*Math.floor(Math.min(frames,row.frames-15)/3);
     if (startUs<clock.videoStartUs || frames<15 || frames+row.startFrame<end*30 ||
         (frames<row.frames && rows.length>=100)) throw Error("原片可用时长不足以覆盖词音。");
+    if (record.reading && (row.line.trim().replace(/^看这里，/u,"").replace(/[。！!]+$/u,"")!==record.reading ||
+        !Number.isSafeInteger(record.previousUs) || record.previousUs<startUs || record.previousUs>=anchorUs ||
+        !Number.isSafeInteger(record.followingUs) || record.followingUs<=anchorUs ||
+        record.followingUs>=startUs+Math.ceil(frames*1e6/30)))
+        throw Error("数值与口播不符，或剪点没有保留变化前后的血量。");
     const next=rows.map(r=>({...r}));
     const clip={runId:run.id,sourceSha256:sha,startUs,endUs:startUs+Math.ceil(frames*1e6/30)};
     const picked={...row,frames,url:run.videoUrl,choice:{clip},sourceClock:clock,name:run.sourceName,
         witnessUs:anchorUs,role:"原图复查",localMatch:false,repair:"按词音对齐「"+term+"」",
-        fact:"本机模型复查「"+term+"」，需核实画面与前后动作。",why:"原片和配音按识别时刻对齐。",
+        fact:"本机模型复查「"+(record.reading||term)+"」，需核实画面与前后动作。",why:"原片和配音按识别时刻对齐。",
         event:null,eventId:null,primary:null,lostCue:null};
     const split=frames!==row.frames;
     next[index]=picked;

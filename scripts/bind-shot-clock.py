@@ -54,7 +54,15 @@ def sentence_targets(vision, timing, receipt):
         start = 0
         for i, span in enumerate(receipt["captionSpans"]):
             end = span["endSample"] / rate
-            terms = cue_matches(span["text"], label)
+            if vision.get("kind") == "popup":
+                # One complete pair on one line; a shared digit or noun is not a match.
+                terms = (
+                    ["飘字"]
+                    if span["text"].strip(" 。！!").removeprefix("看这里，") == label
+                    else []
+                )
+            else:
+                terms = cue_matches(span["text"], label)
             if terms:
                 reason = "未复核到唯一原片" if len(candidates) != 1 else "未识别到唯一词音"
                 for term in terms:
@@ -97,6 +105,15 @@ def sentence_targets(vision, timing, receipt):
                 sha=sha,
                 anchorUs=r["us"],
                 image=r["sha256"],
+                **(
+                    {
+                        "reading": label,
+                        "previousUs": r["previousUs"],
+                        "followingUs": r["followingUs"],
+                    }
+                    if vision.get("kind") == "popup"
+                    else {}
+                ),
             )
         )
     return targets, gaps

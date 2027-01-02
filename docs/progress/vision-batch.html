@@ -34,6 +34,14 @@ section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3
 <p>沿用两种裁区的实际读数，故意把连击和伤害对调作为错误候选。旧规则放过 64 条错配，新规则放过 0 条。64 条选回正确组合，14 条读数不全，保留原镜待核。这项对照检验选镜规则，不能衡量新录像的识字准确率。</p>
 <details><summary>逐帧查看读数与选择</summary><div id="pairs"></div></details>
 </section>
+<section hidden><h3>红色飘字和血量 · 漫画群星：大集结</h3>
+<p>程序从整条录像定位红字和绿条，再用血量差核对两次变化。回放用模拟的口播时刻检查剪点，视频静音。左边是变化前，右边是变化后。</p>
+<nav><button id="drop1">2930 → 2150 · 红字 780</button><button id="drop2">2490 → 1500 · 红字 990</button></nav>
+<div class="pair"><video id="dropFilm" muted controls preload="metadata"></video><img id="dropStill" alt="两次血量变化的前后画面"></div>
+<p>65 张裁区中，58 张有可核对的数字组合。模型读对 47 张，读错 8 张，另有 3 张未得到有效组合。相邻帧有重复。其余 7 张遮挡或归属不清，不评分。</p>
+<details><summary>查看 65 张原片裁区、读数和参考</summary><div class="pair" id="dropRows"></div></details>
+</section>
+<script src="../../.cache/scratch/observe08/readings.js"></script>
 <script src="../../.cache/scratch/cuts07/report.js"></script>
 <script src="../../.cache/scratch/events06/wipes.js"></script>
 <script src="../../.cache/scratch/batch05/review.js"></script>
@@ -83,6 +91,17 @@ if(window.report){
    const a=add($('pairs'),'article','帧 '+r.frame+' · 参考 '+r.line);
    add(a,'div','裁区读数 · 连击 '+(r.observed.combo??'待核')+'，累计伤害 '+(r.observed.damage??'待核'));
    add(a,r.selected===2?'strong':'em',r.selected===2?'选回对应字段':'保留原镜待核')
+  }
+ }
+ if(window.readings08){
+  const base='../../.cache/scratch/observe08/',clip=$('dropFilm');
+  add($('nav'),'button','飘字和血量 · 2 次').onclick=()=>tab(5);
+  clip.src=base+'cut.mp4';$('dropStill').src=base+'verify2.png';
+  ['drop1','drop2'].forEach((id,i)=>$(id).onclick=()=>{clip.currentTime=3*i;clip.play().catch(()=>{})});
+  for(const r of window.readings08){
+   const a=add($('dropRows'),'article',(r.us/1e6).toFixed(2)+' 秒 · 第 '+r.index+' 号裁区');
+   add(a,r.reference && String(r.pair)===String(r.reference)?'strong':'em','模型 '+(r.pair||'无有效组合')+'　参考 '+(r.reference||'待核'));
+   const im=add(a,'img','');im.src=base+'red/'+r.index+'.png';im.style.cssText='display:block;max-width:200px';im.alt='红字与绿条'
   }
  }
  function draw(){const g=q.games[$('game').selectedIndex],root=$('samples');root.replaceChildren();

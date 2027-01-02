@@ -174,3 +174,51 @@ def test_moving_fill_ignores_static_overlay_and_flash(tmp_path):
         }""")
         assert result == [True, False, False, False]
         browser.close()
+
+
+def test_popup_requires_matching_drop_and_adjacent_reads(tmp_path):
+    m = runpy.run_path("scripts/find-shot-popups.py")
+    assert m["parse_pair"]('{"图1":[780,2150],"图2":[true,123]}', 2) == [[780, 2150], None]
+    rows = [
+        dict(
+            index=i,
+            us=i * 100000,
+            bar=[20, 100, 75, 105],
+            origin=[600, 330],
+            box=[665, 350, 735, 380],
+            sha=str(i),
+            pair=pair,
+        )
+        for i, pair in enumerate([[320, 2930], [320, 2930], [780, 2150], [780, 2150]])
+    ]
+    assert [e["anchorUs"] for e in m["drops"](rows)] == [200000]
+    assert not m["drops"](rows[:3])
+    assert not m["drops"]([dict(r, pair=[781, 2150]) if r["index"] >= 2 else r for r in rows])
+    assert not m["drops"]([dict(r, origin=[60, 330]) if r["index"] >= 2 else r for r in rows])
+    assert not m["drops"]([dict(r, us=r["us"] + 1000000) if r["index"] >= 2 else r for r in rows])
+    bind = runpy.run_path("scripts/bind-shot-clock.py")
+    f = tmp_path / "crop.png"
+    f.write_bytes(b"sample")
+    label = "飘字780，血量2150"
+    record = dict(
+        file=str(f),
+        tags=[label],
+        sha256=m["lib"]["digest"](f),
+        us=200000,
+        previousUs=100000,
+        followingUs=300000,
+    )
+    vision = dict(
+        kind="popup", labels=[label], sources=[dict(sha="source", confirmed={label: record})]
+    )
+    timing = dict(result=dict(words=[dict(start=1, end=1.4, text="飘字")]))
+    for text in [
+        label,
+        "看这里，" + label + "。",
+        "飘字780，血量21500",
+        "飘字2150，血量780",
+        "不是" + label,
+    ]:
+        receipt = dict(audio=dict(sampleRate=100), captionSpans=[dict(text=text, endSample=200)])
+        targets, _ = bind["sentence_targets"](vision, timing, receipt)
+        assert bool(targets) == (text in [label, "看这里，" + label + "。"])
