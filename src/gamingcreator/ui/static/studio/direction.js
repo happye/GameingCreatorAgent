@@ -662,18 +662,20 @@ async function resultLayer(row,shot,total,signal) {
         throw Error("读数截图已变化，请重新核对原片。");
     const still=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
     const canvas=document.createElement("canvas");
-    canvas.width=408;canvas.height=448;
+    const combo=row.resultInset.fieldKind==="combo";
+    const caption=combo?"连击瞬间":"命中瞬间";
+    canvas.width=combo?716:408;canvas.height=combo?356:448;
     const ctx=canvas.getContext("2d");
-    ctx.fillStyle="#101d30";ctx.fillRect(0,0,408,448);
-    ctx.drawImage(still,4,64,400,380);still.close();
+    ctx.fillStyle="#101d30";ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(still,4,64,canvas.width-8,canvas.height-68);still.close();
     ctx.fillStyle="#72f0cf";ctx.fillRect(18,18,6,28);
     ctx.fillStyle="#ffffff";ctx.font="bold 32px Microsoft YaHei";
-    ctx.fillText("命中瞬间",40,44);
+    ctx.fillText(caption,40,44);
     const body={kind:"image",fileName:"hit.png",dataBase64:canvas.toDataURL().split(",")[1]};
     const asset=await client.api("/api/creation/overlay-assets",{},{body,signal});
-    const layer={...newItem(asset,total,1280,720,30),x:330,y:3550,width:2050,
+    const layer={...newItem(asset,total,1280,720,30),x:330,y:combo?5050:3550,width:combo?3020:2050,
         startFrame,endFrame,fadeInFrames:2,fadeOutFrames:4};
-    return {shot,kind:"image",name:"命中瞬间",why:"保留扣血时的原片读数。",layer};
+    return {shot,kind:"image",name:caption,why:"保留口播提到的原片读数。",layer};
 }
 
 export async function reviewEvidence(plan,project,runs,signal) {

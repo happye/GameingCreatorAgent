@@ -85,6 +85,14 @@ def numeric_cue(text, label):
 
     pair = re.fullmatch(r"飘字([1-9]\d*)，血量([1-9]\d*)", label)
     line = text.strip().rstrip("。！!")
+    combo = re.fullmatch(r"连击([1-9]\d*)，累计伤害([1-9]\d*)", label)
+    if combo:
+        spoken = re.fullmatch(
+            r"(?:打到|再看|打出|达到|这里是|注意看，)?([1-9]\d*)连击，"
+            r"(?:累计伤害|总伤害)(?:是|为|达到|到了|已经到了)?([1-9]\d*)点?",
+            line,
+        )
+        return spoken[1] if spoken and spoken.groups() == combo.groups() else None
     if not pair:
         return None
     if line.removeprefix("看这里，") == label:
@@ -113,11 +121,11 @@ def sentence_targets(vision, timing, receipt):
             if label in s.get("confirmed", {})
         ]
         matches = []
-        health_times = {}
+        result_times = {}
         start = 0
         for i, span in enumerate(receipt["captionSpans"]):
             end = span["endSample"] / rate
-            if vision.get("kind") == "popup":
+            if vision.get("kind") in ("popup", "combo"):
                 # One complete pair on one line; a shared digit or noun is not a match.
                 cue = numeric_cue(span["text"], label)
                 terms = [cue] if cue else []
@@ -132,12 +140,17 @@ def sentence_targets(vision, timing, receipt):
                         for a, b in occurrences(words, term)
                         if start <= (a + b) / 2 < end and a >= start - 0.12 and b <= end + 0.12
                     ]
-                    if vision.get("kind") == "popup" and term.isdigit():
+                    if vision.get("kind") in ("popup", "combo") and term.isdigit():
                         times = number_times(words, term, start, end)
-                        health = number_times(words, label.split("血量")[1], start, end)
-                        if len(times) != 1 or len(health) != 1 or times[0][1] > health[0][0]:
+                        result = number_times(
+                            words,
+                            label.split("累计伤害" if vision["kind"] == "combo" else "血量")[1],
+                            start,
+                            end,
+                        )
+                        if len(times) != 1 or len(result) != 1 or times[0][1] > result[0][0]:
                             continue
-                        health_times[i] = health[0]
+                        result_times[i] = result[0]
                     if len(times) == 1 and len(candidates) == 1:
                         matches.append((len(set("".join(terms))), i, term, times[0]))
                         break
@@ -174,19 +187,20 @@ def sentence_targets(vision, timing, receipt):
                 **(
                     {
                         "reading": label,
+                        "fieldKind": vision["kind"],
                         **(
                             {
                                 "spokenLine": receipt["captionSpans"][i]["text"].strip(),
-                                "healthStart": health_times[i][0],
-                                "healthEnd": health_times[i][1],
+                                "resultStart": result_times[i][0],
+                                "resultEnd": result_times[i][1],
                             }
-                            if i in health_times
+                            if i in result_times
                             else {}
                         ),
                         "previousUs": r["previousUs"],
                         "followingUs": r["followingUs"],
                     }
-                    if vision.get("kind") == "popup"
+                    if vision.get("kind") in ("popup", "combo")
                     else {}
                 ),
             )
@@ -238,7 +252,7 @@ def main():
             import base64
 
             for target_row in targets:
-                if "healthEnd" not in target_row:
+                if "resultEnd" not in target_row:
                     continue
                 evidence = next(
                     s["confirmed"][target_row["reading"]]

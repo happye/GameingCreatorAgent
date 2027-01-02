@@ -252,7 +252,7 @@ def test_numeric_speech_requires_both_fields_in_order(tmp_path):
         return bind["sentence_targets"](vision, dict(result=dict(words=words)), receipt)[0]
 
     (row,) = match("七百八十", "两千一百五十")
-    assert row["term"] == "780" and row["start"] == 1.2 and row["healthEnd"] == 4
+    assert row["term"] == "780" and row["start"] == 1.2 and row["resultEnd"] == 4
     assert match("780", "2150")
     assert bind["numeric_cue"]("受到780点伤害，生命值降至2150点。", label) == "780"
     assert bind["numeric_cue"]("没有受到780点伤害，生命值降至2150点。", label) is None
@@ -261,3 +261,39 @@ def test_numeric_speech_requires_both_fields_in_order(tmp_path):
     assert not match("七百八十", "21500")
     assert not match("2150", "780")
     assert not match("七百八十", "")
+
+
+def test_combo_requires_stable_fields_in_one_panel():
+    hud = runpy.run_path("scripts/find-shot-hud.py")
+
+    def row(us, pair, other=None, x=200):
+        return dict(us=us, crop=pair, large=other or pair, box=[x, 50, x + 354, 194])
+
+    good = [12, 9782]
+    wrong = [10, 9782]
+    seq = [row(100000, wrong), row(200000, good), row(300000, good)]
+    assert hud["stable_groups"](seq) == [seq[1:]]
+    assert not hud["stable_groups"]([row(1, good), row(2, good, wrong)])
+    assert not hud["stable_groups"]([row(1, good), row(2, good, x=550)])
+    assert not hud["stable_groups"]([row(1, good), row(500000, good)])
+
+    def anchor(name):
+        return dict(us=700000, lines=[dict(words=[dict(text=name, x=100, y=140, width=122)])])
+
+    assert hud["anchors"]([anchor("COMBO")]) == [(700000, [76, 108, 430, 252])]
+    assert not hud["anchors"]([anchor("COM")])
+    bind = runpy.run_path("scripts/bind-shot-clock.py")
+    label = "连击12，累计伤害9782"
+    assert bind["numeric_cue"]("再看12连击，累计伤害到了9782点。", label) == "12"
+    assert bind["numeric_cue"]("打到10连击，累计伤害是9782点。", label) is None
+    assert bind["numeric_cue"]("打到12连击，累计伤害是97820点。", label) is None
+
+
+def test_sapi_word_clock_checks_both_rates():
+    offsets = runpy.run_path("scripts/measure-hud-voice.py")["offsets"]
+    low = [(0, 5, 1000000), (0, 5, 5000000)]
+    high = [(0, 5, 1378125), (0, 5, 6890625)]
+    words = offsets("4914点", low, high, 0, 22050, 0)
+    assert words == [dict(text="4914点", start=0.1, end=0.5)]
+    with pytest.raises(ValueError):
+        offsets("4914点", low, low, 0, 22050, 0)

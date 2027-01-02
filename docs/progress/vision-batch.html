@@ -47,6 +47,15 @@ section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3
 <p>65 张裁区中，58 张有可核对的数字组合。模型读对 47 张，读错 8 张，另有 3 张未得到有效组合。相邻帧有重复。其余 7 张遮挡或归属不清，不评分。</p>
 <details><summary>查看 65 张原片裁区、读数和参考</summary><div class="pair" id="dropRows"></div></details>
 </section>
+<section hidden><h3>蓝色星原 · 连击和累计伤害</h3>
+<p>全片扫描 210 帧，按 COMBO 和 DAMAGE 栏名找到 5 个位置。第一轮 29 张裁区里有 22 张能读到两项数字，模型读对 21 张。补看 24 张邻帧后，符合选镜条件的组合从 2 组增加到 3 组。</p>
+<nav><button id="comboA">6 连击 · 4914 点</button><button id="comboB">12 连击 · 9782 点</button><a id="comboOpen">打开视频</a></nav>
+<video id="comboFilm" controls preload="metadata" style="max-height:44vh"></video>
+<p>两种尺寸在 19.780 秒都把 12 看成了 10。下方左图是读错的画面，右图是后续连续四次读数一致时选中的画面。这里只核对同一条录像的开发样本。</p>
+<div class="pair"><img id="comboMiss" alt="两种尺寸均误读为十连击"><img id="comboHit" alt="复查保留十二连击"></div>
+<details><summary>查看第一轮 29 张和补取的 24 张</summary><div class="pair" id="comboRows"></div></details>
+</section>
+<script src="../../.cache/scratch/hud10/report.js"></script>
 <script src="../../.cache/scratch/observe08/readings.js"></script>
 <script src="../../.cache/scratch/cuts07/report.js"></script>
 <script src="../../.cache/scratch/events06/wipes.js"></script>
@@ -114,6 +123,19 @@ if(window.report){
    const a=add($('dropRows'),'article',(r.us/1e6).toFixed(2)+' 秒 · 第 '+r.index+' 号裁区');
    add(a,r.reference && String(r.pair)===String(r.reference)?'strong':'em','模型 '+(r.pair||'无有效组合')+'　参考 '+(r.reference||'待核'));
    const im=add(a,'img','');im.src=base+'red/'+r.index+'.png';im.style.cssText='display:block;max-width:200px';im.alt='红字与绿条'
+  }
+ }
+ if(window.hud10){
+  const base='../../.cache/scratch/hud10/',clip=$('comboFilm');
+  add($('nav'),'button','连击与伤害 · 有声版').onclick=()=>tab(6);
+  clip.src='../../.cache/workspace/creations/jobs/d4bca5ccd9dd488fa546203f9ebb0a92/result/video.mp4';
+  $('comboOpen').href=clip.src;
+  ['comboA','comboB'].forEach((id,i)=>$(id).onclick=()=>{pause();clip.currentTime=i?5.27:0;clip.play().catch(()=>{})});
+  $('comboMiss').src=base+'scan/crop-19779777.png';$('comboHit').src=base+'dense/crop-19813111.png';
+  for (const r of window.hud10){
+   const box=add($('comboRows'),'article',(r.us/1e6).toFixed(3)+' 秒 · '+(r.stage==='scan'?'第一轮':'补帧'));
+   add(box,r.stage==='dense'?'p':String(r.ref)===String(r.pair)?'strong':'em','读数 '+(r.pair||'空')+(r.stage==='scan'?'　参考 '+(r.ref||'空'):'　未评分'));
+   const im=add(box,'img','');im.src=base+r.stage+'/crop-'+r.us+'.png';im.alt='连击与伤害裁区'
   }
  }
  function draw(){const g=q.games[$('game').selectedIndex],root=$('samples');root.replaceChildren();

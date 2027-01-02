@@ -6,7 +6,7 @@
 
 [批量换镜复核](docs/progress/vision-batch.html)用 .cache/scratch/batch05。基线 long02，版本 b00b0943ad2e479c8f6682a9b1cf3067，渲染 47a5060018cc49e2a51309aca6763efb。22 句自动换两处，23 镜，字幕不变，解码通过。两版都看得到目标，未证明画质或选镜提升。三稿绑定 2、2、0 条，保留锁镜。定向 9 项通过，追加核数后定向 1 项通过，pytest cache_dir 警告。未跑全量。
 
-保留 eyes04c、eyes05、clocks03、events05、panels05、events06、cuts07。颜色变化只提示。观察 observe08/red 读对 47/58，自动定位两次掉血。voice09 对照实声配音和自动小窗，任务 3e1c167afe9c45c7ab31b331c8806b19，成片 19add16ebcbf4389974aa824a23392d4。绑定脚本加 --inset --studio。两版各 355 帧，成片复识别差约 23、13 毫秒。定向 10 项及补测 1 项通过。下一步换界面验证读数归属。不要用人工时间替代自动路径。
+保留 eyes04c、eyes05、clocks03、events05、panels05、events06、cuts07。颜色变化只提示。观察 observe08/red 读对 47/58，自动定位两次掉血。voice09 对照实声配音和自动小窗，任务 3e1c167afe9c45c7ab31b331c8806b19，成片 19add16ebcbf4389974aa824a23392d4。绑定脚本加 --inset --studio。两版各 355 帧，成片复识别差约 23、13 毫秒。定向 10 项及补测 1 项通过。hud10 已全片扫连击栏，双值 21/22，补帧留三组。SAPI 时钟实声版 d4bca5ccd9dd488fa546203f9ebb0a92，12 项定向通过。下一步将离线准备接回工作台。不要用人工时间替代自动路径。
 
 ## 1 月 1 日历史对照
 
