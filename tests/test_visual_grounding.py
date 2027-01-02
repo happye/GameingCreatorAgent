@@ -5,6 +5,19 @@ import pytest
 from test_inspection_http import workspace
 
 
+def test_group_score_separates_extra_missing_and_invalid():
+    compare = runpy.run_path("scripts/compare-shot-groups.py")
+    metrics = compare["score"](
+        [
+            dict(expected=["火球"], group=["火球", "遮罩"], single=[]),
+            dict(expected=[], group=None, single=[]),
+        ]
+    )
+    assert metrics["group"] == dict(exact=0, missedLabels=0, extraLabels=1, invalid=1)
+    assert metrics["single"] == dict(exact=1, missedLabels=1, extraLabels=0, invalid=0)
+    assert metrics["changed"] == 2
+
+
 def test_per_image_vote_and_support():
     m = runpy.run_path(str(Path("scripts/index-shot-evidence.py")))
     assert m["parse_votes"]('{"图1":[1],"2":[2],"3":[0]}', 4, ["a", "b"]) == [

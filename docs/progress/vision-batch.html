@@ -18,7 +18,7 @@ section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3
 <div id="gaps"></div></section>
 <section hidden><h3>短变化 · 每款游戏取 8 处</h3>
 <p>每行按先后展示三帧，模型只判断中间帧。参考标签来自推理前的开发观察，允许的答案是爆炸、圆形遮罩、俯视野外或都没有。多报也计错。</p>
-<select id="game"></select><div id="samples"></div></section>
+<select id="game"></select><p id="counts"></p><div id="samples"></div></section>
 <section hidden><h3>奖励名称与数量</h3>
 <p>画面先经 OCR 定位，再用本机模型重读。只有文字识别能在同一行找到完整名称、乘号和数量时才确认。待核对值不能作为获得证明。下面列出全部候选区域，包括未参与标注的位置。</p>
 <div id="items" class="pair"></div></section>
@@ -37,7 +37,10 @@ if(window.report){
  add($('gaps'),'h3','保留原剪辑的线索');q.gaps.forEach(g=>add($('gaps'),'div','第 '+g.sentence+' 句 · '+g.label+' · '+g.reason));
  q.games.forEach((g,i)=>$('game').add(new Option(g.name,i)));
  function draw(){const g=q.games[$('game').selectedIndex],root=$('samples');root.replaceChildren();
- g.rows.forEach((r,i)=>{const a=add(root,'article','');add(a,r.good?'strong':'em',(r.us/1e6).toFixed(3)+' 秒　参考 '+r.ref+'　模型 '+r.actual);
+ const counts=m=>m.exact+' 张完全一致，漏 '+m.missedLabels+' 项，多报 '+m.extraLabels+' 项，未解析 '+m.invalid+' 张';
+ $('counts').textContent=g.metrics?'四图一组 · '+counts(g.metrics.group)+'。单图 · '+counts(g.metrics.single)+'。':'';
+ g.rows.forEach((r,i)=>{const a=add(root,'article','');add(a,r.good?'strong':'em',(r.us/1e6).toFixed(3)+' 秒　参考 '+r.ref+'　四图一组 '+r.actual);
+ if(r.single!==undefined)add(a,r.singleGood?'strong':'em','　单图 '+r.single);
  const d=add(a,'div','');d.style.cssText='aspect-ratio:16/3;overflow:hidden';const im=add(d,'img','');im.src=g.path;im.style.transform='translateY(-'+(i*12.5)+'%)';im.alt=g.name})
  }
  $('game').onchange=draw;draw();

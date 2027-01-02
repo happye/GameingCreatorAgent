@@ -6,7 +6,7 @@
 
 [批量换镜复核](docs/progress/vision-batch.html)用 .cache/scratch/batch05。基线 long02，版本 b00b0943ad2e479c8f6682a9b1cf3067，渲染 47a5060018cc49e2a51309aca6763efb。22 句自动换两处，23 镜，字幕不变，解码通过。两版都看得到目标，未证明画质或选镜提升。三稿绑定 2、2、0 条，保留锁镜。定向 9 项通过，追加核数后定向 1 项通过，pytest cache_dir 警告。未跑全量。
 
-26376bfc 单词版见自动对照。保留 .cache/scratch/eyes04c、eyes05、clocks03、events05、panels05。新项目仍要离线生成记录。跨游戏 4/24、奖励严格确认 4/10，非独立验收。下一步区分动作与遮罩，补独立来源，核对未命中的旁白。禁止用手工时间代替自动路径。
+26376bfc 单词版见自动对照。保留 .cache/scratch/eyes04c、eyes05、clocks03、events05、panels05。新项目仍要离线生成记录。跨游戏四图 4/24、单图 9/24，均漏 12 项，保留分组。比较见 events05/comparison.json。奖励严格确认 4/10，非独立验收。下一步区分动作与遮罩，补独立来源，核对未命中的旁白。禁止用手工时间代替自动路径。
 
 ## 1 月 1 日历史对照
 
