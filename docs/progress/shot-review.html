@@ -11,6 +11,12 @@ button:hover,button.active{border-color:#73e9c3;color:#73e9c3}small,p{color:#abc
 <header><h2>画面和口播 · 逐镜复核</h2><a style="color:#90e4cb" href="index.html#study-map">返回工作板</a></header>
 <p id="status">本机样片数据未加载。请在制作样片的电脑上打开。</p>
 <div id="app" hidden>
+<section><strong>流星 · 新版自动换镜</strong>
+<p>左边保留原版，右边用本机视觉模型找画面、本机语音识别定时间。点击播放比较 118.86 到 119.56 秒。自动版没有读上轮手标时间。</p>
+<nav><button id="auto">看自动换镜</button><button id="manual">看上轮手动对齐</button>
+<a style="color:#90e4cb" href="../../.cache/workspace/creations/jobs/f8a02259a924467bb6ec14474cd046c8/result/video.mp4">打开自动版全片</a></nav>
+<details><summary>查看单图和六图的 12 张对照样本</summary><p>12 张中有 7 张的标签不同。比如第 2 张是花田，六图输入标成屋顶。空白结果不能证明动作不存在。</p>
+<img style="max-width:100%" src="../../.cache/scratch/eyes04c/compare.png" alt="四行三列的原片样本"></details></section>
 <nav><select id="mode"><option>流星 · 对齐前后</option><option>复看缺项</option><option>独立看画面</option></select><select id="pick"></select><button id="play">从这里播放</button><button id="pause">暂停</button></nav>
 <section><strong id="line"></strong><div id="notes"></div></section>
 <main><div><video controls muted preload="metadata"></video><small id="left"></small></div><div><video controls preload="metadata"></video><small id="right"></small></div></main>
@@ -28,12 +34,13 @@ button:hover,button.active{border-color:#73e9c3;color:#73e9c3}small,p{color:#abc
 if(window.queue){
 const q=window.queue,$=id=>document.getElementById(id),vs=[...document.querySelectorAll('video')],votes={},person=crypto.randomUUID();
 const options=['直接支持','只能辅助','不相干','看不清'],all=q.rows,groups=[[q.sync],all.filter(r=>r.gaps.length),all];
-let row,mode;
+let row,mode,automatic=true;
+const autoPair=["../../.cache/workspace/creations/jobs/f22a34497832480ea94a9093e0b66219/result/video.mp4","../../.cache/workspace/creations/jobs/f8a02259a924467bb6ec14474cd046c8/result/video.mp4"].map(url=>new URL(url,location.href).href);
 function stop(){vs.forEach(v=>v.pause())}
 function go(play){
  stop();const time=mode===0?(play?117.9:118.86):row.at;
  vs.forEach((v,i)=>{if(mode!==0&&i===0){v.removeAttribute('src');v.load();return}
- const url=mode===0?q.movies[i]:row.url;
+ const url=mode===0?(automatic?autoPair:q.movies)[i]:row.url;
  if(v.src!==url)v.src=url;
  v.currentTime=time;
  if(play)v.play().catch(()=>{$('status').textContent='请在播放器中点击播放。'});
@@ -43,7 +50,7 @@ function show(){
  row=groups[mode][+$('pick').value];$('line').textContent=row.line;
  $('notes').textContent=mode===0?'本机识别的“流星”在 118.86–119.56 秒。点击播放，先听右侧，左侧默认静音。':mode===1?'描述未见 '+row.gaps.join('、')+'。仅作复看提示。'+row.fact.slice(0,120):'';
  vs[0].parentElement.hidden=mode!==0;document.querySelector('main').style.gridTemplateColumns=mode===0?'1fr 1fr':'1fr';
- $('left').textContent='调整前 · 花田';$('right').textContent=mode===0?'调整后 · 屋顶流星':mode===1?row.name+' · '+row.at.toFixed(2)+' 秒':'片段 '+row.id;
+ $('left').textContent=(automatic?'原版 · 草地':'调整前 · 花田');$('right').textContent=mode===0?(automatic?'自动换镜 · 屋顶流星':'手动对齐 · 屋顶流星'):mode===1?row.name+' · '+row.at.toFixed(2)+' 秒':'片段 '+row.id;
  $('frames').hidden=mode!==1;
  if(mode===1)$('strip').src='../../.cache/scratch/align03/'+({'原锁稿':'whole0101','复查锁稿':'lock02','原故事':'free0101','复查故事':'story02'})[row.name.split(' ')[0]]+'.jpg';
  $('ratings').hidden=mode!==2;
@@ -73,6 +80,8 @@ $('load').onchange=async e=>{
  $('out').textContent='共同认可 '+yes.length+' / '+all.length+'，未填 '+pending.length+'，分歧或不清楚 '+disputed.length+'。待复查编号 '+disputed.join('、')+'。开发样本不计正式达标率。';
  }catch{$('out').textContent='请选择本批次两位评审各自下载的一份记录。'}
 };
+$('auto').onclick=()=>{automatic=true;$('mode').selectedIndex=0;reset()};
+$('manual').onclick=()=>{automatic=false;$('mode').selectedIndex=0;reset()};
 $('app').hidden=false;reset()
 }
 </script></html>

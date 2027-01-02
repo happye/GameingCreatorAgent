@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "updated": "2027-01-01",
+ "updated": "2027-01-02",
  "howTo": "每个节点只改 done/todo/updated/status 等字段；状态枚举 done|active|partial|todo|blocked。改完运行 python -B scripts/progress_ui.py。规则：docs/references/progress-dashboard.md",
  "features": {
   "P001": {
@@ -491,9 +491,9 @@
    "sprints": []
   },
   "P056": {
-   "done": "参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。 每镜可给首选和至多三个备选。全篇优先分配可选画面少的句子，按原片指纹及区间避让，显示重复时长。本机按稿粗剪可生成逐镜清单，23 镜已另存导出。无稿可按目标时长规划，已测 9 镜与 22 镜。按稿另有一次线索复核，可选。按稿方案可标记原图与配音时刻，镜内拆分调序后可撤销。",
-   "todo": "动作对齐仍需人选关键帧，连续因果不能调序。长版未达 170 秒，先做按稿理解。",
-   "updated": "2027-01-01",
+   "done": "参考稿、锁定稿或无稿生成一个导演提案，核对来源、理由、实测旁白时长和证据缺口后另存。已验五版逐镜重开、锁稿及抽掉证据。 每镜可给首选和至多三个备选。全篇优先分配可选画面少的句子，按原片指纹及区间避让，显示重复时长。本机按稿粗剪可生成逐镜清单，23 镜已另存导出。无稿可按目标时长规划，已测 9 镜与 22 镜。按稿另有一次线索复核，可选。按稿方案可标记原图与配音时刻，镜内拆分调序后可撤销。工作台可复用已生成的本机视觉复查和词音记录，自动换镜、对齐并撤销。",
+   "todo": "自动选择已导出一例，仍需跨游戏验证。视觉扫描与语音识别在离线脚本运行，未覆盖录音或多结果时保留原方案。",
+   "updated": "2027-01-02",
    "sprints": []
   },
   "P057": {
@@ -1575,6 +1575,7 @@
   "review": ".cache/scratch/whole0101/review.html",
   "story": ".cache/workspace/creations/jobs/f22a34497832480ea94a9093e0b66219/result/video.mp4",
   "storyReview": ".cache/scratch/free0101/review.html",
-  "compare": ".cache/scratch/compare02/index.html"
+  "compare": ".cache/scratch/compare02/index.html",
+  "automatic": ".cache/workspace/creations/jobs/f8a02259a924467bb6ec14474cd046c8/result/video.mp4"
  }
 }

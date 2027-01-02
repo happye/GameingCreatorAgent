@@ -345,7 +345,7 @@ function studyMap(current){
       return count?chip(NODE,s)+' '+count+'　':'';
     }).join('')+'</p>'+
     (location.protocol==='file:' && D.localReview?'<p class="plan-links"><a href="../../'+esc(D.localReview.video)+'">锁稿粗剪 ↗</a><a href="../../'+esc(D.localReview.review)+'">锁稿逐镜复看 ↗</a><a href="../../'+esc(D.localReview.story)+'">屋顶之约 ↗</a><a href="../../'+esc(D.localReview.storyReview)+'">故事逐镜复看 ↗</a>'+
-      (D.localReview.compare?'<a href="../../'+esc(D.localReview.compare)+'">新旧成片逐镜对照 ↗</a><a href="shot-review.html">动作对齐与画面复核 ↗</a>':'')+'</p>':'')+
+      (D.localReview.compare?'<a href="../../'+esc(D.localReview.compare)+'">新旧成片逐镜对照 ↗</a><a href="shot-review.html">动作对齐与画面复核 ↗</a>'+ (D.localReview.automatic?'<a href="../../'+esc(D.localReview.automatic)+'">自动换镜全片 ↗</a>':''):'')+'</p>':'')+
     rows.map(function(row){return '<div class="study-row">'+row.map(function(i){
       var n=nodes[i]; if(!n)return "";
       return '<details '+(n.status==="active"||n.status==="partial"?"open":"")+' style="border-left:4px solid var(--'+NODE[n.status][0]+')"><summary>'+chip(NODE,n.status)+' <b>'+esc(n.id+' '+n.name)+'</b></summary>'+esc(n.note)+'</details>';
