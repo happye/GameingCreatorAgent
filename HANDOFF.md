@@ -4,9 +4,9 @@
 
 [工作板](docs/progress/index.html#study-map) · [自动对照](docs/progress/shot-review.html) · [实验台账与脚本](docs/exec-plans/shot-experiment-log.md)
 
-从 free0101 草地版出发。指定流星后扫描两段原片 138 帧，另看 24 帧和单图，自动选中宣传片 29.266667 秒。复用相同配音波形的本机 ASR 118.86～119.56 秒。版本 6567669099924225a99a24e7343486ae，渲染 f8a02259a924467bb6ec14474cd046c8，输出 .cache/scratch/auto04。三处实帧有流星，字幕哈希相同，全程解码成功。工作台按已有复查记录重放 19 镜全部一致。6 项定向通过，pytest cache_dir 警告。未跑全量。
+[批量换镜复核](docs/progress/vision-batch.html)用 .cache/scratch/batch05。基线 long02，版本 b00b0943ad2e479c8f6682a9b1cf3067，渲染 47a5060018cc49e2a51309aca6763efb。22 句自动换两处，23 镜，字幕不变，解码通过。两版都看得到目标，未证明画质或选镜提升。三稿绑定 2、2、0 条，保留锁镜。定向 9 项通过，追加核数后定向 1 项通过，pytest cache_dir 警告。未跑全量。
 
-开发数据在 .cache/scratch/eyes04b、eyes04c、clocks03。保留原件，不重复跑已完成推理。单图和六图输入有分歧，小字数值 13/26，名称和数字 2/10。没有改人评与 passes。先推进独立来源短事件和数量对象测试，补自动选词、批量换镜和原片未命中时的补查。新项目生成视觉记录仍要跑脚本。不要用手工时间替代自动路径。
+26376bfc 单词版见自动对照。保留 .cache/scratch/eyes04c、eyes05、clocks03、events05、panels05。新项目仍要离线生成记录。跨游戏 4/24、奖励严格确认 4/10，非独立验收。下一步区分动作与遮罩，补独立来源，核对未命中的旁白。禁止用手工时间代替自动路径。
 
 ## 1 月 1 日历史对照
 

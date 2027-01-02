@@ -1,5 +1,5 @@
 import "../source-clock.js";
-import {alignShot,applyEvidence} from "./align-shot.js";
+import {alignShot,batchEvidence} from "./align-shot.js";
 import {checkFrames,refine,compareCuts,cleanRanges} from "./shot-review.js";
 import {checkedReport} from "./shot-boundaries.js";
 import {h} from "../vendor/preact.module.js";
@@ -627,10 +627,7 @@ export async function reviewEvidence(plan,project,runs,signal) {
     const {records}=await client.api("/api/creation/jobs/"+asset.assetJobId+"/shot-evidence",
         {project,receipt:asset.receiptSha256},{signal});
     const available=runs.map(run=>({...run,videoUrl:client.mediaUrl(project,run.id)}));
-    const matches=records.filter(r=>available.some(run=>run.sourceSha256===r.sha));
-    if (!matches.length) throw Error("这份配音和原片还没有本机视觉复查记录，已保留原剪辑。");
-    if (matches.length!==1) throw Error("找到多份复查记录，保留原剪辑，请核对动作。");
-    const next=applyEvidence(plan,available,matches[0]);
+    const next=batchEvidence(plan,available,records);
     const changed=next.rows.filter(r=>r.role==="原图复查" || r.role==="保留原镜收尾");
     const issues=await checkFrames(changed,signal);
     if (issues.some(Boolean)) throw Error("换镜后画面检查未通过，已保留原剪辑。");
@@ -943,6 +940,9 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
                 const next=await reviewEvidence(plan,project,selected,signal);
                 setPlan(next);setStatus("已按本机识别记录换镜并对齐。请查看新镜头和接缝，可撤销。");
             })}>按本机视觉记录自动换镜对齐</button>`}
+        ${plan.applied && html`<details open><summary>自动对齐 ${plan.applied.length} 句 · 待核对 ${plan.skipped.length} 项</summary>
+            <p>${plan.applied.join("、")}</p>${plan.skipped.map(reason=>html`<p>${reason}</p>`)}
+        </details>`}
         ${plan.aligned && html`<button type="button" onClick=${()=>setPlan(plan.original)}>撤销动作对齐</button>`}
         ${!plan.aligned && plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
           <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}

@@ -38,7 +38,7 @@ export function applyEvidence(plan,runs,record) {
         throw Error("证据与本次录音不一致，请用这份录音重新核对。");
     const {start,end,term,anchorUs,sha}=record;
     const sources=runs.filter(r=>r.sourceSha256===sha && r.completedEligible && !r.removed);
-    const index=rows.findIndex(r=>r.startFrame<=start*30 && end*30<=r.startFrame+r.frames);
+    const index=rows.findIndex(r=>r.startFrame<=Math.round(start*30) && Math.round(end*30)<=r.startFrame+r.frames);
     const row=rows[index];
     if (sources.length!==1 || !Number.isSafeInteger(anchorUs) || !Number.isFinite(start) ||
         !Number.isFinite(end) || end<=start || !term || !row?.line.includes(term) || rows.some(r=>r.gap))
@@ -70,4 +70,42 @@ export function applyEvidence(plan,runs,record) {
     }
     return {...plan,rows:next,aligned:true,review:null,original:plan,
         effects:plan.effects?.map(e=>split && e.shot>index+1?{...e,shot:e.shot+1}:e)};
+}
+
+// Resolve against the untouched narration timeline. A split cannot renumber earlier shots.
+export function batchEvidence(plan,runs,records) {
+    if (plan.aligned) throw Error("请先撤销上次对齐。");
+    const groups=new Map(), skipped=new Set();
+    for (const record of records) {
+        if (record.job!==plan.asset.assetJobId || record.receipt!==plan.asset.receiptSha256) continue;
+        if (record.schemaVersion===2)
+            for (const gap of record.gaps) skipped.add("第 "+gap.sentence+" 句 · "+gap.label+" · "+gap.reason);
+        const targets=record.schemaVersion===2 ? record.targets : record.schemaVersion===1 ? [record] : [];
+        for (const target of targets) {
+            if (!runs.some(r=>r.sourceSha256===target.sha)) continue;
+            const i=plan.rows.findIndex(r=>r.startFrame<=Math.round(target.start*30)
+                && Math.round(target.end*30)<=r.startFrame+r.frames);
+            if (i<0 || (target.sentence!=null && target.sentence!==i+1)) {
+                skipped.add(target.term+" · 词音跨镜或位置已变");continue;
+            }
+            const key=JSON.stringify([target.sha,target.anchorUs,target.term,target.start,target.end]);
+            if (!groups.has(i)) groups.set(i,new Map());
+            groups.get(i).set(key,{...target,job:record.job,receipt:record.receipt,schemaVersion:1});
+        }
+    }
+    let next=plan;
+    const applied=[];
+    for (const [i,group] of [...groups].sort(([a],[b])=>b-a)) {
+        const prefix="第 "+(i+1)+" 句 · ";
+        if (group.size!==1) {skipped.add(prefix+"有多个候选，请核实");continue;}
+        const target=group.values().next().value;
+        try {
+            next=applyEvidence({...next,aligned:false,original:undefined},runs,target);
+            applied.unshift(prefix+target.term);
+        } catch(error) {
+            skipped.add(prefix+error.message);
+        }
+    }
+    if (!applied.length) throw Error([...skipped].join(" / ") || "当前录音和原片没有可用的复查记录。");
+    return {...next,original:plan,applied,skipped:[...skipped]};
 }

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>按稿批量换镜与视觉复核</title>
+<style>
+body{margin:26px auto;width:94%;max-width:1240px;background:#101922;color:#f1f4fa;font:16px/1.6 system-ui}
+a,strong{color:#80eaca}header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between}
+button,select{background:#1b2c3c;color:inherit;border:1px solid #577086;border-radius:8px;padding:9px 13px;cursor:pointer;font:inherit}button:hover,.on{border-color:#80eaca;color:#80eaca}
+section{background:#162330;border-radius:14px;padding:20px;margin-top:14px}h2,h3{margin:6px 0}p,small{color:#c5d9e7}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}video,img{width:100%;border-radius:8px}article{padding:15px 0;border-bottom:1px solid #344c60}em{color:#ffc987;font-style:normal}
+@media(max-width:760px){.pair{display:block}}
+</style>
+<header><h2>按稿批量换镜与视觉复核</h2><a href="index.html#study-map">返回工作板</a></header>
+<nav id="nav"></nav><p id="missing">未找到本机样本。请在生成样片的电脑上打开。</p>
+<section hidden><h3>同一份定稿和录音 · 22 句</h3>
+<p>左侧原版，右侧批量版。原版两处都能看到目标。这里检查批量换镜有没有改变动作时刻、字幕和接缝。</p>
+<nav><button id="guitar">第 20 句 · 吉他</button><button id="star">第 22 句 · 流星</button><button id="stop">暂停</button><a id="full">打开批量版全片</a></nav>
+<div class="pair"><video muted controls preload="metadata"></video><video controls preload="metadata"></video></div>
+<div id="gaps"></div></section>
+<section hidden><h3>短变化 · 每款游戏取 8 处</h3>
+<p>每行按先后展示三帧，模型只判断中间帧。参考标签来自推理前的开发观察，允许的答案是爆炸、圆形遮罩、俯视野外或都没有。多报也计错。</p>
+<select id="game"></select><div id="samples"></div></section>
+<section hidden><h3>奖励名称与数量</h3>
+<p>画面先经 OCR 定位，再用本机模型重读。只有文字识别能在同一行找到完整名称、乘号和数量时才确认。待核对值不能作为获得证明。下面列出全部候选区域，包括未参与标注的位置。</p>
+<div id="items" class="pair"></div></section>
+<script src="../../.cache/scratch/batch05/review.js"></script>
+<script>
+if(window.report){
+ const q=window.report,$=id=>document.getElementById(id),vs=[...document.querySelectorAll('video')];
+ function add(p,tag,text){const e=document.createElement(tag);e.textContent=text;p.append(e);return e}
+ $('missing').hidden=true;
+ function pause(){vs.forEach(v=>v.pause())}
+ function tab(i){pause();document.querySelectorAll('section').forEach((s,j)=>s.hidden=i!==j);[...$('nav').children].forEach((b,j)=>b.classList.toggle('on',i===j))}
+ q.titles.forEach((t,i)=>add($('nav'),'button',t).onclick=()=>tab(i));tab(0);
+ vs.forEach((v,i)=>{v.src=q.videos[i];v.currentTime=101.4});$('full').href=q.videos[1];
+ const play=t=>vs.forEach(v=>{v.currentTime=t;v.play().catch(()=>{})});
+ $('guitar').onclick=()=>play(101.4);$('star').onclick=()=>play(115.9);$('stop').onclick=pause;
+ add($('gaps'),'h3','保留原剪辑的线索');q.gaps.forEach(g=>add($('gaps'),'div','第 '+g.sentence+' 句 · '+g.label+' · '+g.reason));
+ q.games.forEach((g,i)=>$('game').add(new Option(g.name,i)));
+ function draw(){const g=q.games[$('game').selectedIndex],root=$('samples');root.replaceChildren();
+ g.rows.forEach((r,i)=>{const a=add(root,'article','');add(a,r.good?'strong':'em',(r.us/1e6).toFixed(3)+' 秒　参考 '+r.ref+'　模型 '+r.actual);
+ const d=add(a,'div','');d.style.cssText='aspect-ratio:16/3;overflow:hidden';const im=add(d,'img','');im.src=g.path;im.style.transform='translateY(-'+(i*12.5)+'%)';im.alt=g.name})
+ }
+ $('game').onchange=draw;draw();
+ for(const r of q.items){const a=add($('items'),'article','');add(a,'strong',(r.time/1e6).toFixed(2)+' 秒　确认 '+r.accepted);add(a,'div','待核对 '+r.pending);const im=add(a,'img','');im.src=r.path;im.alt='原图裁区 '+r.index}
+}
+</script></html>

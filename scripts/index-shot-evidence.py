@@ -103,19 +103,40 @@ def strongest(rows, focus):
     return group if len(group) >= 2 else []
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("settings", type=Path)
-    p.add_argument("out", type=Path)
-    p.add_argument("videos", nargs="+", type=Path)
-    p.add_argument("--labels", required=True)
-    p.add_argument("--focus", required=True)
-    p.add_argument("--reuse", type=Path)
-    p.add_argument(
-        "--contrast", action="store_true", help="Individually check one sample per detected class"
-    )
-    opts = p.parse_args()
-    settings = json.loads(opts.settings.read_bytes())["settings"]
+def review_batch(args, source, labels, path, folder, prior):
+    """Probe the densest neighbourhood per label. Preserve already reviewed records."""
+    pending = {}
+    source["confirmed"] = {}
+    for label in labels:
+        if prior and prior.get("review", {}).get("tags") == [label] and "anchorUs" in prior:
+            evidence = prior["review"]
+            if digest(Path(evidence["file"])) != evidence["sha256"]:
+                raise ValueError("Source frame changed")
+            source["confirmed"][label] = evidence
+            continue
+        hits = [r["us"] for r in source["coarse"] if label in (r["tags"] or [])]
+        if hits:
+            center = max(hits, key=lambda t: sum(abs(t - u) <= 1000000 for u in hits))
+            pending[label] = (center - 500000, center + 500000)
+    if not pending:
+        return
+    fine = frames(path, folder, 6, list(pending.values()))
+    source["fine"] = fine
+    for label, (a, b) in pending.items():
+        batch = [dict(r) for r in fine if a <= r["us"] < b]
+        if not batch:
+            continue
+        key = str(labels.index(label))
+        infer(args, batch, [label], folder, "local-" + key)
+        group = strongest(batch, label)
+        if group:
+            single = group[len(group) // 2].copy()
+            infer(args, [single], [label], folder, "verify-" + key)
+            if single["tags"] == [label]:
+                source["confirmed"][label] = single
+
+
+def runner(settings):
     args = settings["args"]
     if Path(args[0]).resolve() != Path(".tools/llama-b13335-vulkan/llama-mtmd-cli.exe").resolve():
         raise ValueError("Only the project offline vision runner is supported")
@@ -149,9 +170,26 @@ def main():
             raise ValueError(key)
     if args[1] != "--offline":
         raise ValueError("offline required")
+    return args
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("settings", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("videos", nargs="+", type=Path)
+    p.add_argument("--labels", required=True)
+    p.add_argument("--focus", required=True, help="Label or * for all labels")
+    p.add_argument("--reuse", type=Path)
+    p.add_argument(
+        "--contrast", action="store_true", help="Individually check one sample per detected class"
+    )
+    opts = p.parse_args()
+    settings = json.loads(opts.settings.read_bytes())["settings"]
+    args = runner(settings)
     opts.out.mkdir(exist_ok=False)
     labels = opts.labels.split(",")
-    if opts.focus not in labels:
+    if opts.focus != "*" and opts.focus not in labels:
         raise ValueError("Unknown focus")
     report = dict(schemaVersion=1, settings=settings, labels=labels, focus=opts.focus, sources=[])
     cached = read_verified(opts.reuse / "index.json") if opts.reuse else None
@@ -167,7 +205,14 @@ def main():
             base = next(x for x in cached["sources"] if x["sha"] == sha)
             coarse = []
             for i in range(0, len(base["coarse"]), 6):
-                part = read_verified(opts.reuse / sha[:12] / f"coarse-{i}.json")
+                raw_file = opts.reuse / sha[:12] / f"coarse-{i}.json"
+                if not raw_file.exists():
+                    for row in base["coarse"][i : i + 6]:
+                        if digest(Path(row["file"])) != row["sha256"]:
+                            raise ValueError("Cached frame changed")
+                        coarse.append(row)
+                    continue
+                part = read_verified(raw_file)
                 batch = part["rows"]
                 if batch != base["coarse"][i : i + 6]:
                     raise ValueError("Frame identity mismatch")
@@ -194,6 +239,10 @@ def main():
                 if item["sha256"] not in compared:
                     infer(args, [item], labels, folder, f"contrast-{k}")
                     compared.add(item["sha256"])
+        if opts.focus == "*":
+            review_batch(args, source, labels, path, folder, base if cached else None)
+            save(opts.out / "index.json", report)
+            continue
         hits = [r["us"] for r in coarse if opts.focus in (r["tags"] or [])]
         if hits:
             fine = frames(path, folder, 6, [(t - 750000, t + 750000) for t in hits])

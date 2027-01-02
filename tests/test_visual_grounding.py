@@ -55,3 +55,89 @@ def test_visual_recut_uses_correct_source_and_preserves_end(tmp_path):
         }""")
         b.close()
         assert result == ["new", 4500000, 300, "old", 1, 4]
+
+
+def test_transient_selection_and_ocr_proposals():
+    import numpy as np
+
+    burst = runpy.run_path("scripts/find-shot-transients.py")
+    plain = np.zeros((90, 160), dtype=np.int16)
+    spike = plain.copy()
+    spike[20:30, 40:50] = 230
+    assert burst["score"](plain, spike, plain) == (230, 4, 2)
+    assert burst["score"](plain, spike, spike)[0] == 0
+    ocr = runpy.run_path("scripts/review-shot-pickup-panels.py")
+    assert ocr["parse"]('{"小麦":2,"等级":"3","苹果":0}') == {"小麦": 2}
+    assert ocr["parse"]('{"小麦":2,"小麦":3}') == {}
+    assert ocr["corroborate"]({"小麦": 2, "星": 1}, ["小 麦 × 2", "获得星"]) == {"小麦": 2}
+    assert ocr["corroborate"]({"小麦": 2}, ["小麦 ×2", "小麦 ×3"]) == {}
+    assert ocr["corroborate"]({"小麦": 2}, ["小麦 ×20", "白菜 ×2"]) == {}
+
+
+def test_extract_automatic_terms_by_sentence(tmp_path):
+    m = runpy.run_path("scripts/bind-shot-clock.py")
+    img = tmp_path / "frame.jpg"
+    img.write_bytes(b"test")
+    label = "夜空划过的流星亮线"
+    vision = {
+        "labels": [label],
+        "sources": [
+            {
+                "sha": "src",
+                "confirmed": {
+                    label: {
+                        "tags": [label],
+                        "file": str(img),
+                        "sha256": m["digest"](img),
+                        "us": 7000000,
+                    }
+                },
+            }
+        ],
+    }
+    timing = {
+        "result": {
+            "words": [
+                {"start": 1, "end": 2, "text": "流星"},
+                {"start": 4, "end": 5, "text": "流星"},
+            ]
+        }
+    }
+    receipt = {
+        "audio": {"sampleRate": 100},
+        "captionSpans": [
+            {"text": "看流星", "endSample": 300},
+            {"text": "流星划过", "endSample": 600},
+        ],
+    }
+    targets, gaps = m["sentence_targets"](vision, timing, receipt)
+    assert [(t["sentence"], t["term"], t["start"]) for t in targets] == [(2, "流星", 4)]
+    assert len(gaps) == 1
+    receipt["captionSpans"][1]["text"] = "看流星"
+    assert m["sentence_targets"](vision, timing, receipt)[0] == []
+
+
+@pytest.mark.browser
+def test_batch_evidence_preserves_clocks_rejects_conflict_and_undo(tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with workspace(tmp_path) as base, playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(base + "/studio")
+        result = page.evaluate("""async ()=>{
+            const {batchEvidence}=await import("/assets/studio/align-shot.js");
+            const rows=["吉他","流星","街道"].map((line,i)=>({line,startFrame:300*i,frames:300,
+                choice:{clip:{startUs:0,endUs:10000000,sourceSha256:"old"}}}));
+            const plan={local:true,asset:{assetJobId:"a",receiptSha256:"b"},rows,effects:[{shot:3,camera:{}}]};
+            const sources=[{id:"r",sourceSha256:"new",completedEligible:true,durationUs:9000000,
+                sourceClock:{videoStartUs:0,videoEndUs:9000000}}];
+            const targets=rows.slice(0,2).map((r,i)=>({term:r.line,sentence:i+1,start:3+i*10,end:4+i*10,
+                anchorUs:8000000,sha:"new"}));
+            const rec={job:"a",receipt:"b",schemaVersion:2,targets,gaps:[]};
+            const out=batchEvidence(plan,sources,[rec,rec]);
+            const conflict=batchEvidence(plan,sources,[rec,{...rec,targets:[{...targets[1],anchorUs:7000000}]}]);
+            return [out.applied.length,out.rows.map(r=>r.startFrame),out.effects[0].shot,
+                out.original===plan,plan.rows.length,conflict.applied.length,conflict.skipped.length];
+        }""")
+        assert result == [2, [0, 135, 300, 435, 600], 5, True, 3, 1, 1]
+        browser.close()
