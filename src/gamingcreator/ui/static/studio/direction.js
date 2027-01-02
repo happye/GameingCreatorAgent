@@ -1,5 +1,5 @@
 import "../source-clock.js";
-import {alignShot} from "./align-shot.js";
+import {alignShot,applyEvidence} from "./align-shot.js";
 import {checkFrames,refine,compareCuts,cleanRanges} from "./shot-review.js";
 import {checkedReport} from "./shot-boundaries.js";
 import {h} from "../vendor/preact.module.js";
@@ -622,6 +622,22 @@ export async function finishDirection(plan, {project,workId,runs,instruction,wid
     return output.effects ? chooseEffects(output,output.effects) : output;
 }
 
+export async function reviewEvidence(plan,project,runs,signal) {
+    const {asset}=plan;
+    const {records}=await client.api("/api/creation/jobs/"+asset.assetJobId+"/shot-evidence",
+        {project,receipt:asset.receiptSha256},{signal});
+    const available=runs.map(run=>({...run,videoUrl:client.mediaUrl(project,run.id)}));
+    const matches=records.filter(r=>available.some(run=>run.sourceSha256===r.sha));
+    if (!matches.length) throw Error("这份配音和原片还没有本机视觉复查记录，已保留原剪辑。");
+    if (matches.length!==1) throw Error("找到多份复查记录，保留原剪辑，请核对动作。");
+    const next=applyEvidence(plan,available,matches[0]);
+    const changed=next.rows.filter(r=>r.role==="原图复查" || r.role==="保留原镜收尾");
+    const issues=await checkFrames(changed,signal);
+    if (issues.some(Boolean)) throw Error("换镜后画面检查未通过，已保留原剪辑。");
+    markRepeats(next.rows);
+    return next;
+}
+
 function ActionTiming({plan,row,index,onApply}) {
     const audio=useRef(null), [source,setSource]=useState(null), [word,setWord]=useState(null);
     const [message,setMessage]=useState("");
@@ -921,6 +937,12 @@ export function DirectionPanel({directionOpen,project,workId,runs,blocked,onOpen
           ${plan.review.changes.map(c=>html`<p>第 ${c.shot} 镜 · ${c.problem} ${c.reason}</p>`)}
         </details>`}
         ${!plan.rows.some(r=>r.gap) && html`<p>配乐 · ${plan.musicTitle||"无"} · ${plan.effects?`选用 ${plan.effects.length} 项动效`:"未启用动效"}</p>`}
+        ${plan.local && !plan.aligned && !plan.rows.some(r=>r.gap) && html`
+            <button class="btn" disabled=${busy||blocked} onClick=${()=>run(async signal=>{
+                setStatus("正在核对配音与原片…");
+                const next=await reviewEvidence(plan,project,selected,signal);
+                setPlan(next);setStatus("已按本机识别记录换镜并对齐。请查看新镜头和接缝，可撤销。");
+            })}>按本机视觉记录自动换镜对齐</button>`}
         ${plan.aligned && html`<button type="button" onClick=${()=>setPlan(plan.original)}>撤销动作对齐</button>`}
         ${!plan.aligned && plan.effects && proposal.effects.length > 0 && html`<details><summary>调整动效（${plan.effects.length} 项已选）</summary>${proposal.effects.map(e=>html`<label class="check">
           <input type="checkbox" disabled=${busy||blocked} checked=${plan.effects.includes(e)}

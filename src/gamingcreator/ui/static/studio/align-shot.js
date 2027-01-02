@@ -28,3 +28,46 @@ export function alignShot(plan,index,sourceSeconds,spokenSeconds) {
     return {...plan,rows,review:null,aligned:true,
         effects:plan.effects?.map(e=>e.shot>index+1?{...e,shot:e.shot+1}:e)};
 }
+
+// Use a verified ASR word clock and a separately observed source frame.
+// Keep the old tail if the new recording ends before this sentence does.
+export function applyEvidence(plan,runs,record) {
+    const {asset,rows}=plan;
+    if (!plan.local || plan.aligned || record?.schemaVersion!==1 ||
+        asset.receiptSha256!==record.receipt || asset.assetJobId!==record.job)
+        throw Error("证据与本次录音不一致，请用这份录音重新核对。");
+    const {start,end,term,anchorUs,sha}=record;
+    const sources=runs.filter(r=>r.sourceSha256===sha && r.completedEligible && !r.removed);
+    const index=rows.findIndex(r=>r.startFrame<=start*30 && end*30<=r.startFrame+r.frames);
+    const row=rows[index];
+    if (sources.length!==1 || !Number.isSafeInteger(anchorUs) || !Number.isFinite(start) ||
+        !Number.isFinite(end) || end<=start || !term || !row?.line.includes(term) || rows.some(r=>r.gap))
+        throw Error("没有可绑定的完整词音和原片。");
+    if (plan.effects?.some(e=>e.shot===index+1 || (e.shot===index+2 && e.transitionIn)))
+        throw Error("请先取消本镜动效和下镜淡化。");
+    const run=sources[0], clock=run.sourceClock;
+    const offset=Math.round((start+end)*15)-row.startFrame;
+    const startUs=anchorUs-Math.round(offset*1e6/30);
+    const room=Math.floor((Math.min(run.durationUs,clock.videoEndUs)-startUs)*30/1e6);
+    let frames=Math.min(row.frames,room);
+    if (frames<row.frames) frames=3*Math.floor(Math.min(frames,row.frames-15)/3);
+    if (startUs<clock.videoStartUs || frames<15 || frames+row.startFrame<end*30 ||
+        (frames<row.frames && rows.length>=100)) throw Error("原片可用时长不足以覆盖词音。");
+    const next=rows.map(r=>({...r}));
+    const clip={runId:run.id,sourceSha256:sha,startUs,endUs:startUs+Math.ceil(frames*1e6/30)};
+    const picked={...row,frames,url:run.videoUrl,choice:{clip},sourceClock:clock,name:run.sourceName,
+        witnessUs:anchorUs,role:"原图复查",localMatch:false,repair:"按词音对齐「"+term+"」",
+        fact:"本机模型复查「"+term+"」，需核实画面与前后动作。",why:"原片和配音按识别时刻对齐。",
+        event:null,eventId:null,primary:null,lostCue:null};
+    const split=frames!==row.frames;
+    next[index]=picked;
+    if (split) {
+        const old=row.choice.clip;
+        next.splice(index+1,0,{...row,startFrame:row.startFrame+frames,frames:row.frames-frames,
+            choice:{clip:{...old,startUs:old.startUs+frames*1e6/30}},
+            localMatch:false,witnessUs:null,role:"保留原镜收尾",fact:"保留原镜后段，需检查接缝。",
+            repair:null,why:"新原片已到片尾。",event:null,eventId:null,primary:null,lostCue:null});
+    }
+    return {...plan,rows:next,aligned:true,review:null,original:plan,
+        effects:plan.effects?.map(e=>split && e.shot>index+1?{...e,shot:e.shot+1}:e)};
+}

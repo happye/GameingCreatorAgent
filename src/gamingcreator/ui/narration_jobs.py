@@ -272,6 +272,29 @@ def timing(jobs: Any, job_id: str, project_id: str, receipt_sha256: str) -> dict
     }
 
 
+def shot_evidence(jobs: Any, job_id: str, project_id: str, receipt: str) -> list[dict[str, Any]]:
+    # Reuse only byte-identical local speech in the same project.
+    jobs.narration_timing(job_id, project_id, receipt)
+    raw = jobs.safe(jobs.directory(job_id) / "result/receipt.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != receipt:
+        raise ValueError("Narration receipt changed")
+    data = json.loads(raw)
+    key = hashlib.sha256(
+        json.dumps([project_id, data["wavSha256"], data["textSha256"]]).encode()
+    ).hexdigest()
+    folder = jobs.root / "shot-evidence" / key
+    if not folder.is_dir():
+        return []
+    results = []
+    for path in sorted(jobs.safe(folder).glob("*.json")):
+        content = jobs.safe(path).read_bytes()
+        if hashlib.sha256(content).hexdigest() != path.stem:
+            raise ValueError("Visual evidence changed")
+        result = json.loads(content)
+        results.append(dict(result, job=job_id, receipt=receipt))
+    return results
+
+
 class NarrationOverrun(CompanionTimingError):
     """Verified audio does not fit; never raised for invalid metadata or receipts."""
 

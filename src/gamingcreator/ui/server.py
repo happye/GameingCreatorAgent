@@ -2312,6 +2312,16 @@ class InspectionHandler(BaseHTTPRequestHandler):
                         name,
                     )
                     return
+                if tail.endswith("/shot-evidence"):
+                    from gamingcreator.ui.narration_jobs import shot_evidence
+
+                    if set(query) != {"project", "receipt"}:
+                        raise ValueError("Expected project and narration receipt")
+                    self._json(200, {"records": shot_evidence(
+                        self.creation_jobs, tail.removesuffix("/shot-evidence"),
+                        query["project"], query["receipt"],
+                    )})
+                    return
                 if tail.endswith("/narration-timing"):
                     if set(query) != {"project", "receipt"}:
                         raise ValueError("Expected project and narration receipt")

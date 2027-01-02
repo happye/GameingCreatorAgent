@@ -93,4 +93,15 @@ def main():
 
 
 if __name__ == "__main__":
+    import argparse
+    import re
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--job", help="Use a saved local narration job instead of the calibration set")
+    args = parser.parse_args()
+    if args.job:
+        if not re.fullmatch("[a-f0-9]{32}", args.job):
+            parser.error("Invalid narration job identifier")
+        VOICES = {args.job: args.job}
+        W = Path(".cache/scratch/shot-words")
     main()
